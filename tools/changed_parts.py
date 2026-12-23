@@ -17,7 +17,7 @@ CAPTURE = tuple(ADDON + name for name in ("Events.lua", "Pulls.lua", "Recovery.l
 # Unknown pipeline modules default to Windows. The listed reports use portable calculations and text I/O.
 PORTABLE = {"pipeline/run_mana.py", "pipeline/whole_run_mana.py", "pipeline/play_disagreements.py",
             "pipeline/disagreement_report.py", "pipeline/rotation_report.py", "pipeline/pull_sim_report.py"}
-WINDOWS_TESTS = ("tests/test_destinations", "tests/test_ownership",
+WINDOWS_TESTS = ("tests/test_history_files", "tests/test_destinations", "tests/test_ownership",
                  "tests/test_fpl_service", "tests/test_deploy", "tests/test_paired_build", "tests/test_child_process",
                  "tests/test_fpl_refresh", "tests/test_game_paths", "tests/test_table_install",
                  "tests/test_checkout_lock", "tests/test_after_run_job", "tests/test_score_pipeline",

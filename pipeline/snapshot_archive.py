@@ -9,8 +9,10 @@ DB.texts go the same way into text-archive.json.xz (fpl_sv.merge_texts), and loa
 import json
 import lzma
 import os
+from pathlib import Path
 
 from pipeline import fpl_sv
+from pipeline import history_files
 
 
 def load(sv: str) -> dict:
@@ -42,10 +44,11 @@ def update(sv: str, db: dict | None = None) -> int:
 
 
 def _write(path: str, value: object) -> None:
+    data = dict(format=fpl_sv.ARCHIVE_FORMAT, value=value)
     partial = path + ".part"
     with lzma.open(partial, "wt", encoding="utf-8") as fh:
-        json.dump(dict(format=fpl_sv.ARCHIVE_FORMAT, value=value), fh, separators=(",", ":"))
-    os.replace(partial, path)
+        json.dump(data, fh, separators=(",", ":"))
+    history_files.publish(partial, Path(path), data)
 
 
 def _marked(path: str) -> bool:

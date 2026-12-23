@@ -1,5 +1,5 @@
 """pipeline/recovery_archive.py: a between-pull record outlives its pull in the save, repeated refreshes add nothing,
-the more complete copy of a record wins, another PC's archive merges in, a damaged archive is set aside and rebuilt,
+the more complete copy of a record wins, another PC's archive merges in, a damaged archive is kept and rebuilt,
 and the report reads archived records (recovery.refresh)."""
 import json
 import lzma
@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from pipeline import history_files
 from pipeline import recovery as rc
 from pipeline import recovery_archive as ra
 
@@ -33,7 +34,8 @@ def save(*pulls, guid=ME):
 class Archive(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.sv = str(Path(self.dir.name) / "ForeverProtLogger.lua")
+        self.sv = str(Path(self.dir.name) / "save-copy" / "ForeverProtLogger.lua")
+        Path(self.sv).parent.mkdir()
 
     def tearDown(self):
         self.dir.cleanup()
@@ -70,12 +72,23 @@ class Archive(unittest.TestCase):
         self.assertEqual(len(got), 2)
         self.assertEqual([a.pull_id for a in rc.addon_gaps(got, ME)], [2])
 
-    def test_a_damaged_archive_is_set_aside_and_rebuilt(self):
+    def test_a_damaged_archive_is_kept_and_rebuilt(self):
         path = ra.path(self.sv)
-        for bad in (b"not xz", lzma.compress(b"[]"), lzma.compress(b'{"format": 1, "pulls": 3}')):
+        damaged = [b"not xz", lzma.compress(b'{"format": 1, "pulls": {"a')]
+        for bad in damaged:
+            path.write_bytes(bad)
+            self.assertEqual(ra.pulls(self.sv, {}), [])
+            self.assertEqual(path.read_bytes(), bad)                # until there is something to write
+            self.assertEqual(ra.update(self.sv, save(pull(1, 1000.0, rec()))), 1)
+            self.assertEqual(len(ra.pulls(self.sv, {})), 1)
+        kept = (path.parent.parent / history_files.KEPT / path.name).iterdir()
+        self.assertEqual(sorted(p.read_bytes() for p in kept), sorted(damaged))
+
+    def test_an_archive_without_records_is_rebuilt(self):
+        path = ra.path(self.sv)
+        for bad in (lzma.compress(b"[]"), lzma.compress(b'{"format": 1, "pulls": 3}')):
             path.write_bytes(bad)
             self.assertEqual(ra.update(self.sv, save(pull(1, 1000.0, rec()))), 1)
-            self.assertEqual(path.with_name(ra.DAMAGED_NAME).read_bytes(), bad)
             self.assertEqual(len(ra.pulls(self.sv, {})), 1)
 
     def test_an_archive_that_cant_be_opened_now_is_kept(self):
@@ -88,7 +101,6 @@ class Archive(unittest.TestCase):
             with self.assertRaises(OSError):
                 ra.pulls(self.sv, save(pull(2, 2000.0, rec())))
         self.assertEqual(path.read_bytes(), before)
-        self.assertFalse(path.with_name(ra.DAMAGED_NAME).exists())
 
     def test_damaged_entries_and_records_are_left_out(self):
         good = ra.entries(save(pull(1, 1000.0, rec())))

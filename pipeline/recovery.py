@@ -35,11 +35,13 @@ from pathlib import Path
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
+from pipeline import history_files
 from pipeline import combatlog_lines as cl
 from pipeline import fpl_sv
 from pipeline.generated import write_atomic
 
-ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+ROOT = locations.WORK
 CACHE = "recovery-history.json"
 # Bump when the scan's rows change; cached logs are read again.
 SCAN_VERSION = 5
@@ -486,6 +488,8 @@ def _cached_reading(d):
     _number(r.t)
     for v in (r.mana, r.mana_max, r.hp, r.hp_max, r.x, r.y):
         _number(v, optional=True)
+    if (r.x is None) != (r.y is None):
+        raise ValueError("half a position")
     _number(r.cost)
     return r
 
@@ -543,7 +547,7 @@ def log_key(path):
     return name[len("Archive-"):] if name.lower().startswith("archive-") else name
 
 
-def _entry_gaps(entry):
+def entry_gaps(entry):
     """The Gaps a cache entry holds, or None when it is damaged."""
     try:
         return [_gap_from(d) for d in entry["gaps"]]
@@ -553,19 +557,14 @@ def _entry_gaps(entry):
 
 def load_cache(root, guid):
     """{log key: (entry, [Gap])} from the cache, keeping only entries that read back whole for this character;
-    any damage leaves the log to be scanned again."""
-    path = Path(root) / CACHE
-    try:
-        data = json.loads(path.read_text(encoding="utf8"))
-    except (OSError, ValueError):
-        return {}
-    if (not isinstance(data, dict) or data.get("version") != SCAN_VERSION or data.get("guid") != guid
-            or data.get("clock") != _clock()):
+    any damage leaves the log to be scanned again. OSError when the cache can't be read now."""
+    data = history_files.read(Path(root) / CACHE)
+    if data.get("version") != SCAN_VERSION or data.get("guid") != guid or data.get("clock") != _clock():
         return {}
     logs = data.get("logs")
     out = {}
     for key, entry in (logs.items() if isinstance(logs, dict) else ()):
-        gaps = _entry_gaps(entry) if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), list) else None
+        gaps = entry_gaps(entry) if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), list) else None
         if gaps is not None:
             out[key] = (entry, gaps)
     return out
@@ -594,8 +593,8 @@ def scan_logs(logs, guid, root):
         out[key] = gaps
     for key, (_, gaps) in loaded.items():     # a log no longer on disk keeps its rows
         out.setdefault(key, gaps)
-    write_atomic(Path(root) / CACHE, json.dumps(dict(version=SCAN_VERSION, guid=guid, clock=_clock(), logs=cache),
-                                                 allow_nan=False) + "\n")
+    state = dict(version=SCAN_VERSION, guid=guid, clock=_clock(), logs=cache)
+    history_files.write_json(Path(root) / CACHE, state, json.dumps(state, allow_nan=False) + "\n")
     return out
 
 
