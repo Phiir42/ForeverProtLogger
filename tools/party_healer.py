@@ -26,9 +26,9 @@ def cast_cost(e):
 def _gains(events, healer, start, costs):
     """Yield pull seconds, mana and the reading that shows it.
 
-    A gain is the change since the last balance plus the prices charged for the casts in between.
-    A trial that makes the recorded casts then has the recorded balance at every reading, also after
-    a buff changed the healer's maximum mana.
+    A gain is the change since the last balance plus the prices charged for the casts in between. Less
+    the prices of the recorded casts these gains add up to the recorded balance at every reading, also
+    after a buff changed the healer's maximum mana. A trial caps them at the first recorded maximum.
     """
     previous = paid_at = None
     paid = 0.0
