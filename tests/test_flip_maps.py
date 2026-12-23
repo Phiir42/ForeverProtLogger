@@ -19,6 +19,7 @@ from pipeline import survival_cost as sc
 from tools import flip_assumptions as fa
 from tools import flip_maps as fm
 from tools import flip_points as fp
+from tools import flip_report as fr
 from tools import flip_trials as ft
 from test_flip_trials import KEY, PACK, recorded, world
 from test_pull_sim import setup
@@ -211,6 +212,17 @@ class Settings(unittest.TestCase):
         self.assertEqual((choice["pulls"], choice["recorded"]), (3, 2))
         self.assertEqual(made["today"], every["today"])
         self.assertAlmostEqual(every["covered"][1] / made["covered"][1], 10)
+
+    def test_the_summary_names_recorded_values_that_no_setting_reaches(self):
+        """Four fewer enemies leave two of six, and pulls of several sizes together get no further setting."""
+        full = [(1., case) for _, case in recorded(6)]
+        with mock.patch.object(fm, "ROUNDS", 0):
+            made = fm.report(fm.sweep(world(full, names=(ALONE, PACK)), ("seal",), ("enemies",)))
+        m, = made["choices"][0]["maps"]
+        self.assertEqual((m["covered"][0], f"{m['settings'][0]['value']:.2f}"), (1., "1.17"))
+        text = fr.markdown(made)
+        self.assertIn("| Not tested |", text)
+        self.assertIn("| enemies from 1.0 to 1.2 |", text)
 
     def test_the_settings_reach_at_least_the_recorded_range(self):
         """One recorded pull hits for a twentieth of the usual damage and another for four times it, past the steps."""

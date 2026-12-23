@@ -81,6 +81,31 @@ class Words(unittest.TestCase):
         self.assertEqual(fr.inside(report, choice(maps=[m])), ["swing timing from 1.40 s to 2.10 s"])
         self.assertIn("from 1.40 s to 2.10 s</span>", page._matrix_cell(report, choice(maps=[m]), m))
 
+    def test_the_part_of_the_recorded_range_without_trials_is_named(self):
+        """Trials from 1.06 s to 6.34 s say nothing about the pulls recorded on either side of them."""
+        m = dict(mapped(), covered=[.5, 7.])
+        self.assertEqual(fr.flips_text(choice(), SWINGS, m),
+                         "no flip from 1.06 s to 6.34 s; the recorded values from 0.50 s to 1.06 s and from 6.34 s to "
+                         "7.00 s weren't tested")
+        self.assertTrue(fr.flips_text(choice(), SWINGS, dict(m, flips=[flip()])).endswith(
+            "makes more threat; the recorded values from 0.50 s to 1.06 s and from 6.34 s to 7.00 s weren't tested"))
+        report = dict(assumptions=dict(swings=SWINGS))
+        self.assertEqual(fr.not_tested(report, choice(maps=[m])),
+                         ["swing timing from 0.50 s to 1.06 s and from 6.34 s to 7.00 s"])
+        cell = page._matrix_cell(report, choice(maps=[m]), m)
+        self.assertIn("<span>no flip</span><span>from 0.50 s to 1.06 s not tested</span>"
+                      "<span>from 6.34 s to 7.00 s not tested</span>", cell)
+        self.assertIn("<h3>Recorded values without trials</h3><ul>",
+                      page._reached(dict(report, choices=[choice(maps=[m])])))
+
+    def test_a_range_that_was_tested_whole_has_no_such_note(self):
+        """Ends that differ by less than the shown digits are the same to the reader."""
+        m = dict(mapped(), covered=[1.0599, 6.3401])
+        report = dict(assumptions=dict(swings=SWINGS))
+        self.assertEqual(fr.flips_text(choice(), SWINGS, m), "no flip from 1.06 s to 6.34 s")
+        self.assertEqual(fr.not_tested(report, choice(maps=[m])), [])
+        self.assertNotIn("not tested", page._matrix_cell(report, choice(maps=[m]), m))
+
     def test_a_flip_that_hardly_any_redraw_repeats_says_so(self):
         for end in ("under", "over"):
             rare = flip(low=end, high=end, share=.015)

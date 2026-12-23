@@ -67,9 +67,11 @@ Everything else stays as recorded. Each change starts from the pulls the build p
 | `healer` | Enemies attack the healer in every pull or never, or there is no healer. | the three settings |
 | `procs` | Worn procs with a measured rate go off more or less often. A chance from a tooltip stays. | never to 4 times |
 
-The tested values go on to the ends of the recorded range where they would stop short of it. Without a healer a
-point of Stamina has no measured worth, so the items have no such setting. `procs` moves the procs you wear today.
-Those of a new item keep their rate.
+For a choice on one pull size the tested values go on to the ends of the recorded range where the change can reach
+them. It can't always: every pull keeps at least one enemy, and the mean of all pulls together seldom gets as small
+or as large as a single pull. The report names each part of the recorded range that no trial covers, because "no
+flip" says nothing about it. Without a healer a point of Stamina has no measured worth, so the items have no such
+setting. `procs` moves the procs you wear today. Those of a new item keep their rate.
 
 The recorded range holds the middle 80% of the recorded pulls by the weight the build gives them. For how early
 the healer starts and the heal size it runs over the medians of the

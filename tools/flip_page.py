@@ -402,13 +402,14 @@ def _matrix_cell(report, choice, m):
     if "flips" not in m:
         return "".join(f"<span>{escape(fr.capital(t))}</span>" for t in fr.situations(report, choice)) or (
             "<span>no flip</span>")
+    left = "".join(f"<span>{escape(text)} not tested</span>" for text in fr.untested(a, m))
     if len(m["settings"]) == 1:
-        return "<span>nothing to vary</span>"
+        return f"<span>nothing to vary</span>{left}"
     x = Scale(axis(m), (6, 106))
     words = "".join(f'<span{" class=inside" if held else ""}>{escape(text)}</span>'
                     for text, held in fr.stretches(choice, a, m))
     return (f'<svg viewBox="0 0 112 16" aria-hidden="true">{"".join(_strip(m, x, 8, _measured(m), 5))}</svg>'
-            f'{words or "<span>no flip</span>"}')
+            f'{words or "<span>no flip</span>"}{left}')
 
 
 # The page
@@ -469,13 +470,15 @@ def _section(report, n, choice, data):
 
 
 def _reached(report):
-    """The choices that change at values recorded pulls reach, and those where only the error allows that."""
+    """The choices that change at values recorded pulls reach, those where only the error allows that, and the recorded
+    values that no setting reaches."""
     def item(n, choice, made):
         held = f" (today's pick holds {fr.unsure(choice)})" if fr.unsure(choice) else ""
         return f'<li><a href="#c{n}">{escape(choice["title"])}</a>{held}: {escape(", ".join(made))}</li>'
     out = []
     for find, words in ((fr.inside, "Flips inside the recorded range"),
-                        (fr.within_error, "No flip there, but one is within the error")):
+                        (fr.within_error, "No flip there, but one is within the error"),
+                        (fr.not_tested, "Recorded values without trials")):
         found = [item(n, c, made) for n, c in enumerate(report["choices"]) if (made := find(report, c))]
         out.append(f"<h3>{words}</h3>" + (f"<ul>{''.join(found)}</ul>" if found else "<p>None.</p>"))
     return "".join(out)

@@ -110,8 +110,21 @@ def flip_text(flip, choice, a, m):
             f"{_why(choice, flip['why'])}")
 
 
+def untested(a, m):
+    """The parts of the recorded range that lie past the tested values, as the reader sees the numbers."""
+    (low, high), first, last = m["covered"], m["settings"][0]["value"], m["settings"][-1]["value"]
+    parts = (low, min(first, high)), (max(last, low), high)
+    return [f"from {number(start, a)} to {number(end, a)}" for start, end in parts
+            if start < end and number(start, a) != number(end, a)]
+
+
 def flips_text(choice, a, m):
-    """What an assumption does to a choice, in words."""
+    """What an assumption does to a choice, in words, and which recorded values the trials say nothing about."""
+    left = untested(a, m)
+    return _flips_text(choice, a, m) + (f"; the recorded values {' and '.join(left)} weren't tested" if left else "")
+
+
+def _flips_text(choice, a, m):
     if len(m["settings"]) == 1:
         return "nothing to vary in these pulls"
     low, high = ends(m, a)
@@ -151,6 +164,12 @@ def within_error(report, choice):
     """The assumptions with no flip at such a value, though the error allows one there."""
     return [SHORT[m["assumption"]].lower() for m in choice["maps"]
             if (found := {f["reach"] for f in m.get("flips", ())}) and "interval" in found and "inside" not in found]
+
+
+def not_tested(report, choice):
+    """The values of recorded pulls that no setting reaches."""
+    return [f"{SHORT[m['assumption']].lower()} {' and '.join(left)}" for m in choice["maps"] if "flips" in m
+            and (left := untested(report["assumptions"][m["assumption"]], m))]
 
 
 def situations(report, choice):
@@ -480,9 +499,9 @@ def markdown(report):
         marks = "; ".join(remarks(c))
         rows.append([c["title"], capital(named(c["options"][c["picked"]])) + (f" ({marks})" if marks else ""),
                      today_lead(c), *("; ".join(find(report, c)) or "none"
-                                      for find in (inside, within_error, situations))])
+                                      for find in (inside, within_error, situations, not_tested))])
     lines += table(["Choice", "Wins today", "Lead", "Flips inside the recorded range", "Flips there within the error",
-                    "Another healer"], rows)
+                    "Another healer", "Not tested"], rows)
     for c in report["choices"]:
         lines += [f"## {c['title']}", "", headline(c), ""]
         for note in filter(None, (installed_order(c), error_note(report, c))):
