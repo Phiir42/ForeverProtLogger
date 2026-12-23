@@ -198,6 +198,7 @@ version can start and exits without starting a watcher. The scheduled task still
 ## Preparing a version (`version_setup.py`)
 
 This helper prepares the service folder named by `--base` from the checkout named by `--home`.
+Each setup tests a fresh copy of the verified checkout commit.
 It stages the settings and the installation record, saves damaged records before replacing them and
 uses the checkout's local configuration to find logs for the installation tests. It leaves the scheduled task alone.
 
