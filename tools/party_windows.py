@@ -61,6 +61,23 @@ def continuation(tail, members, enemies):
     return out
 
 
+def late_deaths(events, members):
+    """Members whose zero health and death marker follow the window with no later hit to explain them.
+
+    A tank's final hit can close the window before the log shows its effect. In one development pull
+    zero health came 6 ms and the marker 24 ms after a hit for three times the health left.
+    """
+    zero, marked, hit = set(), set(), set()
+    for e, _ in events:
+        if e.adv and log.int_or_none(e.adv[log.A_HP]) == 0:
+            zero.add(e.adv[log.A_GUID])
+        if e.ev == "UNIT_DIED":
+            marked.add(e.dst)
+        elif (e.ev in log.DAMAGE_EVENTS or e.ev == "ENVIRONMENTAL_DAMAGE") and e.dst not in zero | marked:
+            hit.add(e.dst)
+    return (zero & marked & set(members)) - hit
+
+
 def verified(enemies, opening, samples, hits, heals):
     """Require one reproducible lethal hit per enemy using measured opening HP and post-event health.
 
