@@ -1205,7 +1205,10 @@ def installer_recovery() -> None:
     original = path.read_bytes()
     guard = "tests.test_refresh_task.InstallRefreshTask.test_nothing_changes_when_the_move_cannot_begin"
     move = "tests.test_refresh_task.InstallRefreshTask.test_the_move_changes_only_the_action_and_rolls_back"
-    subprocess.run([sys.executable, "-m", "unittest", guard, move], cwd=UNDER, check=True)
+    subprocess.run([sys.executable, "-m", "unittest", guard, move, "tests.test_version_service.Repair",
+                    "tests.test_version_service.Checkout.test_the_repair_of_damaged_settings_can_test_its_version",
+                    "tests.test_version_service.Checkout.test_a_setup_that_fails_leaves_the_settings_and_the_record_alone"],
+                   cwd=UNDER, check=True)
 
 
 def checkout_switch(*args):
