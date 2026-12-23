@@ -17,6 +17,9 @@
 
 ## 2026-12-22
 
+- `tools/run_planner.py` asks how hard to spend mana in each pull of a dungeon run and whether to drink first, against
+  what the panel shows. Over 32 recorded runs no plan without waiting beats the advice by the build's margins, even with
+  the whole run known, so the advice stays.
 - The party replay compares attacks on loose enemies with a trial that keeps the recorded enemy targets and heals.
   Before, it compared them with a forecast that chose both by rule. The forecast's rules for enemy targets, swing damage
   and healer mana now come from the recorded swings and casts. Fight length, damage to you and healer mana are closer to
