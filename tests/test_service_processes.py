@@ -59,6 +59,28 @@ with child_process.only_one(Path(sys.argv[1]) / {name!r}):
     (Path(sys.argv[1]) / "ready").write_text("")
     time.sleep(60)""")
 
+    @unittest.skipUnless(os.name == "nt", "Windows task restart")
+    def test_a_leftover_checkout_child_and_an_unrelated_python(self):
+        script = self.work / "pipeline" / "fpl_service.py"
+        script.parent.mkdir()
+        script.write_text("import os, time\nfrom pathlib import Path\n"
+                          "Path('service.pid').write_text(str(os.getpid()))\ntime.sleep(90)\n")
+        for arg in ("--unrelated", "--child"):
+            saved = self.work / "service.pid"
+            saved.unlink(missing_ok=True)
+            process = subprocess.Popen([sys.executable, str(script), arg], cwd=self.work)
+            try:
+                self.until(lambda: saved.exists() and saved.read_text().isdigit())
+                with mock.patch.object(pc_service, "WORK", self.work), mock.patch.object(pc_service, "ROOT", self.work), \
+                        mock.patch.object(child_process, "end_children_with_this_process"), pc_service.only_service():
+                    if arg == "--child":
+                        self.assertIsNotNone(process.wait(5))
+                    else:
+                        self.assertIsNone(process.poll())
+            finally:
+                process.kill()
+                process.wait(10)
+
     def test_a_service_or_watcher_that_is_left_is_ended(self):
         for name in ("service.lock", "watcher.lock"):
             with self.subTest(name), mock.patch.object(pc_service, "WORK", self.work), \
