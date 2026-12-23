@@ -1,4 +1,4 @@
-"""Maximum health readings in native party windows and the two simulated fights."""
+"""Party health and damage in native windows and the two simulated fights."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -8,14 +8,20 @@ import checkout_paths  # noqa: F401
 from model.pull_healer import Healer
 from pipeline import combatlog_lines
 from test_party_sim import fight
-from test_party_threat import A, ME, OTHER, advanced, attack, event
+from test_party_threat import A, HEALER, ME, OTHER, advanced, attack, event, heal, unit
 from tools import party_sim, party_windows
-from tools.party_battle import Action, simulate
+from tools.party_battle import Action, Policy, simulate
 
 
 def reading(t, player, hp, cap):
     block = advanced(player).replace(",900,1000,", f",{hp},{cap},")
     return event(t, "SPELL_CAST_SUCCESS", player, player, '2,"Buff",0x2,' + block)
+
+
+def fire(t, player, hp, amount, over=0):
+    block = advanced(player).replace(",900,1000,", f",{hp},1000,")
+    return (f"12/9/2026 20:00:{t:06.3f}-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,"
+            f"{unit(player)},{block},Fire,{amount},{amount},{over},4,0,0,0,nil,nil,nil")
 
 
 def native(*lines):
@@ -26,6 +32,50 @@ def native(*lines):
         cfg["character"]["guid"] = ME
         (pull, events, _), = party_windows.windows(path, cfg)
         return party_sim._Record(pull, events, ME)
+
+
+class FixedDamage(unittest.TestCase):
+    def test_fire_affects_a_participant_without_changing_the_roster_or_window(self):
+        record = native(fire(0, OTHER, 975, 25), attack(1, ME, A), fire(1.3, OTHER, 825, 175),
+                        fire(1.4, HEALER, 800, 200), attack(1.5, HEALER, HEALER, 10, "Recoil"),
+                        attack(2, OTHER, A, 0), attack(3, A, ME), fire(4, OTHER, 525, 300))
+        case = record.encounter()
+        self.assertEqual((record.party, record.enemies, case.seconds), ([ME, OTHER], [A], 2))
+        self.assertEqual(case.members[1].hp, 1000)
+        self.assertFalse(record.external)
+        for result in (record.observed(), *party_sim.compare(case)[:2]):
+            self.assertEqual((result["deaths"], result["group_damage"], result["off_tank_swings"]), (0, 175, 0))
+            self.assertEqual(result["members"][1]["low"], .825)
+
+    def test_overkill_needs_the_affected_players_zero_reading(self):
+        for hp, over, expected in ((900, 20, 100), (0, 20, 80)):
+            with self.subTest(hp=hp):
+                record = native(attack(0, A, ME), attack(.2, OTHER, A, None),
+                                fire(1, OTHER, hp, 100, over), attack(2, ME, A))
+                case = record.encounter()
+                self.assertEqual(case.members[1].hp, hp + expected)
+                self.assertEqual((record.observed()["deaths"], record.observed()["group_damage"]),
+                                 (int(hp == 0), expected))
+                hit, = [a for a in case.events if a.dst == OTHER]
+                self.assertEqual((hit.src, hit.kind, hit.amount, hit.overkill), (None, "spell", 100, 100 - expected))
+
+    def test_marker_and_zero_health_confirm_death_even_without_excess_damage(self):
+        for hp in (0, 500):
+            with self.subTest(hp=hp):
+                record = native(attack(0, A, ME), attack(.2, OTHER, A, None), fire(1, OTHER, hp, 250),
+                                event(1, "UNIT_DIED", A, OTHER), attack(2, ME, A))
+                self.assertEqual(record.observed()["deaths"], int(hp == 0))
+                self.assertEqual(record.observed()["group_damage"], 250)
+
+    def test_self_damage_is_neither_healer_offense_nor_a_swing(self):
+        recoil = attack(.5, HEALER, HEALER, 99, "Recoil").replace("99,99,-1", "99,99,0")
+        record = native(attack(0, A, ME, 100), attack(.1, ME, A), recoil, heal(1, ME, 10), attack(2, ME, A))
+        case = record.encounter()
+        self.assertEqual((case.healer, case.members[1].hp), (HEALER, 999))
+        for result in (record.observed(), simulate(case), simulate(case, Policy(replay_healer_attacks=False))):
+            member = result["members"][1]
+            self.assertEqual((result["deaths"], member["taken"], member["dealt"]), (0, 99, 0))
+            self.assertEqual((result["off_tank_swings"], result["healer_attacks"]), (0, 0))
 
 
 class MaximumHealth(unittest.TestCase):
