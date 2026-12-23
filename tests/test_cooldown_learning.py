@@ -124,6 +124,11 @@ class Earning(unittest.TestCase):
 
     def test_every_combination_of_limits_is_a_candidate(self):
         self.assertEqual(self.rows.shape, ((len(cs.SHARES) + 1) ** 3, 3))
+        for banding in ("attackers", "boss"):
+            for spend in (LONG, SPENDS[cs.CLOUD]):
+                rows = cl.candidates(spend, banding)
+                for number in (0, 5, len(rows) - 1):
+                    self.assertEqual(cl.row_of(spend, cl.limits_of(spend, rows[number]), banding), number)
         self.assertEqual(cl.limits_of(LONG, self.rows[self.row(0, 3, NEVER)]), (2.0, 0.7, None))
         self.assertEqual(len(cl.candidates(SPENDS[cs.CLOUD], "attackers")), len(cs.COUNTS) + 1)
         self.assertEqual(len(cl.candidates(SPENDS[cs.CLOUD], "boss")), (len(cs.COUNTS) + 1) ** 2)
@@ -134,13 +139,23 @@ class Earning(unittest.TestCase):
         earned, uses = cl.earn(made, self.rows, "attackers")
         self.assertEqual(earned[self.row(0, 0, 0), 0, 0], 1.0 + 2.0)
         self.assertEqual(uses[self.row(0, 0, 0), 0], 2)
-        free, _ = cl.earn(made, self.rows, "attackers", recharge=False)
-        self.assertEqual(free[self.row(0, 0, 0), 0, 0], 11.0)
         self.assertEqual(earned[self.row(NEVER, NEVER, NEVER), 0, 0], 0.0)
         # A recharge that ends exactly at a moment allows it.
         exact = replace(LONG, cooldown=120.0)
         self.assertEqual(cl.earn(table([{(0, 0): (1, 1.0)}, {}, {(0, 0): (1, 2.0)}], exact), self.rows, "attackers")
                          [0][self.row(0, 0, 0), 0, 0], 3.0)
+
+    def test_a_cooldown_that_returns_during_a_pull_waits_for_the_next_moment_past_the_limit(self):
+        # Used at 1 s, ready again at 101 s, which is 41 s into the second pull.
+        late = {(1, 1): (5, 7.0), (1, 3): (45, 2.0), (1, 6): (50, 3.0)}
+        earned, uses = cl.earn(table([{(1, 1): (1, 1.0)}, late]), self.rows, "attackers")
+        for limit, gain, count in ((1, 1.0 + 2.0, 2), (0, 1.0 + 2.0, 2), (2, 2.0, 1), (6, 3.0, 1), (7, 0.0, 0)):
+            row = self.row(NEVER, limit, NEVER)
+            self.assertEqual((earned[row, 0, 0], uses[row, 0]), (gain, count))
+
+    def test_a_long_pull_can_hold_two_uses(self):
+        earned, uses = cl.earn(table([{(1, 1): (1, 1.0), (1, 2): (60, 9.0), (1, 4): (101, 2.0)}]), self.rows, "attackers")
+        self.assertEqual((earned[self.row(0, 0, 0), 0, 0], uses[self.row(0, 0, 0), 0]), (3.0, 2))
 
     def test_a_stock_runs_out(self):
         spend = replace(LONG, cooldown=1.0, stock=2)
@@ -201,11 +216,12 @@ class Learning(unittest.TestCase):
         self.assertEqual(cl.weight(50, 50), 1.0)
         self.assertEqual(cl.weight(50, 53), 1.0)
         self.assertAlmostEqual(cl.weight(50, 50 - LEVEL_SCALE), math.exp(-1))
+        # Every limit from 90% to 50% spends at the second moment. The highest of them stands for all.
         near, far = {(1, 0): (1, 1.0), (1, 5): (3, 2.0)}, {(1, 0): (1, 3.0), (1, 5): (3, 0.5)}
         earned = [cl.earn(table([p], trials=2), self.rows, "attackers")[0] for p in (near, far)]
         # Alone the second visit prefers the first moment. From 16 levels below it can't outweigh the first.
         self.assertEqual(cl.learn([(50, earned[1])], 50, LONG, "attackers")[1], 2.0)
-        self.assertEqual(cl.learn([(50, earned[0]), (34, earned[1])], 50, LONG, "attackers")[1], cs.SHARES[5])
+        self.assertEqual(cl.learn([(50, earned[0]), (34, earned[1])], 50, LONG, "attackers")[1], cs.SHARES[1])
         self.assertEqual(cl.learn([(50, earned[0]), (50, earned[1])], 50, LONG, "attackers")[1], 2.0)
 
 

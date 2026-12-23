@@ -3,9 +3,17 @@ cooldown_planner.py makes from it.
 
 A Table plays one visit without the cooldown and notes when each limit a rule could have was first passed. For each of
 those moments it plays that pull again on the same dice with one use there. The difference is what the use was worth.
-learn() finds the limits that earned the most on earlier visits. A use there starts the cooldown, so a limit pays only
-when the value of a use now covers the later uses it blocks. hindsight() picks the best uses of a visit from its own
-table, which nobody can do in play.
+A use can also move another cooldown, as when Forbearance after Divine Shield keeps Templar's Bulwark for a later pull.
+Then the pulls after it are played again too, until every other long cooldown stands as it would have.
+The mana a use costs is not followed further. 99 mana less at the start of a pull changed a visit's survival cost by
+0.001 pools (six visits of 5 to 18 December 2026, 24 trials each, at most 0.02 either way) and its threat by -470.
+
+Two rules come from the tables of earlier visits. learn() finds the limits that earned the most. A use there starts the
+cooldown, so a limit pays only when a use now covers the later uses it blocks. priced() estimates the two sides apart
+and spends where a use now is worth at least the best one expected within the next recharge.
+
+Two plans come from the visit's own table, which nobody has in play. route() knows what each pull will bring on
+average. hindsight() also knows the dice.
 """
 import bisect
 import itertools
@@ -31,13 +39,24 @@ def _us(seconds):
 class Table:
     """One cooldown on one visit. times: microseconds into the pull of a use at the moment each level of its signal had
     held for the reaction time, by [trial, pull, band of attackers, level]. NEVER where that didn't happen or the use
-    could not go out. gains: what that use changed in its pull, by the same four and (survival cost saved, threat added,
-    damage added). at: each pull's start in epoch microseconds. boss: whether the pull has one."""
+    could not go out. gains: what that use changed, by the same four and (survival cost saved, threat added, damage
+    added). at: each pull's start in epoch microseconds. boss: whether the pull has one."""
     spend: cs.Spend
     times: np.ndarray
     gains: np.ndarray
     at: np.ndarray
     boss: np.ndarray
+
+
+def _standing(start, spends, name):
+    """The long cooldowns besides `name`, and Forbearance, that are still running when a pull opens."""
+    own = spends[name].key or name
+    keys = {s.key or n for n, s in spends.items()} - {own}
+    return {k: t for k, t in start.cooldowns.items() if k in keys and t > 0}, start.forbearance_left
+
+
+def _change(without, used):
+    return np.array((without.cost - used.cost, used.threat - without.threat, used.dealt - without.dealt))
 
 
 def build(visit, orders, rules, spends, name, trials, seed=0):
@@ -46,22 +65,31 @@ def build(visit, orders, rules, spends, name, trials, seed=0):
     others = [r for r in rules if r.name != name]
     shape = trials, len(visit.pulls), len(cs.bands(what.signal, "attackers")), len(what.levels)
     times, gains = np.full(shape, NEVER, np.int32), np.zeros((*shape, 3), np.float32)
+
+    def play(k, i, start, rules, **kw):
+        planner = cs.policy(visit.pulls[i], i, orders, rules, spends, **kw)
+        return *cs.play_pull(visit.pulls[i], start, planner, cs.seed_of(visit, k, i, seed)), planner
     for k in range(trials):
-        carry = None
-        for i, pull in enumerate(visit.pulls):
-            start, dice = cs.opening(visit, i, carry), cs.seed_of(visit, k, i, seed)
-            watch = cs.policy(pull, i, orders, others, spends, watch=what)
-            without, carry = cs.play_pull(pull, start, watch, dice)
+        carry, plain = None, []         # plain: each pull's Start, Outcome and first moments without the cooldown
+        for i in range(len(visit.pulls)):
+            start = cs.opening(visit, i, carry)
+            without, carry, watch = play(k, i, start, others, watch=what)
+            plain.append((start, without, watch.first))
+        for i, (start, without, first) in enumerate(plain):
             tried = {}
-            for (band, j), t in watch.first.items():
+            for (band, j), t in first.items():
                 if t not in tried:
-                    plan = cs.Planned(name, {i: (t,)})
-                    tried[t], _ = cs.play_pull(pull, start, cs.policy(pull, i, orders, [*others, plan], spends), dice)
-                used = next((u for u in tried[t].uses if u[1] == name), None)
-                if used:
-                    times[k, i, band, j] = _us(used[0])
-                    gains[k, i, band, j] = (without.cost - tried[t].cost, tried[t].threat - without.threat,
-                                            tried[t].dealt - without.dealt)
+                    used, carry, _ = play(k, i, start, [*others, cs.Planned(name, {i: (t,)})])
+                    gain = _change(without, used)
+                    for q in range(i + 1, len(plain)):
+                        later = cs.opening(visit, q, carry)
+                        if _standing(later, spends, name) == _standing(plain[q][0], spends, name):
+                            break
+                        moved, carry, _ = play(k, q, later, others)
+                        gain += _change(plain[q][1], moved)
+                    tried[t] = next((_us(u[0]) for u in used.uses if u[1] == name), None), gain
+                if tried[t][0] is not None:
+                    times[k, i, band, j], gains[k, i, band, j] = tried[t]
     return Table(what, times, gains, np.array([_us(p.at) for p in visit.pulls]),
                  np.array([bool(p.boss) for p in visit.pulls]))
 
@@ -76,48 +104,78 @@ def limits_of(spend, row):
     return tuple(spend.levels[j] if j < len(spend.levels) else None for j in row)
 
 
-def _by_band(table, banding):
-    """The table's times and gains by the bands of `banding`, with a last level that never comes."""
-    trials, pulls, sources, levels = table.times.shape
-    width = len(cs.bands(table.spend.signal, banding))
-    times = np.full((trials, pulls, width, levels + 1), NEVER, np.int32)
-    gains = np.zeros((*times.shape, 3), np.float32)
-    for i in range(pulls):
-        for source in range(sources):
-            to = cs.band_index(table.spend.signal, banding, _OF_BAND[source], bool(table.boss[i]))
-            sooner = table.times[:, i, source] < times[:, i, to, :levels]
-            times[:, i, to, :levels][sooner] = table.times[:, i, source][sooner]
-            gains[:, i, to, :levels][sooner] = table.gains[:, i, source][sooner]
-    return times, gains
+def row_of(spend, limits, banding):
+    """The number of the candidates() row with these limits."""
+    levels = (*spend.levels, None)
+    at = 0
+    for limit in limits:
+        at = at * len(levels) + levels.index(limit)
+    return at
 
 
-def earn(table, rows, banding, recharge=True):
-    """What each row of limits earns over the visit, by [row, trial, measure], and its uses by [row, trial]. A rule
-    spends at the first of its limits to be passed in a pull unless the last use is still recharging or the stock is
-    used up. A cooldown that comes back in the middle of a pull waits for the next one here, though not in play.
-    recharge=False counts every pull's use, as if none blocked another."""
-    times, gains = _by_band(table, banding)
-    trials = np.arange(len(times))[:, None]
-    earned = np.zeros((len(rows), len(times), 3))
-    uses = np.zeros((len(rows), len(times)), np.int32)
-    ready = np.full((len(times), len(rows)), np.iinfo(np.int64).min)
-    cooldown = _us(table.spend.cooldown)
-    stock = NEVER if table.spend.stock is None else table.spend.stock
+def _moments(table, banding, trials=slice(None)):
+    """For each pull its noted moments in order of time, as (when, band in `banding`, level, gains) by [trial, moment],
+    or None without one. A trial with fewer moments than another ends with the level -1, which passes no limit."""
+    out = []
     for i, at in enumerate(table.at):
-        if (times[:, i] == NEVER).all():
+        times = table.times[trials, i]
+        count, bands, levels = times.shape
+        flat = times.reshape(count, -1)
+        seen = flat < NEVER
+        most = int(seen.sum(axis=1).max(initial=0))
+        if not most:
+            out.append(None)
             continue
-        moments = np.stack([times[:, i, b][:, rows[:, b]] for b in range(rows.shape[1])])    # [band, trial, row]
-        band = moments.argmin(axis=0)
-        first = np.take_along_axis(moments, band[None], axis=0)[0]
-        when = at + first.astype(np.int64)
-        goes = first < NEVER
-        if recharge:
-            goes &= (when >= ready) & (uses.T < stock)
-        ready = np.where(goes, when + cooldown, ready)
-        gain = gains[trials, i, band, rows[np.arange(len(rows))[None], band]]
-        earned += np.where(goes[..., None], gain, 0).transpose(1, 0, 2)
-        uses += goes.T
-    return earned, uses
+        order = flat.argsort(axis=1, kind="stable")[:, :most]
+        to = np.array([cs.band_index(table.spend.signal, banding, _OF_BAND[b], bool(table.boss[i])) for b in range(bands)])
+        out.append((at + np.take_along_axis(flat, order, axis=1).astype(np.int64), to[order // levels],
+                    np.where(np.take_along_axis(seen, order, axis=1), order % levels, -1),
+                    np.take_along_axis(table.gains[trials, i].reshape(count, -1, 3), order[..., None], axis=1)))
+    return out
+
+
+def _spend(moments, limits, ready, left):
+    """What rules with these rows of limits do in one pull from `ready` on, all by [trial, row]: (gains, when the
+    cooldown was last used or -1, uses). A rule spends at the first moment that is at or past the limit of its band. A
+    cooldown that returns in the middle of a pull waits for the next noted moment, a little longer than in play."""
+    when, band, level, gains = moments
+    passed = level[:, :, None] >= limits.T[band]
+    open_ = passed & (when[:, :, None] >= ready[:, None, :]) & (left[:, None, :] > 0)
+    pick = open_.argmax(axis=1)
+    goes = np.take_along_axis(open_, pick[:, None], axis=1)[:, 0]
+    trial = np.arange(len(when))[:, None]
+    return np.where(goes[..., None], gains[trial, pick], 0.0), np.where(goes, when[trial, pick], -1), goes
+
+
+def _run(pulls, limits_by_pull, cooldown, state):
+    """Rules through several pulls from `state` = (ready, uses left), each by [trial, row]: (gains, uses, the state
+    after them). limits_by_pull gives the rows of limits for each pull."""
+    ready, left = state
+    total, uses = np.zeros((*ready.shape, 3)), np.zeros(ready.shape, np.int64)
+    for moments, limits in zip(pulls, limits_by_pull, strict=True):
+        while moments is not None:
+            gains, when, goes = _spend(moments, limits, ready, left)
+            if not goes.any():
+                break
+            total += gains
+            uses += goes
+            ready, left = np.where(goes, when + cooldown, ready), left - goes
+    return total, uses, (ready, left)
+
+
+def _fresh(spend, trials, rows):
+    """Everything ready at the start of a visit."""
+    left = NEVER if spend.stock is None else spend.stock
+    return np.full((trials, rows), np.iinfo(np.int64).min), np.full((trials, rows), left, np.int64)
+
+
+def earn(table, rows, banding):
+    """What each row of limits earns over the visit, by [row, trial, measure], and its uses by [row, trial]. The gains
+    of single uses are added up, at least a recharge apart and no more of them than the stock."""
+    pulls = _moments(table, banding)
+    total, uses, _ = _run(pulls, [rows] * len(pulls), _us(table.spend.cooldown),
+                          _fresh(table.spend, len(table.times), len(rows)))
+    return total.transpose(1, 0, 2), uses.T
 
 
 def _tied(values):
@@ -151,6 +209,78 @@ def learn(prior, level, spend, banding):
         return None
     total = sum(weight(level, trained) * earned for trained, earned in prior)
     return limits_of(spend, candidates(spend, banding)[choose(total)])
+
+
+def _worth(prior, level, shape):
+    """The mean survival cost that a use saved at each (band, level) of earlier visits, NaN where none came."""
+    total, count = np.zeros(shape), np.zeros(shape)
+    for trained, table in prior:
+        seen = table.times < NEVER
+        w = weight(level, trained) / len(table.times)
+        total += w * np.where(seen, table.gains[..., 0], 0).sum(axis=(0, 1))
+        count += w * seen.sum(axis=(0, 1))
+    return np.divide(total, count, out=np.full(shape, np.nan), where=count > 0)
+
+
+def priced(prior, level, spend):
+    """The limits, by band of attackers, from which a use is worth at least the best one expected within the next
+    recharge, for a character at `level`. prior: (level, Table) of each earlier visit. None without one.
+
+    Both sides are means over earlier visits. The best later use is the one whose expected worth was highest, which a
+    player could pick, and not the one that turned out best."""
+    if not prior:
+        return None
+    shape = prior[0][1].times.shape[2:]
+    worth = _worth(prior, level, shape)
+    later, count = np.zeros(shape), np.zeros(shape)
+    cooldown = _us(spend.cooldown)
+    for trained, table in prior:
+        w = weight(level, trained) / len(table.times)
+        for times in table.times:
+            found = np.argwhere(times < NEVER)
+            when = table.at[found[:, 0]] + times[tuple(found.T)]
+            order = np.argsort(when, kind="stable")
+            found, when = found[order], when[order]
+            value = worth[found[:, 1], found[:, 2]]
+            first = np.searchsorted(when, when, side="right")
+            last = np.searchsorted(when, when + cooldown)
+            for (_, band, j), a, b in zip(found, first, last):
+                later[band, j] += w * max(0.0, value[a:b].max(initial=0.0))
+                count[band, j] += w
+    later = np.divide(later, count, out=np.zeros(shape), where=count > 0)
+    pays = np.nan_to_num(worth, nan=-1.0) >= np.maximum(later, 1e-12)
+    return tuple(spend.levels[row.argmax()] if row.any() else None for row in pays)
+
+
+def route(table, trials):
+    """{pull: limit}, one limit for all bands, that saved the most survival cost over these trials together.
+
+    It starts with each pull's own best limit and changes one pull at a time until no change helps. A better plan that
+    needs two changes at once can be missed, so the plan is a lower bound of what knowing the route is worth."""
+    pulls = _moments(table, "attackers", trials)
+    levels, bands = len(table.spend.levels), table.times.shape[2]
+    every = np.repeat(np.arange(levels + 1)[:, None], bands, axis=1)
+    cooldown, count = _us(table.spend.cooldown), int(np.arange(len(table.times))[trials].size)
+
+    def saved(ups, rows, state):
+        total, _, after = _run(ups, rows, cooldown, state)
+        return total[..., 0].mean(axis=0), after
+    picks = [int(saved([m], [every], _fresh(table.spend, count, levels + 1))[0].argmax()) for m in pulls]
+    for _ in pulls:
+        before = list(picks)
+        state = _fresh(table.spend, count, 1)
+        for i, moments in enumerate(pulls):
+            if moments is None:
+                continue
+            wide = tuple(np.repeat(part, levels + 1, axis=1) for part in state)
+            mean, _ = saved(pulls[i:], [every, *(np.repeat(every[j:j + 1], levels + 1, axis=0) for j in picks[i + 1:])],
+                            wide)
+            if mean.max() > mean[picks[i]] + 1e-9:
+                picks[i] = int(mean.argmax())
+            _, state = saved([moments], [every[picks[i]:picks[i] + 1]], state)
+        if picks == before:
+            break
+    return {i: table.spend.levels[j] for i, j in enumerate(picks) if j < levels}
 
 
 def best_uses(steps, cooldown, stock=None):

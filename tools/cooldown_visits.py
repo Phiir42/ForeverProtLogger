@@ -56,7 +56,7 @@ def read_log(job):
     finite = dynamic_fights.with_tails(cases, enemy_observations.session_key(path.name), Path(work))
     for pull, (case, _) in zip(keep, finite, strict=True):
         seen = replay_validation.observed(case.trace, pull.setup)
-        logged[id(pull)] = dict(taken=seen["melee"] + seen["other"], low=case.low,
+        logged[id(pull)] = dict(taken=seen["melee"] + seen["other"], low=case.low, bulwark=seen["bulwark"] or 0.0,
                                 fight=dynamic_fights.encounter(case)[0])
     carried_runs.attach_between(keep, carried_runs.own_mana(path, consts["character"]["guid"]))
     out = []
@@ -67,9 +67,13 @@ def read_log(job):
     return out
 
 
-def grouped(visit, least=8):
-    """A visit with a healer: a modeled one in at least half of its pulls, which the survival cost needs, and enough
-    pulls for a cooldown to come back (`least`, as cooldown_runs.read_log; both judgements)."""
+# A visit needs this many pulls for a cooldown to come back, as cooldown_runs.read_log (a judgement).
+LEAST_PULLS = 8
+
+
+def grouped(visit, least=LEAST_PULLS):
+    """A visit with a healer: a modeled one in at least half of its pulls (a judgement), because the survival cost is
+    counted in the healer's mana."""
     return len(visit.pulls) >= least and 2 * sum(p.encounter.healer is not None for p in visit.pulls) >= len(visit.pulls)
 
 
@@ -90,7 +94,7 @@ def with_fights(visit):
 
 def replay(visit, trial, seed=0):
     """One trial of the casts as they were made, defensive ones included, with mana and cooldowns carried: for each
-    pull (damage taken, lowest health share, died, mana at the start)."""
+    pull (damage taken, lowest health share, died, mana at the start, damage Templar's Bulwark absorbed)."""
     carry, out = None, []
     for i, pull in enumerate(visit.pulls):
         recorded = replace(pull, encounter=pull.recorded_encounter, start=pull.recorded_start)
@@ -99,7 +103,8 @@ def replay(visit, trial, seed=0):
         result = sim.run()
         carry = carried_runs.after(recorded, sim, result)
         low = 1.0 if result.health_min is None else cs.survival_cost.lowest_share(result, pull.setup.char["HP"])
-        out.append((result.taken["melee"] + result.taken["other"], low, result.died_at is not None, start.mana))
+        out.append((result.taken["melee"] + result.taken["other"], low, result.died_at is not None, start.mana,
+                    result.taken["bulwark"]))
     return out
 
 
@@ -111,8 +116,9 @@ def accuracy(job):
     out = Counter(pulls=len(visit.pulls))
     for i, (pull, seen) in enumerate(zip(visit.pulls, visit.logged, strict=True)):
         runs = [trial[i] for trial in played]
-        out.update(taken_log=seen["taken"], taken=statistics.fmean(r[0] for r in runs), deaths=sum(r[2] for r in runs)
-                   / trials)
+        out.update(taken_log=seen["taken"], taken=statistics.fmean(r[0] for r in runs),
+                   bulwark_log=seen["bulwark"], bulwark=statistics.fmean(r[4] for r in runs),
+                   deaths=sum(r[2] for r in runs) / trials)
         if pull.mana_start is not None:
             gap = statistics.fmean(r[3] for r in runs) - pull.mana_start
             out.update(openings=1, opening=gap, opening_off=abs(gap))

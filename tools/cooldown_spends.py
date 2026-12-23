@@ -67,6 +67,16 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class Route:
+    """A Rule with one limit for each pull, by the pull's index. A pull left out has none."""
+    name: str
+    limits: dict[int, float]
+
+    def rule(self, index, signal):
+        return Rule(self.name, (self.limits.get(index),) * len(bands(signal, "attackers")))
+
+
+@dataclass(frozen=True)
 class Planned:
     """Spend `name` at these seconds of the pulls with these indexes: a plan fixed in advance."""
     name: str
@@ -110,7 +120,7 @@ class Planner(ps.Priority):
         self.base, self.spends, self.reaction, self.boss = base, spends, reaction, boss
         self.left = dict(left or {})
         here = (None, "boss" if boss else "trash")
-        rules = [r for r in rules if r.name in spends]
+        rules = [r.rule(index, spends[r.name].signal) if isinstance(r, Route) else r for r in rules if r.name in spends]
         self.rules = [r for r in rules if isinstance(r, Rule) and r.where in here]
         self.planned = sorted((t, r.name) for r in rules if isinstance(r, Planned) for t in r.seconds.get(index, ()))
         ruled = {r.name for r in self.rules}
@@ -249,7 +259,8 @@ class Watch(Planner):
 class Outcome(NamedTuple):
     """One simulated pull. cost: its survival cost in pools of the healer's mana. turned: the part of it for enemies
     your immunities turned on the group. low: lowest health as a share of the maximum, 1 without tracked health.
-    healer: the share of a pool the healer spent on you. opening: your mana at the start. uses: Planner.used."""
+    healer: the share of a pool the healer spent on you. opening: your mana at the start. seconds: how long the pull
+    lasted. uses: Planner.used."""
     cost: float
     turned: float
     threat: float
@@ -259,6 +270,7 @@ class Outcome(NamedTuple):
     low: float
     healer: float
     opening: float
+    seconds: float
     uses: tuple
 
 
@@ -353,7 +365,7 @@ def play_pull(pull, start, planner, seed):
     low = 1.0 if result.health_min is None else survival_cost.lowest_share(result, hp)
     return Outcome(cost, turned, result.threat, sum(result.damage_by_source.values()),
                    result.taken["melee"] + result.taken["other"], result.died_at is not None, low,
-                   result.healing.get("healer_mana", 0.0), start.mana, tuple(planner.used)
+                   result.healing.get("healer_mana", 0.0), start.mana, result.seconds, tuple(planner.used)
                    ), carried_runs.after(pull, sim, result)
 
 

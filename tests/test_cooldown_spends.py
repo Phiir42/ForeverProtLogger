@@ -58,8 +58,8 @@ class Plain(unittest.TestCase):
         last digits may differ."""
         for one, two in zip(a, b, strict=True):
             self.assertEqual((one.died, [u[1:] for u in one.uses]), (two.died, [u[1:] for u in two.uses]))
-            for x, y in zip((*one[:5], *one[6:9], *(u[0] for u in one.uses)),
-                            (*two[:5], *two[6:9], *(u[0] for u in two.uses)), strict=True):
+            numbers = [(*o._replace(uses=()), *(u[0] for u in o.uses)) for o in (one, two)]
+            for x, y in zip(*([n for n in row if n != ()] for row in numbers), strict=True):
                 self.assertAlmostEqual(x, y, delta=1e-9 * (1 + abs(x)))
 
     def setUp(self):
