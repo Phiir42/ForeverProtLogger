@@ -333,6 +333,14 @@ def _between(samples, field, error):
     return tuple(map(tuple, out))
 
 
+def _dealt(sample):
+    """Each run's share of a sample's damage per second, as sampling_errors.Sample.influence gives that of the net
+    threat."""
+    seconds = math.fsum(w * r[1] for w, runs in sample.cases for r in runs)
+    rate = sample.row()["dps"]
+    return [[w * (r[4] - rate * r[1]) / seconds for r in runs] for w, runs in sample.cases]
+
+
 def measured(rule, arms, seed, mana_value, finish):
     """flip_points.Rows of the arms, one (cases, (order, reserve)) per option, on the same pulls and random rolls. A
     comparison near its tie boundary plays more trials (aura_comparison.play). finish(rows) adds effect_se to each."""
@@ -353,6 +361,7 @@ def measured(rule, arms, seed, mana_value, finish):
         _between(samples, "value", "se_paired"),
         tuple(map(tuple, flip_points.deviations([s.influence("survival") for s in samples]))) if scored else (),
         tuple(map(tuple, flip_points.deviations([s.influence("value") for s in samples]))) if scored else (),
+        tuple(map(tuple, flip_points.deviations([_dealt(s) for s in samples]))) if scored else (),
         _between(samples, "survival", "se_pulls") if scored else (), runs=len(blocks) * size,
         decided=next(i for i, r in enumerate(rows) if r is picked))
 

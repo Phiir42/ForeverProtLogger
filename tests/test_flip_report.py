@@ -17,6 +17,7 @@ from tools import flip_assumptions as fa
 from tools import flip_maps as fm
 from tools import flip_page as page
 from tools import flip_report as fr
+from tools.flip_points import Flip
 from test_flip_trials import PACK, recorded, world
 
 MADE = {}
@@ -48,8 +49,8 @@ def choice(kind="aura", reason="survival", picked=1, installed=1, lead=None, opt
                 **kw)
 
 
-def flip(value=4.1, near=3.02, far=6.11, up=True, to=0, why="threat", reach="inside", **kw):
-    return dict(dict(value=value, near=near, far=far, up=up, to=to, why=why, reach=reach, share=1.), **kw)
+def flip(value=4.1, low=3.02, high=6.11, up=True, to=0, why="threat", reach="inside", **kw):
+    return dict(dict(value=value, low=low, high=high, up=up, to=to, why=why, reach=reach, share=1.), **kw)
 
 
 def mapped(*flips, today=2.64):
@@ -60,22 +61,43 @@ def mapped(*flips, today=2.64):
 class Words(unittest.TestCase):
     def test_a_flip_names_its_value_interval_winner_and_reason(self):
         self.assertEqual(fr.flip_text(flip(), choice(), SWINGS, mapped(flip())),
-                         "above 4.10 s (95% interval 3.02 s to 6.11 s) Retribution Aura wins: survival ties and it "
-                         "makes more threat")
-        below = flip(value=1.5, near=1.9, far=1.2, up=False, why="survival")
+                         "above 4.10 s (3.02 s to 6.11 s in 95% of the redraws) Retribution Aura wins: survival ties "
+                         "and it makes more threat")
+        below = flip(value=1.5, low=1.2, high=1.9, up=False, why="survival")
         self.assertEqual(fr.flip_text(below, choice(), SWINGS, mapped(below)),
-                         "below 1.50 s (95% interval 1.20 s to 1.90 s) Retribution Aura wins: it costs the healer less")
+                         "below 1.50 s (1.20 s to 1.90 s in 95% of the redraws) Retribution Aura wins: it costs the "
+                         "healer less")
+
+    def test_a_choice_that_changes_back_is_not_called_a_lasting_change(self):
+        """Both changes are given, and the summary says between which values the other option wins."""
+        out = flip(value=2.1, low=2., high=2.2, up=False, why="replay error")
+        back = flip(value=1.4, low=1.3, high=1.5, up=False, to=1, why="survival")
+        m = mapped(out, back)
+        self.assertEqual(fr.flips_text(choice(), SWINGS, m),
+                         "below 2.10 s (2.00 s to 2.20 s in 95% of the redraws) Retribution Aura wins: the other order "
+                         "is ahead on survival alone, by less than the replay error; below 1.40 s (1.30 s to 1.50 s in "
+                         "95% of the redraws) Devotion Aura wins again: it costs the healer less")
+        report = dict(assumptions=dict(swings=SWINGS))
+        self.assertEqual(fr.inside(report, choice(maps=[m])), ["swing timing from 1.40 s to 2.10 s"])
+        self.assertIn("from 1.40 s to 2.10 s</span>", page._matrix_cell(report, choice(maps=[m]), m))
+
+    def test_a_flip_that_hardly_any_redraw_repeats_says_so(self):
+        for end in ("under", "over"):
+            rare = flip(low=end, high=end, share=.015)
+            self.assertIn("above 4.10 s (in only 2% of the redraws) Retribution Aura wins",
+                          fr.flip_text(rare, choice(), SWINGS, mapped(rare)))
+            self.assertNotIn("NaN", page._matrix_cell(dict(assumptions=dict(swings=SWINGS)), choice(), mapped(rare)))
 
     def test_an_open_interval_is_said_to_be_open(self):
-        up, down = flip(near=2.64, far=None), flip(value=1.5, near=2.64, far=None, up=False)
-        self.assertIn("above 4.10 s (95% interval 2.64 s to over 6.34 s)",
+        up, down = flip(low=2.64, high="over"), flip(value=1.5, low="under", high=2.64, up=False)
+        self.assertIn("above 4.10 s (2.64 s to over 6.34 s in 95% of the redraws)",
                       fr.flip_text(up, choice(), SWINGS, mapped(up)))
-        self.assertIn("below 1.50 s (95% interval under 1.06 s to 2.64 s)",
+        self.assertIn("below 1.50 s (under 1.06 s to 2.64 s in 95% of the redraws)",
                       fr.flip_text(down, choice(), SWINGS, mapped(down)))
 
     def test_a_change_only_the_error_allows_is_not_called_a_flip(self):
-        up = flip(value=None, near=5.2, far=None, to=None, why=None)
-        down = dict(up, near=1.3, up=False)
+        up = flip(value=None, low=5.2, high="over", to=None, why=None)
+        down = dict(up, low="under", high=1.3, up=False)
         self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(up)),
                          "no flip up to 6.34 s, though one above 5.20 s is within the error")
         self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(down)),
@@ -83,16 +105,16 @@ class Words(unittest.TestCase):
         self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(down, up)),
                          "no flip from 1.06 s to 6.34 s, though one below 1.30 s or above 5.20 s is within the error")
         # An interval that starts between the last tested value and its rounding.
-        self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(dict(down, near=1.0602))),
+        self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(dict(down, high=1.0602))),
                          "no flip down to 1.06 s, though one at 1.06 s is within the error")
         self.assertIn("; no flip up to 6.34 s, though one above 5.20 s is within the error",
-                      fr.flips_text(choice(), SWINGS, mapped(flip(value=1.5, near=1.9, far=1.2, up=False), up)))
+                      fr.flips_text(choice(), SWINGS, mapped(flip(value=1.5, low=1.2, high=1.9, up=False), up)))
 
     def test_a_flip_beside_todays_value_is_said_to_be_there(self):
         """Both would read as today's own number."""
         up, down = flip(value=2.644), flip(value=2.636, up=False)
-        self.assertIn("just above today's 2.64 s (95% interval", fr.flip_text(up, choice(), SWINGS, mapped(up)))
-        self.assertIn("just below today's 2.64 s (95% interval", fr.flip_text(down, choice(), SWINGS, mapped(down)))
+        self.assertIn("just above today's 2.64 s (3.02 s to", fr.flip_text(up, choice(), SWINGS, mapped(up)))
+        self.assertIn("just below today's 2.64 s (3.02 s to", fr.flip_text(down, choice(), SWINGS, mapped(down)))
 
     def test_no_flip_is_said_plainly(self):
         self.assertEqual(fr.flips_text(choice(), SWINGS, mapped()), "no flip from 1.06 s to 6.34 s")
@@ -286,8 +308,8 @@ class Summary(unittest.TestCase):
         names = {"recorded": "attacked as often as recorded", "none": "no healer"}
         self.report = dict(assumptions=dict(swings=SWINGS, seconds=SWINGS, damage=SWINGS,
                                             healer=dict(title="Healer", names=names)))
-        flips = dict(swings=[flip(value=3.5), flip(value=1.5, near=2.5, far=1., up=False, reach="interval")],
-                     seconds=[flip(value=None, near=3.5, reach="interval")], damage=[flip(value=5., reach="outside")])
+        flips = dict(swings=[flip(value=3.5), flip(value=1.5, low=1., high=2.5, up=False, reach="interval")],
+                     seconds=[flip(value=None, low=3.5, reach="interval")], damage=[flip(value=5., reach="outside")])
         self.choice = choice(maps=[*(dict(mapped(*found), assumption=key) for key, found in flips.items()),
                                    dict(assumption="healer", settings=[dict(name="recorded", picked=1),
                                                                        dict(name="none", picked=0)])])
@@ -472,7 +494,7 @@ class Page(unittest.TestCase):
         made = mapped()
         self.assertEqual(page.axis(made), (1.06, 6.34))
         self.assertEqual(page.axis(dict(made, covered=[.7, 7.])), (.7, 7.))
-        strip = page._strip(dict(made, covered=[.7, 7.]), page.Scale((.7, 7.), (0., 63.)), 0., [flip(far=None)])
+        strip = page._strip(dict(made, covered=[.7, 7.]), page.Scale((.7, 7.), (0., 63.)), 0., [flip(high="over")])
         self.assertIn('x="0.0"', strip[1])
         self.assertIn('width="63.0"', strip[1])
         self.assertIn(f'x2="{10 * (6.34 - .7):.1f}"', strip[2])        # an open interval ends where the tests do
@@ -529,13 +551,19 @@ class Again(unittest.TestCase):
 
 class Reach(unittest.TestCase):
     def test_whether_recorded_pulls_reach_a_flip(self):
-        inside = dict(up=True, value=3.5, near=3., far=5.)
-        self.assertEqual(fm.reach(inside, 2., 4.), "inside")
-        self.assertEqual(fm.reach(dict(inside, value=4.5), 2., 4.), "interval")
-        self.assertEqual(fm.reach(dict(inside, value=None), 2., 4.), "interval")
-        self.assertEqual(fm.reach(dict(inside, value=5., near=4.2), 2., 4.), "outside")
-        self.assertEqual(fm.reach(dict(up=False, value=1.5, near=2.5, far=1.), 2., 4.), "interval")
-        self.assertEqual(fm.reach(dict(up=False, value=1.5, near=1.8, far=1.), 2., 4.), "outside")
+        for up, value, low, high, expected in (
+                (True, 3.5, 3., 5., "inside"), (True, 4.5, 3., 5., "interval"), (True, None, 3., 5., "interval"),
+                (True, 5., 4.2, 5., "outside"), (False, 1.5, 1., 2.5, "interval"), (False, 1.5, 1., 1.8, "outside"),
+                (True, 3.5, math.inf, math.inf, "inside"), (True, 4.5, math.inf, math.inf, "outside")):
+            self.assertEqual(fm.reach(Flip(up, value, low, high), 2., 4.), expected)
+
+    def test_a_report_with_a_flip_that_hardly_any_redraw_repeats_can_be_written(self):
+        """JSON has no infinity, and a run that ends on one would lose all its trials."""
+        for end, words in ((math.inf, "over"), (-math.inf, "under")):
+            made = fm._flip(Flip(True, 3.5, end, end, 0, "threat", .015), (2., 4.))
+            self.assertEqual((made["low"], made["high"], made["reach"]), (words, words, "inside"))
+            json.dumps(made, allow_nan=False)
+        self.assertEqual(fm._flip(Flip(True, 3.5, 3., math.inf, 0, "threat"), (2., 4.))["high"], "over")
 
 
 class Assumptions(unittest.TestCase):

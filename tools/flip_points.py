@@ -98,15 +98,16 @@ def confirmed(result):
 class Rows:
     """One setting of a choice that live_encounters.aura_pick or select makes from measured rows, one per option.
     cost_se and value_se hold the paired standard error from the rolls between each two options in survival cost and
-    net threat, cost_draws and value_draws each option's error in every draw (deviations). pulls_se is the error in
-    survival cost with another sample of similar pulls in mind (sampling_errors, se_pulls). decided is the pick on the
-    runs themselves; between two settings there are none, and the pick follows from the rows."""
+    net threat. cost_draws, value_draws and dps_draws hold each option's error in every draw (deviations). pulls_se is
+    the error in survival cost with another sample of similar pulls in mind (sampling_errors, se_pulls). decided is the
+    pick on the runs themselves; between two settings there are none, and the pick follows from the rows."""
     rule: Callable
     rows: tuple
     cost_se: tuple
     value_se: tuple
     cost_draws: tuple = ()
     value_draws: tuple = ()
+    dps_draws: tuple = ()
     pulls_se: tuple = ()
     runs: int = 0
     decided: int | None = None
@@ -116,11 +117,11 @@ class Rows:
         every setting."""
         moved = []
         for i, r in enumerate(self.rows):
-            r = dict(r, value=r["value"] + self.value_draws[i][draw])
+            r = dict(r, value=r["value"] + self.value_draws[i][draw], dps=r["dps"] + self.dps_draws[i][draw])
             if r["survival"] is not None:
                 r["survival"] += self.cost_draws[i][draw] + r["effect_se"] * _normal(f"effects {i}")[draw]
             moved.append(r)
-        return replace(self, rows=tuple(moved), cost_draws=(), value_draws=(), decided=None)
+        return replace(self, rows=tuple(moved), cost_draws=(), value_draws=(), dps_draws=(), decided=None)
 
     def pick(self, near=0):
         """The option the rule takes. Without the runs, each row's own error stands for its paired one with option
@@ -135,9 +136,9 @@ class Rows:
         """The share of the draws in which this setting's pick stays, or None without a healer or draws."""
         return confirmed(self) if self.cost_draws and self.rows[0]["survival"] is not None else None
 
-    def reasons(self):
-        """What each option loses to the pick on, None for the pick itself."""
-        picked = self.pick()
+    def reasons(self, near=0):
+        """What each option loses to pick(near) on, None for the pick itself."""
+        picked = self.pick(near)
         rows = [dict(r, survival_se=self.cost_se[i][picked]) for i, r in enumerate(self.rows)]
         safe = [i for i, r in enumerate(rows) if any(r is s for s in le.safe_rows(rows))]
         top = max(rows[i]["value"] for i in safe)
@@ -178,8 +179,8 @@ class Rows:
     def between(self, other, t):
         """A setting without runs a share t of the way to another one."""
         return replace(self, rows=blend(self.rows, other.rows, t), cost_se=blend(self.cost_se, other.cost_se, t),
-                       value_se=blend(self.value_se, other.value_se, t), cost_draws=(), value_draws=(), pulls_se=(),
-                       decided=None)
+                       value_se=blend(self.value_se, other.value_se, t), cost_draws=(), value_draws=(), dps_draws=(),
+                       pulls_se=(), decided=None)
 
 
 @dataclass(frozen=True)
@@ -223,7 +224,7 @@ class Checks:
     def sure(self):
         return confirmed(self)
 
-    def reasons(self):
+    def reasons(self, near=0):
         found = le.prepull_pick(self.checks)
         if self.pick() == 1:
             return [THREAT, None]
@@ -264,24 +265,36 @@ class Setting:
 
 
 @dataclass(frozen=True)
+class Change:
+    """A change of the pick on the way through the tested values: the value and the input at which it comes, the two
+    inputs around it, the picks before and after it, and what the one before loses on."""
+    value: float
+    x: float
+    around: tuple
+    before: int
+    after: int
+    why: str | None
+
+
+@dataclass(frozen=True)
 class Flip:
-    """The nearest change of the pick above (up) or below today's value. value is where the measured rows change it, and
-    None when they don't within the tested range. near and far are the ends of the 95% interval: near is today's own
-    value when the pick is that uncertain already, far is None when the interval reaches past the tested range. share is
-    the part of the draws that change the pick within that range. to and why name the new pick and what the old one
-    loses on."""
+    """A change of the pick above (up) or below today's value, on the way outward. value is where the measured rows
+    change it, to and why name the new pick and what the one before loses on. Where the measured rows keep today's pick
+    on that side and the draws don't, value, to and why are None. low and high hold the change in 95% of the draws,
+    infinite past the tested range, and share is the part of the draws with such a change within that range."""
     up: bool
     value: float | None
-    near: float | None
-    far: float | None
+    low: float
+    high: float
     to: int | None = None
     why: str | None = None
     share: float = 0.
 
 
-def _crossing(a, b, held):
-    """How far from result a to result b the pick stops being `held`, and the result just past it."""
-    low, high, past = 0., 1., b
+def _crossing(a, b, held, low=0.):
+    """How far from result a to result b the pick stops being `held`, which it still is a share `low` of the way, and
+    the result just past it."""
+    high, past = 1., b
     for _ in range(HALVINGS):
         t = (low + high) / 2
         made = a.between(b, t)
@@ -292,18 +305,22 @@ def _crossing(a, b, held):
     return high, past
 
 
-def _first_change(settings, held):
-    """(value, input, the two inputs around it, result past it) of the first change of the pick away from `held` on the
-    way from the first of the settings to the last, or None. A pick that is another one at the start changes there."""
+def _changes(settings):
+    """Every Change of the pick on the way from the first of the settings to the last."""
+    out = []
     here = settings[0]
-    if here.result.pick(held) != held:
-        return here.value, here.x, (here.x, here.x), here.result
+    held = here.result.pick()
     for there in settings[1:]:
-        if there.result.pick(held) != held:
-            t, past = _crossing(here.result, there.result, held)
-            return blend(here.value, there.value, t), blend(here.x, there.x, t), (here.x, there.x), past
+        t = 0.
+        for _ in here.result.rows:      # no option needs to win twice between two settings
+            if there.result.pick(held) == held:
+                break
+            t, past = _crossing(here.result, there.result, held, t)
+            out.append(Change(blend(here.value, there.value, t), blend(here.x, there.x, t), (here.x, there.x), held,
+                              past.pick(held), past.reasons(held)[held]))
+            held = out[-1].after
         here = there
-    return None
+    return out
 
 
 def _outward(settings, start):
@@ -311,40 +328,52 @@ def _outward(settings, start):
     return [(up, side) for up, side in ((False, settings[start::-1]), (True, settings[start:])) if len(side) > 1]
 
 
-def flips(settings, start):
-    """The Flip on each side of settings[start], today's, that the measured rows or their error reach within the tested
-    range. settings are in the order of their values.
+def _place(changes, ends, held, up, value):
+    """Where one draw leaves the option `held` on the way up or down: the nearest such place to `value`. A draw that
+    keeps the option to that end of the tested values leaves it past them, and one in which it never wins leaves it
+    before the first of them. ends are the draw's picks at the lowest and the highest value."""
+    found = [c.value for c in changes if (c.before if up else c.after) == held]
+    if found:
+        return min(found, key=lambda v: abs(v - value))
+    return math.inf if (ends[up] == held) == up else -math.inf
 
-    A draw that changes the pick at today's value already says how sure today's pick is, and nothing about either side.
-    It counts as a change at today's value where the measured rows do change the pick, and as none elsewhere."""
+
+def _nearest(changes, up, today):
+    """The first change of one draw above or below today's value, infinite without one."""
+    found = [c.value for c in changes if (c.value > today) == up]
+    return (min(found) if up else max(found)) if found else math.inf if up else -math.inf
+
+
+def flips(settings, start):
+    """The Flips on both sides of settings[start], today's, from today's value outward. settings are in the order of
+    their values.
+
+    A draw that changes the pick at today's value already says how sure today's pick is, and nothing about a side on
+    which the measured rows keep it."""
     held, today = settings[start].result.pick(), settings[start].value
-    draws = [[replace(s, result=s.result.drawn(draw)) for s in settings] for draw in range(DRAWS)]
+    draws = []
+    for draw in range(DRAWS):
+        moved = [replace(s, result=s.result.drawn(draw)) for s in settings]
+        ends = moved[0].result.pick(), moved[-1].result.pick()
+        draws.append((_changes(moved), ends, moved[start].result.pick() == held))
     out = []
-    for (up, side), *drawn in zip(_outward(settings, start), *(_outward(d, start) for d in draws)):
-        measured, sign = _first_change(side, held), 1 if up else -1
-        changes = [_first_change(moved, held) for _, moved in drawn]
-        # Distances from today's value outward, with the draws that never change last.
-        places = [sign * c[0] if c and (measured or c[0] != today) else math.inf for c in changes]
-        near, far = interval(places)
-        if measured is None and near == math.inf:
-            continue
-        flip = Flip(up, None, sign * near if near < math.inf else None, sign * far if far < math.inf else None,
-                    share=sum(p < math.inf for p in places) / DRAWS)
-        if measured is not None:
-            past = measured[3]
-            flip = replace(flip, value=measured[0], to=past.pick(held), why=past.reasons()[held])
-        out.append(flip)
+    for up, side in _outward(settings, start):
+        measured = _changes(side)
+        for c in measured:
+            places = [_place(changes, ends, c.before, up, c.value) for changes, ends, _ in draws]
+            out.append(Flip(up, c.value, *interval(places), c.after, c.why, sum(map(math.isfinite, places)) / DRAWS))
+        if not measured:
+            places = [_nearest(changes if kept else (), up, today) for changes, _, kept in draws]
+            low, high = interval(places)
+            if math.isfinite(low if up else high):
+                out.append(Flip(up, None, low, high, share=sum(map(math.isfinite, places)) / DRAWS))
     return out
 
 
-def next_steps(settings, start):
+def next_steps(settings):
     """The inputs to test next: where the measured rows change the pick, kept INSIDE the two settings around it."""
-    held = settings[start].result.pick()
     out = []
-    for _, side in _outward(settings, start):
-        found = _first_change(side, held)
-        if found and found[2][0] != found[2][1]:
-            a, b = found[2]
-            t = min(INSIDE[1], max(INSIDE[0], (found[1] - a) / (b - a)))
-            out.append(a + t * (b - a))
+    for c in _changes(settings):
+        a, b = c.around
+        out.append(a + min(INSIDE[1], max(INSIDE[0], (c.x - a) / (b - a))) * (b - a))
     return out

@@ -377,7 +377,7 @@ class Value:
     def sure(self):
         return flip_points.confirmed(self) if self.draws else None
 
-    def reasons(self):
+    def reasons(self, near=0):
         return [WORTH, None] if self.pick() else [None, WORTH]
 
     def _lead(self, of):

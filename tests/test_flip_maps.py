@@ -97,18 +97,18 @@ class ClosedForm(unittest.TestCase):
         flip, = made["flips"]
         self.assertAlmostEqual(flip["value"] / exact, 1, delta=.001)
         self.assertEqual((flip["up"], choice["options"][flip["to"]]), (True, le.RETRIBUTION))
-        self.assertLessEqual(flip["near"], exact)
-        self.assertGreaterEqual(flip["far"], exact)
+        self.assertLessEqual(flip["low"], exact)
+        self.assertGreaterEqual(flip["high"], exact)
 
     def test_a_noisy_flip_is_found_within_its_error(self):
         w = shielded(10, 300., ARMOR, spread=.3, pulls=8)
         exact = self.damage_flip(w, 300.)
         _, made = mapped(w, "damage", steps=(.7, 1.5, 2.5))
         flip, = made["flips"]
-        self.assertLess(flip["near"], exact)
-        self.assertGreater(flip["far"], exact)
-        self.assertGreater(flip["far"] - flip["near"], .001 * exact)
-        self.assertLess(flip["far"] - flip["near"], .2 * exact)
+        self.assertLess(flip["low"], exact)
+        self.assertGreater(flip["high"], exact)
+        self.assertGreater(flip["high"] - flip["low"], .001 * exact)
+        self.assertLess(flip["high"] - flip["low"], .2 * exact)
 
     def test_swing_timing_needs_the_added_settings(self):
         """At the same damage per second the block stops 1/k as much damage in swings k times as large, so the costs

@@ -353,9 +353,9 @@ class Flips(unittest.TestCase):
             found, = fp.flips(settings, 1)
             self.assertAlmostEqual(found.value, 3., places=3)
             self.assertEqual((found.up, found.to, found.why), (True, 0, fg.WORTH))
-            self.assertLessEqual(found.near, 3.)
-            self.assertGreaterEqual(found.far, 3.)
-            self.assertEqual(found.far - found.near > .01, noise > 0)
+            self.assertLessEqual(found.low, 3.)
+            self.assertGreaterEqual(found.high, 3.)
+            self.assertEqual(found.high - found.low > .01, noise > 0)
 
     def test_both_builds_are_shown_with_their_rates(self):
         worn, new = self.setting(1.).result.rows
@@ -472,10 +472,11 @@ class Words(unittest.TestCase):
 
     def test_a_flip_names_the_item_that_wins(self):
         a = dict(title="Kill time", unit="seconds", digits=1, suffix=" s", names=None)
-        found = dict(value=40., near=30., far=50., up=True, to=0, why=fg.WORTH, reach="inside")
+        found = dict(value=40., low=30., high=50., up=True, to=0, why=fg.WORTH, reach="inside")
         m = dict(today=20., settings=[dict(value=v) for v in (9., 90.)])
         self.assertEqual(flip_report.flip_text(found, self.choice(), a, m),
-                         "above 40.0 s (95% interval 30.0 s to 50.0 s) Old Boots wins: the trials value it higher")
+                         "above 40.0 s (30.0 s to 50.0 s in 95% of the redraws) Old Boots wins: the trials value it "
+                         "higher")
 
 
 if __name__ == "__main__":

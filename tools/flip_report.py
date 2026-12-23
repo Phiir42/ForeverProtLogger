@@ -3,6 +3,7 @@
     python -m tools.flip_report maps.json --out maps.md --html maps.html
 """
 import argparse
+from itertools import zip_longest
 import json
 import math
 from pathlib import Path
@@ -76,9 +77,9 @@ def _why(choice, reason, lead=None):
 # Flips
 
 
-def side(flip, a, today, value="value"):
+def side(flip, a, today, value=None):
     """Above or below which value a flip lies. One that reads as today's value lies just beside it."""
-    way, at = "above" if flip["up"] else "below", number(flip[value], a)
+    way, at = "above" if flip["up"] else "below", number(flip["value"] if value is None else value, a)
     return f"just {way} today's {at}" if at == number(today, a) else f"{way} {at}"
 
 
@@ -92,13 +93,21 @@ def today_text(m, a):
     return f"Today {number(m['today'], a)}, recorded {low} to {high}."
 
 
+def _redrawn(flip, a, m):
+    """Between which values the redraws have a flip. An end past the tested values has no number. Where both are past
+    the same end, hardly any redraw repeats the flip."""
+    if flip["low"] == flip["high"] and flip["low"] in ("under", "over"):
+        return f"in only {percent(flip['share'], 0)} of the redraws"
+    past = {end: f"{end} {value}" for end, value in zip(("under", "over"), ends(m, a), strict=True)}
+    low, high = (past.get(end) or number(end, a) for end in (flip["low"], flip["high"]))
+    return f"{low} to {high} in 95% of the redraws"
+
+
 def flip_text(flip, choice, a, m):
-    """One flip in words: from which value on another option wins, its 95% interval, which one and why."""
-    low, high = ends(m, a)
-    near = number(flip["near"], a)
-    far = number(flip["far"], a) if flip["far"] is not None else f"over {high}" if flip["up"] else f"under {low}"
-    return (f"{side(flip, a, m['today'])} (95% interval {' to '.join((near, far) if flip['up'] else (far, near))}) "
-            f"{named(choice['options'][flip['to']])} wins: {_why(choice, flip['why'])}")
+    """One flip in words: from which value on another option wins, where the redraws have it, which one and why."""
+    again = " again" if flip["to"] == choice["picked"] else ""
+    return (f"{side(flip, a, m['today'])} ({_redrawn(flip, a, m)}) {named(choice['options'][flip['to']])} wins{again}: "
+            f"{_why(choice, flip['why'])}")
 
 
 def flips_text(choice, a, m):
@@ -111,16 +120,31 @@ def flips_text(choice, a, m):
     if unsure:
         span = (f"from {low} to {high}" if len(unsure) == 2 else f"up to {high}" if unsure[0]["up"]
                 else f"down to {low}")
-        places = (f"at {end}" if number(f["near"], a) == end else side(f, a, m["today"], "near")
-                  for f in unsure for end in ((low, high)[f["up"]],))
+        places = (f"at {end}" if number(near, a) == end else side(f, a, m["today"], near)
+                  for f in unsure for near, end in ((f["low"], high) if f["up"] else (f["high"], low),))
         out.append(f"no flip {span}, though one {' or '.join(places)} is within the error")
     return "; ".join(out) or f"no flip from {low} to {high}"
 
 
+def stretches(choice, a, m):
+    """(the values at which another option than today's pick wins, whether the recorded range holds one of their
+    ends). A flip further from today's value ends them."""
+    out = []
+    for up in (False, True):
+        found = [f for f in m["flips"] if f["up"] == up and f["value"] is not None]
+        for f, after in zip_longest(found, found[1:]):
+            if f["to"] != choice["picked"]:
+                near, far = side(f, a, m["today"]), after and number(after["value"], a)
+                low, high = (number(f["value"], a), far) if up else (far, number(f["value"], a))
+                out.append((f"from {low} to {high}" if after else near,
+                            any(one["reach"] == "inside" for one in (f, after) if one)))
+    return out
+
+
 def inside(report, choice):
-    """The flips at values that recorded pulls reach."""
-    return [f"{SHORT[m['assumption']].lower()} {side(f, report['assumptions'][m['assumption']], m['today'])}"
-            for m in choice["maps"] for f in m.get("flips", ()) if f["reach"] == "inside"]
+    """The values that recorded pulls reach at which another option wins."""
+    return [f"{SHORT[m['assumption']].lower()} {text}" for m in choice["maps"] if "flips" in m
+            for text, held in stretches(choice, report["assumptions"][m["assumption"]], m) if held]
 
 
 def within_error(report, choice):

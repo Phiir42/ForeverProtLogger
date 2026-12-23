@@ -15,6 +15,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field, replace
 import json
+import math
 import multiprocessing
 import os
 from pathlib import Path
@@ -161,7 +162,7 @@ class Sweep:
             for a in self.assumptions:
                 if a.value:
                     known = self.steps[c.key, a.key]
-                    known += [x for x in flip_points.next_steps(*self.settings(c, a)) if x not in known]
+                    known += [x for x in flip_points.next_steps(self.settings(c, a)[0]) if x not in known]
 
 
 def sweep(world, kinds: Sequence[str] | None = None, assumptions: Sequence[str] | None = None, pool: Pool | None = None,
@@ -219,11 +220,18 @@ SWAP = ("place", "score", "margin", "left_out")
 
 
 def reach(flip, low, high):
-    """Whether the recorded range from low to high holds a flip ("inside"), only its 95% interval reaches it
-    ("interval") or neither ("outside")."""
-    if flip["value"] is not None and low <= flip["value"] <= high:
+    """Whether the recorded range from low to high holds a flip ("inside"), only its interval reaches it ("interval")
+    or neither ("outside")."""
+    if flip.value is not None and low <= flip.value <= high:
         return "inside"
-    return "interval" if (flip["near"] <= high if flip["up"] else flip["near"] >= low) else "outside"
+    return "interval" if flip.low <= high and flip.high >= low else "outside"
+
+
+def _flip(flip, covered):
+    """A flip as plain data. An end of its interval past the tested values is "under" or "over" them."""
+    ends = {k: v if math.isfinite(v) else "over" if v > 0 else "under"
+            for k, v in (("low", flip.low), ("high", flip.high))}
+    return dict(asdict(flip), **ends, reach=reach(flip, *covered))
 
 
 def _map(found, choice, a, picked):
@@ -236,8 +244,8 @@ def _map(found, choice, a, picked):
     covered = found.covered(choice, a)
     if a.names:
         return dict(out, share=covered)
-    return dict(out, today=settings[start].value, covered=covered, flips=[
-        dict(asdict(flip), reach=reach(asdict(flip), *covered)) for flip in flip_points.flips(settings, start)])
+    return dict(out, today=settings[start].value, covered=covered,
+                flips=[_flip(flip, covered) for flip in flip_points.flips(settings, start)])
 
 
 def _choice(found, choice):

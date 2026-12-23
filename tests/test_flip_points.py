@@ -32,7 +32,7 @@ def row(survival=1., value=400., dps=150., **kw):
     return dict(dict(survival=survival, value=value, dps=dps, effect_se=0., taken=100., lowest=.7, lowest_se=.01), **kw)
 
 
-def rows(*made, cost_se=.002, value_se=1., rule=le.aura_pick):
+def rows(*made, cost_se=.002, value_se=1., dps_se=1., rule=le.aura_pick):
     """Measured rows whose first option has no error, so that every other one's own error is the paired one."""
     def paired(se):
         return tuple(tuple(0. if i == j else se for j in range(len(made))) for i in range(len(made)))
@@ -40,7 +40,7 @@ def rows(*made, cost_se=.002, value_se=1., rule=le.aura_pick):
     def drawn(se, what):
         return tuple(errors(se if i else 0., (what, i).__repr__()) for i in range(len(made)))
     return fp.Rows(rule, tuple(made), paired(cost_se), paired(value_se), drawn(cost_se, "cost"),
-                   drawn(value_se, "value"), runs=4)
+                   drawn(value_se, "value"), drawn(dps_se, "dps"), runs=4)
 
 
 def two(lead, threat=0., damage=0., effect_se=0., **kw):
@@ -58,8 +58,8 @@ class Leads(unittest.TestCase):
         found, = fp.flips(settings(lambda x: two(.06 - .04 * (x - 1))), TODAY)
         at = 1 + (.06 - BOUNDARY) / .04
         self.assertAlmostEqual(found.value, 10 * at, delta=NEAR)
-        self.assertAlmostEqual(found.near, 10 * (at + LOW * .002 / .04), delta=NEAR)
-        self.assertAlmostEqual(found.far, 10 * (at + HIGH * .002 / .04), delta=NEAR)
+        self.assertAlmostEqual(found.low, 10 * (at + LOW * .002 / .04), delta=NEAR)
+        self.assertAlmostEqual(found.high, 10 * (at + HIGH * .002 / .04), delta=NEAR)
         self.assertEqual((found.up, found.to, found.why, found.share), (True, 0, fp.TIE, 1.))
 
     def test_the_boundary_is_two_errors_where_those_exceed_the_tolerance(self):
@@ -67,8 +67,9 @@ class Leads(unittest.TestCase):
         made = settings(lambda x: two(.11 - .05 * (x - 1), cost_se=.03))
         found, = fp.flips(made, TODAY)
         self.assertAlmostEqual(found.value, 20., delta=NEAR)
-        self.assertEqual(found.near, 10.)       # today's own 11% is within its error of 6%
-        self.assertIsNone(found.far)            # and some draws keep Devotion past the tested range
+        self.assertAlmostEqual(found.low, 10 * (1 + (.11 + LOW * .03 - 2 * .03) / .05), delta=NEAR)
+        self.assertLess(found.low, 10.)         # past today's value, where 11% is within its error of 6%
+        self.assertEqual(found.high, math.inf)  # and some draws keep Devotion past the tested range
         self.assertLess(found.share, 1.)
         self.assertLess(made[TODAY].result.sure(), 1 - fp.OUTSIDE)      # said of today, not of a change below it
 
@@ -81,8 +82,8 @@ class Leads(unittest.TestCase):
         found, = fp.flips(settings(lambda x: two(.06 - .026 * (x - 1))), TODAY)
         self.assertIsNone(found.value)
         self.assertIsNone(found.to)
-        self.assertIsNone(found.far)
-        self.assertAlmostEqual(found.near, 10 * (1 + (.06 + LOW * .002 - BOUNDARY) / .026), delta=NEAR)
+        self.assertEqual(found.high, math.inf)
+        self.assertAlmostEqual(found.low, 10 * (1 + (.06 + LOW * .002 - BOUNDARY) / .026), delta=NEAR)
 
     def test_a_tie_stays_a_tie(self):
         """Equal options: the first one wins by its place in the rule at every setting, which is no lead."""
@@ -98,26 +99,53 @@ class Leads(unittest.TestCase):
         self.assertEqual((low.up, high.up), (False, True))
         self.assertAlmostEqual(low.value, 10 * (1 - (.06 - BOUNDARY) / .08), delta=NEAR)
         self.assertAlmostEqual(high.value, 10 * (1 + (.06 - BOUNDARY) / .08), delta=NEAR)
-        self.assertLess(low.far, low.value)
-        self.assertLess(low.value, low.near)
+        for f in (low, high):
+            self.assertLess(f.low, f.value)
+            self.assertLess(f.value, f.high)
+
+    def test_a_choice_that_changes_back_gives_both_changes(self):
+        """Retribution wins between two values, and the settings on either side of them keep Devotion."""
+        lead = {.4: .06, .7: .06, 1.: .06, 1.5: 0., 2.5: .06}
+        made = settings(lambda x: two(lead[x]))
+        first, second = fp.flips(made, TODAY)
+        self.assertEqual([(f.up, f.to, f.why) for f in (first, second)],
+                         [(True, 0, fp.TIE), (True, 1, fp.SURVIVAL)])
+        self.assertAlmostEqual(first.value, 10 * (1 + .5 * (.06 - BOUNDARY) / .06), delta=NEAR)
+        self.assertAlmostEqual(second.value, 10 * (1.5 + BOUNDARY / .06), delta=NEAR)
+        self.assertAlmostEqual(second.low, 10 * (1.5 + (BOUNDARY - HIGH * .002) / .06), delta=NEAR)
+        self.assertAlmostEqual(second.high, 10 * (1.5 + (BOUNDARY - LOW * .002) / .06), delta=NEAR)
+        self.assertEqual(len(fp.next_steps(made)), 2)
+
+    def test_a_change_that_hardly_any_redraw_repeats_has_no_interval(self):
+        """The installed order is 7.98% behind at one value, just within the 8%, and 12% behind elsewhere."""
+        gap = {.4: .12, .7: .12, 1.: .12, 1.5: .0798, 2.5: .12}
+        made = settings(lambda x: rows(row(1 + gap[x]), row(1., dps=180.), cost_se=.0398, rule=le.select))
+        for f in fp.flips(made, TODAY):
+            self.assertLess(f.share, .05)
+            self.assertEqual(f.low, f.high)
+            self.assertTrue(math.isinf(f.low))
 
     def test_threat_decides_between_options_tied_on_survival(self):
         """Devotion becomes the pick where its net threat passes Retribution's by the 8% tolerance."""
         found, = fp.flips(settings(lambda x: two(0., threat=.1 * (x - 1))), TODAY)
         at = 1 + (1 / (1 - le.TOLERANCE) - 1) / .1
         self.assertAlmostEqual(found.value, 10 * at, delta=NEAR)
-        self.assertAlmostEqual(found.near, 10 * (at + LOW / 400 / .1), delta=NEAR)
+        self.assertAlmostEqual(found.low, 10 * (at + LOW / 400 / .1), delta=NEAR)
         self.assertEqual((found.to, found.why), (1, fp.THREAT))
 
     def test_damage_decides_last(self):
         found, = fp.flips(settings(lambda x: two(0., damage=.1 * (x - 1))), TODAY)
+        at = 1 + (1 / (1 - le.TOLERANCE) - 1) / .1
         self.assertEqual((found.to, found.why), (1, fp.DAMAGE))
+        self.assertAlmostEqual(found.value, 10 * at, delta=NEAR)
+        self.assertAlmostEqual(found.low, 10 * (at + LOW / 150 / .1), delta=NEAR)
+        self.assertAlmostEqual(found.high, 10 * (at + HIGH / 150 / .1), delta=NEAR)
 
     def test_the_error_of_an_auras_effects_on_the_group_widens_the_flip(self):
         def width(effect_se):
             found, = fp.flips(settings(lambda x: two(.06 - .04 * (x - 1), effect_se=effect_se)), TODAY)
             self.assertAlmostEqual(found.value, 10 * (1 + (.06 - BOUNDARY) / .04), delta=NEAR)
-            return found.far - found.near
+            return found.high - found.low
         # The effects' errors are drawn at random, 200 of them, so their spread is known to about 15%.
         self.assertAlmostEqual(width(.005) / width(0.), math.hypot(.002, .005) / .002, delta=.45)
 
@@ -185,8 +213,8 @@ class Seals(unittest.TestCase):
         self.assertEqual((found.to, found.why), (0, fp.TIE))
         self.assertAlmostEqual(found.value, 10 * at, delta=NEAR)
         # DRAWS draws give the ends of the interval to a fifth of a standard error; three of those here.
-        self.assertAlmostEqual(found.near, 10 * (at - 1.96 * self.SE / 4), delta=10 * .6 * self.SE / 4)
-        self.assertAlmostEqual(found.far or 25., min(25., 10 * (at + 1.96 * self.SE / 4)),
+        self.assertAlmostEqual(found.low, 10 * (at - 1.96 * self.SE / 4), delta=10 * .6 * self.SE / 4)
+        self.assertAlmostEqual(min(25., found.high), min(25., 10 * (at + 1.96 * self.SE / 4)),
                                delta=10 * .6 * self.SE / 4)
 
     def test_bands_are_pooled_by_weight(self):
@@ -230,17 +258,17 @@ class Seals(unittest.TestCase):
 class Search(unittest.TestCase):
     def test_the_next_trial_goes_where_the_choice_seems_to_change(self):
         made = settings(lambda x: two(.06 - .04 * (x - 1)))
-        x, = fp.next_steps(made, TODAY)
+        x, = fp.next_steps(made)
         self.assertAlmostEqual(x, 1 + (.06 - BOUNDARY) / .04, delta=NEAR / 10)
 
     def test_a_crossing_beside_a_tested_setting_moves_inward(self):
         made = settings(lambda x: two(.06 - .02695 * (x - 1)))
         self.assertGreater(fp.flips(made, TODAY)[0].value, 24.9)
-        self.assertAlmostEqual(fp.next_steps(made, TODAY)[0], 1.5 + fp.INSIDE[1])
+        self.assertAlmostEqual(fp.next_steps(made)[0], 1.5 + fp.INSIDE[1])
 
     def test_nothing_to_add_without_a_flip(self):
-        self.assertEqual(fp.next_steps(settings(lambda x: two(.06)), TODAY), [])
-        self.assertEqual(fp.next_steps(settings(lambda x: two(.06 - .026 * (x - 1))), TODAY), [])
+        self.assertEqual(fp.next_steps(settings(lambda x: two(.06))), [])
+        self.assertEqual(fp.next_steps(settings(lambda x: two(.06 - .026 * (x - 1)))), [])
 
     def test_the_interval_holds_the_true_flip_as_often_as_it_says(self):
         """Noisy trials of a lead that crosses the boundary at 2. Each setting's error is shared by a common part, as
@@ -257,7 +285,7 @@ class Search(unittest.TestCase):
             if flip is None:
                 continue
             found += 1
-            held += flip.near <= 20 <= (flip.far or math.inf)
+            held += flip.low <= 20 <= flip.high
         self.assertGreater(found, 76)
         self.assertGreater(held / found, .92)
 

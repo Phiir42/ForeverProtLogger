@@ -293,14 +293,15 @@ def axis(m):
 
 
 def _strip(m, x, y, flips, r=5.5):
-    """The recorded range, today's value and the flips with their 95% intervals on one line. An interval that is open
-    ends at the last tested value."""
+    """The recorded range, today's value and the flips with their intervals on one line. An interval that goes past the
+    tested values ends at the last of them. A flip that hardly any redraw repeats has none."""
     low, high = map(x, m["covered"])
-    tested = m["settings"][0]["value"], m["settings"][-1]["value"]
+    tested = dict(under=m["settings"][0]["value"], over=m["settings"][-1]["value"])
     out = [_line("zero", x.start, y, x.end, y),
            f'<rect class="range" x="{_f(low)}" y="{_f(y - 3)}" width="{_f(max(3., high - low))}" height="6" rx="3"/>']
     for f in flips:
-        out.append(_line("span", x(f["near"]), y, x(tested[f["up"]] if f["far"] is None else f["far"]), y))
+        if f["low"] != f["high"]:
+            out.append(_line("span", *(at for end in (f["low"], f["high"]) for at in (x(tested.get(end, end)), y))))
     out.append(f'<circle class="today" cx="{_f(x(m["today"]))}" cy="{_f(y)}" r="{_f(r - 1.5)}"/>')
     return out + [_diamond(x(f["value"]), y, r, "mark" if f["reach"] == "inside" else "maybe")
                   for f in flips]
@@ -404,10 +405,9 @@ def _matrix_cell(report, choice, m):
     if len(m["settings"]) == 1:
         return "<span>nothing to vary</span>"
     x = Scale(axis(m), (6, 106))
-    flips = _measured(m)
-    words = "".join(f'<span{" class=inside" if f["reach"] == "inside" else ""}>'
-                    f'{escape(fr.side(f, a, m["today"]))}</span>' for f in flips)
-    return (f'<svg viewBox="0 0 112 16" aria-hidden="true">{"".join(_strip(m, x, 8, flips, 5))}</svg>'
+    words = "".join(f'<span{" class=inside" if held else ""}>{escape(text)}</span>'
+                    for text, held in fr.stretches(choice, a, m))
+    return (f'<svg viewBox="0 0 112 16" aria-hidden="true">{"".join(_strip(m, x, 8, _measured(m), 5))}</svg>'
             f'{words or "<span>no flip</span>"}')
 
 
@@ -432,7 +432,7 @@ def _legend(report, choice, rivals):
                        f"counts as a tie{more if choice['kind'] == 'order' else ''}"))
     out += [key('<rect class="range" x="0" y="4" width="26" height="6" rx="3"/>', "recorded range"),
             key('<circle class="today" cx="7" cy="7" r="4"/>', "today", 14),
-            key(_line("span", 0, 7, 26, 7) + _diamond(13, 7, 5.5, "mark"), "flip with its 95% interval"),
+            key(_line("span", 0, 7, 26, 7) + _diamond(13, 7, 5.5, "mark"), "flip, with 95% of the redraws' flips"),
             key(_diamond(7, 7, 5, "maybe"), "flip outside the recorded range", 14)]
     left = [fr.named(choice["options"][i]) for i, lead in enumerate(choice["leads"]) if lead and i not in rivals]
     if left:
