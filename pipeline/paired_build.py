@@ -209,6 +209,29 @@ def quietly(action, *args):
 REVIEW = "RunReviewData.lua"
 
 
+def returned_histories(work, folder, paths):
+    """Keep unreadable or unsupported data out of an otherwise usable reply. Retry local I/O failures."""
+    skipped = []
+    for path in paths[:]:
+        store = history_files.STORES.get(path.name)
+        if not store:
+            continue
+        target = work / path.name
+        if table_install.same(path, target):
+            paths.remove(path)
+            continue
+        try:
+            data = history_files.load(path)
+            if history_files.format_of(data, store) != store.format:
+                raise ValueError("unexpected format")
+            history_files.guard(target, data)
+        except (ValueError, history_files.HistoryError) as exc:
+            paths.remove(path)
+            skipped.append(f"Left {path.name} unchanged. {exc}")
+    if history_files.report_kept(work, folder, tuple(skipped)) and folder / "last-refresh.md" not in paths:
+        paths.append(folder / "last-refresh.md")
+
+
 def accept(box, request, reply, work, sv, verify):
     if not matches(request, reply) or reply.get("phase") not in ("tables", "reports"):
         raise ValueError("Reply belongs to another build")
@@ -236,10 +259,7 @@ def accept(box, request, reply, work, sv, verify):
         errors: list[str] = []
         verify()
         if not reports:
-            for name in files.keys() & history_files.STORES.keys():
-                history_files.guard(work / name, history_files.load(Path(folder) / name))
-            if history_files.report_kept(Path(folder)) and "last-refresh.md" not in files:
-                groups.setdefault(work, []).append(Path(folder) / "last-refresh.md")
+            returned_histories(work, Path(folder), groups[work])
         with ExitStack() as stack:
             for dest, paths in groups.items():
                 dest.mkdir(parents=True, exist_ok=True)
@@ -316,7 +336,9 @@ def absorb_recovery(root, work):
     character if this PC becomes the one played on. A failure changes nothing here."""
     from pipeline import recovery_archive
     try:
-        recovery_archive.absorb(root / "inputs" / "auto" / "save-copy" / SAVE, work / "save-copy" / RECOVERY)
+        builder = root / "inputs" / "auto"
+        recovery_archive.absorb(builder / "save-copy" / SAVE, work / "save-copy" / RECOVERY)
+        history_files.report_kept(builder)
     except Exception:
         pass
 

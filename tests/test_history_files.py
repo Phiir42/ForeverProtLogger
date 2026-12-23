@@ -40,7 +40,6 @@ class Case(unittest.TestCase):
         self.work = Path(folder.name) / "inputs" / "auto"
         self.work.mkdir(parents=True)
         self.path = self.work / NAME
-        hf.notices()
 
     def write(self, version, sessions, guid="me"):
         dump(self.path, dict(version=version, guid=guid, sessions={k: {"rows": [k]} for k in sessions}))
@@ -58,6 +57,17 @@ class Case(unittest.TestCase):
 
 
 class Replacing(Case):
+    def test_notice_survives_a_failed_status_write(self):
+        from pipeline import fpl_refresh as refresh
+
+        self.path.write_bytes(b"{")
+        self.replace(["a"])
+        with mock.patch.object(refresh, "WORK", self.work):
+            with mock.patch.object(refresh, "write_atomic", side_effect=PermissionError("busy")):
+                refresh.write_status(["first"])
+            refresh.write_status(["next"])
+        self.assertIn("was damaged", (self.work / "last-refresh.md").read_text())
+
     def test_both_active_and_idle_refreshes_name_the_copy(self):
         from pipeline import fpl_refresh as refresh
 
@@ -71,7 +81,7 @@ class Replacing(Case):
                 else:
                     refresh.write_status(["done"])
                 report = (self.work / "last-refresh.md").read_text(encoding="utf-8")
-                self.assertEqual(report.count("was damaged"), 1 + idle)
+                self.assertEqual(report.count("was damaged"), 1)
                 self.assertIn("done", report)
 
     def test_a_file_of_a_newer_version_is_never_replaced(self):
@@ -90,7 +100,7 @@ class Replacing(Case):
     def test_a_growing_file_needs_no_copy(self):
         self.write(3, ["a"])
         self.replace(["a", "b"])
-        self.assertEqual((self.sessions(), self.kept(), hf.notices()), (["a", "b"], {}, []))
+        self.assertEqual((self.sessions(), self.kept(), hf.notices(self.work)), (["a", "b"], {}, []))
 
     def test_a_file_that_would_lose_entries_is_kept_once(self):
         self.write(3, ["gone", "a"])
@@ -98,7 +108,7 @@ class Replacing(Case):
         for _ in range(2):
             self.replace(["a"])
             self.assertEqual(self.kept(), {"format-3.dungeon-history.json": before})
-            self.assertIn("1 recorded entries are not in the new file", "".join(hf.notices()))
+            self.assertIn("1 recorded entries are not in the new file", "".join(hf.notices(self.work)))
             self.path.write_bytes(before)
         self.replace(["mine"], guid="other")                    # another character's file
         self.assertEqual(self.kept(), {"format-3.dungeon-history.json": before})
@@ -122,7 +132,7 @@ class Replacing(Case):
         self.path.write_text('{"version": 3, "sess', encoding="utf-8")
         self.replace(["a"])
         self.assertEqual(self.kept(), {"damaged.dungeon-history.json": b'{"version": 3, "sess'})
-        self.assertIn("was damaged", "".join(hf.notices()))
+        self.assertIn("was damaged", "".join(hf.notices(self.work)))
         self.path.unlink()
         self.path.mkdir()                                       # refused like a file that another program holds
         with self.assertRaises(OSError):
@@ -131,8 +141,9 @@ class Replacing(Case):
 
     def test_an_interruption_at_any_step_leaves_the_old_entries_somewhere(self):
         real, reached = hf.replace, 0
-        for stop in range(1, 4):
+        for stop in range(1, 5):
             self.setUp()
+            (self.work / hf.NOTICES).mkdir()
             self.write(3, ["gone", "a"])
             before, count = self.path.read_bytes(), 0
 
@@ -151,7 +162,9 @@ class Replacing(Case):
                     pass
                 self.assertIn(before, [self.path.read_bytes(), *self.kept().values()])
                 self.assertIn(self.sessions(), (["a"], ["a", "gone"]))
-        self.assertEqual(reached, 2, "the copy and the file are the two replacements")
+                if self.sessions() == ["a"]:
+                    self.assertIn(NAME, "".join(hf.notices(self.work)))
+        self.assertEqual(reached, 3, "copy, notice, then history")
 
     def part(self, text):
         part = self.work / "new.part"
