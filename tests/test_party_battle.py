@@ -3,6 +3,7 @@ from dataclasses import replace
 import unittest
 
 import checkout_paths  # noqa: F401
+from test_party_sim import CertainTargets
 from model.pull_healer import Healer
 from tools.party_battle import Action, Fight, Policy, Unit, simulate
 
@@ -21,7 +22,7 @@ def delayed():
                  "priest", 20, 100, HEALER, kills=(2, 4))
 
 
-class KillTimes(unittest.TestCase):
+class KillTimes(CertainTargets):
     def test_recovery_extends_fight_and_changes_incoming_damage_heals_and_mana(self):
         fight = delayed()
         before, after = simulate(fight), simulate(fight, RECOVER)

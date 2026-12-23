@@ -331,8 +331,9 @@ class _Record:
         self.native[id(e)] = index
         if e.dst in self.enemies and e.ev in log.DAMAGE_EVENTS:
             self.hits[e.dst].append((index, (t, e.src == self.me, amount, over if over is not None else -1)))
+        taunt = src == self.me and e.ev in log.DAMAGE_EVENTS and e.spell_name == "Judgement of Fury"
         self.events.append(Action(t, "swing" if swing else "spell", src, e.dst, amount,
-                                  self.mult(e, fury), overkill=max(0, over or 0)))
+                                  self.mult(e, fury), overkill=max(0, over or 0), taunt=taunt))
 
     def observed(self):
         names = labels(self.party, self.me, self.healer)
@@ -507,9 +508,10 @@ def report(rows, details=False):
                 change = f"{delta:+,.0f}" if comparable else "unknown"
                 lines.append(f"| {number} | {ends} | {r['alternative']['redirects']} | {change} | {limits} |")
     lines += ["", "The log counts a player death on a killing hit or a death marker with zero health. "
-              "Highest estimated threat takes each swing. A changed target keeps the original damage or miss. "
+              "Estimated threat sets the chance that an enemy changes target. A swing at a different player "
+              "changes its damage by a measured ratio. "
               "Healer attacks and utility compete with generated heals for cast time and mana. "
-              "Both plans use estimated mana gains. The model omits range, taunts and other players' "
+              "Both plans use estimated mana gains. The model omits range and other players' "
               "threat modifiers. These estimates do not determine advice.", ""]
     for warning, n in Counter(w for row in rows for w in row["warnings"]).items():
         lines.append(f"- {warning} ({n} of {len(rows)})")

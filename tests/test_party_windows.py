@@ -3,12 +3,11 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
-import unittest
 
 import checkout_paths  # noqa: F401
 from pipeline import combatlog_lines
 from test_party_threat import A, B, HEALER, ME, OTHER, advanced, attack, event, heal
-from test_party_sim import fight
+from test_party_sim import CertainTargets, fight
 from tools import party_sim
 from tools.party_battle import Action, simulate
 from tools.party_healer import Cast
@@ -18,7 +17,7 @@ def kill(t, src, enemy, amount=1000):
     return attack(t, src, enemy, amount).replace(f"{amount},{amount},-1", f"{amount},{amount},0")
 
 
-class Windows(unittest.TestCase):
+class Windows(CertainTargets):
     def read(self, *lines):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "private.txt"
@@ -63,9 +62,9 @@ class Windows(unittest.TestCase):
             self.assertEqual(row["model"]["group_damage"], 29)
 
     def test_paid_cast_without_an_impact_still_competes_for_the_healing_budget(self):
-        pull = fight(Action(0, "swing", "tank", "a", 4), Action(0, "spell", "b", "tank", 40),
-                     Action(2.1, "swing", "a", "tank", 10), Action(3, "swing", "tank", "b", 20),
-                     Action(4, "swing", "a", "tank", 10), mana=20)
+        pull = fight(Action(0, "swing", "a", "tank", 0), Action(0, "swing", "tank", "a", 9),
+                     Action(0, "spell", "b", "tank", 40), Action(2.1, "swing", "a", "tank", 10),
+                     Action(3, "swing", "tank", "b", 20), Action(4, "swing", "a", "tank", 10), mana=20)
         main, _, spread = party_sim.compare(replace(pull, casts=(Cast(0, 0, "a", 20),)))
         self.assertEqual(main["healer_offense_spent"], 20)
         self.assertEqual(spread, [-28, 0])

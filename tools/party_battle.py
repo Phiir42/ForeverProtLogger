@@ -7,9 +7,9 @@ from math import isclose, isfinite
 from statistics import fmean, median
 
 from model.pull_healer import Healer, HEALER_GCD, HOT_EVERY, HOT_TICKS
-from model.pull_rules import Encounter
+from model.pull_rules import Encounter, HEAL_THREAT
 from pipeline.enemy_observations import GAP_RANGE
-from tools import party_ranks
+from tools import party_ranks, party_targets
 from tools.party_healer import Cast, Schedule
 
 
@@ -17,14 +17,6 @@ from tools.party_healer import Cast, Schedule
 # one tick. Adding floats directly can move a completion ahead of an attack at the same instant.
 _PRECISION = 6
 
-# Fitted together on 32,793 enemy swings that followed another one in 14 development logs (party
-# validation). An enemy keeps its target until another player's threat passes HOLD times the target's.
-# Teammates make this much threat per damage and per HP healed. Enemies then leave the tank 753 times
-# (855 in the log), return by their next swing after 47.4% of the tank's melee hits (41.8% of 1,151)
-# and swing at teammates 0.95 times as often. The healer's rate of model.pull_rules, measured on the
-# tank's own heals, sent 1.73 times the logged swings at the healer. This one sends 1.22 times.
-HOLD = 1.2
-TEAMMATE_THREAT, TEAMMATE_HEAL_THREAT = .9, .25
 # Damage per melee attempt, misses included, against the same enemy kind's attempts at the tank. Over
 # resampled development logs the ranges are 2.1 to 3.5 at the healer (465 attempts, 101 kinds) and 1.5
 # to 2.4 at others (4,253 attempts, 272 kinds).
@@ -47,7 +39,8 @@ class Action:
     """Pull seconds, kind, actors and HP before overkill or overheal. Rates are threat per effective HP
     with unknown Righteous Fury off and on. Omit for party defaults. A missing source is outside the roster.
     A max_hp action carries the player's new maximum in HP, without a current health reading. An unlogged
-    action carries a signed change in HP that the log shows without a hit or heal.
+    action carries a signed change in HP that the log shows without a hit or heal. A taunt is a landed
+    Judgement of Fury.
     """
     t: float
     kind: str
@@ -58,6 +51,7 @@ class Action:
     cast: int | None = None  # Index in Fight.casts for an effect of a recorded healer cast.
     overkill: float = 0
     trigger: int | None = None  # Unique hit index shared with one passive heal, possibly on a later timestamp.
+    taunt: bool = False
 
 
 @dataclass(frozen=True)
@@ -84,6 +78,7 @@ class Policy:
     # Judgement for the central trial and the two sensitivity trials, using the fitted threshold distribution.
     timing: float = .5
     replay_healer_attacks: bool = True
+    seed: int = 0  # Chooses the rolls for enemy targets. Trials with the same seed share them.
 
 
 def labels(keys, tank, healer):
@@ -141,6 +136,10 @@ class _Battle:
         self.threat: dict[str, Counter[str]] = {u.key: Counter() for u in fight.enemies}
         self.active: dict[str, None] = {}  # First exchange order, including misses.
         self.target: dict[str, str] = {}
+        self.number = {u.key: i for i, u in enumerate(fight.enemies)}
+        # Enemies the tank has damaged or judged since their last swing.
+        self.struck: set[str] = set()
+        self.judged: set[str] = set()
         self.taken: Counter[str] = Counter()
         self.healed: Counter[str] = Counter()
         self.dealt: Counter[str] = Counter()
@@ -206,24 +205,27 @@ class _Battle:
         sizes = {self.tank: 1, self.fight.healer: HEALER_SWING}
         return sizes.get(dst, TEAMMATE_SWING) / sizes.get(recorded, TEAMMATE_SWING)
 
-    def victim(self, enemy, opening=None):
-        # Seed an unknown target from the observed first swing. After a death the highest threat
-        # wins, with ties in roster order.
-        prior = self.target.get(enemy, opening)
+    def victim(self, event):
+        """The player who takes this enemy swing. The log supplies the enemy's first target."""
+        enemy, current = event.src, self.target.get(event.src, event.dst)
         living = [key for key in self.party if self.hp[key] > 0]
-        values = self.threat[enemy]
-        rival = max(living, key=values.__getitem__, default=None)
-        return prior if prior in living and values[rival] <= HOLD * values[prior] else rival
+        if current not in living:
+            # Judgement. A dead target passes the enemy to the highest threat, with ties in roster order.
+            return max(living, key=self.threat[enemy].__getitem__, default=None)
+        if enemy not in self.target:
+            return current
+        parts = party_targets.spans(self.threat[enemy], current, living, self.tank, self.fight.healer,
+                                    enemy in self.struck, enemy in self.judged)
+        return party_targets.pick(parts, party_targets.roll(self.policy.seed, self.number[enemy], event.t))
 
     def rescue_target(self):
-        # Judgement. Among living enemies still targeting a teammate after swinging at them,
-        # try to regain the one with the smallest threat gap. No lookahead to damage or death times.
+        # Judgement. Among living enemies whose last swing was at a living teammate, try to regain
+        # the one with the smallest threat gap. No lookahead to damage or death times.
         gaps = {}
         for enemy in self.live_enemies():
             last = self.target.get(enemy)
-            if last and last != self.tank and self.hp[last] and self.victim(enemy) == last:
-                values = self.threat[enemy]
-                gaps[enemy] = HOLD * values[last] - values[self.tank]
+            if last and last != self.tank and self.hp[last] and enemy not in self.judged:
+                gaps[enemy] = self.threat[enemy][last] - self.threat[enemy][self.tank]
         return min(gaps, key=gaps.get) if gaps else None
 
     def swing_target(self, event, rescue):
@@ -231,7 +233,9 @@ class _Battle:
         if event.kind == "extra":
             self.schedule(replace(event, t=_later(event.t, self.intervals[src])))
         if src in self.threat:
-            dst = self.victim(src, dst)
+            dst = self.victim(event)
+            self.struck.discard(src)
+            self.judged.discard(src)
             if dst is not None:
                 self.target[src] = dst
                 self.off_tank += dst != self.tank
@@ -289,8 +293,16 @@ class _Battle:
                 self.healer_attacks += 1
                 if event.kind == "spell":
                     self.unlinked += event.cast is None
-            rate = event.rates[self.policy.fury] if event.rates else 1 if src == self.tank else TEAMMATE_THREAT
+            # As in party_threat, one threat per damage is an unmeasured party default.
+            rate = event.rates[self.policy.fury] if event.rates else 1
             self.threat[dst][src] += damage * rate
+            if src == self.tank and damage:
+                self.struck.add(dst)
+                if event.taunt:
+                    # Matching the highest threat predicts later turns better than the taunt alone (log
+                    # loss 2,481 against 2,499 on 70,109 development chances to leave the tank).
+                    self.judged.add(dst)
+                    self.threat[dst][src] = max(self.threat[dst].values())
 
     def heal(self, event):
         src, dst = event.src, event.dst
@@ -306,7 +318,7 @@ class _Battle:
             self.healed[dst] += restored
             if src in self.party:
                 active = self.live_enemies()
-                rate = event.rates[self.policy.fury] if event.rates else TEAMMATE_HEAL_THREAT
+                rate = event.rates[self.policy.fury] if event.rates else HEAL_THREAT
                 for key in active:
                     self.threat[key][src] += rate * restored / len(active)
 
