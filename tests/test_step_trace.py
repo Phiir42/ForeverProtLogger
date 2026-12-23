@@ -128,7 +128,7 @@ class TraceRecords(unittest.TestCase):
         run = subprocess.run([sys.executable, step_trace.__file__, str(self.tmp / "manifest.json"), str(script)], cwd=root,
                              check=True, capture_output=True, text=True)
         used = {self.key(name) for name in json.loads(run.stdout) if Path(name).resolve().is_relative_to(root)}
-        early = {"generated.py", "locations.py", "ownership.py", "step_cache.py", "_paths.py"}
+        early = {"generated.py", "locations.py", "step_cache.py", "_paths.py"}
         self.assertLessEqual(early | {"fpl_common.py"}, {os.path.basename(name) for name in used})
         used.add(self.key(step_trace.__file__))
         reads = json.loads((self.tmp / "manifest.json").read_text(encoding="utf-8"))["reads"]

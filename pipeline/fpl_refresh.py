@@ -29,10 +29,10 @@ from uuid import uuid4
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from model import run_rejected
-from pipeline import (build_revision, child_process, defense_observations, destinations, fpl_common, fpl_logs, fpl_sv,
-                      history_files, locations, ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
+from pipeline import (build_revision, child_process, defense_observations, fpl_common, fpl_logs, fpl_sv,
+                      history_files, locations, recovery, service_health, snapshot_archive, step_cache, table_install)
 from pipeline.after_run_job import AfterRunJob
-from pipeline.checkout_lock import RefreshBusy, build_lock, builds_held, pulse
+from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import replace, write_atomic
 from pipeline.run_windows import local, runs, slug
 from pipeline.table_install import FileVersion, drop, file_version
@@ -220,7 +220,7 @@ class SaveChanged(Exception):
 
 def refresh_lock() -> AbstractContextManager[None]:
     """Serialize manual and scheduled builds and the code update."""
-    return build_lock(WORK)
+    return checkout_lock(WORK)
 
 
 class StepTimeout(Exception):
@@ -367,7 +367,6 @@ def refresh(sv: str, deploy: bool = True, refine: bool = True, expected_version:
         def verify() -> None:
             # Only this process writes the copy while it holds the lock, so a change means another tool broke the
             # lock; the tables would then mix two saves.
-            locations.require_publisher()
             if file_version(read) != copied:
                 raise SaveChanged("The copy of SavedVariables changed during the refresh.")
 
@@ -920,8 +919,6 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
     The saved state names the code that built the tables, so a watcher started on changed code refreshes the
     current save again. While nothing waits to be built, finished dungeon runs get their after-run report
     (AfterRunJob)."""
-    if deploy:
-        destinations.require(table_install.addon_dir(sv))
     state = WORK / "state.json"
     drop_old_builds()
     settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy, code=code_revision())
@@ -961,7 +958,6 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
                 after.start_if_due()
             except Exception as exc:                           # the report is optional; the watcher keeps going
                 print(f"Cannot start the after-run report. {exc}", file=sys.stderr, flush=True)
-        pulse(WORK)
         time.sleep(interval)
 
 
@@ -973,10 +969,7 @@ def main() -> None:
     ap.add_argument("--no-deploy", action="store_true", help="build the tables but don't install them")
     ap.add_argument("--fast", action="store_true", help="skip the rotation search's finer second pass")
     ap.add_argument("--no-cache", action="store_true", help="run every step, without reusing stored outputs")
-    ap.add_argument("--check", action="store_true", help="say if the PC's settings can be used; write nothing")
     args = ap.parse_args()
-    if args.check:
-        sys.exit(ready_check.report(WORK, args.sv, code_revision))
     global STEP_CACHE
     STEP_CACHE = not args.no_cache
     sv = str(Path(args.sv or fpl_common.load_constants()["paths"]["saved_variables"]).resolve())

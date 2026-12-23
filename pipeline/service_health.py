@@ -17,7 +17,7 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import destinations, generated, locations, table_install
+from pipeline import generated, table_install
 
 FILE = "ServiceHealthData.lua"
 NAME = "FPLServiceHealth"
@@ -75,11 +75,8 @@ def render(work: Path, sv: str | Path | None, now: float | None = None) -> None:
     now = time.time() if now is None else now
     text = generated.table_file(NAME, "pipeline/service_health.py", table(work, now))
     try:
-        if not locations.publisher():
-            return
         generated.write_atomic(work.parent / FILE, text)
         if sv and FILE in (table_install.toc_entries(sv) or set()):
-            destinations.require(table_install.addon_dir(sv))
             generated.write_atomic(table_install.addon_dir(sv) / FILE, text)
     except OSError as exc:
         print(f"Cannot write {FILE}: {exc}", file=sys.stderr)

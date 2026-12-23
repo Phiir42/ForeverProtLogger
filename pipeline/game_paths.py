@@ -10,7 +10,6 @@ game elsewhere, or with more than one account, writes the paths it needs to conf
       saved_variables: "D:/Games/World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua"
 
 This module imports only locations.py from the checkout, so the service and every script can use it."""
-import json
 from pathlib import Path
 
 import yaml
@@ -56,22 +55,8 @@ def saved_variables_file(root: Path, character: dict | None = None) -> Path:
 
 def configured(local: Path | None = None) -> dict:
     """config/constants.yaml with local.yaml (this PC's unless given) over it and the game paths filled in: what every process
-    uses. The paths of this PC's installation are the ones in its record (destinations.py), so an edit of the paths in
-    local.yaml can't lead a running installation elsewhere or stop it."""
-    settings = local_settings(local or LOCAL)
-    if local is None:
-        record = locations.record_path(locations.HOME)
-        try:
-            recorded = json.loads(record.read_text(encoding="utf-8-sig"))
-            if not isinstance(recorded, dict) or not isinstance(recorded.get("paths"), dict):
-                raise ValueError("missing or invalid paths")
-            settings = {**settings, "paths": recorded["paths"]}
-        except FileNotFoundError:
-            if locations.there(locations.CODE / locations.HOME_FILE):
-                raise
-        except (ValueError, TypeError) as exc:      # local.yaml may name another folder than the installation was set up for
-            raise OSError(f"{record} is damaged ({exc}). Preserve the installation and check docs/tools/refresh.md.") from exc
-    return complete(yaml.safe_load((CONFIG / "constants.yaml").read_text(encoding="utf-8")), settings)
+    uses."""
+    return complete(yaml.safe_load((CONFIG / "constants.yaml").read_text(encoding="utf-8")), local_settings(local or LOCAL))
 
 
 def complete(consts: dict, local: dict | None = None) -> dict:

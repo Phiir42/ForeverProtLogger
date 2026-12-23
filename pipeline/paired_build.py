@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, destinations, fpl_logs, history_files, locations, ownership, table_install
+from pipeline import build_revision, fpl_logs, history_files, locations, table_install
 from pipeline.generated import replace, write_atomic
 
 
@@ -48,12 +48,11 @@ class Exchange:
         except FileNotFoundError:
             old = {}
         keep = {self.path(item) for item in data.get("files", {}).values()}
-        with ownership.owned():
-            write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
-            for item in old.values():
-                path = self.path(item)
-                if path not in keep:
-                    path.unlink(missing_ok=True)
+        write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
+        for item in old.values():
+            path = self.path(item)
+            if path not in keep:
+                path.unlink(missing_ok=True)
 
     def read(self, name):
         signature, data = json.loads((self.root / (name + ".json")).read_text(encoding="utf-8"))
@@ -97,8 +96,7 @@ class Exchange:
             item = dict(sha=checksum.hexdigest(), size=version[1], time=version[0], group=group)
             target = self.path(item)
             if not target.exists():
-                with ownership.owned():
-                    os.replace(part, target)
+                os.replace(part, target)
         self.cache[source, group] = (version, item)
         return item
 
@@ -439,7 +437,7 @@ def build_dir(root, request):
 def build(box, request, root, workers, verify):
     sandbox = build_dir(root, request)
     (sandbox / "job.txt").unlink(missing_ok=True)
-    checkout(locations.CODE, sandbox)     # root holds the data; the code that runs may be elsewhere
+    checkout(locations.CODE, sandbox)
     work = stage(box, request["files"], sandbox)
     absorb_recovery(root, work)
     configure_paths(sandbox, work)
@@ -635,11 +633,10 @@ def pairing(raw):
 def watch(config, interval, code_revision):
     import time
 
-    from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock, pulse
+    from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 
     raw = config.read_bytes()
     settings, key = pairing(raw)
-    destinations.require(shared=settings["folder"])
     box = Exchange(Path(settings["folder"]), key)
     role = settings["role"]
     root = config.parents[2]
@@ -650,16 +647,12 @@ def watch(config, interval, code_revision):
     while config.exists() and config.read_bytes() == raw:
         try:
             with checkout_lock(work):
-                if not locations.publisher():
-                    raise RefreshBusy("Another installed version runs the paired build")
                 code = code_revision()
                 if not code or builds_held(work):
                     raise RefreshBusy("Waiting for code update")
                 identity = dict(player=settings["player"], builder=settings["builder"], code=code)
 
                 def verify():
-                    locations.require_publisher()
-                    destinations.require(shared=settings["folder"])
                     if config.read_bytes() != raw or code_revision() != code or builds_held(work):
                         raise OSError("Pairing or build revision changed")
 
@@ -679,5 +672,4 @@ def watch(config, interval, code_revision):
             message = str(exc)
         if not status.exists() or status.read_text(encoding="utf-8") != message:
             write_atomic(status, message)
-        pulse(work)
         time.sleep(interval)

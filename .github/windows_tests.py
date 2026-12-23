@@ -1,5 +1,5 @@
 """Run the tests that need Windows (WINDOWS_TESTS in tools/changed_parts.py) in CI, the integration classes that need
-Git, end other processes or make a link beside the rest. With --sandbox, run the whole suite without those classes."""
+Git or end other processes beside the rest. With --sandbox, run the whole suite without those classes."""
 import argparse
 import contextlib
 import os
@@ -13,9 +13,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from changed_parts import WINDOWS_TESTS
 
-GIT_CLASSES = ("test_fpl_service.Update", "test_review_script.ReviewScript", "test_version_faults.Faults",
-               "test_versions.Install", "test_versions.InstallationTests", "test_version_service.Checkout",
-               "test_refresh_task.InstallRefreshTask", "test_service_processes.Processes", "test_destinations.Links")
+GIT_CLASSES = ("test_fpl_service.Update", "test_review_script.ReviewScript", "test_service_processes.Processes")
 
 
 def cases(suite):
