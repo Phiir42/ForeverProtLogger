@@ -1,4 +1,4 @@
-"""Pair Touch of the Grave damage to a player with that player's own healing."""
+"""Pair Touch of the Grave damage with the caster's own healing."""
 from collections import Counter, defaultdict
 from math import isfinite
 
@@ -6,7 +6,9 @@ from pipeline import combatlog_lines as log
 from tools.party_threat import _effective_heal
 
 
-# All 18 recorded self-hits had an equal effective self-heal within 25 ms.
+# All 18 recorded self-hits had an equal effective self-heal after 7 to 17 ms.
+# Within 25 ms, 1,379 of 1,389 healer hits on enemies had one matching heal.
+# Just 27 of those matched the damage in HP (facts grave.heal).
 # Compare integer microseconds to include the endpoint on party_battle's clock.
 _WINDOW_US = 25_000
 
@@ -24,32 +26,45 @@ def _damage(fields):
     return None
 
 
-def self_returns(events):
-    """Map native heal identity to hit identity only when both have one possible match."""
+def _pairs(events):
     hits = defaultdict(list)
-    candidates = {}
-    counts = Counter()
-    for e, _ in events:
+    heals = []
+    for order, (e, _) in enumerate(events):
         if e.ev not in ("SPELL_DAMAGE", "SPELL_HEAL") or e.spell_name != "Touch of the Grave":
             continue
-        if e.dst != e.src or not e.src.startswith("Player-"):
+        if not e.spell_id or not e.src.startswith("Player-"):
             continue
         when = round(e.t * 1_000_000)
-        bucket = when // _WINDOW_US
         if e.ev == "SPELL_DAMAGE":
             amount = _damage(e.sfx)
-            if amount:
-                hits[e.src, amount, bucket].append((when, id(e)))
-            continue
-        amount = _effective_heal(e.sfx)
-        if not amount:
-            continue
-        # Only hits earlier in log order can return health. An ambiguous
-        # heal rules out each of its candidate hits for every other heal.
+            if amount and (e.src == e.dst or log.is_hostile_npc(e.dst, e.dst_flags)):
+                key = e.src, e.spell_id, when // _WINDOW_US
+                hits[key].append((when, order, id(e), amount if e.src == e.dst else None))
+        elif e.dst == e.src:
+            amount = _effective_heal(e.sfx)
+            # A full overheal can restore HP in a trial with a different target.
+            if amount is not None and log.log_num(e.sfx[0]) > 0:
+                heals.append((when, order, e, amount))
+    for when, order, e, amount in heals:
+        bucket = when // _WINDOW_US
         for interval in (bucket - 1, bucket):
-            for t, hit in hits.get((e.src, amount, interval), ()):
-                if 0 <= when - t <= _WINDOW_US:
-                    candidates[id(e)] = hit
-                    counts[id(e)] += 1
-                    counts[hit] += 1
+            for t, index, hit, self_damage in hits.get((e.src, e.spell_id, interval), ()):
+                if not 0 <= when - t <= _WINDOW_US:
+                    continue
+                # Enemy damage and healing may arrive in either order on a tie.
+                if index > order and (when != t or self_damage is not None):
+                    continue
+                if self_damage is None or self_damage == amount:
+                    yield id(e), hit
+
+
+def grave_returns(events):
+    """Map native heal identity to hit identity only when both have one possible match."""
+    candidates = {}
+    counts = Counter()
+    # An ambiguous heal rules out each candidate hit for every other heal.
+    for heal, hit in _pairs(events):
+        candidates[heal] = hit
+        counts[heal] += 1
+        counts[hit] += 1
     return {heal: hit for heal, hit in candidates.items() if counts[heal] == counts[hit] == 1}
