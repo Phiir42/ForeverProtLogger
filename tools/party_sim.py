@@ -86,6 +86,8 @@ class _Record:
         self.heals = defaultdict(list)
         self.samples = defaultdict(list)
         self.opening: dict[str, Unit] = {}
+        self.unknown_openings: set[str] = set()
+        self.last_hp: dict[str, tuple[int, int]] = {}
         self.player_caps: dict[str, int] = {}
         self.mana: dict[str, tuple] = {}
         self.last_mana = {}
@@ -163,12 +165,14 @@ class _Record:
         if hp is not None and cap and 0 <= hp <= cap:
             if key in self.enemies:
                 self.samples[key].append(dict(t=t, hp=hp, max_hp=cap))
+            else:
+                self.last_hp[key] = hp, cap
             self.low[key] = min(self.low.get(key, 1), hp / cap)
             if key not in self.opening:
                 # Advanced health is post-event (incoming_healing). Undo effective damage and healing
                 # up to this sample, including the main swing before its LANDED copy.
                 opening = hp + self.damage[key] - self.restored[key]
-                if opening > 0:
+                if opening > 0 and key not in self.unknown_openings:
                     self.clipped |= opening > cap
                     self.opening[key] = Unit(key, min(opening, cap), cap)
             elif key in self.enemies:
@@ -176,6 +180,8 @@ class _Record:
             elif self.low[key] > 0 and key not in self.deaths:
                 # Buffs can drop on death. Their removal is not a change to replay on a survivor.
                 self.player_caps[key] = cap
+        else:
+            self.last_hp.pop(key, None)
         if key in self.party:
             value, pool = mana_reading(e, key)
             if value is not None and pool and isfinite(pool):
@@ -190,7 +196,10 @@ class _Record:
         t = round(e.t - self.pull["t_start"], 6)
         if e.dst in self.actors:
             src = e.src if e.src in self.actors else None
-            if e.ev in log.DAMAGE_EVENTS or e.ev in log.MISS_EVENTS:
+            if e.dst in self.party and (e.ev == "ENVIRONMENTAL_DAMAGE" or
+                                        (src == e.dst and e.ev in log.DAMAGE_EVENTS)):
+                self.fixed_damage(t, e)
+            elif e.ev in log.DAMAGE_EVENTS or e.ev in log.MISS_EVENTS:
                 if e.dst in self.enemies or src in self.enemies:
                     self.attack(t, e, src, fury)
             elif e.ev in healer_observations.HEAL_EVENTS:
@@ -207,8 +216,30 @@ class _Record:
                         # and cap there, even if the log recorded the heal before that hit.
                         self.heals[e.dst].append((t, values[0], src))
                     self.events.append(Action(t, "heal", src, e.dst, values[0], self.mult(e, fury)))
+            # Only the target's next reading can establish remaining HP after a hit or heal.
+            if e.ev in log.DAMAGE_EVENTS or e.ev in healer_observations.HEAL_EVENTS or e.ev == "ENVIRONMENTAL_DAMAGE":
+                self.last_hp.pop(e.dst, None)
         if e.adv and e.adv[log.A_GUID] in self.actors:
             self.sample(e, t)
+
+    def fixed_damage(self, t, e):
+        """Damage to a player from the environment or from that player, inside the existing window."""
+        amount = _number(e.sfx[0]) if e.sfx else None
+        if not amount:
+            return
+        # Suffix field 2 was zero on 78 environmental hits, including the one death, and
+        # negative on 1,722 self-hits. Only cap observed damage at a known preceding balance.
+        effective = amount
+        if e.adv and e.adv[log.A_GUID] == e.dst and log.int_or_none(e.adv[log.A_HP]) == 0:
+            prior = self.last_hp.get(e.dst)
+            if prior and prior[0] > 0 and prior[1] == log.int_or_none(e.adv[log.A_HPMAX]):
+                effective = min(amount, prior[0])
+            elif e.dst not in self.opening:
+                self.unknown_openings.add(e.dst)
+        self.damage[e.dst] += effective
+        # Omitting the attacker keeps the hit out of threat and damage dealt. It still lands
+        # on this player when the tank switches targets or the healer forgoes attacks.
+        self.events.append(Action(t, "spell", None, e.dst, amount))
 
     def attack(self, t, e, src, fury):
         swing = e.ev in SWING_EVENTS
