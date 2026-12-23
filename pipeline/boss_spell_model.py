@@ -25,6 +25,7 @@ from pipeline import boss_spell_logs
 from pipeline import boss_spells as bs
 from pipeline import enemy_observations
 from pipeline import upcoming_dungeons
+from pipeline.generated import replace
 from pipeline.pull_bands import band_of
 
 # EventAI event types (creature_ai_scripts event_type): 0 a timer in combat, 2 a health threshold, 4 on aggro, 9 while
@@ -967,7 +968,7 @@ def refresh_files(scan_file, levels_file, history_file, out=None):
     out = Path(out or bs.AUTO)
     tmp = out.with_name(out.name + ".tmp")
     tmp.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
-    tmp.replace(out)
+    replace(tmp, out)
     bs.clear_cache()
     return data
 

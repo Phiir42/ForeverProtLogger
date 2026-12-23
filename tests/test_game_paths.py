@@ -57,7 +57,9 @@ class GamePaths(unittest.TestCase):
 
         save = self.save("test", 1000)
         local = {"paths": {"forever_root": self.tmp.as_posix()}}
-        with mock.patch.object(game_paths, "local_settings", return_value=local):
+        with mock.patch.object(game_paths, "local_settings", return_value=local), \
+                mock.patch.object(game_paths.locations, "record_path", return_value=self.tmp / "absent"), \
+                mock.patch.object(game_paths.locations, "there", return_value=False):
             self.assertEqual(Path(fpl_service.saved_variables()), save)
             paths = fpl_common.load_constants()["paths"]
             self.assertEqual(Path(paths["saved_variables"]), save)
@@ -65,6 +67,26 @@ class GamePaths(unittest.TestCase):
             explicit = self.tmp / "constants.yaml"
             explicit.write_text("paths: {saved_variables: fixture.lua}", encoding="utf-8")
             self.assertEqual(fpl_common.load_constants(str(explicit))["paths"]["saved_variables"], "fixture.lua")
+
+    def test_an_installed_version_cannot_fall_back_to_local_game_paths(self):
+        record = self.tmp / "installation.json"
+        local = {"paths": {"forever_root": str(self.tmp / "wrong")}}
+        with (mock.patch.object(game_paths.locations, "record_path", return_value=record),
+              mock.patch.object(game_paths.locations, "there", return_value=True),
+              mock.patch.object(game_paths, "local_settings", return_value=local)):
+            for text in (None, "{}", "[]", '{"paths":[]}'):
+                if text:
+                    record.write_text(text)
+                with self.subTest(text=text), self.assertRaises(OSError):
+                    game_paths.configured()
+            record.write_text('{"paths":{"forever_root":"D:/fixed"}}')
+            self.assertEqual(game_paths.configured()["paths"]["forever_root"], "D:/fixed")
+
+    def test_worker_setting_must_be_a_positive_integer(self):
+        for value, expected in ((False, None), (True, None), (0, None), (-2, None), ("4", None), (4, 4)):
+            with self.subTest(value=value), mock.patch.object(game_paths, "local_settings",
+                                                             return_value={"compute": {"workers": value}}):
+                self.assertEqual(game_paths.workers(), expected)
 
     def test_local_file(self):
         self.assertEqual(game_paths.local_settings(self.tmp / "none.yaml"), {})

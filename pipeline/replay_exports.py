@@ -19,6 +19,7 @@ from pathlib import Path
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import fpl_build
 from pipeline import fpl_sv
 from pipeline import run_windows
@@ -71,7 +72,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sv", nargs="+", required=True,
                     help="SavedVariables files, newest first (the live save, then older copies)")
-    ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parents[1] / "inputs" / "replay",
+    ap.add_argument("--out-dir", type=Path, default=locations.INPUTS / "replay",
                     help="Where the exports go (default inputs/replay)")
     ap.add_argument("--force", action="store_true", help="Export again a run whose file exists")
     args = ap.parse_args(argv)

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import destinations, locations
+from pipeline import destinations, locations, paired_build, service_health, table_install
 
 ADDON = Path("Interface", "AddOns", "ForeverProtLogger")
 
@@ -26,6 +26,8 @@ class Folder(unittest.TestCase):
         (self.code / locations.HOME_FILE).write_text(str(self.home), encoding="utf-8")
         (self.profile / "AppData" / "Local").mkdir(parents=True)     # else Windows PowerShell writes a cache into the checkout
         for patch in (mock.patch.object(locations, "HOME", self.home), mock.patch.object(locations, "CODE", self.code),
+                      mock.patch.object(locations, "WORK", self.home / "inputs" / "auto"),
+                      mock.patch.object(locations, "INPUTS", self.home / "inputs"),
                       mock.patch.object(os, "environ", {**os.environ, "USERPROFILE": str(self.profile)})):
             self.enterContext(patch)
 
@@ -165,3 +167,26 @@ class Rules(Folder):
             (self.code / locations.HOME_FILE).write_text(invalid, encoding="utf-8")
             with self.assertRaises(OSError):
                 locations.home(self.code)
+
+    def test_every_writer_asks(self):
+        self.record(self.trial / "other game" / ADDON)
+        save = self.game / "WTF" / "Account" / "a" / "SavedVariables" / "ForeverProtLogger.lua"
+        addon = self.game / ADDON
+        addon.mkdir(parents=True)
+        (addon / "ForeverProtLogger.toc").write_text(f"T.lua\n{service_health.FILE}\n", encoding="utf-8")
+        table = self.home / "T.lua"
+        table.write_text("new", encoding="utf-8")
+        with mock.patch.object(locations, "publisher", return_value=True):
+            ok, said = table_install.install_tables(save, [table])
+        self.assertFalse(ok)
+        self.assertIn("was set up for", said)
+        with mock.patch.object(locations, "publisher", return_value=True), mock.patch("sys.stderr"):
+            service_health.render(self.home / "inputs" / "auto", save)
+        self.assertEqual([p.name for p in addon.iterdir()], ["ForeverProtLogger.toc"])
+        config = self.home / "inputs" / "paired" / "settings.json"
+        config.parent.mkdir()
+        config.write_text(json.dumps({"folder": str(self.tmp / "shared"), "key": "00" * 32, "role": "player",
+                                      "player": "A", "builder": "B"}), encoding="utf-8")
+        with mock.patch.object(os, "environ", {**os.environ, "COMPUTERNAME": "a"}), self.assertRaisesRegex(OSError, "outside this trial"):
+            paired_build.watch(config, 0, lambda: "x")
+        self.assertFalse((self.tmp / "shared").exists())

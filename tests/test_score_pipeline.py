@@ -11,6 +11,7 @@ import unittest
 import local_data
 
 from harness import ADDON_DIR, Game
+from private_home import addon_checkout
 from test_item_scores import PRELUDE
 from test_model_modes import inputs_file
 from test_parse_combatlog import MINI_LOG
@@ -87,11 +88,12 @@ class ScorePipeline(unittest.TestCase):
             rotation.write_text("FPLRotationInstalled = true\n", encoding="utf-8")
             advice = self.score_file.with_name("AdviceData.lua")
             advice.write_text("FPLAdviceInstalled = true\n", encoding="utf-8")
+            repo, env = addon_checkout(self.score_file.parent)
             subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            str(ROOT / "tools" / "deploy.ps1"),
+                            str(repo / "tools" / "deploy.ps1"),
                             "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
                             "-RotationData", str(rotation), "-AdviceData", str(advice)],
-                           capture_output=True, check=True)
+                           capture_output=True, check=True, env=env)
             manifest = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
             self.assertEqual(manifest[-6:], ["Launcher.lua", "ItemScoreData.lua", "RotationData.lua", "AdviceData.lua",
                                              "RunReviewData.lua", "ServiceHealthData.lua"])

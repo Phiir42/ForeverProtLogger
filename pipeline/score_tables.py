@@ -10,6 +10,7 @@ from typing import TypedDict
 
 from model import encounter_scores
 from model import enchants
+from pipeline import locations
 from pipeline import creature_races
 from pipeline import fpl_build
 from pipeline import fpl_common
@@ -794,7 +795,7 @@ class _ProfileTables:
 
 
 def history_argument(parser):
-    parser.add_argument("--history", type=Path, default=ROOT / "inputs" / "auto" / "dungeon-history.json",
+    parser.add_argument("--history", type=Path, default=locations.WORK / "dungeon-history.json",
                         help="Dungeon history whose pulls supply each pack profile's enemy")
 
 

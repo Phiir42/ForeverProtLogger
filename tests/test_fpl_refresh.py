@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from private_home import setUpModule  # noqa: F401
 from pipeline import checkout_lock
 from pipeline import fpl_refresh as fr
 from pipeline import run_windows
@@ -131,7 +132,7 @@ class Reference(unittest.TestCase):
             (root / "inputs" / "ref.json").write_text(json.dumps(dict(
                 snapshot=dict(level=47), selection=dict(instance="ZF"), per_pull=per_pull)))
             (root / "inputs" / "notes.json").write_text("[]")
-            with mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"):
+            with mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "inputs" / "auto"):
                 got = fr.saved_reference(dict(instance="ZF", level=47), export)
                 self.assertEqual(got.name, "ref.json")
                 self.assertIsNone(fr.saved_reference(dict(instance="ZF", level=46), export))
@@ -364,7 +365,7 @@ class Refresh(unittest.TestCase):
                         Path(args[args.index(flag) + 1]).write_text("built")
                 return True
 
-            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "inputs" / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr,
                            "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
@@ -378,7 +379,7 @@ class Refresh(unittest.TestCase):
                 self.addCleanup(p.stop)
             with mock.patch.object(fr.table_install, "install_tables", return_value=(False, "no addon")):
                 self.assertFalse(fr.refresh("sv")[0])
-            self.assertEqual((root / "auto" / (fr.slug(run) + "_performance.md")).read_text(), "built")
+            self.assertEqual((root / "inputs" / "auto" / (fr.slug(run) + "_performance.md")).read_text(), "built")
             self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")   # for deploy.ps1
             with mock.patch.object(fr.table_install, "install_tables", return_value=(True, "installed")) as install:
                 self.assertTrue(fr.refresh("sv")[0])
@@ -418,7 +419,7 @@ class Refresh(unittest.TestCase):
                         Path(args[args.index(flag) + 1]).write_text("built")
                 return True
 
-            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "inputs" / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr,
                            "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
@@ -480,7 +481,7 @@ class Refresh(unittest.TestCase):
                         Path(args[args.index(flag) + 1]).write_text("built")
                 return True
 
-            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "inputs" / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr,
                            "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
@@ -496,12 +497,12 @@ class Refresh(unittest.TestCase):
             self.assertTrue(fr.refresh("sv")[0])
             self.assertNotIn("gear_plan.py", ran)
             # the sampling errors are diagnostics: kept with the build's files, never beside the game's tables
-            self.assertEqual((root / "auto" / "sampling-errors.json").read_text(), "built")
+            self.assertEqual((root / "inputs" / "auto" / "sampling-errors.json").read_text(), "built")
             self.assertFalse((root / "inputs" / "sampling-errors.json").exists())
             self.assertFalse((root / "addon" / "sampling-errors.json").exists())
             # and a file that can't be replaced holds nothing back
-            (root / "auto" / "sampling-errors.json").unlink()
-            (root / "auto" / "sampling-errors.json").mkdir()
+            (root / "inputs" / "auto" / "sampling-errors.json").unlink()
+            (root / "inputs" / "auto" / "sampling-errors.json").mkdir()
             (root / "addon" / "ItemScoreData.lua").write_text("older")
             done, log = fr.refresh("sv")
             self.assertTrue(done)
@@ -565,7 +566,7 @@ class Refresh(unittest.TestCase):
                 return True
 
             runs = mock.patch.object(fr, "runs", return_value=[low, mid, near])
-            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "inputs" / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), runs,
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
@@ -591,7 +592,7 @@ class Refresh(unittest.TestCase):
             self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")   # the newest run's own
             # The advice reads the build's copy of the save, and Auctionator's prices beside the game's own save
             advice = ran["advice_data.py"][-1]
-            self.assertEqual(Path(advice[advice.index("--sv") + 1]), root / "auto" / "save-copy" / game_sv.name)
+            self.assertEqual(Path(advice[advice.index("--sv") + 1]), root / "inputs" / "auto" / "save-copy" / game_sv.name)
             self.assertEqual(Path(advice[advice.index("--prices") + 1]), game_sv.with_name("Auctionator.lua"))
             self.assertTrue(any("Passed over Blackfathom Deeps" in line and "24 levels below" in line for line in log))
             # with no closer run the newest one is used and the log says so
@@ -623,19 +624,19 @@ class Refresh(unittest.TestCase):
                                     for line in log), log)
                 self.assertEqual(inputs("advice_data.py"), fr.slug(mid) + "_snap21_pooled.json")   # with the 3 pulls
                 levels["Wailing Caverns"] = 20
-                for path in (root / "auto").glob("*.json"):
+                for path in (root / "inputs" / "auto").glob("*.json"):
                     path.unlink()
                 ok, log = fr.refresh("sv")
                 self.assertTrue(ok)
                 self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
-            for path in (root / "auto").glob("*.json"):
+            for path in (root / "inputs" / "auto").glob("*.json"):
                 path.unlink()
             levels.update({"Blackfathom Deeps": 24, "Wailing Caverns": 20, "Zul'Farrak": 30})
             # a near run that has left the save file is still used from its kept export
-            kept = root / "auto" / "Zul_Farrak_kept_snap20.json"
+            kept = root / "inputs" / "auto" / "Zul_Farrak_kept_snap20.json"
             kept.write_text(json.dumps(dict(snapshot=dict(level=47, id=20), selection=dict(until="2026-12-09T02:25:41"),
                                             per_pull=[dict(log="a", index=1)], FIGHT=dict(MOB_LVL=dict(value=45)))))
-            other_level = root / "auto" / "Zul_Farrak_old_snap2.json"   # enemies too far below a level 48 character
+            other_level = root / "inputs" / "auto" / "Zul_Farrak_old_snap2.json"   # enemies too far below a level 48 character
             other_level.write_text(json.dumps(dict(snapshot=dict(level=40, id=2),
                                                    selection=dict(until="2026-12-10T00:00:00"),
                                                    per_pull=[dict(log="b", index=1)],
@@ -659,9 +660,9 @@ class Refresh(unittest.TestCase):
                 ok, log = fr.refresh("sv")
                 self.assertTrue(ok)
                 self.assertEqual(inputs("advice_data.py"), fr.slug(field) + "_snap21.json")
-                self.assertTrue(json.loads((root / "auto"
+                self.assertTrue(json.loads((root / "inputs" / "auto"
                                             / (fr.slug(field) + "_snap21.json")).read_text())["selection"]["outdoor"])
-                (root / "auto" / (fr.slug(field) + "_snap21.json")).unlink()
+                (root / "inputs" / "auto" / (fr.slug(field) + "_snap21.json")).unlink()
                 kept.with_suffix(".away").rename(kept)
             runs.start()
             # pulls fought a level below the kept export's sheet need a reference of that level
@@ -675,7 +676,7 @@ class Refresh(unittest.TestCase):
             self.assertEqual(inputs("advice_data.py"), kept.name)
             self.assertEqual(Path(ran["rotation_report.py"][-1][ran["rotation_report.py"][-1].index("--reference-inputs")
                                                                 + 1]).name, kept.name)
-            sheet = root / "auto" / "Zul_Farrak_kept_reference.json"
+            sheet = root / "inputs" / "auto" / "Zul_Farrak_kept_reference.json"
             sheet.write_text(json.dumps(dict(data, snapshot=dict(level=46, id=3))))
             ok, log = fr.refresh("sv")
             self.assertTrue(ok)

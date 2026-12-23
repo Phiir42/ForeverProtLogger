@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import rotation_cumulative as history
 from pipeline import healer_observations
 from pipeline import fpl_common
@@ -14,7 +15,7 @@ from pipeline.gear_trials import CONTROLS, report, rt
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json")
+    parser.add_argument("--history", type=Path, default=locations.WORK / "dungeon-history.json")
     parser.add_argument("--exposure", action="store_true", help="Check attack power against every accepted roster")
     parser.add_argument("--sample-blocks", action="store_true", help="Use simulated blocked hits in the rate model")
     parser.add_argument("--control", action="append", choices=sorted(CONTROLS), default=[],

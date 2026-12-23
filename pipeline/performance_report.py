@@ -7,7 +7,7 @@ from pathlib import Path
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import score_tables as gear
+from pipeline import locations
 from pipeline import recordings
 from pipeline import combatlog_lines
 from pipeline import recorded_casts as rr
@@ -769,7 +769,7 @@ def main():
     parser.add_argument("--reference-inputs", type=Path)
     parser.add_argument("--sv", type=Path)
     parser.add_argument("--logs", nargs="+")
-    parser.add_argument("--out", type=Path, default=gear.ROOT / "inputs" / "dungeon-performance.md")
+    parser.add_argument("--out", type=Path, default=locations.INPUTS / "dungeon-performance.md")
     args = parser.parse_args()
     try:
         data = model_modes.load_inputs(args.inputs)

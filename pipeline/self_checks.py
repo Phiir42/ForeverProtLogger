@@ -12,7 +12,7 @@ import argparse
 from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import fpl_common
+from pipeline import locations
 from pipeline import table_install
 from pipeline.client_checks import refresh
 
@@ -21,7 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sv", type=Path, required=True, help="The addon's SavedVariables file")
     parser.add_argument("--addon", type=Path, help="Installed addon folder (default: beside the save's game folder)")
-    parser.add_argument("--out", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/in-game-checks.md")
+    parser.add_argument("--out", type=Path, default=locations.WORK / "in-game-checks.md")
     args = parser.parse_args()
     addon = args.addon or table_install.addon_dir(args.sv)
     for name, result, detail in refresh(args.sv, addon, args.out):
