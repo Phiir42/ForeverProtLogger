@@ -264,6 +264,29 @@ class Inputs(unittest.TestCase):
         self.assertIn("no complete recorded pull", gaps["5+ attackers"])
         self.assertIn("Single boss", gaps)
 
+    def bands(self, weighted, projected=(), sample=None):
+        """ft.bands on pulls that are cases already."""
+        character = mock.Mock(char=dict(LEVEL=54), spells={})
+        with mock.patch.object(le, "finite_setup", lambda ch, weighted, band: ("summary", "fight", "base")), \
+                mock.patch.object(le, "qualifying_cases", lambda weighted, *a: [(w, p["case"]) for w, p in weighted]), \
+                mock.patch.object(ft, "_stride", lambda summary: 232), \
+                mock.patch.object(le, "devotion_armor", lambda ch: 500), \
+                mock.patch.object(le, "worn_devotion", lambda ch, base: 0):
+            return ft.bands(character, weighted, {PACK: KEY}, {}, None, projected, sample)
+
+    def test_projected_pulls_are_told_from_recorded_ones(self):
+        """Both are played, as the build plays them, but only the recorded ones show what happens in your dungeons."""
+        full = recorded(3)
+        weighted = [(w, dict(case=case, session="next" if i == 1 else "log")) for i, (w, case) in enumerate(full)]
+        found, gaps = self.bands(weighted, {"next"})
+        self.assertEqual(found[PACK].cases, full)
+        self.assertEqual(found[PACK].recorded, [full[0], full[2]])
+        self.assertNotIn(PACK, gaps)
+        self.assertEqual(self.bands(weighted, {"next"}, sample=1)[0][PACK].recorded, [full[0], full[2]])
+        found, gaps = self.bands(weighted, {"next", "log"})
+        self.assertEqual(found[PACK].cases, full)
+        self.assertIn("only projected pulls", gaps[PACK])
+
     def test_a_sample_takes_pulls_from_the_whole_history(self):
         self.assertEqual(ft.sampled(list(range(10)), 5), [0, 2, 4, 6, 8])
         self.assertEqual(ft.sampled([1, 2], 5), [1, 2])

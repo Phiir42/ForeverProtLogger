@@ -201,6 +201,17 @@ class Settings(unittest.TestCase):
         self.assertIn(made["today"], values)
         self.assertEqual([s["x"] for s in made["settings"] if s["value"] == made["today"]], [1.])
 
+    def test_the_recorded_range_leaves_out_projected_pulls(self):
+        """The projected pull has hits ten times as large. It counts for today's value, which the trials play."""
+        full = recorded(3)
+        w, (sheet, enc, start) = full[2]
+        full[2] = w, (sheet, fa.enemy_damage(enc, 10.), start)
+        choice, made = mapped(world(full, recorded=full[:2]), "damage", rounds=0)
+        _, every = mapped(world(full), "damage", rounds=0)
+        self.assertEqual((choice["pulls"], choice["recorded"]), (3, 2))
+        self.assertEqual(made["today"], every["today"])
+        self.assertAlmostEqual(every["covered"][1] / made["covered"][1], 10)
+
     def test_the_answer_does_not_depend_on_the_workers(self):
         found = [fm.report(fm.sweep(world(), kinds=("aura",), assumptions=("damage",), pool=pool))
                  for pool in (None, fm.Pool(2, world))]

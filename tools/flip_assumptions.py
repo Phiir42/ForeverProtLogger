@@ -14,7 +14,7 @@ import math
 import random
 from statistics import median
 
-from model import item_effects
+from model import item_effects, pull_healer
 from model import pull_sim as ps
 from pipeline import enemy_lifetimes, fpl_sv, healer_observations
 
@@ -43,7 +43,8 @@ class Assumption:
     """One thing the advice takes as given. change(cases, x) makes the cases of setting x, and `today` is the x of the
     recorded pulls. value(cases) is what a reader sees for a setting, in `unit`, and covered(cases) the recorded range of
     it. measured(cases, x) gives the cases an aura's measured effects on the group are read from (aura_comparison.arm)
-    where those are not the changed ones. names holds the settings of an assumption that has no scale between them."""
+    where those are not the changed ones. names holds the settings of an assumption that has no scale between them, and
+    its covered(cases) the share of the recorded pulls with an attacked healer. suffix is the unit after a number."""
     key: str
     title: str
     unit: str
@@ -55,6 +56,7 @@ class Assumption:
     measured: Callable | None = None
     names: dict | None = None
     digits: int = 1
+    suffix: str = ""
 
     def apply(self, cases, x):
         return cases if x == self.today else self.change(cases, x)
@@ -283,6 +285,13 @@ def healer_state(cases, name):
     return encounters(lambda enc, _: replace(enc, healer_attacked=name == "attacked"))(cases, name)
 
 
+def _attacked(cases):
+    """The share of the pulls in which enemies attack the healer: as recorded, or the measured chance by the number of
+    enemies that a planned pull draws from."""
+    return math.fsum(w * (pull_healer.attacked_chance(enc.healer, len(enc.mobs)) if enc.healer_attacked is None
+                          else enc.healer_attacked) for w, (_, enc, _) in cases) / math.fsum(w for w, _ in cases)
+
+
 def proc_rates(errors, cases, f):
     """The worn procs named in `errors` with f times the chance, at most 1."""
     return [(w, (replace(sheet, item_procs=tuple(
@@ -369,21 +378,22 @@ def assumptions(errors):
         Assumption("enemies", "Number of enemies", "enemies in a pull", ENEMY_STEPS, enemy_count, today=0., **COUNT),
         Assumption("swings", "Enemy swing timing at the same damage per second",
                    "seconds between one enemy's recorded swings", FACTORS, encounters(swing_timing),
-                   measured=lambda cases, _: cases, digits=2, **GAP),
+                   measured=lambda cases, _: cases, digits=2, suffix=" s", **GAP),
         Assumption("damage", "Enemy damage", "damage of a mean swing before armor", FACTORS, encounters(enemy_damage),
                    digits=0, **HIT),
         Assumption("seconds", "Kill time", "seconds to the last recorded kill", FACTORS, encounters(kill_time),
-                   measured=encounters(_hits_on_the_group), **SECONDS),
+                   measured=encounters(_hits_on_the_group), suffix=" s", **SECONDS),
         Assumption("heal start", "How early the healer starts", "% of your health missing at her median direct heal",
-                   START_FACTORS, _healer(start_deficit=_waits, hot_deficit=_waits), digits=0,
+                   START_FACTORS, _healer(start_deficit=_waits, hot_deficit=_waits), digits=0, suffix="%",
                    **_fitted("start_deficit")),
         Assumption("heal size", "Heal size at the same mana", "% of your health in her median direct heal", FACTORS,
-                   _healer(size=_each, hot=float.__mul__, mend=float.__mul__), digits=0, **_fitted("size")),
+                   _healer(size=_each, hot=float.__mul__, mend=float.__mul__), digits=0, suffix="%",
+                   **_fitted("size")),
         Assumption("healer", "The healer's situation", "", ("left alone", "attacked", "none"), healer_state,
-                   today="recorded", names={"recorded": "attacked as often as recorded",
+                   covered=_attacked, today="recorded", names={"recorded": "attacked as often as recorded",
                                             "left alone": "never attacked", "attacked": "attacked in every pull",
                                             "none": "no healer"})]
     if errors:
         out.append(Assumption("procs", "Rate of worn procs", "procs per 100 chances", PROC_FACTORS,
-                              partial(proc_rates, errors), **_proc_values(errors)))
+                              partial(proc_rates, errors), digits=0, **_proc_values(errors)))
     return out

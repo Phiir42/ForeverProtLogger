@@ -30,6 +30,9 @@ AURAS = (le.RETRIBUTION, le.DEVOTION)
 ADDED_LATER = (ps.HAMMER, ps.EXORCISM, ps.HOLY_WRATH, ps.TURN)
 # The seeds of the band's checks in live_encounters.late_checks and compare, as multiples of their unit.
 AURA_SEED, SEAL_SEED, ORDER_SEED = 5000, 7000, 7000
+# Blocks of trials an ability order plays on average, for work(): its closest rivals lie near the tie boundary, where
+# aura_comparison.play goes on. Measured on the 339 pulls of the level 54 history: four times the seconds of one block.
+ORDER_BLOCKS = 4
 # Runs a pull without a healer. aura_comparison.settled ends such a comparison after one block, because the rule then
 # has no paired errors, so that block is longer: a judgement, half of prepull_check's runs.
 BARE_RUNS = 16
@@ -60,10 +63,11 @@ def find(folder):
 
 @dataclass(frozen=True)
 class Band:
-    """A band's recorded pulls as its checks play them, with what is installed for it. key is the installed (order,
-    reserve) without ADDED_LATER. stride is the unit of the seeds, and armor and worn are what Devotion Aura adds and
-    what a worn one has to give back (live_encounters.refine). held says that whole runs keep the order
-    (carried_runs.whole_run_picks), whatever one pull at a time prefers."""
+    """A band's pulls as its checks play them, with what is installed for it. key is the installed (order, reserve)
+    without ADDED_LATER. stride is the unit of the seeds, and armor and worn are what Devotion Aura adds and what a worn
+    one has to give back (live_encounters.refine). held says that whole runs keep the order
+    (carried_runs.whole_run_picks), whatever one pull at a time prefers. recorded holds the pulls from the log, None
+    when all are: the build also plays pulls projected for dungeons without a recording (upcoming_dungeons)."""
     name: str
     cases: list
     key: tuple
@@ -72,12 +76,14 @@ class Band:
     worn: float | None = None
     aura: str | None = None
     held: bool = False
+    recorded: list | None = None
 
 
 @dataclass(frozen=True)
 class World:
     """Everything the trials read. seal and opening are the installed seals before a trash pull and before a boss, gaps
-    says why a band is missing, and sample is the most pulls a band may play, None for all of them."""
+    says why a band or its recorded range is missing, and sample is the most pulls a band may play, None for all of
+    them."""
     bands: dict
     mana_value: float
     assumptions: list
@@ -151,8 +157,16 @@ def sampled(pulls, count):
     return [pulls[i * len(pulls) // count] for i in range(count)]
 
 
-def bands(ch, weighted, installed, auras_on, held, sample=None):
-    """({band: Band}, {band: why it is missing}) from the weighted history and the installed table."""
+def _from_the_log(weighted, projected, name, finite):
+    """Whether each of a band's cases is a recorded pull. qualifying_cases only hands a pull's weight through, so the
+    answer can stand in its place."""
+    return [own for own, _ in le.qualifying_cases([(p["session"] not in projected, p) for _, p in weighted], name,
+                                                  *finite)]
+
+
+def bands(ch, weighted, installed, auras_on, held, projected=(), sample=None):
+    """({band: Band}, {band: what is missing}) from the weighted history and the installed table. projected holds the
+    keys of the sessions made up for dungeons without a recording."""
     out, gaps = {}, {}
     justice, armor = le.justice_spell(ch), le.devotion_armor(ch)
     for name in BANDS:
@@ -173,8 +187,11 @@ def bands(ch, weighted, installed, auras_on, held, sample=None):
         if unknown:
             gaps[name] = f"{name}: the installed order holds {', '.join(unknown)}, which the export lacks"
             continue
+        own = [c for c, known in zip(cases, _from_the_log(weighted, projected, name, finite), strict=True) if known]
+        if not own:
+            gaps[name] = f"{name}: only projected pulls near your level, so the recorded ranges are theirs"
         out[name] = Band(name, sampled(cases, sample), (order, reserve), _stride(summary), armor,
-                         le.worn_devotion(ch, base), auras_on.get(name), name in (held or {}))
+                         le.worn_devotion(ch, base), auras_on.get(name), name in (held or {}), own)
     return out, gaps
 
 
@@ -209,7 +226,8 @@ def load(files, mana_value=None, sample=None):
             raise InputError(f"{files.history} holds no dungeon of this character")
         found, gaps = bands(ch, history.weigh(sessions, ch.char["LEVEL"]), installed,
                             {p.get("label"): p.get("aura") for p in table["profiles"]},
-                            carried_runs.whole_run_picks(files.rotation, installed), sample)
+                            carried_runs.whole_run_picks(files.rotation, installed),
+                            {key for key, s in sessions.items() if s.get("projected")}, sample)
         errors = flip_assumptions.proc_errors(ch)
     if not found:
         raise InputError("Nothing to compare. " + ". ".join(gaps.values()))
@@ -365,8 +383,8 @@ def work(world, job):
     """About how long a job takes, for the order in which jobs start: enemy seconds times trials."""
     cases = changed(world, job.band, job.assumption, job.x) if job.assumption else world.bands[job.band].cases
     trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.HAMMER_BLOCKS * le.HAMMER_RUNS,
-              "order": auras.BLOCK_RUNS * len(order_keys(world.bands[job.band]))}[job.kind]
-    if job.x == "none" and job.kind != "seal":
+              "order": ORDER_BLOCKS * auras.BLOCK_RUNS * len(order_keys(world.bands[job.band]))}[job.kind]
+    if job.x == "none" and job.kind == "aura":
         trials *= BARE_RUNS // auras.BLOCK_RUNS
     seconds = fmean(max((m.party.end if m.party else m.leave or enc.max_seconds) for m in enc.mobs) * len(enc.mobs)
                     for _, (_, enc, _) in cases or world.bands[job.band].cases)

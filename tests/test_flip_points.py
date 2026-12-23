@@ -171,7 +171,7 @@ class Orders(unittest.TestCase):
 
 def check(gain, cost=0., weight=2., noise=(-1., 1.) * 4):
     """A prepull_check whose eight blocks lie around a mean gain and cost."""
-    made = row(value=20., seconds=30.)
+    made = row(value=20., seconds=30., threat=25.)
     return dict(gains=[gain + n for n in noise], costs=[cost + .001 * n for n in noise], weight=weight, pulls=9,
                 runs=32, fury=made, crusader=made)
 
@@ -210,6 +210,21 @@ class Seals(unittest.TestCase):
         self.assertAlmostEqual(lead["survival"], .01)
         other = fp.Checks((check(6., cost=-.01),)).leads(0)[1]
         self.assertAlmostEqual(other["threat"], -6 / 606)
+
+    def test_a_seal_shows_its_lead_in_damage(self):
+        made = check(6.)
+        made = dict(made, fury=dict(made["fury"], dps=100.), crusader=dict(made["crusader"], dps=104.))
+        self.assertAlmostEqual(fp.Checks((made,)).leads(1)[0]["damage"], .04)
+        self.assertAlmostEqual(fp.Checks((made,)).leads(0)[1]["damage"], -4 / 104)
+
+    def test_without_a_healer_the_seals_cost_is_damage_taken(self):
+        made = check(6., cost=-20.)
+        for seal in ("fury", "crusader"):
+            made[seal] = dict(made[seal], survival=None, taken=1000.)
+        lead = fp.Checks((made,)).leads(1)[0]
+        self.assertAlmostEqual(lead["taken"], .02)
+        self.assertAlmostEqual(lead["taken_se"], .001 * self.SE / 1000)
+        self.assertNotIn("survival", lead)
 
 
 class Search(unittest.TestCase):

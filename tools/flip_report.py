@@ -1,9 +1,321 @@
-"""Render the report of tools/flip_maps.py as Markdown and as one offline HTML page."""
+"""Write the report of tools/flip_maps.py as Markdown, or make both readable reports again from its JSON.
+
+    python -m tools.flip_report maps.json --out maps.md --html maps.html
+"""
+import argparse
+import json
+import math
+from pathlib import Path
+
+from pipeline.generated import write_atomic
+
+# Column titles of the summary, by assumption.
+SHORT = {"enemies": "Enemies", "swings": "Swing timing", "damage": "Enemy damage", "seconds": "Kill time",
+         "heal start": "Healer starts", "heal size": "Heal size", "healer": "Healer", "procs": "Procs"}
+# Why the new option wins at a flip, by what the old one loses on there (flip_points).
+WHY = {"survival": "it costs the healer less", "threat": "survival ties and it makes more threat",
+       "damage": "survival and threat tie and it deals more damage",
+       "replay error": "the other order is ahead on survival alone, by less than the replay error"}
+# What the table of today's trials says about an option, by what it loses on.
+RESULT = {None: "wins", "survival": "loses on survival", "threat": "loses on threat", "damage": "loses on damage",
+          "tie": "loses the tie", "replay error": "ahead within the 8% replay error"}
+# A pick that fewer redraws than this confirm is called unsure, as in the 95% intervals.
+SURE = .95
+
+
+def number(value, a):
+    """A value of an assumption with its short unit."""
+    return f"{value:,.{a['digits']}f}{a['suffix']}"
+
+
+def measured(value, a):
+    """The value with what it measures."""
+    return f"{value:,.{a['digits']}f}{'' if a['unit'].startswith('%') else ' '}{a['unit']}"
+
+
+def percent(share, digits=1, signed=False):
+    return f"{100 * share:{'+' if signed else ''}.{digits}f}%"
+
+
+def named(option):
+    """An option inside a sentence. Those of an ability order say what sets it apart from the installed one."""
+    if option == "installed order":
+        return "the installed order"
+    if option.startswith(("with ", "without ")):
+        return f"the order {option}"
+    if " before " in option or "kept for" in option:
+        return f"the order with {option}"
+    return option
+
+
+def capital(text):
+    return text[:1].upper() + text[1:]
+
+
+def _tie_rule(choice):
+    if choice["kind"] == "seal":
+        return "the gain in threat is no longer above two standard errors"
+    return f"all three tie and ties go to {named(choice['options'][0])}"
+
+
+# Flips
+
+
+def side(flip, a, value="value"):
+    return f"{'above' if flip['up'] else 'below'} {number(flip[value], a)}"
+
+
+def ends(m, a):
+    """The lowest and the highest tested value."""
+    return number(m["settings"][0]["value"], a), number(m["settings"][-1]["value"], a)
+
+
+def flip_text(flip, choice, a, m):
+    """One flip in words: from which value on another option wins, its 95% interval, which one and why."""
+    low, high = ends(m, a)
+    near = number(flip["near"], a)
+    far = number(flip["far"], a) if flip["far"] is not None else f"over {high}" if flip["up"] else f"under {low}"
+    why = WHY.get(flip["why"]) or _tie_rule(choice)
+    if choice["kind"] == "seal" and flip["why"] == "threat":
+        why = "it makes more threat"
+    return (f"{side(flip, a)} (95% interval {' to '.join((near, far) if flip['up'] else (far, near))}) "
+            f"{named(choice['options'][flip['to']])} wins: {why}")
+
+
+def flips_text(choice, a, m):
+    """What an assumption does to a choice, in words."""
+    if len(m["settings"]) == 1:
+        return "nothing to vary in these pulls"
+    low, high = ends(m, a)
+    out = [flip_text(f, choice, a, m) for f in m["flips"] if f["value"] is not None]
+    unsure = [f for f in m["flips"] if f["value"] is None]
+    if unsure:
+        span = (f"from {low} to {high}" if len(unsure) == 2 else f"up to {high}" if unsure[0]["up"]
+                else f"down to {low}")
+        out.append(f"no flip {span}, though one {' or '.join(side(f, a, 'near') for f in unsure)} is within the error")
+    return "; ".join(out) or f"no flip from {low} to {high}"
+
+
+def inside(report, choice):
+    """The flips at values that recorded pulls reach."""
+    return [f"{SHORT[m['assumption']].lower()} {side(f, report['assumptions'][m['assumption']])}"
+            for m in choice["maps"] for f in m.get("flips", ()) if f["reach"] == "inside"]
+
+
+def within_error(report, choice):
+    """The assumptions with no flip at such a value, though the error allows one there."""
+    return [SHORT[m["assumption"]].lower() for m in choice["maps"]
+            if (found := {f["reach"] for f in m.get("flips", ())}) and "interval" in found and "inside" not in found]
+
+
+def situations(report, choice):
+    """The settings of an assumption without a scale at which another option wins."""
+    return [f"{names[s['name']]}: {named(choice['options'][s['picked']])}" for m in choice["maps"]
+            if (names := report["assumptions"][m["assumption"]]["names"]) for s in m["settings"]
+            if s["picked"] != choice["picked"]]
+
+
+# Today's choice
+
+
+def rival(choice):
+    """The option to compare the pick with: the installed one where that is another, else the closest one."""
+    if choice["installed"] not in (None, choice["picked"]):
+        return choice["installed"]
+    order = ("tie", "replay error", "damage", "threat", "survival")
+    field = {"threat": "threat", "damage": "damage"}
+    return min((i for i, lead in enumerate(choice["leads"]) if lead),
+               key=lambda i: (order.index(choice["reasons"][i]),
+                              choice["leads"][i].get(field.get(choice["reasons"][i], "survival"), 0.)))
+
+
+def survival_lead(lead):
+    """A lead in survival with two standard errors. Without a healer the rule compares your lowest health, and for a
+    seal the damage you take."""
+    if "survival" in lead:
+        error = 2 * math.hypot(lead["survival_se"], lead["effect_se"])
+        return f"{percent(lead['survival'], signed=True)} ± {percent(error)}"
+    if "lowest" in lead:
+        return f"{100 * lead['lowest']:+.1f} ± {200 * lead['lowest_se']:.1f} points of lowest health"
+    return f"{percent(lead['taken'], signed=True)} ± {percent(2 * lead['taken_se'])} in damage taken"
+
+
+def _threat(lead, sign=1, signed=False):
+    """(a lead in net threat, its two standard errors) to a digit that shows the error. A seal's gain is small."""
+    digits = 2 if lead["threat_se"] < .001 else 1
+    return percent(sign * lead["threat"], digits, signed), percent(2 * lead["threat_se"], digits)
+
+
+def threat_lead(lead):
+    """A lead in net threat with two standard errors."""
+    return " ± ".join(_threat(lead, signed=True))
+
+
+def _errors(lead):
+    parts = (("survival_se", "random rolls"), ("effect_se", "the measured effects on the group"),
+             ("pulls_se", "which pulls were recorded"))
+    return "two standard errors: " + ", ".join(f"{percent(2 * lead[k])} from {what}" for k, what in parts if lead.get(k))
+
+
+def lead_text(choice, i):
+    """How the pick beats option i, as the rule compares them."""
+    lead, reason, other = choice["leads"][i], choice["reasons"][i], named(choice["options"][i])
+    more, error = _threat(lead)
+    threat = f"(two standard errors: {error})"
+    if reason == "survival":
+        return f"It costs the healer {percent(lead['survival'])} less than {other} ({_errors(lead)})."
+    if reason == "threat" and choice["kind"] == "seal":
+        return f"It makes {more} more threat net of mana than {other} {threat}."
+    if reason == "threat":
+        return f"It ties with {other} on survival and makes {more} more threat net of mana {threat}."
+    if reason == "damage":
+        return f"It ties with {other} on survival and threat and deals {percent(lead['damage'])} more damage."
+    if reason == "replay error":
+        return (f"{capital(other)} costs the healer {percent(-lead['survival'])} less, which is within the replay error "
+                "of 8%, so the installed order stays.")
+    if choice["kind"] == "seal":
+        return (f"{capital(other)} would change threat net of mana by {_threat(lead, -1, True)[0]} {threat}, which counts "
+                "as a tie, and ties go to Seal of Fury.")
+    return f"It ties with {other} on survival, threat and damage, and ties go to {named(choice['options'][0])}."
+
+
+def headline(choice):
+    """Today's pick, whether it is the installed one, and its lead over the option that matters most."""
+    picked, installed = choice["picked"], choice["installed"]
+    pick = capital(named(choice["options"][picked]))
+    if picked == installed:
+        text = f"{pick} wins today." if choice["kind"] == "order" else f"{pick} wins today, as installed."
+    elif choice["held"]:
+        text = (f"{pick} wins today, one pull at a time. The installed order stays because the comparison over whole "
+                "dungeon runs keeps it.")
+    elif installed is None:
+        text = f"{pick} wins today. The installed table names none."
+    else:
+        text = f"{pick} wins today. The installed table has {named(choice['options'][installed])}."
+    text = f"{text} {lead_text(choice, rival(choice))}"
+    if choice["sure"] is not None and choice["sure"] < SURE:
+        text += f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error another option wins."
+    return text
+
+
+def options_table(choice):
+    """(head, rows) of today's trials, one row per option."""
+    healed = choice["rows"][0]["survival"] is not None
+    head = ["Option", "Survival cost", "Your lowest health", "Damage you take", "Net threat per s", "Damage per s",
+            "Result"]
+    if choice["kind"] == "aura":
+        head.insert(4, "Damage kept off the group")
+    rows = []
+    for option, row, reason in zip(choice["options"], choice["rows"], choice["reasons"], strict=True):
+        cells = [capital(option), percent(row["survival"]) if healed else "no healer", percent(row["lowest"]),
+                 f"{row['taken']:,.0f}", f"{row['value']:,.0f}", f"{row['dps']:,.0f}", RESULT[reason]]
+        if choice["kind"] == "aura":
+            cells.insert(4, f"{row['saved']:,.0f}")
+        rows.append(cells)
+    return head, rows
+
+
+def situation_table(choice, a, m):
+    """(head, rows) of an assumption without a scale: the pick at each setting and its lead over each other option."""
+    head = [a["title"], "Wins", "Over", "Lead of today's pick in survival", "In net threat"]
+    rows = []
+    for s in m["settings"]:
+        share = f" ({percent(m['share'])} of pulls)" if s["name"] == "recorded" else ""
+        first = [capital(a["names"][s["name"]]) + share, capital(named(choice["options"][s["picked"]]))]
+        for i, lead in enumerate(s["leads"]):
+            if lead:
+                rows.append([*first, named(choice["options"][i]), survival_lead(lead), threat_lead(lead)])
+                first = ["", ""]
+    return head, rows
+
+
+# Markdown
+
+
+def table(head, rows):
+    return ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head),
+            *("| " + " | ".join(str(c).replace("|", "/") for c in row) + " |" for row in rows), ""]
+
+
+def intro(report):
+    """What the page is made from, in a few sentences."""
+    pulls = {c["bands"][0]: c for c in report["choices"] if len(c["bands"]) == 1}
+    made = [f"Each choice is played again on the recorded pulls near level {report['level']} with one assumption changed "
+            "and everything else fixed. A flip is the value at which another option wins.",
+            "Pulls: " + ", ".join(f"{c['pulls']} with {band}" if band != "Single boss" else f"{c['pulls']} boss pulls"
+                                  for band, c in pulls.items()) + "."]
+    if report["sample"]:
+        made.append(f"This is a sample of at most {report['sample']} pulls of each size, for a quick look only.")
+    elif any(c["recorded"] < c["pulls"] for c in pulls.values()):
+        made.append(f"{sum(c['recorded'] for c in pulls.values())} of them are recorded. The others are projected for "
+                    "dungeons without a recording, as in the installed tables. The recorded ranges leave them out.")
+    return made + [f"{gap}." for gap in report["gaps"]]
+
+
+NOTES = (
+    "Every option and every setting plays the same pulls on the same random rolls, with the functions that make the "
+    "installed choices. A survival cost is what a pull costs the healer, as a share of her mana. It includes your lowest "
+    "health and the damage the rest of the group takes. Net threat takes off {mana} threat for each point of mana spent.",
+    "An aura or an order wins on survival when it costs the healer less by more than 2% and more than two standard "
+    "errors. Otherwise net threat decides (8%), then damage (8%), then the tie rule. Seal of the Crusader before the pull "
+    "has to gain threat by more than two standard errors without costing the healer more by as much. The error from "
+    "which pulls were recorded is shown and decides nothing.",
+    "Between two tested values the results are taken to change in a straight line, and two more values are tested near "
+    "each flip. The 95% intervals come from redrawing the trials' error. They leave out errors of the simulator itself.",
+    "The recorded range holds the middle 80% of the recorded pulls. For how early the healer starts and her heal size it "
+    "runs from the lowest to the highest median of the healers fitted from the logs. For procs it is the measured rate "
+    "with two standard errors on each side.")
+
+
+def notes(report):
+    return [note.format(mana=report["mana_value"]) for note in NOTES]
 
 
 def markdown(report):
-    return "\n".join(c["options"][c["picked"]] for c in report["choices"])
+    lines = ["# What would change the installed advice", "", " ".join(intro(report)), "", "## Summary", ""]
+    rows = []
+    for c in report["choices"]:
+        rows.append([c["title"], capital(named(c["options"][c["picked"]])),
+                     *("; ".join(find(report, c)) or "none" for find in (inside, within_error, situations))])
+    lines += table(["Choice", "Wins today", "Flips inside the recorded range", "Flips there within the error",
+                    "Another healer"], rows)
+    for c in report["choices"]:
+        lines += [f"## {c['title']}", "", headline(c), ""]
+        if c.get("by_band"):
+            lines += ["By pull size alone: " + ", ".join(f"{named(c['options'][i])} with {band}"
+                                                         for band, i in c["by_band"].items()) + ".", ""]
+        lines += table(*options_table(c))
+        made = []
+        for m in c["maps"]:
+            a = report["assumptions"][m["assumption"]]
+            if "flips" in m:
+                made.append([f"{a['title']} ({a['unit']})", number(m["today"], a),
+                             " to ".join(number(v, a) for v in m["covered"]), capital(flips_text(c, a, m))])
+        lines += table(["Assumption", "Today", "Recorded range", "What changes the choice"], made) if made else []
+        for m in c["maps"]:
+            if "flips" not in m:
+                lines += table(*situation_table(c, report["assumptions"][m["assumption"]], m))
+    lines += ["## How to read this", ""]
+    for note in notes(report):
+        lines += [note, ""]
+    return "\n".join(lines)
 
 
-def page(report):
-    return "<html>"
+def main(argv=None):
+    from tools import flip_page
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("report", type=Path, help="JSON from tools.flip_maps")
+    parser.add_argument("--out", type=Path, help="Markdown report")
+    parser.add_argument("--html", type=Path, help="HTML report with charts")
+    args = parser.parse_args(argv)
+    if not args.out and not args.html:
+        parser.error("Name at least one report with --out or --html")
+    made = json.loads(args.report.read_text(encoding="utf-8"))
+    if args.out:
+        write_atomic(args.out, markdown(made))
+    if args.html:
+        write_atomic(args.html, flip_page.page(made))
+
+
+if __name__ == "__main__":
+    main()

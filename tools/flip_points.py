@@ -221,20 +221,23 @@ class Checks:
                 else THREAT if found["gain"] < -clear * found["gain_se"] else TIE]
 
     def leads(self, of):
-        """Rows.leads for the two seals, from the gain in threat per pull net of mana and the change in survival cost."""
+        """Rows.leads for the two seals, from the gain in threat per pull net of mana and the change in survival cost,
+        which is the damage you take where a band has no healer (live_encounters.survival)."""
         found, total = le.prepull_pick(self.checks), sum(c["weight"] for c in self.checks)
-
-        def pooled(field):
-            return sum(c["weight"] * field(c["fury"]) for c in self.checks) / total
-        threat = pooled(lambda r: r["value"] * r["seconds"])
-        cost = pooled(lambda r: r["survival"] if r["survival"] is not None else r["taken"])
+        cost = "taken" if any(c["fury"]["survival"] is None for c in self.checks) else "survival"
         sign, other = (1, 0) if of == 1 else (-1, 1)
-        if other == 1:
-            threat, cost = threat + found["gain"], cost + found["cost"]
-        lead = dict(threat=_share(sign * found["gain"], threat), threat_se=_share(found["gain_se"], threat),
-                    survival=_share(-sign * found["cost"], cost), survival_se=_share(found["cost_se"], cost),
-                    effect_se=0.)
-        return [lead if i == other else None for i in range(2)]
+
+        def lead(change, error, field):
+            theirs = sum(c["weight"] * field(c["fury"]) for c in self.checks) / total + (change if other else 0.)
+            return _share(sign * change, theirs), _share(error, theirs)
+        threat, threat_se = lead(found["gain"], found["gain_se"], lambda r: r["value"] * r["seconds"])
+        saved, saved_se = lead(found["cost"], found["cost_se"], lambda r: r[cost])
+        dps = [r["dps"] for r in self.rows]
+        out = {"threat": threat, "threat_se": threat_se, "damage": _share(dps[of] - dps[other], dps[other]),
+               cost: -saved, f"{cost}_se": saved_se}
+        if cost == "survival":
+            out["effect_se"] = 0.
+        return [out if i == other else None for i in range(2)]
 
     def between(self, other, t):
         return Checks(blend(self.checks, other.checks, t))

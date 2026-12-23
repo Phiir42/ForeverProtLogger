@@ -25,7 +25,7 @@ from pipeline import sim_pool
 from pipeline import live_encounters as le
 from pipeline import rotation_cumulative as history
 from pipeline.generated import write_atomic
-from tools import flip_points, flip_report, flip_trials
+from tools import flip_page, flip_points, flip_report, flip_trials
 from tools.flip_trials import Job
 
 VERSION = 1
@@ -190,20 +190,31 @@ def _rounded(value):
 ROW = ("survival", "healer_mana", "lowest", "taken", "group_taken", "saved", "value", "threat", "dps", "seconds", "died")
 
 
+def reach(flip, low, high):
+    """Whether the recorded range from low to high holds a flip ("inside"), only its 95% interval reaches it ("interval")
+    or neither ("outside")."""
+    if flip["value"] is not None and low <= flip["value"] <= high:
+        return "inside"
+    return "interval" if (flip["near"] <= high if flip["up"] else flip["near"] >= low) else "outside"
+
+
+def _recorded(band):
+    return band.cases if band.recorded is None else band.recorded
+
+
 def _map(found, choice, a, picked):
     """One assumption's settings with the lead of today's pick at each, and the flips where the assumption has a scale."""
     settings, start = found.settings(choice, a)
-    cases = [c for band in choice.bands for c in found.world.bands[band].cases]
     out = dict(assumption=a.key, settings=[
         dict(x=s.x, value=s.value, picked=s.result.pick(), runs=s.result.runs, sure=s.result.sure(),
              leads=s.result.leads(picked), reasons=s.result.reasons(), **({"name": s.x} if a.names else {}))
         for s in settings])
-    if a.value:
-        low, high = a.covered(cases)
-        out.update(today=settings[start].value, covered=[low, high], flips=[
-            dict(asdict(flip), recorded=flip.value is not None and low <= flip.value <= high)
-            for flip in flip_points.flips(settings, start)])
-    return out
+    covered = a.covered([c for name in choice.bands for c in _recorded(found.world.bands[name]) or
+                         found.world.bands[name].cases])
+    if a.names:
+        return dict(out, share=covered)
+    return dict(out, today=settings[start].value, covered=covered, flips=[
+        dict(asdict(flip), reach=reach(asdict(flip), *covered)) for flip in flip_points.flips(settings, start)])
 
 
 def _choice(found, choice):
@@ -212,7 +223,7 @@ def _choice(found, choice):
     bands = [found.world.bands[name] for name in choice.bands]
     out = dict(key=choice.key, kind=choice.kind, title=choice.title, bands=choice.bands, options=choice.options,
                installed=choice.installed, picked=picked, sure=result.sure(), runs=result.runs,
-               pulls=sum(len(b.cases) for b in bands), held=choice.kind == "order" and bands[0].held,
+               pulls=sum(len(b.cases) for b in bands), recorded=sum(len(_recorded(b)) for b in bands), held=choice.kind == "order" and bands[0].held,
                rows=[{k: r.get(k) for k in ROW} for r in result.rows], leads=result.leads(picked),
                reasons=result.reasons(), maps=[_map(found, choice, a, picked) for a in found.assumptions])
     if choice.kind == "seal" and len(choice.bands) > 1:
@@ -228,7 +239,7 @@ def report(found: Sweep) -> dict:
         version=VERSION, level=world.level, mana_value=world.mana_value, sample=world.sample,
         gaps=list((world.gaps or {}).values()),
         ties=dict(survival=history.TAKEN_TOLERANCE, threat=le.TOLERANCE, damage=le.TOLERANCE),
-        assumptions={a.key: dict(title=a.title, unit=a.unit, digits=a.digits, names=a.names)
+        assumptions={a.key: dict(title=a.title, unit=a.unit, digits=a.digits, suffix=a.suffix, names=a.names)
                      for a in found.assumptions},
         choices=[_choice(found, c) for c in found.choices]))
 
@@ -279,7 +290,7 @@ def main(argv=None):
     if args.out:
         write_atomic(args.out, flip_report.markdown(made))
     if args.html:
-        write_atomic(args.html, flip_report.page(made))
+        write_atomic(args.html, flip_page.page(made))
 
 
 if __name__ == "__main__":

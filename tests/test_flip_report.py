@@ -1,0 +1,319 @@
+"""What the flip map reports say and draw (tools/flip_report.py and tools/flip_page.py)."""
+from dataclasses import replace
+from html.parser import HTMLParser
+import json
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest import mock
+
+import checkout_paths  # noqa: F401
+from pipeline import live_encounters as le
+from tools import flip_assumptions as fa
+from tools import flip_maps as fm
+from tools import flip_page as page
+from tools import flip_report as fr
+from test_flip_trials import PACK, recorded, world
+
+MADE = {}
+
+
+def setUpModule():
+    unittest.enterModuleContext(mock.patch.dict(os.environ, FPL_SIM_WORKERS="1"))
+    w = world(recorded(2), names=("1 attacker", PACK, le.BOSS_BAND))
+    w = replace(w, gaps={"5+ attackers": "5+ attackers: no complete recorded pull near your level"}, sample=2, level=54)
+    with mock.patch.object(fm, "ROUNDS", 1):
+        MADE.update(json.loads(json.dumps(fm.report(fm.sweep(w, assumptions=("damage", "enemies", "healer"))))))
+
+
+LEAD = dict(survival=.063, survival_se=.0074, effect_se=.0057, pulls_se=.0061, threat=-.0709, threat_se=.0015,
+            damage=-.0626)
+SWINGS = dict(title="Enemy swing timing at the same damage per second", unit="seconds between one enemy's recorded swings",
+              digits=2, suffix=" s", names=None)
+
+
+def choice(kind="aura", reason="survival", picked=1, installed=1, lead=None, options=(le.RETRIBUTION, le.DEVOTION), **kw):
+    other = 1 - picked
+    leads, reasons = [None, None], [None, None]
+    leads[other], reasons[other] = lead or LEAD, reason
+    return dict(dict(kind=kind, title="Aura, 2-4 attackers", options=list(options), picked=picked, installed=installed,
+                     leads=leads, reasons=reasons, sure=1., held=False, pulls=123, runs=4, bands=["2-4 attackers"]), **kw)
+
+
+def flip(value=4.1, near=3.02, far=6.11, up=True, to=0, why="threat", reach="inside", **kw):
+    return dict(dict(value=value, near=near, far=far, up=up, to=to, why=why, reach=reach, share=1.), **kw)
+
+
+def mapped(*flips, today=2.64):
+    return dict(assumption="swings", today=today, covered=[2.02, 3.99], flips=list(flips),
+                settings=[dict(value=v) for v in (1.06, 2.64, 6.34)])
+
+
+class Words(unittest.TestCase):
+    def test_a_flip_names_its_value_interval_winner_and_reason(self):
+        self.assertEqual(fr.flip_text(flip(), choice(), SWINGS, mapped(flip())),
+                         "above 4.10 s (95% interval 3.02 s to 6.11 s) Retribution Aura wins: survival ties and it "
+                         "makes more threat")
+        below = flip(value=1.5, near=1.9, far=1.2, up=False, why="survival")
+        self.assertEqual(fr.flip_text(below, choice(), SWINGS, mapped(below)),
+                         "below 1.50 s (95% interval 1.20 s to 1.90 s) Retribution Aura wins: it costs the healer less")
+
+    def test_an_open_interval_is_said_to_be_open(self):
+        up, down = flip(near=2.64, far=None), flip(value=1.5, near=2.64, far=None, up=False)
+        self.assertIn("above 4.10 s (95% interval 2.64 s to over 6.34 s)", fr.flip_text(up, choice(), SWINGS, mapped(up)))
+        self.assertIn("below 1.50 s (95% interval under 1.06 s to 2.64 s)",
+                      fr.flip_text(down, choice(), SWINGS, mapped(down)))
+
+    def test_a_change_only_the_error_allows_is_not_called_a_flip(self):
+        up = flip(value=None, near=5.2, far=None, to=None, why=None)
+        down = dict(up, near=1.3, up=False)
+        self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(up)),
+                         "no flip up to 6.34 s, though one above 5.20 s is within the error")
+        self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(down)),
+                         "no flip down to 1.06 s, though one below 1.30 s is within the error")
+        self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(down, up)),
+                         "no flip from 1.06 s to 6.34 s, though one below 1.30 s or above 5.20 s is within the error")
+        self.assertIn("; no flip up to 6.34 s, though one above 5.20 s is within the error",
+                      fr.flips_text(choice(), SWINGS, mapped(flip(value=1.5, near=1.9, far=1.2, up=False), up)))
+
+    def test_no_flip_is_said_plainly(self):
+        self.assertEqual(fr.flips_text(choice(), SWINGS, mapped()), "no flip from 1.06 s to 6.34 s")
+
+    def test_a_value_is_read_with_its_unit(self):
+        self.assertEqual(fr.measured(2.64, SWINGS), "2.64 seconds between one enemy's recorded swings")
+        self.assertEqual(fr.measured(30, dict(unit="% of your health in her median direct heal", digits=0)),
+                         "30% of your health in her median direct heal")
+
+    def test_the_tie_rule_that_decides_is_named(self):
+        orders = ("installed order", "without Holy Strike")
+        for made, words in ((choice("aura"), "all three tie and ties go to Retribution Aura"),
+                            (choice("order", options=orders), "all three tie and ties go to the installed order"),
+                            (choice("seal"), "the gain in threat is no longer above two standard errors")):
+            self.assertIn(words, fr.flip_text(flip(why="tie"), made, SWINGS, mapped()))
+
+    def test_the_headline_gives_the_lead_beside_its_error(self):
+        self.assertEqual(fr.headline(choice()),
+                         "Devotion Aura wins today, as installed. It costs the healer 6.3% less than Retribution Aura "
+                         "(two standard errors: 1.5% from random rolls, 1.1% from the measured effects on the group, "
+                         "1.2% from which pulls were recorded).")
+        lead = {k: v for k, v in dict(LEAD, effect_se=0.).items() if k != "pulls_se"}
+        self.assertIn("(two standard errors: 1.5% from random rolls).", fr.headline(choice("seal", lead=lead)))
+
+    def test_a_tie_is_called_a_tie(self):
+        lead = dict(LEAD, survival=.004, threat=.01, effect_se=0.)
+        text = fr.headline(choice("order", "tie", 0, 0, lead, ("installed order", "with Consecration last")))
+        self.assertEqual(text, "The installed order wins today. It ties with the order with Consecration last on "
+                               "survival, threat and damage, and ties go to the installed order.")
+
+    def test_a_pick_that_is_not_installed_is_explained(self):
+        lead = dict(LEAD, survival=.035, effect_se=0.)
+        made = choice("order", "survival", 1, 0, lead, ("installed order", "with Consecration last"), held=True)
+        self.assertIn("The order with Consecration last wins today, one pull at a time", fr.headline(made))
+        self.assertIn("The installed order stays because the comparison over whole dungeon runs keeps it",
+                      fr.headline(made))
+        self.assertIn("The installed table has the installed order", fr.headline(dict(made, held=False)))
+
+    def test_an_unsure_pick_says_how_often_the_error_changes_it(self):
+        self.assertIn("In 10% of the redraws of the trials' error another option wins.",
+                      fr.headline(choice(sure=.9)))
+        self.assertNotIn("redraws", fr.headline(choice(sure=1.)))
+
+
+    def test_a_seal_gives_its_gain_and_error_to_the_same_digit(self):
+        for gain, error, words in ((.0187, .003, "1.9% more threat net of mana than Seal of Fury (two standard errors: "
+                                                 "0.6%)"),
+                                   (.0037, .0004, "0.37% more threat net of mana than Seal of Fury (two standard errors: "
+                                                  "0.08%)")):
+            lead = dict(LEAD, threat=gain, threat_se=error)
+            self.assertIn(words, fr.headline(choice("seal", "threat", lead=lead,
+                                                    options=("Seal of Fury", "Seal of the Crusader"))))
+
+    def test_leads_without_a_healer_say_what_they_compare(self):
+        lead = dict(threat=.121, threat_se=.004, damage=.1)
+        self.assertEqual(fr.survival_lead(dict(lead, lowest=.02, lowest_se=.016, taken=.03)),
+                         "+2.0 ± 3.2 points of lowest health")
+        self.assertEqual(fr.survival_lead(dict(lead, taken=.162, taken_se=.006)), "+16.2% ± 1.2% in damage taken")
+        self.assertEqual(fr.threat_lead(lead), "+12.1% ± 0.8%")
+        self.assertEqual(fr.threat_lead(dict(lead, threat=.0037, threat_se=.0004)), "+0.37% ± 0.08%")
+
+
+    def test_how_often_the_healer_is_attacked_stands_beside_its_setting(self):
+        a = dict(title="The healer's situation", names={"recorded": "attacked as often as recorded", "none": "no healer"})
+        m = dict(share=.0062, settings=[dict(name=n, picked=1, leads=[LEAD, None]) for n in a["names"]])
+        _, rows = fr.situation_table(choice(), a, m)
+        self.assertEqual([r[0] for r in rows], ["Attacked as often as recorded (0.6% of pulls)", "No healer"])
+
+
+class Summary(unittest.TestCase):
+    """What the summary says of three flips: one inside the recorded range, one its error puts there and one outside."""
+
+    def setUp(self):
+        names = {"recorded": "attacked as often as recorded", "none": "no healer"}
+        self.report = dict(assumptions=dict(swings=SWINGS, seconds=SWINGS, damage=SWINGS,
+                                            healer=dict(title="Healer", names=names)))
+        flips = dict(swings=[flip(value=3.5), flip(value=1.5, near=2.5, far=1., up=False, reach="interval")],
+                     seconds=[flip(value=None, near=3.5, reach="interval")], damage=[flip(value=5., reach="outside")])
+        self.choice = choice(maps=[*(dict(mapped(*found), assumption=key) for key, found in flips.items()),
+                                   dict(assumption="healer", settings=[dict(name="recorded", picked=1),
+                                                                       dict(name="none", picked=0)])])
+
+    def test_each_flip_is_listed_once_by_whether_recorded_pulls_reach_it(self):
+        self.assertEqual(fr.inside(self.report, self.choice), ["swing timing above 3.50 s"])
+        self.assertEqual(fr.within_error(self.report, self.choice), ["kill time"])
+
+    def test_a_situation_has_no_range_and_its_own_line(self):
+        self.assertEqual(fr.situations(self.report, self.choice), ["no healer: Retribution Aura"])
+
+
+class Markdown(unittest.TestCase):
+    def test_every_choice_assumption_and_gap_is_there(self):
+        text = fr.markdown(MADE)
+        for c in MADE["choices"]:
+            self.assertIn(f"## {c['title']}", text)
+        for a in MADE["assumptions"].values():
+            self.assertIn(a["title"], text)
+        self.assertIn("no complete recorded pull near your level", text)
+        self.assertIn("a sample of at most 2 pulls of each size", text)
+
+    def test_the_tables_are_even(self):
+        for block in re.findall(r"(?:^\|.*\n)+", fr.markdown(MADE), re.M):
+            self.assertEqual(len({line.count("|") for line in block.splitlines()}), 1, block)
+
+    def test_the_pulls_are_counted_by_where_they_come_from(self):
+        every = " ".join(fr.intro(dict(MADE, sample=None)))
+        self.assertNotIn("sample", every)
+        self.assertNotIn("projected", every)
+        some = dict(MADE, sample=None, choices=[dict(c, pulls=9, recorded=2) for c in MADE["choices"]])
+        self.assertIn("6 of them are recorded. The others are projected", " ".join(fr.intro(some)))
+
+
+class Balanced(HTMLParser):
+    """Collects the tags, and fails on one that is closed out of order."""
+    VOID = {"meta", "br", "line", "rect", "circle", "path", "polyline", "polygon"}
+
+    def __init__(self):
+        super().__init__()
+        self.open, self.seen, self.numbers = [], [], []
+
+    def handle_starttag(self, tag, attrs):
+        self.seen.append((tag, dict(attrs)))
+        if tag not in self.VOID:
+            self.open.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.seen.append((tag, dict(attrs)))
+
+    def handle_endtag(self, tag):
+        if tag not in self.VOID:
+            assert self.open and self.open[-1] == tag, (tag, self.open[-3:])
+            self.open.pop()
+
+
+class Page(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.text = page.page(MADE)
+        cls.tags = Balanced()
+        cls.tags.feed(cls.text)
+
+    def test_it_stands_alone(self):
+        self.assertEqual(self.tags.open, [])
+        self.assertNotRegex(self.text, r"https?://")
+        self.assertIn("default-src 'none'", self.text)
+        for tag, attrs in self.tags.seen:
+            self.assertNotIn("src", attrs, tag)
+            self.assertTrue(attrs.get("href", "#").startswith("#"), attrs)
+
+    def test_it_has_colors_for_light_and_dark(self):
+        self.assertIn("prefers-color-scheme:dark", self.text.replace(" ", ""))
+        self.assertIn("color-scheme:light dark", self.text.replace(" ", "").replace("lightdark", "light dark"))
+
+    def test_every_scaled_assumption_of_every_choice_has_a_chart(self):
+        charts = [a for tag, a in self.tags.seen if tag == "svg" and "chart" in a.get("class", "")]
+        wanted = [m for c in MADE["choices"] for m in c["maps"] if "flips" in m]
+        self.assertEqual(len(charts), len(wanted))
+        for attrs in charts:
+            self.assertTrue(attrs["aria-label"])
+            self.assertEqual(attrs["tabindex"], "0")
+
+    def test_every_mark_is_drawn_inside_its_chart(self):
+        for svg in re.findall(r"<svg.*?</svg>", self.text, re.S):
+            width, height = map(float, re.search(r'viewbox="0 0 ([\d.]+) ([\d.]+)"', svg, re.I).groups())
+            self.assertNotRegex(svg, r"nan|inf")
+            for name, limit in (("x", width), ("y", height), ("cx", width), ("cy", height), ("x1", width),
+                                ("y1", height), ("x2", width), ("y2", height)):
+                for value in re.findall(rf'\b{name}="(-?[\d.]+)"', svg):
+                    self.assertTrue(0 <= float(value) <= limit, (name, value, limit))
+
+    def test_the_flip_is_drawn_at_its_value(self):
+        """A flip half way between two tested values lies half way between their places."""
+        scale = page.Scale((1., 3.), (40., 240.))
+        self.assertEqual([scale(v) for v in (1., 2., 3.)], [40., 140., 240.])
+
+    def test_labels_keep_apart_and_inside(self):
+        self.assertEqual(page.apart([100., 200.], 30, (50, 300)), [100., 200.])
+        self.assertEqual(page.apart([100., 110.], 30, (50, 300)), [90., 120.])
+        self.assertEqual(page.apart([40., 45.], 30, (50, 300)), [50., 80.])
+        self.assertEqual(page.apart([295., 299.], 30, (50, 300)), [270., 300.])
+        self.assertEqual(page.apart([60., 62., 64.], 12, (0, 300)), [50., 62., 74.])
+
+    def test_all_numbers_of_a_chart_are_in_a_table_too(self):
+        tables = self.text.count("<details")
+        self.assertGreaterEqual(tables, len(MADE["choices"]))
+        c = MADE["choices"][0]
+        shown = [m for m in c["maps"] if "flips" in m][0]["settings"][0]
+        self.assertIn(fr.survival_lead(next(x for x in shown["leads"] if x)), self.text)
+
+    def test_names_are_escaped(self):
+        made = json.loads(json.dumps(MADE))
+        made["choices"][0]["options"][0] = "<b>&\"x\"</script>"
+        text = page.page(made)
+        self.assertNotIn("<b>&", text)
+        self.assertEqual(text.count("</script>"), self.text.count("</script>"))
+
+
+class Ticks(unittest.TestCase):
+    def test_ticks_are_round_and_inside(self):
+        for low, high in ((0., 1.), (-.043, .118), (13., 92.), (.9, 6.3), (180., 1100.)):
+            made = page.ticks(low, high, 4)
+            self.assertTrue(2 <= len(made) <= 6, made)
+            self.assertTrue(all(low <= t <= high for t in made), made)
+            steps = {round(b - a, 9) for a, b in zip(made, made[1:])}
+            self.assertEqual(len(steps), 1)
+            step = steps.pop()
+            self.assertIn(round(step / 10 ** math.floor(math.log10(step) + 1e-9), 6), (1., 2., 2.5, 5.))
+
+
+class Again(unittest.TestCase):
+    def test_the_reports_can_be_made_again_from_the_json(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, out, html = (Path(folder) / name for name in ("maps.json", "maps.md", "maps.html"))
+            source.write_text(json.dumps(MADE), encoding="utf-8")
+            fr.main([str(source), "--out", str(out), "--html", str(html)])
+            self.assertEqual(out.read_text(encoding="utf-8"), fr.markdown(MADE))
+            self.assertEqual(html.read_text(encoding="utf-8"), page.page(MADE))
+
+
+class Reach(unittest.TestCase):
+    def test_whether_recorded_pulls_reach_a_flip(self):
+        inside = dict(up=True, value=3.5, near=3., far=5.)
+        self.assertEqual(fm.reach(inside, 2., 4.), "inside")
+        self.assertEqual(fm.reach(dict(inside, value=4.5), 2., 4.), "interval")
+        self.assertEqual(fm.reach(dict(inside, value=None), 2., 4.), "interval")
+        self.assertEqual(fm.reach(dict(inside, value=5., near=4.2), 2., 4.), "outside")
+        self.assertEqual(fm.reach(dict(up=False, value=1.5, near=2.5, far=1.), 2., 4.), "interval")
+        self.assertEqual(fm.reach(dict(up=False, value=1.5, near=1.8, far=1.), 2., 4.), "outside")
+
+
+class Assumptions(unittest.TestCase):
+    def test_every_assumption_has_a_short_name(self):
+        """The summary's columns are narrower than the titles."""
+        for a in fa.assumptions({"Fire": .1}):
+            self.assertIn(a.key, fr.SHORT)
+
+
+if __name__ == "__main__":
+    unittest.main()

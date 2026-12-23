@@ -5,6 +5,7 @@ import math
 import unittest
 
 import checkout_paths  # noqa: F401
+from model import pull_healer
 from model import pull_sim as ps
 from model.pull_items import ItemProc
 from pipeline import healer_observations
@@ -204,6 +205,17 @@ class Enemies(unittest.TestCase):
 
 
 class Healer(unittest.TestCase):
+    def test_the_recorded_share_of_pulls_with_an_attacked_healer(self):
+        """A planned pull draws it by its number of enemies, and a replayed one holds what the log showed."""
+        rows = cases((enemy(),) * 13, (enemy(),))
+        many, few = (pull_healer.attacked_chance(enc.healer, len(enc.mobs)) for enc in encounters(rows))
+        self.assertGreater(many, few)
+        covered = BY_KEY["healer"].covered
+        self.assertAlmostEqual(covered(rows), (many + 2 * few) / 3)
+        logged = [(w, (sheet, replace(enc, healer_attacked=len(enc.mobs) == 1), start))
+                  for w, (sheet, enc, start) in rows]
+        self.assertAlmostEqual(covered(logged), 2 / 3)
+
     def test_she_starts_earlier_or_heals_for_less(self):
         rows = cases((enemy(),))
         old = rows[0][1][1].healer
