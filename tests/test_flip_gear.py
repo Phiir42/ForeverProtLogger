@@ -416,7 +416,7 @@ class Swept(unittest.TestCase):
         self.assertEqual(settings[-1].result, fg.joined(c.swap.name, [damage], [today]))
 
     def test_there_is_no_value_without_a_healer(self):
-        """The value counts what a pull costs her. The other settings of her situation are played."""
+        """The value counts what a pull costs the healer. The other settings of the healer's situation are played."""
         self.assertEqual({job.x for job in self.played if job.assumption == "healer"}, {"left alone", "attacked"})
         for c in self.report["choices"]:
             self.assertEqual([s["name"] for m in c["maps"] if m["assumption"] == "healer" for s in m["settings"]],

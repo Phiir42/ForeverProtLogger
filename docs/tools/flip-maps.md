@@ -62,8 +62,8 @@ Everything else stays as recorded. Each change starts from the pulls the build p
 | `swings` | Each enemy swings less often for as much more, or more often for less. Its damage per second stays. | 0.4 to 2.5 times the time between swings |
 | `damage` | Every swing, spell and other hit of the enemies is larger or smaller. | 0.4 to 2.5 times |
 | `seconds` | The enemies have more or less health. The group's damage per second and the enemies' hits per second stay. | 0.4 to 2.5 times the health |
-| `heal start` | The healer waits until more or less of your health is missing. | 0.4 to 1.6 times, at most her longest recorded wait |
-| `heal size` | Her heals are larger or smaller for the same mana. | 0.4 to 2.5 times |
+| `heal start` | The healer waits until more or less of your health is missing. | 0.4 to 1.6 times, at most the longest recorded wait |
+| `heal size` | Every heal is larger or smaller for the same mana. | 0.4 to 2.5 times |
 | `healer` | Enemies attack the healer in every pull or never, or there is no healer. | the three settings |
 | `procs` | Worn procs with a measured rate go off more or less often. A chance from a tooltip stays. | never to 4 times |
 
@@ -72,7 +72,7 @@ point of Stamina has no measured worth, so the items have no such setting. `proc
 Those of a new item keep their rate.
 
 The recorded range holds the middle 80% of the recorded pulls by the weight the build gives them. For how early
-the healer starts and her heal size it runs over the medians of the
+the healer starts and the heal size it runs over the medians of the
 [healers fitted from the logs](../../pipeline/healer_observations.py), and for procs over two standard errors of the
 rate. The build also plays pulls projected for dungeons without a recording. They count in the trials and in
 today's value and not in the range.

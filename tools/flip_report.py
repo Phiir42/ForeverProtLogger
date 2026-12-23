@@ -409,7 +409,7 @@ def intro(report):
 # {worn} is the aura of the saved export between two commas, or a comma when the export holds none.
 NOTES = (
     "Every option and every setting plays the same pulls on the same random rolls, with the functions that make the "
-    "installed choices. A survival cost is what a pull costs the healer, as a share of her mana. It includes your "
+    "installed choices. A survival cost is what a pull costs the healer, as a share of their mana. It includes your "
     "lowest health and the damage the rest of the group takes. Net threat takes off {mana} threat for each point of "
     "mana spent.",
     "An aura or an ability order wins on survival when it costs the healer less by more than {least} and more than two "
@@ -427,7 +427,7 @@ NOTES = (
     "in more than 5% of these redraws, the summary says how often it holds. The intervals leave out the simulator's "
     "own error. What two options share of it cancels in a lead, and how much that is has not been measured.",
     "The recorded range holds the middle 80% of the recorded pulls, taken one by one. For how early the healer starts "
-    "and her heal size it runs from the lowest to the highest median of the healers fitted from the logs. For procs it "
+    "and the heal size it runs from the lowest to the highest median of the healers fitted from the logs. For procs it "
     "is the measured rate with two standard errors on each side. Today's value and a flip describe all pulls of the "
     "choice together, because an assumption changes every one of them. So a flip doesn't tell which option suits a "
     "single pull of that size or length.",

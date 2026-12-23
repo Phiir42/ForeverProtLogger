@@ -399,8 +399,8 @@ KINDS = {"aura": _aura, "seal": _seal, "order": _order, "gear": _gear}
 
 
 def can_play(kind, x):
-    """Whether a choice has an answer at a setting. An item's value counts what a pull costs the healer, so it has none
-    without her."""
+    """Whether a choice has an answer at a setting. An item's value counts what a pull costs the healer, so without a
+    healer it has none."""
     return kind != "gear" or x != "none"
 
 

@@ -25,7 +25,7 @@ from pipeline import enemy_lifetimes, fpl_sv, healer_observations
 # (339 pulls). flip_maps adds settings between two of these where the choice changes.
 FACTORS = (.4, .7, 1.5, 2.5)
 # Multiples of the missing health at which the healer starts. A judgement: the medians of the healers fitted from the
-# logs lie between 0.65 and 1 times the group healer's, and at 1.6 half of her heals wait for 60% missing health.
+# logs lie between 0.65 and 1 times the group healer's, and at 1.6 half of the heals wait for 60% missing health.
 START_FACTORS = (.4, .7, 1.3, 1.6)
 # Enemies added to every pull. A judgement: with 7.5 enemies on average the 5+ band reaches 11.5, past the 90th
 # percentile of 11.
@@ -285,8 +285,8 @@ def _waits(shares, x):
 
 
 def healer_state(cases, name):
-    """Enemies on the healer for the whole pull, never on her, or no healer at all. Without one your health is tracked
-    from full and the comparison uses your lowest health and damage taken (survival_cost.safe_rows)."""
+    """Enemies on the healer for the whole pull or never, or no healer at all. Without one your health is tracked from
+    full and the comparison uses your lowest health and damage taken (survival_cost.safe_rows)."""
     if name == "none":
         return [(w, (sheet, replace(enc, healer=None), replace(start, health=float(sheet.char["HP"]))))
                 for w, (sheet, enc, start) in cases]
@@ -391,10 +391,10 @@ def assumptions(errors):
                    digits=0, **HIT),
         Assumption("seconds", "Kill time", "seconds to the last recorded kill", FACTORS, encounters(kill_time),
                    measured=encounters(_hits_on_the_group), suffix=" s", **SECONDS),
-        Assumption("heal start", "How early the healer starts", "% of your health missing at her median direct heal",
+        Assumption("heal start", "How early the healer starts", "% of your health missing at the median direct heal",
                    START_FACTORS, _healer(start_deficit=_waits, hot_deficit=_waits), digits=0, suffix="%",
                    **_fitted("start_deficit")),
-        Assumption("heal size", "Heal size at the same mana", "% of your health in her median direct heal", FACTORS,
+        Assumption("heal size", "Heal size at the same mana", "% of your health in the median direct heal", FACTORS,
                    _healer(size=_each, hot=operator.mul, mend=operator.mul), digits=0, suffix="%",
                    **_fitted("size")),
         Assumption("healer", "The healer's situation", "", ("left alone", "attacked", "none"), healer_state,

@@ -294,7 +294,7 @@ class Healer(unittest.TestCase):
                                         mend=old.mend * .7))
 
     def test_a_later_healer_never_waits_longer_than_the_longest_recorded_wait(self):
-        """Past 100% of your health missing she would never heal at all, which is the setting without a healer."""
+        """Past 100% of your health missing there would be no heal at all, which is the setting without a healer."""
         rows = cases((enemy(),))
         old = rows[0][1][1].healer
         a = BY_KEY["heal start"]

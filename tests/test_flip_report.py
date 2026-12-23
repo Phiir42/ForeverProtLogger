@@ -99,8 +99,14 @@ class Words(unittest.TestCase):
 
     def test_a_value_is_read_with_its_unit(self):
         self.assertEqual(fr.measured(2.64, SWINGS), "2.64 seconds between one enemy's recorded swings")
-        self.assertEqual(fr.measured(30, dict(unit="% of your health in her median direct heal", digits=0)),
-                         "30% of your health in her median direct heal")
+        self.assertEqual(fr.measured(30, dict(unit="% of your health in the median direct heal", digits=0)),
+                         "30% of your health in the median direct heal")
+
+    def test_the_healer_can_be_anyone(self):
+        """The JSON takes the words for an assumption from flip_assumptions."""
+        words = [f"{a.title} {a.unit} {a.names}" for a in fa.assumptions(None)]
+        for text in (*words, *fr.notes(MADE), page.page(MADE)):
+            self.assertNotRegex(text, r"(?i)\b(she|hers?)\b")
 
     def test_the_tie_rule_that_decides_is_named(self):
         orders = ("installed order", "without Holy Strike")
