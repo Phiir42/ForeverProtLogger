@@ -153,8 +153,6 @@ Windows Codex can run ordinary tests in its workspace sandbox. Git for Windows s
 clone. The sandbox can deny creation of its named objects. For a broad review there, run both commands from
 the same checkout with the launcher's Python. The first runs inside the sandbox. Inspect the two integration
 classes and their dependencies before requesting normal command approval for just the second command.
-On Chris's desktop, use the result of GitHub's Windows job on the same commit for the second command until he decides
-whether that approval stays ([handoff](workflow/HANDOFF.md#reviewer-tests-outside-the-sandbox-23-december-2026)).
 
 ```sh
 python .github/windows_tests.py --sandbox

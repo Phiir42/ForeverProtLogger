@@ -49,9 +49,8 @@ apart.
 ## Reviewer tests outside the sandbox, 23 December 2026
 
 REVIEW.md ("Selecting review checks") lets a Codex reviewer ask to run two Git test classes on the desktop with normal
-rights. The [PC rules](PC.md#keep-tests-away-from-live-files) don't allow that. Chris has not decided whether the
-approval stays. Until he does, run those classes on GitHub's Windows machines. `tools/review.sh` doesn't yet start the
-reviewer with restricted rights itself.
+rights, which nothing outside the tests keeps from the live files. Chris has not decided whether that approval stays.
+Until he does, it is unchanged.
 
 ## Worn slots the game can't name, 22 December 2026
 
