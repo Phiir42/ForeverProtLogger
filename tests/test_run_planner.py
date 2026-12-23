@@ -185,6 +185,14 @@ class Numbers(unittest.TestCase):
                                       ([1.1, 1.0, 0.9], 100.0, "no difference beyond the error")):
             found = report.Against([{ms.BASE: base, "arm": trials(cost, threat)}], ms.BASE)
             self.assertEqual(found.verdict("arm"), verdict)
+            self.assertEqual(found.verdict("arm", between=True), "one run has no error")
+
+    def test_a_gain_from_one_run_does_not_hold_between_runs(self):
+        """Every trial agrees, but one of three runs makes the whole gain."""
+        arms = [{ms.BASE: trials([1.0, 1.0]), "arm": trials([1.0 - gain] * 2)} for gain in (0.0, 0.0, 0.9)]
+        found = report.Against(arms, ms.BASE)
+        self.assertEqual((found.verdict("arm"), found.verdict("arm", between=True)),
+                         ("safer", "no difference beyond the error"))
 
     def test_the_two_errors_are_the_trials_and_the_runs(self):
         arms = [{ms.BASE: trials([1.0, 1.0]), "arm": trials([1.0 + d, 1.2 + d])} for d in (0.0, 0.3, 0.9)]
@@ -208,7 +216,8 @@ class Numbers(unittest.TestCase):
         runs[0]["played"]["arm"] = trials([1.5, 1.5], wait=100.0)
         found, reached = report.same_wait(runs, "arm", ("none", "some", "full"))
         self.assertEqual((found.base["survival"], reached), (2.0, False))
-        still = [dict(played={"none": trials([3.0, 3.2]), "some": trials([2.0, 2.4], wait=10.0), "arm": trials([2.9, 3.1])})]
+        still = [dict(played={"none": trials([3.0, 3.2]), "some": trials([2.0, 2.4], wait=10.0),
+                              "arm": trials([2.9, 3.1])})]
         self.assertAlmostEqual(report.same_wait(still, "arm", ("some", "none"))[0].change("arm", "survival")[0], -0.1)
 
     def test_leaving_one_out_gives_the_error_of_a_mean(self):

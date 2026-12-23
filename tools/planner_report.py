@@ -16,9 +16,10 @@ from tools import planner_arms as pa
 
 FIXED = tuple(pa.drinking(line) for line in pa.LINES)
 # (heading, measure, decimals). Threat and damage are in percent of the base's, lowest health in points a run.
-COLUMNS = (("Survival cost (pools)", "survival", 2), ("Threat (%)", "threat", 1), ("Lowest health (points)", "lowest", 2),
-           ("Deaths", "deaths", 1), ("Damage (%)", "dealt", 1), ("Openings under 30%", "low", 1),
-           ("Seconds waited", "wait", 0))
+COLUMNS = (("Survival cost (pools)", "survival", 2), ("Threat (%)", "threat", 1),
+           ("Lowest health (points)", "lowest", 2), ("Deaths", "deaths", 1), ("Damage (%)", "dealt", 1),
+           ("Openings under 30%", "low", 1), ("Seconds waited", "wait", 0))
+HINDSIGHT_RULE = "hindsight: the owner's rule"
 # The arms shown run by run.
 DETAIL = (pa.LEARNED, pa.learned(0.0), pa.learned(pa.EXAMPLE))
 
@@ -54,12 +55,15 @@ class Against:
             return None
         return 2 * math.sqrt(len(gaps)) * statistics.stdev(gaps) * self.scale(key)
 
-    def verdict(self, arm):
+    def verdict(self, arm, between=False):
+        """The arm against the base by run_trials.verdict's rule, on the error over the trials or between the runs."""
         (cost, cost_error), (gain, gain_error) = (self.change(arm, key) for key in ("survival", "threat"))
         if cost is None:
             return "survival unknown without a modeled healer"
+        if between:
+            cost_error, gain_error = (self.between(arm, key) for key in ("survival", "threat"))
         if cost_error is None or gain_error is None:
-            return "one trial has no error"
+            return f"one {'run' if between else 'trial'} has no error"
         if cost < -cost_error:
             return "safer"
         if cost > cost_error:
@@ -97,7 +101,7 @@ def _arm_table(against, base, arms, waits=None):
 
 
 JUDGED = ("Survival cost (pools)", "Error between runs", "Threat (%)", "Error between runs", "Runs safer",
-          "Runs with more threat", "Verdict")
+          "Runs with more threat", "Verdict", "Verdict between runs")
 
 
 def _judged(against, arm):
@@ -106,7 +110,8 @@ def _judged(against, arm):
     for key, places in (("survival", 2), ("threat", 1)):
         error = against.between(arm, key)
         out += [_pm(against.change(arm, key), places), "-" if error is None else f"{error:,.{places}f}"]
-    return [*out, against.arms[arm]["safer_runs"], against.arms[arm]["threat_runs"], against.verdict(arm)]
+    return [*out, against.arms[arm]["safer_runs"], against.arms[arm]["threat_runs"], against.verdict(arm),
+            against.verdict(arm, between=True)]
 
 
 def mixed(a, b, part):
@@ -147,18 +152,18 @@ def _seen(runs, name, base):
 def _short(found, installed, now):
     """The answers in a few sentences."""
     runs = found["runs"]
-    best = "hindsight: the owner's rule"
-    seen = _seen(runs, best, now)
-    cost, error = now.change(best, "survival")
-    where = "" if error is None else f" The survival part is {'inside' if abs(cost) <= error else 'outside'} its error."
-    pools = "" if cost is None else f", which cost {now.base['survival']:,.1f} pools"
+    safest = "hindsight: least survival cost"
+    cost, error = now.change(safest, "survival")
+    ceiling = "" if cost is None else (
+        f" Under the plans of least survival cost it changes by {_pm((cost, error), 2)} of {now.base['survival']:,.1f} "
+        "pools" + ("" if error is None else f", {'inside' if abs(cost) <= error else 'outside'} the error")
+        + f", and by {_seen(runs, safest, now)[0]} on the dice that chose them. The most a choice of plan can save "
+        "lies between the two.")
     arm = pa.learned(pa.EXAMPLE)
     level, reached = same_wait(runs, arm)
     waited = installed.change(arm, "wait")[0]
-    return [f"- Knowing every pull in advance, the best plan for each without drinking changes {_change(now, best)} "
-            f"against the {mp.BY_COUNT}{pools}.{where} On the dice that chose "
-            "those plans the change is " + ("" if cost is None else f"{seen[0]} pools and ") + f"{seen[1]}% threat, "
-            "which overstates it. What a plan can gain lies between the two.",
+    return ["- With every pull known in advance and no drinking, the plans the owner's rule picks change "
+            f"{_change(now, HINDSIGHT_RULE)} against the {mp.BY_COUNT}.{ceiling}",
             f"- Plans learned from earlier runs alone, without drinking, change {_change(now, pa.LEARNED)} against the "
             f"{mp.BY_COUNT}. {now.arms[pa.LEARNED]['safer_runs']} of {len(runs)} runs are safer and "
             f"{now.arms[pa.LEARNED]['threat_runs']} have more threat.",
@@ -174,12 +179,13 @@ def _short(found, installed, now):
 def _ceiling(found, installed, now):
     seen = [[name, *_seen(found["runs"], name, now)] for name in pa.HINDSIGHT]
     return ["## What choosing a plan can gain without drinking", "",
-            "Each plan on every pull, and plans chosen for each pull with the whole run known. The hindsight plans were "
-            "chosen on other dice than they are scored on.", "",
+            "Each plan on every pull, and plans chosen for each pull with the whole run known. The hindsight plans "
+            "were chosen on other dice than they are scored on.", "",
             *_arm_table(installed, ms.BASE, (ms.YOURS, *mp.PLANS, *pa.HINDSIGHT)),
-            f"On the dice that chose them the hindsight plans gain this over the {mp.BY_COUNT}, more than they can "
-            "keep. This survival cost also counts the pulls without a modeled healer, by damage taken and lowest health "
-            "at the healer's rates:", "", *_table(["Chosen by", "Survival cost (pools)", "Threat (%)"], seen)]
+            f"On the dice that chose them the hindsight plans gain this over the {mp.BY_COUNT}. It overstates what "
+            "each was chosen for, since some plans were picked for their luck. This survival cost also counts the "
+            "pulls without a modeled healer, by damage taken and lowest health at the healer's rates:", "",
+            *_table(["Chosen by", "Survival cost (pools)", "Threat (%)"], seen)]
 
 
 def _worth(found):
@@ -232,12 +238,14 @@ def _policy(found, now):
     ahead = found["next_run"]
     return ["## Plans learned from earlier runs", "",
             f"Each run plays plans learned from the runs that ended before it, against the {mp.BY_COUNT}. The error "
-            "between runs takes the runs as the sample, the other the trials. Without drinking the learned plans "
+            "between runs takes the runs as the sample, the other the trials, and each has its verdict. Without "
+            "drinking the learned plans "
             f"differ from that advice in {other:,.0f} of {pulls:,} pulls.", "",
             *_table(["Way of playing", *JUDGED],
                     [[arm, *_judged(now, arm)] for arm in (pa.LEARNED, pa.recast(pa.LEARNED), pa.learned(0.0))]),
-            "The client hides your mana from the addon, which could only have a cue drawn above or below a share of it. "
-            "Such a cue follows the mana you have at each cast, so the second row plays the same plans that way.", "",
+            "The client hides your mana from the addon, which could only have a cue drawn above or below a share of "
+            "it. Such a cue follows the mana you have at each cast, so the second row plays the same plans that way.",
+            "",
             f"What they would play in a run that starts now at level {found['level']}, by the mana the pull opens "
             "with:", "",
             *_table(["The coming pull", "Without drinking", f"Waiting to {pa.EXAMPLE:.0%}"],
@@ -307,14 +315,15 @@ def report(found):
     healed = sum(r["healer"] for r in runs)
     first = sum(not r["prior"] for r in runs)
     lines = ["# Mana over whole runs", "",
-             f"{len(runs)} runs with {sum(r['pulls'] for r in runs):,} pulls, {found['trials']} trials of each. Every way "
-             "of playing meets the same dice, and mana carries from pull to pull. Differences are summed over the runs, "
-             "± two standard errors over the trials. Survival cost is in healer pools, lower is better, and covers the "
-             f"{healed:,} pulls with a modeled healer. The plans' tables use {found['dice']} dice a pull of their own. "
+             f"{len(runs)} runs with {sum(r['pulls'] for r in runs):,} pulls, trials of each: {found['trials']}. Every "
+             "way of playing meets the same dice, and mana carries from pull to pull. Differences are summed over the "
+             "runs, ± two standard errors over the trials. Survival cost is in healer pools, lower is better, and "
+             f"covers the {healed:,} pulls with a modeled healer. The plans' tables use {found['dice']} dice a pull of "
+             "their own. "
              f"Runs with no earlier run to learn from: {first}. They play the {mp.BY_COUNT}.", "",
-             f"The installed advice ({ms.BASE} below) is the one the earlier whole-run studies replayed. It follows the "
-             f"number of enemies that ever join a pull. The {mp.BY_COUNT} follows those fighting you at the moment, as "
-             "the addon does.", *left, "", "## In short", "", *_short(found, installed, now), "",
+             f"The installed advice ({ms.BASE} below) is the one the earlier whole-run studies replayed. It follows "
+             f"the number of enemies that ever join a pull. The {mp.BY_COUNT} follows those fighting you at the "
+             "moment, as the addon does.", *left, "", "## In short", "", *_short(found, installed, now), "",
              *_ceiling(found, installed, now), *_worth(found), *_policy(found, now), *_drinking(found, installed),
              *_by_run(found, installed)]
     return "\n".join(lines).rstrip() + "\n"

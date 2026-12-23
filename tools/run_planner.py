@@ -179,7 +179,8 @@ def study(runs, work, save, trials, dice, folder):
             rows[k] = row
             print(f"runs {len(rows)}/{len(ready)}", file=sys.stderr, flush=True)
     past = [visits[k] for k in sorted(visits)]
-    return dict(trials=trials, dice=dice, level=level, price=installed_price(work), runs=[rows[k] for k in sorted(rows)],
+    return dict(trials=trials, dice=dice, level=level, price=installed_price(work),
+                runs=[rows[k] for k in sorted(rows)],
                 left_out=[dict(zone=runs[k]["zone"], session=runs[k]["session"][:10], reason=reasons[k])
                           for k in sorted(reasons) if reasons[k]],
                 worth=pa.worth(past, level) if past else {}, next_run=pa.next_run(past, level) if past else {})

@@ -6,10 +6,11 @@ in RotationProfile.lua). INSTALLED is the same advice as the replays play it (ma
 pull keeps the order of every enemy that joins it before it ends, which nobody knows when the pull starts. INSTALLED
 is the comparison the earlier whole-run studies used, so it is a baseline here and never one of the choices.
 
-The other plans change BY_COUNT where the installed orders can spend or save much mana. At level 54 Consecration
-costs 392 mana of about 2,500 at most, against 17 to 176 for the rest of the order, and its threat grows with the
-enemies it hits. The objectives of the installed table (threat, speed, sustain, survival) share one order in each
-band and differ in Consecration's rank limit and Holy Shield's reserve, so the plans start from those.
+The other plans change BY_COUNT where the installed orders can spend or save much mana. In the character's last pull of
+18 December 2026 (level 54, 2,975 mana) Consecration costs 392 mana, and its threat grows with the enemies it hits.
+Hammer of Wrath costs 360 but needs a target at 20% health or less, and nothing else in the orders costs more than 176.
+The objectives of the installed table (threat, speed, sustain, survival) share one order in each band and differ in
+Consecration's rank limit and Holy Shield's reserve, so the plans start from those.
 """
 from model import pull_sim as ps
 from pipeline import advice_trials as at

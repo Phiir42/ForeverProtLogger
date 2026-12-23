@@ -174,7 +174,9 @@ def tables(run, chain, menu, dice=DICE, plans=mp.PLANS):
                                                       for row, ref in zip(played, reference)])
     out = []
     for i, case in enumerate(cases):
-        same = {p: menu[i][p][1] for p in plans if menu[i][p][1] != p} if i in menu else dict.fromkeys(plans[1:], plans[0])
+        same = dict.fromkeys(plans[1:], plans[0])
+        if i in menu:
+            same = {p: menu[i][p][1] for p in plans if menu[i][p][1] != p}
         out.append(mv.Table(kind=mv.kind_of(case.encounter, run.boss[i]), opened=case.start.mana / chain.top(i),
                             plays=plays[i], same=same, free=chain.rest(i), fill=chain.top(i) / chain.rate(i),
                             top=chain.top(i)))

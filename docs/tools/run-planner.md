@@ -24,8 +24,9 @@ the PC.
 
 ## The plans
 
-Every plan but one is the installed advice with one change. Consecration is the change in most of them, since at level
-54 it costs 392 mana against 17 to 176 for the other abilities of the order.
+Every plan but one is the installed advice with one change. Consecration is the change in most of them. In the
+last pull of 18 December (level 54, 2,975 mana) it costs 392 mana. Hammer of Wrath costs 360 but needs a target at 20% health or
+less, and nothing else in the installed orders costs more than 176.
 
 | Plan | What you cast |
 |---|---|
@@ -55,8 +56,9 @@ recorded pulls: with a survival cost lower by more than two standard errors, or 
 threat by more than two. The value of the mana a plan leaves takes the place of the build's constant price.
 
 The hindsight plans know every pull still to come and what each plan does in it. Nobody can play them. They show how
-much choosing among these plans could gain. A choice made on a few dice picks some plans for their luck, so its score
-on the other dice is a little under the best possible, and its gain on its own dice is above it.
+much choosing among these plans could gain. A choice made on a few dice picks some plans for their luck. In what the
+plans were chosen for, their score on the other dice is therefore a little under the best possible, and their gain on
+their own dice is above it.
 
 A plan is chosen once, from the mana the pull opens with. "By the mana at each cast" asks the learned plans again at
 every cast. That is the form a cue could take in the game. The client hides your current mana from addons, in and out of
@@ -81,9 +83,10 @@ the same number of seconds, mixing the trials of the two lines on either side.
 
 Survival cost is in healer pools, lower is better, and covers the pulls with a modeled healer. A verdict is "safer" when
 the cost is lower by more than two standard errors, and "as safe, more threat" when it is not higher by more than two
-and the threat is higher by more than two. The first error comes from the trials. The error between runs takes the runs
-as the sample and says how far the result may hold for the next run. The value of mana is what one more point at a
-pull's start adds to that pull and the rest of the run.
+and the threat is higher by more than two. The first error comes from the trials and the verdict beside it says whether
+the simulator can tell the two ways apart on these runs. The error between runs takes the runs as the sample, and its
+verdict says whether the difference should hold for the next run. The value of mana is what one more point at a pull's
+start adds to that pull and the rest of the run.
 
 Pulls keep their recorded length, enemies and healer whatever you cast. More damage ends no pull sooner, and waiting to
 drink changes neither the next pull's size nor what your healer has left.

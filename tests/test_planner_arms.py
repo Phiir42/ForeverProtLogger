@@ -165,7 +165,8 @@ class Tables(unittest.TestCase):
         """The plays from half a bar are those of a run opened at half a bar, on the tables' own dice."""
         i, level = 1, mv.LEVELS.index(0.4)
         case = self.run.cases[i]
-        half = replace(case, start=replace(case.start, mana=0.4 * TOP), runs=DICE, seed=case.seed + pa.TABLE_SEED + DICE * i)
+        half = replace(case, start=replace(case.start, mana=0.4 * TOP), runs=DICE,
+                       seed=case.seed + pa.TABLE_SEED + DICE * i)
         alone = rm.Chain([half], [self.run.links[i]], self.chain.outside)
         for plan in (mp.BY_COUNT, "Consecration from 2"):
             policy = mp.Planned(self.menu[i], always(plan).__get__(0))
@@ -240,7 +241,8 @@ class Learning(unittest.TestCase):
     def test_a_visit_counts_when_it_is_in_reach_of_your_level(self):
         tables, end = biased([1], mp.HOLD), self.run.start - 60
         kept = pa.earlier(self.run, [visit(tables, end), visit(tables, end, level=50 - rt.MAX_LEVELS_BELOW),
-                                     visit(tables, end, level=49 - rt.MAX_LEVELS_BELOW), visit(tables, end, fair=False)])
+                                     visit(tables, end, level=49 - rt.MAX_LEVELS_BELOW),
+                                     visit(tables, end, fair=False)])
         self.assertEqual([w for w, _ in kept],
                          rt.weights([dict(level=50), dict(level=50 - rt.MAX_LEVELS_BELOW)], 50))
 
@@ -249,7 +251,8 @@ class Learning(unittest.TestCase):
         ahead = pa.next_run(visits, 50)
         self.assertEqual(sorted(ahead[pa.LEARNED]["plans"]), sorted((mv.KINDS[0], mv.KINDS[1], mv.KINDS[2])))
         self.assertEqual(set(ahead[pa.learned(0.4)]["plans"][mv.KINDS[1]]), {mp.HOLD})
-        self.assertEqual(set(ahead), {pa.LEARNED, *(pa.learned(x) for x in pa.LINES), *(pa.priced(p) for p in pa.PRICES)})
+        self.assertEqual(set(ahead), {pa.LEARNED, *(pa.learned(x) for x in pa.LINES),
+                                      *(pa.priced(p) for p in pa.PRICES)})
 
     def test_a_point_of_mana_is_worth_what_it_adds(self):
         """One pull whose threat is twice the mana it opens with, and whose cost falls by a pool over the bar."""
