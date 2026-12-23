@@ -17,13 +17,20 @@ import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
+
+if not __package__:  # run or imported as a file: put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.version_marks import only_one
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # Seconds to wait for the tree to exit after it was told to end. taskkill /F and SIGKILL can't be refused, so this
 # only covers the time the system takes; a process still there afterwards is left, and the caller is not held.
 END_WAIT_S = 30
+WATCHER_LOCK = "watcher.lock"
+_job: object = None          # this process's job object
+LEAVE_S = 5                 # for a process that is ending by itself; a judgement
 
 
 def end_tree(proc: subprocess.Popen) -> None:
@@ -73,3 +80,45 @@ def run(cmd: list[str], timeout: float, cwd: str | Path | None = None, env: Mapp
             end_tree(proc)
             raise
         return subprocess.CompletedProcess(cmd, code, _read(out), _read(err))
+
+
+def only_watcher(work: Path, watch: Callable[[], None]) -> None:
+    """Run the watcher as the only one of the data folder. It holds its own lock, so that a watcher which outlives its
+    service is known, and its builds end with it. BlockingIOError while another one is there."""
+    with only_one(work / WATCHER_LOCK, LEAVE_S):
+        if not end_children_with_this_process() and sys.platform == "win32":
+            print("Windows refused a job object: a build can outlive this watcher.", flush=True)
+        watch()
+
+
+def end_children_with_this_process() -> bool:
+    """Have Windows end every process that this one starts from now on, and theirs, when this one ends for any reason. A
+    job object does this without a list of processes. False when Windows refuses, and on other systems. Done once in a
+    process, because each job lies inside the one before and Windows limits how deep they go."""
+    global _job
+    if sys.platform != "win32":
+        return False
+    if _job is not None:
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", wintypes.DWORD),
+                    ("smallest", ctypes.c_size_t), ("largest", ctypes.c_size_t), ("processes", wintypes.DWORD),
+                    ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    job = wintypes.HANDLE(kernel.CreateJobObjectW(None, None))
+    limits = Extended()
+    limits.basic.flags = 0x2000                 # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # The handle stays open and isn't inherited, so Windows closes it, and with it the job, when this process ends.
+    if not (job and kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+            and kernel.AssignProcessToJobObject(job, wintypes.HANDLE(kernel.GetCurrentProcess()))):
+        return False
+    _job = job
+    return True

@@ -18,6 +18,22 @@ class Selection(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.base = Path(folder.name)
 
+    def test_only_one_watcher_per_work_folder(self):
+        from pipeline import child_process
+
+        lock = self.base / child_process.WATCHER_LOCK
+        watch = mock.Mock()
+        with mock.patch.object(child_process, "LEAVE_S", 0), \
+                mock.patch.object(child_process, "end_children_with_this_process", return_value=True) as job:
+            with marks.only_one(lock), self.assertRaises(BlockingIOError):
+                self.assertEqual(marks.holder(lock), os.getpid())
+                child_process.only_watcher(self.base, watch)
+            watch.assert_not_called()
+            job.assert_not_called()
+            child_process.only_watcher(self.base, watch)
+            job.assert_called_once_with()
+            watch.assert_called_once_with()
+
     def version(self, number, *names):
         path = self.base / "versions" / f"{number:04d}-abcdef123456"
         (path / "marks").mkdir(parents=True)
