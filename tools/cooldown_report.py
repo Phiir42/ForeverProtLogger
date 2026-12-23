@@ -71,11 +71,16 @@ def verdict(row, way):
 
 
 def captured(ways, way):
-    """The share of what hindsight saves that this way saves, None where hindsight saves nothing."""
-    if "hindsight" not in ways or ways[way]["visits"] != ways["hindsight"]["visits"]:
+    """The share this way saves of what hindsight saves over not using the cooldown. None where hindsight saves
+    nothing, and for the kits."""
+    best = ways.get("hindsight", {}).get("saved") or 0.0
+    if best <= 0 or ways[way]["visits"] != ways["hindsight"]["visits"]:
         return None
-    best = -ways["hindsight"]["change"]["survival"][0]
-    return -ways[way]["change"]["survival"][0] / best if best > 0 else None
+    return ways[way]["saved"] / best
+
+
+def _share(value):
+    return "-" if value is None else f"{value:.0%}"
 
 
 def _table(head, rows):
@@ -91,9 +96,9 @@ def _uses(row, name=None, on=None):
     return sum(n for used, band, n in row["uses"] if name in (None, used) and on in (None, band)) / row["visits"]
 
 
-def _ways_table(ways, labels, name=None, extra=()):
-    head = ["Way", "Survival cost saved", *extra, "Lowest health", "Deaths", "Threat", "Damage", "Uses", "On bosses",
-            "Against the habit"]
+def _ways_table(ways, labels, name=None):
+    head = ["Way", "Survival cost saved", *(["Of hindsight"] if name else []), "Lowest health", "Deaths", "Threat",
+            "Damage", "Uses", "On bosses", "Against the habit"]
     rows = []
     for way in labels:
         if way not in ways:
@@ -101,7 +106,7 @@ def _ways_table(ways, labels, name=None, extra=()):
         row = ways[way]
         by = row["change"]
         share = captured(ways, way)
-        rows.append([way, change(by["survival"], scale=-1), *(["-" if share is None else f"{share:.0%}"] if extra else []),
+        rows.append([way, change(by["survival"], scale=-1), *([_share(share)] if name else []),
                      change(by["lowest"], 2, 100), change(by["deaths"]), change(by["threat"], 0), change(by["dealt"], 0),
                      f"{_uses(row, name):.1f}", f"{_uses(row, name, 'boss'):.1f}", verdict(row, way)])
     return _table(head, rows)
@@ -131,7 +136,8 @@ def _answer(doc):
     yield ""
     yield ("The fitted rule of each cooldown against the habit, per visit. It reads only what the addon can turn into a cue "
            "in combat. Its limits are for 1 / 2-4 / 5+ attackers. Cost is the saving as a share of the habit's survival "
-           "cost, and uses go from the habit's to the rule's.")
+           "cost. Of hindsight is the share of what the best uses in hindsight save over not using the cooldown. That "
+           "column and the uses go from the habit's to the rule's.")
     yield ""
     rows = []
     for name, found in doc["cooldowns"].items():
@@ -144,7 +150,7 @@ def _answer(doc):
         rule = (found["next"].get("fitted") or {})
         rows.append([name, _limits_with_signal(rule["limits"], found["signal"]) if rule else "-",
                      change(row["change"]["survival"], scale=-1), f"{saved / cost:.1%}" if cost else "-",
-                     "-" if share is None else f"{share:.0%}", change(row["change"]["threat"], 0),
+                     f"{_share(captured(ways, 'habit'))} to {_share(share)}", change(row["change"]["threat"], 0),
                      f"{_uses(ways['habit'], name):.1f} to {_uses(row, name):.1f}", verdict(row, "fitted")])
     if not rows:
         yield "No scored visit has an earlier visit to learn from, so there is no fitted rule."
@@ -215,15 +221,17 @@ def _cooldown(name, found, doc, kinds):
     line = f"{found['cooldown'] / 60:g} minutes from use to use{stock}."
     if found["world"] == "fights":
         n, pulls = sum(v["fights"] for v in doc["visits"]), sum(v["pulls"] for v in doc["visits"])
+        lasted = sum(v["seconds"] for v in ways["habit"]["by_visit"]) / sum(v["seconds"] for v in doc["visits"])
         line += (f" Played with enemies that die from damage on the {n} of {pulls} pulls whose log shows every death. On "
-                 "the others extra damage ends nothing sooner.")
+                 f"the others extra damage ends nothing sooner. With the habit the pulls last {lasted:.0%} of their time "
+                 "in the logs.")
     logged = Counter(band for v in doc["visits"] for used, band in v["logged_uses"] if used == name)
     if name not in (cs.HEALING_POTION, cs.MANA_POTION, cs.CLOUD):
         line += (f" The logs of these visits show {sum(logged.values())} use{'s' if sum(logged.values()) != 1 else ''}, "
                  f"{logged['boss']} on bosses.")
     yield line
     yield ""
-    yield from _ways_table(ways, WAYS, name, ("Of hindsight",))
+    yield from _ways_table(ways, WAYS, name)
     yield from _by_kind(ways, [w for w in WAYS if w not in ("never", "route known", "hindsight")], kinds, name)
     learned = [w for w in WAYS if any(w in row for row in (*found["limits"], found["next"]))]
     if learned:
@@ -233,6 +241,11 @@ def _cooldown(name, found, doc, kinds):
         named = {w: next(row[w]["bands"] for row in (*found["limits"], found["next"]) if w in row) for w in learned}
         yield from _table([f"Limits on {found['signal']}", *(f"{w} ({SHORT.get(tuple(named[w]), BOSSES)})"
                                                              for w in learned)], rows)
+    added = [a for a in found["added"] if a is not None]
+    if added:
+        yield (f"Added up from single uses on the same dice, the fitted rules save {sum(added) / len(added):.2f} pools a "
+               f"visit over not using it. Played in full they save {ways['fitted']['saved']:.2f}.")
+        yield ""
 
 
 def report(doc):

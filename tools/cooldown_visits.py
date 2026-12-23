@@ -71,10 +71,11 @@ def read_log(job):
 LEAST_PULLS = 8
 
 
-def grouped(visit, least=LEAST_PULLS):
+def grouped(visit):
     """A visit with a healer: a modeled one in at least half of its pulls (a judgement), because the survival cost is
     counted in the healer's mana."""
-    return len(visit.pulls) >= least and 2 * sum(p.encounter.healer is not None for p in visit.pulls) >= len(visit.pulls)
+    healed = sum(p.encounter.healer is not None for p in visit.pulls)
+    return len(visit.pulls) >= LEAST_PULLS and 2 * healed >= len(visit.pulls)
 
 
 def at_level(visit):

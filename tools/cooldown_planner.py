@@ -237,14 +237,14 @@ def evaluate(study, names, workers=1, say=lambda text: None):
         played = pool.run(_play, jobs, lambda job: pulls(job[0]))
         say(f"played {len(jobs)} ways in {time.perf_counter() - began:.0f} s")
         accuracy = pool.run(_accuracy, study.scored, pulls)
+    cooldowns = {name: _compared(study, name, wanted, played) for name in names}
+    for name in names:
+        cooldowns[name].update(_learned(study, name, tables, fitted))
     return dict(
         level=study.char["LEVEL"], trials=study.trials, seed=study.seed, fights=study.fights,
-        visits=[_visit(study, v) for v in study.scored],
-        trained=[_visit(study, u) for u in needed],
-        accuracy=[accuracy[i] for i in range(len(study.scored))],
-        cooldowns={name: _compared(study, name, [v for v in study.scored], wanted, played,
-                                   {v: ways[name] for v, ways in fitted.items()}) for name in names},
-        kits=_compared(study, None, study.scored, wanted, played, {}))
+        visits=[_visit(study, v) for v in study.scored], trained=[_visit(study, u) for u in needed],
+        accuracy=[accuracy[i] for i in range(len(study.scored))], cooldowns=cooldowns,
+        kits=_compared(study, None, wanted, played))
 
 
 def _visit(study, v):
@@ -253,40 +253,47 @@ def _visit(study, v):
                 healer=sum(p.encounter.healer is not None for p in visit.pulls),
                 fights=sum(bool(seen.get("fight")) for seen in visit.logged),
                 earlier=len(study.earlier(v)), minutes=(visit.end - visit.start) / 60,
+                seconds=sum(p.seconds for p in visit.pulls),
                 logged_uses=[[name, kind(p)] for p in visit.pulls for _, name, *_ in p.recorded if name in cs.ORDER])
 
 
-def _compared(study, name, scored, wanted, played, fitted):
+def _compared(study, name, wanted, played):
     """One cooldown, or the kits for None: for each way its means by visit, and against the habit the mean over visits
     with its standard error (run_trials.paired, with visits in the place of trials)."""
-    ways = list(dict.fromkeys(way for v in scored for (u, n, way) in wanted if (u, n) == (v, name)))
-    means = {way: [played[wanted[v, name, way]][0] if (v, name, way) in wanted else None for v in scored]
+    ways = list(dict.fromkeys(way for v in study.scored for (u, n, way) in wanted if (u, n) == (v, name)))
+    found = {way: [played[wanted[v, name, way]] if (v, name, way) in wanted else None for v in study.scored]
              for way in ways}
-    uses = {way: Counter() for way in ways}
-    for (v, n, way), job in wanted.items():
-        if n == name:
-            uses[way].update(played[job][2])
     out = {}
-    for way in ways:
+    for way, results in found.items():
         # A visit without an earlier one has no fitted rule and leaves the comparison.
-        both = [i for i, row in enumerate(means[way]) if row]
-        rows = [dict(played={"way": [means[way][i] for i in both], "habit": [means["habit"][i] for i in both]})]
+        both = [i for i, result in enumerate(results) if result]
+        rows = [dict(played={k: [found[k][i][0] for i in both] for k in {way, "habit", "never"} & set(ways)})]
+        uses = Counter()
+        for i in both:
+            uses.update(results[i][2])
         out[way] = dict(
-            visits=len(both), by_visit=means[way],
-            change={m: run_trials.paired(rows, [1.0], "way", "habit", m) for m in MEASURES},
-            better=way != "habit" and run_trials.verdict(rows, [1.0], "way", "habit")[0],
-            worse=way != "habit" and run_trials.verdict(rows, [1.0], "habit", "way")[0],
-            uses=[[*key, n] for key, n in sorted(uses[way].items())],
-            dice=[_dice_error(played[wanted[v, name, way]][1], played[wanted[v, name, "habit"]][1])
-                  if (v, name, way) in wanted else None for v in scored])
-    if name is None:
-        return dict(ways=out)
+            visits=len(both), by_visit=[result and result[0] for result in results],
+            change={m: run_trials.paired(rows, [1.0], way, "habit", m) for m in MEASURES},
+            better=way != "habit" and run_trials.verdict(rows, [1.0], way, "habit")[0],
+            worse=way != "habit" and run_trials.verdict(rows, [1.0], "habit", way)[0],
+            uses=[[*key, n] for key, n in sorted(uses.items())],
+            dice=[_dice_error(result[1], found["habit"][i][1]) if result else None for i, result in enumerate(results)])
+        if "never" in ways:
+            out[way]["saved"] = -run_trials.paired(rows, [1.0], way, "never", "survival")[0]
+    return dict(ways=out)
+
+
+def _learned(study, name, tables, fitted):
+    """The rules fitted for each scored visit and for the next one, and what the fitted limits save over not using the
+    cooldown when the single uses of the scored visit's own table are added up."""
     spend = study.spends[name]
 
     def limits(ways):
         return {way: dict(limits=rule.limits, bands=cs.bands(spend.signal, rule.banding)) for way, rule in ways.items()}
-    return dict(ways=out, signal=spend.signal, cooldown=spend.cooldown, stock=spend.stock, world=study.world(name),
-                limits=[limits(fitted[v]) for v in scored], next=limits(fitted[None]))
+    added = [float(tables[v, name][1]["attackers"][cl.row_of(spend, fitted[v][name]["fitted"].limits, "attackers"), :, 0]
+                   .mean()) if fitted[v][name] else None for v in study.scored]
+    return dict(signal=spend.signal, cooldown=spend.cooldown, stock=spend.stock, world=study.world(name), added=added,
+                limits=[limits(fitted[v][name]) for v in study.scored], next=limits(fitted[None][name]))
 
 
 def _dice_error(mine, habit):
