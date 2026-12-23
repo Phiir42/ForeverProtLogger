@@ -297,7 +297,7 @@ if ($Rollback) {
     if ($LASTEXITCODE -ne 0) { throw 'No version could be prepared. The task was not changed.' }
     $ready = $said[-1] | ConvertFrom-Json
     $said | Select-Object -SkipLast 1
-    $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-E -s "' + $ready.launcher + '" "' + $ServiceDir + '"') `
+    $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-E -s "' + $ready.launcher + '" "' + $ServiceDir + '" "' + $Name + '"') `
         -WorkingDirectory $ServiceDir
     $change = {
         Use-Planned

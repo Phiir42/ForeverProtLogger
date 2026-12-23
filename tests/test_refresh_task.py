@@ -316,7 +316,7 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertEqual(code, 0, said)
         [launcher] = self.base.glob("launcher/*/service_launcher.py")
         new = self.running()
-        self.assertEqual((new["argument"], new["keep"]), (f'-E -s "{launcher}" "{self.base}"', self.old["keep"]))
+        self.assertEqual((new["argument"], new["keep"]), (f'-E -s "{launcher}" "{self.base}" "trial"', self.old["keep"]))
         self.assertEqual(self.owner(), "versions")
         code, said = self.install()                     # again: the saved task stays the one before the versions
         self.assertEqual(code, 0, said)
