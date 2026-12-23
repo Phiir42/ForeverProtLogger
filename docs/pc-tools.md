@@ -74,6 +74,7 @@ The after-run reports, the rotation comparisons and the simulator studies.
 - [Simulated fight lengths](tools/dynamic-fights.md)
 - [Enemy swings and healer pressure](tools/party-threat.md)
 - [Choosing a cooldown from earlier visits](tools/reports.md#choosing-a-cooldown-from-earlier-visits-cooldown_timingpy)
+- [Planning mana over a whole run](tools/run-planner.md)
 
 ## [Talents and consumables](tools/talents.md)
 

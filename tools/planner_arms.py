@@ -34,6 +34,8 @@ FREE = "drinking while still"
 LEARNED = "learned plans"
 # The lines of the drinking study and none, each played with the advice by enemies now and with the learned plans.
 LINES = (0.0, *ms.LINES)
+# The line written out as the example, which the drinking study of 21 December 2026 led with. Not a recommendation.
+EXAMPLE = 0.4
 HINDSIGHT = {"hindsight: least survival cost": mv.least_cost, "hindsight: most threat": mv.most_threat,
              "hindsight: the owner's rule": mv.owners_rule}
 
@@ -146,9 +148,10 @@ def _always(plan):
     return lambda i, share: plan
 
 
-def play(chain, base, menu, choose, sit=None):
-    """The chain with pull i on the plan that choose(i, opening share) names, anchored to your casts' chain."""
-    policies = {i: mp.Planned(plans, functools.partial(choose, i)) for i, plans in menu.items()}
+def play(chain, base, menu, choose, sit=None, again=False):
+    """The chain with pull i on the plan that choose(i, opening share) names, anchored to your casts' chain. again:
+    ask at every decision in the pull, with the share you have then."""
+    policies = {i: mp.Planned(plans, functools.partial(choose, i), again) for i, plans in menu.items()}
     return chain.play(policies=policies, drink=sit, anchor=base)
 
 
@@ -201,6 +204,10 @@ def learned(line):
     return f"{LEARNED}, {drinking(line)}"
 
 
+def recast(name):
+    return f"{name}, by the mana at each cast"
+
+
 def priced(price):
     return f"{LEARNED} and lines at {price:g}"
 
@@ -220,9 +227,9 @@ class Arms:
         self.totals, self.seen, self.chosen = {ms.YOURS: totals(self.base, chain)}, {}, {}
         self.past = earlier(run, visits)
 
-    def add(self, name, choose, line=None, lines=None):
+    def add(self, name, choose, line=None, lines=None, again=False):
         """Play choose(pull, opening share) -> plan. line: drink while still and wait to that share before every
-        pull. lines: a line per pull instead."""
+        pull. lines: a line per pull instead. again: as play's. Returns the pulls a trial that got each plan."""
         sit = None if line is None and lines is None else Sit(True, tuple(lines or [line] * len(self.own)))
         used = Counter()
 
@@ -231,7 +238,7 @@ class Arms:
             used[plan] += 1
             return plan
 
-        played = play(self.chain, self.base, self.menu, counted, sit)
+        played = play(self.chain, self.base, self.menu, counted, sit, again)
         self.totals[name] = totals(played, self.chain)
         return {plan: count / len(played) for plan, count in used.items()}
 
@@ -240,6 +247,12 @@ class Arms:
         pulls = self.add(name, lambda i, share: choice.plan(kinds[i], share), line,
                          [choice.line(k) for k in kinds] if own_lines else None)
         self.chosen[name] = dict(shown(choice), pulls=pulls)
+
+    def learn_at_each_cast(self, name, choice, line=None):
+        """The form a cue could take in game: the client can draw one above a share of your mana without telling the
+        addon the share, and it then follows the mana you have, not what the pull opened with."""
+        kinds = [t.kind for t in self.own]
+        self.add(recast(name), lambda i, share: choice.plan(kinds[i], share), line, again=True)
 
     def without_waiting(self):
         self.add(ms.BASE, _always(mp.INSTALLED))
@@ -250,13 +263,18 @@ class Arms:
             choice, total = mv.foresee(self.own, mp.PLANS, pick=pick)
             self.seen[name] = total[mv.COST] - plain[mv.COST], total[mv.THREAT] - plain[mv.THREAT]
             self.add(name, choice.plan)
-        self.learn(LEARNED, mv.Past(self.past, mp.PLANS).learn()[0])
+        choice, _ = mv.Past(self.past, mp.PLANS).learn()
+        self.learn(LEARNED, choice)
+        self.learn_at_each_cast(LEARNED, choice)
 
     def drinking(self):
         past = mv.Past(self.past, mp.PLANS, free=True)
         for line in LINES:
             self.add(drinking(line), _always(mp.BY_COUNT), line)
-            self.learn(learned(line), past.learn(line=line)[0], line)
+            choice, _ = past.learn(line=line)
+            self.learn(learned(line), choice, line)
+            if line == EXAMPLE:
+                self.learn_at_each_cast(learned(line), choice, line)
         for price in PRICES:
             self.learn(priced(price), past.learn(price=price)[0], own_lines=True)
             choice, _ = mv.foresee(self.own, mp.PLANS, free=True, price=price)

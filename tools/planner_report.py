@@ -19,19 +19,20 @@ FIXED = tuple(pa.drinking(line) for line in pa.LINES)
 COLUMNS = (("Survival cost (pools)", "survival", 2), ("Threat (%)", "threat", 1), ("Lowest health (points)", "lowest", 2),
            ("Deaths", "deaths", 1), ("Damage (%)", "dealt", 1), ("Openings under 30%", "low", 1),
            ("Seconds waited", "wait", 0))
-# The arms shown run by run, and the lines whose learned plans are written out: no waiting, and 40% as the example the
-# drinking study of 21 December 2026 led with. Neither is a recommendation.
-EXAMPLE = 0.4
-DETAIL = (pa.LEARNED, pa.learned(0.0), pa.learned(EXAMPLE))
+# The arms shown run by run.
+DETAIL = (pa.LEARNED, pa.learned(0.0), pa.learned(pa.EXAMPLE))
 
 
 class Against:
-    """Every arm less one of them. arms: per run {arm: per-trial totals}."""
+    """Every arm less one of them. arms: per run {arm: per-trial totals}. base: that one's totals over the runs. A
+    measure no run has is None: survival cost needs a modeled healer."""
 
     def __init__(self, arms, base):
         self.rows = [dict(strategies=ms.compare({**played, ms.BASE: played[base]})) for played in arms]
         self.arms = ms.overall(self.rows)
-        self.base = {key: sum(r["strategies"][ms.BASE]["means"][key] or 0.0 for r in self.rows) for key in ms.MEASURES}
+        means = [r["strategies"][ms.BASE]["means"] for r in self.rows]
+        self.base = {key: sum(m[key] or 0.0 for m in means) if any(m[key] is not None for m in means) else None
+                     for key in ms.MEASURES}
 
     def scale(self, key):
         if key in ("threat", "dealt"):
@@ -40,6 +41,8 @@ class Against:
 
     def change(self, arm, key):
         """(difference, two standard errors over the trials) of a measure summed over the runs, in COLUMNS' units."""
+        if self.base[key] is None:
+            return None, None
         mean, error = self.arms[arm][key]
         return mean * self.scale(key), None if error is None else error * self.scale(key)
 
@@ -53,6 +56,8 @@ class Against:
 
     def verdict(self, arm):
         (cost, cost_error), (gain, gain_error) = (self.change(arm, key) for key in ("survival", "threat"))
+        if cost is None:
+            return "survival unknown without a modeled healer"
         if cost_error is None or gain_error is None:
             return "one trial has no error"
         if cost < -cost_error:
@@ -78,8 +83,10 @@ def _table(head, rows):
 
 def _arm_table(against, base, arms, waits=None):
     """The base's own totals, then each arm less the base. waits: {arm: pulls the group waited for}, a column more."""
-    own = [f"{against.base[key] * (against.scale(key) if key == 'lowest' else 1):,.{0 if unit else places}f}"
-           for _, key, places in COLUMNS for unit in [key in ("threat", "dealt")]]
+    own = []
+    for _, key, places in COLUMNS:
+        total, places = against.base[key], 0 if key in ("threat", "dealt") else places
+        own.append("-" if total is None else f"{total * (against.scale(key) if key == 'lowest' else 1):,.{places}f}")
     extra = [] if waits is None else ["Pulls waited for"]
     rows = [[f"{base} (its totals)", *own, *(["0"] if extra else []), "", ""]]
     for arm in arms:
@@ -125,46 +132,54 @@ def same_wait(runs, arm, points=FIXED):
 
 def _change(against, arm):
     """An arm's survival cost and threat in words."""
-    return (f"survival cost {_pm(against.change(arm, 'survival'), 2)} pools and threat "
-            f"{_pm(against.change(arm, 'threat'), 1)}% ({against.verdict(arm)})")
+    cost = against.change(arm, "survival")
+    return (("" if cost[0] is None else f"survival cost by {_pm(cost, 2)} pools and ")
+            + f"threat by {_pm(against.change(arm, 'threat'), 1)}% ({against.verdict(arm)})")
+
+
+def _seen(runs, name, base):
+    """What a hindsight arm gains on the dice that chose it, as cells: survival cost and threat in percent. The cost
+    counts every pull, those without a modeled healer by mana_value.pull_cost's stand-in."""
+    cost, threat = (sum(r["seen"][name][part] for r in runs) for part in (0, 1))
+    return f"{cost:+,.2f}", f"{100 * threat / base.base['threat']:+.1f}"
 
 
 def _short(found, installed, now):
     """The answers in a few sentences."""
     runs = found["runs"]
     best = "hindsight: the owner's rule"
-    seen = [sum(r["seen"][best][part] for r in runs) for part in (0, 1)]
+    seen = _seen(runs, best, now)
     cost, error = now.change(best, "survival")
     where = "" if error is None else f" The survival part is {'inside' if abs(cost) <= error else 'outside'} its error."
-    arm = pa.learned(EXAMPLE)
+    pools = "" if cost is None else f", which cost {now.base['survival']:,.1f} pools"
+    arm = pa.learned(pa.EXAMPLE)
     level, reached = same_wait(runs, arm)
     waited = installed.change(arm, "wait")[0]
     return [f"- Knowing every pull in advance, the best plan for each without drinking changes {_change(now, best)} "
-            f"against the {mp.BY_COUNT}, which cost {now.base['survival']:,.1f} pools.{where} On the dice that chose "
-            f"those plans the change is {seen[0]:+,.2f} pools and {100 * seen[1] / now.base['threat']:+.1f}%, which "
-            "overstates it. What a plan can gain lies between the two.",
+            f"against the {mp.BY_COUNT}{pools}.{where} On the dice that chose "
+            "those plans the change is " + ("" if cost is None else f"{seen[0]} pools and ") + f"{seen[1]}% threat, "
+            "which overstates it. What a plan can gain lies between the two.",
             f"- Plans learned from earlier runs alone, without drinking, change {_change(now, pa.LEARNED)} against the "
             f"{mp.BY_COUNT}. {now.arms[pa.LEARNED]['safer_runs']} of {len(runs)} runs are safer and "
             f"{now.arms[pa.LEARNED]['threat_runs']} have more threat.",
             f"- Drinking only while you stand still anyway changes {_change(now, pa.FREE)}, and with the learned plans "
             f"{_change(now, pa.learned(0.0))}.",
-            f"- Waiting to drink before pulls that would open under {EXAMPLE:.0%}, with the learned plans, changes "
+            f"- Waiting to drink before pulls that would open under {pa.EXAMPLE:.0%}, with the learned plans, changes "
             f"{_change(installed, arm)} against the installed advice for {waited:,.0f} s of waiting, "
             f"{waited / len(runs):,.0f} s a run. " + (
-                f"Against the {mp.BY_COUNT} with the same seconds of waiting it is {_change(level, arm)}."
+                f"Against the {mp.BY_COUNT} with the same seconds of waiting it changes {_change(level, arm)}."
                 if reached else "No fixed line with today's advice waits that long.")]
 
 
-def _ceiling(found, installed):
-    seen = [[name, *(f"{sum(r['seen'][name][0] for r in found['runs']):+,.2f}",
-                     f"{100 * sum(r['seen'][name][1] for r in found['runs']) / installed.base['threat']:+.1f}")]
-            for name in pa.HINDSIGHT]
+def _ceiling(found, installed, now):
+    seen = [[name, *_seen(found["runs"], name, now)] for name in pa.HINDSIGHT]
     return ["## What choosing a plan can gain without drinking", "",
             "Each plan on every pull, and plans chosen for each pull with the whole run known. The hindsight plans were "
             "chosen on other dice than they are scored on.", "",
             *_arm_table(installed, ms.BASE, (ms.YOURS, *mp.PLANS, *pa.HINDSIGHT)),
             f"On the dice that chose them the hindsight plans gain this over the {mp.BY_COUNT}, more than they can "
-            "keep:", "", *_table(["Chosen by", "Survival cost (pools)", "Threat (%)"], seen)]
+            "keep. This survival cost also counts the pulls without a modeled healer, by damage taken and lowest health "
+            "at the healer's rates:", "", *_table(["Chosen by", "Survival cost (pools)", "Threat (%)"], seen)]
 
 
 def _worth(found):
@@ -181,13 +196,13 @@ def _worth(found):
         rows = []
         for kind, values in found["worth"].items():
             left = [r["worth"][kind] for r in found["runs"] if kind in r["worth"]]
-            rows.append([kind, *(_pm((v[part], _left_out([row[j][part] for row in left])), places)
+            rows.append([kind, *(_pm((v[part], left_out([row[j][part] for row in left])), places)
                                  for j, v in enumerate(values))])
         lines += _table([title, *spans], rows)
     return lines
 
 
-def _left_out(values):
+def left_out(values):
     """Two jackknife standard errors from the estimates that each leave out one run."""
     n = len(values)
     if n < 2:
@@ -219,12 +234,15 @@ def _policy(found, now):
             f"Each run plays plans learned from the runs that ended before it, against the {mp.BY_COUNT}. The error "
             "between runs takes the runs as the sample, the other the trials. Without drinking the learned plans "
             f"differ from that advice in {other:,.0f} of {pulls:,} pulls.", "",
-            *_table(["Way of playing", *JUDGED], [[arm, *_judged(now, arm)] for arm in (pa.LEARNED, pa.learned(0.0))]),
+            *_table(["Way of playing", *JUDGED],
+                    [[arm, *_judged(now, arm)] for arm in (pa.LEARNED, pa.recast(pa.LEARNED), pa.learned(0.0))]),
+            "The client hides your mana from the addon, which could only have a cue drawn above or below a share of it. "
+            "Such a cue follows the mana you have at each cast, so the second row plays the same plans that way.", "",
             f"What they would play in a run that starts now at level {found['level']}, by the mana the pull opens "
             "with:", "",
-            *_table(["The coming pull", "Without drinking", f"Waiting to {EXAMPLE:.0%}"],
+            *_table(["The coming pull", "Without drinking", f"Waiting to {pa.EXAMPLE:.0%}"],
                     [[kind, *(spans(ahead[arm]["plans"][kind]) if kind in ahead[arm]["plans"] else mp.BY_COUNT
-                              for arm in (pa.LEARNED, pa.learned(EXAMPLE)))] for kind in mv.KINDS]),
+                              for arm in (pa.LEARNED, pa.learned(pa.EXAMPLE)))] for kind in mv.KINDS]),
             "The line they would wait for when a second of waiting may cost at most so many healer pools:", "",
             *_table(["Pools a second", *mv.KINDS],
                     [[f"{price:g}", *(f"{ahead[pa.priced(price)]['lines'].get(kind, 0.0):.0%}" for kind in mv.KINDS)]
@@ -237,14 +255,14 @@ def _standing(found):
     if not read:
         return "No gap between pulls shows where you stood, so no drinking is free here."
     return (f"The logs show you standing still without casting for {sum(read):,.0f} of the {sum(gaps):,.0f} seconds "
-            f"between pulls, in {sum(s > 0 for s in read)} of {len(gaps)} gaps ({len(gaps) - len(read)} can't be read "
-            "and count as none). Drinking then costs no time.")
+            f"between pulls, in {sum(s > 0 for s in read)} of {len(gaps)} gaps. Gaps that can't be read count as none: "
+            f"{len(gaps) - len(read)}. Drinking then costs no time.")
 
 
 def _drinking(found, installed):
     runs = found["runs"]
-    others = (*(pa.learned(line) for line in pa.LINES), *(pa.priced(p) for p in pa.PRICES),
-              *(pa.foreseen(p) for p in pa.PRICES))
+    others = (*(pa.learned(line) for line in pa.LINES), pa.recast(pa.learned(pa.EXAMPLE)),
+              *(pa.priced(p) for p in pa.PRICES), *(pa.foreseen(p) for p in pa.PRICES))
     waits = {arm: sum(rm.mean_of(r["played"][arm], "waits") for r in runs) for arm in (*FIXED, *others)}
     level = []
     for arm in others:
@@ -286,17 +304,17 @@ def report(found):
         return "\n".join(["# Mana over whole runs", "", "No finished run could be replayed.", *left]) + "\n"
     installed = Against([r["played"] for r in runs], ms.BASE)
     now = Against([r["played"] for r in runs], mp.BY_COUNT)
-    healed = sum(r["healer"] > 0 for r in runs)
+    healed = sum(r["healer"] for r in runs)
     first = sum(not r["prior"] for r in runs)
     lines = ["# Mana over whole runs", "",
              f"{len(runs)} runs with {sum(r['pulls'] for r in runs):,} pulls, {found['trials']} trials of each. Every way "
              "of playing meets the same dice, and mana carries from pull to pull. Differences are summed over the runs, "
              "± two standard errors over the trials. Survival cost is in healer pools, lower is better, and covers the "
-             f"{healed} runs with a modeled healer. The plans' tables use {found['dice']} dice a pull of their own. "
+             f"{healed:,} pulls with a modeled healer. The plans' tables use {found['dice']} dice a pull of their own. "
              f"Runs with no earlier run to learn from: {first}. They play the {mp.BY_COUNT}.", "",
              f"The installed advice ({ms.BASE} below) is the one the earlier whole-run studies replayed. It follows the "
              f"number of enemies that ever join a pull. The {mp.BY_COUNT} follows those fighting you at the moment, as "
              "the addon does.", *left, "", "## In short", "", *_short(found, installed, now), "",
-             *_ceiling(found, installed), *_worth(found), *_policy(found, now), *_drinking(found, installed),
+             *_ceiling(found, installed, now), *_worth(found), *_policy(found, now), *_drinking(found, installed),
              *_by_run(found, installed)]
     return "\n".join(lines).rstrip() + "\n"

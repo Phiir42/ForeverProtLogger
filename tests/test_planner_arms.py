@@ -196,6 +196,8 @@ class Learning(unittest.TestCase):
         found = self.arms()
         self.assertEqual(found.past, [])
         self.assertEqual(found.totals[pa.LEARNED], found.totals[mp.BY_COUNT])
+        self.assertEqual(found.totals[pa.recast(pa.LEARNED)], found.totals[mp.BY_COUNT])
+        self.assertEqual(found.totals[pa.recast(pa.learned(pa.EXAMPLE))], found.totals[pa.drinking(pa.EXAMPLE)])
         for line in pa.LINES:
             self.assertEqual(found.totals[pa.learned(line)], found.totals[pa.drinking(line)])
         self.assertGreater(rm.mean_of(found.totals[pa.learned(1.0)], "wait"), 0)
@@ -207,6 +209,7 @@ class Learning(unittest.TestCase):
         past = visit(biased([2, 1, 2], "Consecration from 2"), start - 60)
         plain = self.arms(past)
         self.assertEqual(plain.chosen[pa.LEARNED]["pulls"], {"Consecration from 2": 3.0})
+        self.assertEqual(plain.totals[pa.recast(pa.LEARNED)], plain.totals["Consecration from 2"])
         poison = biased([2, 1, 2, 0, 3], mp.HOLD)
         later = self.arms(past, visit(poison, end + 86400), visit(poison, end), visit(poison, start + 1),
                           visit(poison, start))

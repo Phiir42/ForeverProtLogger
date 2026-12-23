@@ -128,11 +128,14 @@ def policies(orders, case, reaction, boss=False, limits=None, plans=PLANS):
     global cooldown. A plan that can't differ from an earlier one in this pull shares that one's policy object."""
     out, seen = {}, {}
     spells, most = case.setup.spells, len(case.encounter.mobs)
+    # The threat readings of the last two seconds belong to the pull, so a change of plan in it keeps them.
+    pressure = st.Pressure(SAVE_SHARE)
     for plan in plans:
         if plan == INSTALLED:
             out[plan] = ms.strategy_policy("advice", None, orders, case, reaction), plan
             continue
         inner = by_count(BY_COUNT if plan == WISDOM else plan, orders, spells, boss, limits)
+        inner.pressure = pressure
         key = play_key(inner, most)
         if plan == WISDOM and ps.WISDOM in spells:
             key = plan
@@ -146,19 +149,22 @@ def policies(orders, case, reaction, boss=False, limits=None, plans=PLANS):
 
 
 class Planned(ps.Priority):
-    """Plays the plan `choose` names from the share of maximum mana you have at your first decision in the pull. A
-    Priority with no order of its own, as switch_trials.Switch, so the simulator wakes it when a cooldown ends."""
+    """Plays the plan `choose` names from the share of maximum mana you have, at your first decision in the pull or,
+    with `again`, at every one. A Priority with no order of its own, as switch_trials.Switch, so the simulator wakes it
+    when a cooldown ends."""
 
-    def __init__(self, plans, choose):
+    def __init__(self, plans, choose, again=False):
         super().__init__(())
-        self.plans, self.choose = plans, choose
+        self.plans, self.choose, self.again = plans, choose, again
         self.sim = self.inner = None
 
     def __call__(self, sim):
         if sim is not self.sim:
-            self.sim = sim
-            self.inner = self.plans[self.choose(sim.mana / sim.max_mana)][0]
+            self.sim, self.inner = sim, None
             # Delayed remembers the last time it asked to be woken. Left over from another trial, it could skip the
             # first wake of this one.
-            self.inner.pushed = None
+            for policy, _ in self.plans.values():
+                policy.pushed = None
+        if self.inner is None or self.again:
+            self.inner = self.plans[self.choose(sim.mana / sim.max_mana)][0]
         self.inner(sim)

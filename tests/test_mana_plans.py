@@ -143,13 +143,50 @@ class Picks(unittest.TestCase):
                     b = play(c, policy, seed, wake)
                     self.assertEqual((a.casts, a.threat, a.taken, a.mana_end), (b.casts, b.threat, b.taken, b.mana_end))
 
+    def test_a_change_of_plan_adds_nothing_of_its_own(self):
+        """With mana to spare, the plan with cheaper ranks casts what the advice casts. Taking the two in turn at every
+        decision must cast the same: the reaction time and the threat readings stay with the pull. Another player's
+        threat, slow and then fast, moves the advice from Sustain, without Consecration here, to Threat."""
+        split = {band: dict(by_key, sustain=(FEW, False)) for band, by_key in orders().items()}
+        times = tuple(range(1, 31))
+        rival = ps.PartyDamage(times, tuple(20.0 * t + 400.0 * max(0, t - 12) for t in times), 60.0, 0.0)
+        for arrive in ([0] * 6, [0, 0, 5, 9, 9, 14]):
+            quiet = case(arrive, mana=9000.0)
+            c = replace(quiet, encounter=replace(quiet.encounter, mobs=tuple(
+                replace(m, rival=rival) for m in quiet.encounter.mobs)))
+            plans = mp.policies(split, c, 0.4)
+            alone = [play(c, plans[name][0]).casts for name in (mp.BY_COUNT, mp.RANKS)]
+            self.assertEqual(alone[0], alone[1])
+            self.assertIsNot(plans[mp.BY_COUNT][0], plans[mp.RANKS][0])
+            self.assertNotEqual(alone[0], play(quiet, mp.policies(split, quiet, 0.4)[mp.BY_COUNT][0]).casts)
+            turn = iter(range(10 ** 6))
+            both = mp.Planned(plans, lambda share: (mp.BY_COUNT, mp.RANKS)[next(turn) % 2], again=True)
+            self.assertEqual(play(c, both).casts, alone[0])
+
+    def test_choosing_again_follows_the_mana_you_have(self):
+        """Consecration only above half a bar: chosen once it goes on below that, chosen again it stops there."""
+        c = case([0] * 6, mana=2000.0, seconds=40)
+        plans = mp.policies(orders(), c, 0.4)
+        spent = {}
+        for again in (False, True):
+            asked = []
+
+            def choose(share, asked=asked):
+                asked.append(share)
+                return mp.BY_COUNT if share > 0.5 else mp.HOLD
+            played = play(c, mp.Planned(plans, choose, again))
+            spent[again] = len(grounds(played))
+            self.assertEqual(len(asked) > 1, again)
+        self.assertLess(spent[True], spent[False])
+        self.assertGreater(spent[True], 0)
+
     def test_a_trial_does_not_depend_on_the_one_before(self):
         """A trial that never cast leaves the reaction wrapper waiting for the moment the next one starts with."""
-        empty, full = case([0], mana=0.0), case([0])
+        empty, full = case([0], mana=0.0, seconds=0.6), case([0])
         plans = mp.policies(orders(), full, 0.4)
         policy = mp.Planned(plans, lambda share: mp.BY_COUNT)
         fresh = play(full, policy)
-        play(empty, policy)
+        self.assertEqual(play(empty, policy).casts, [])
         self.assertEqual(play(full, policy).casts, fresh.casts)
 
 
