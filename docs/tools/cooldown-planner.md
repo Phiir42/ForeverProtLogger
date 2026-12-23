@@ -113,7 +113,8 @@ cooldown.
 - The healer's own mana between pulls is not tracked.
 - An immunity turns every enemy on the group for as long as it lasts. The damage they do there is an estimate from their
   swings, because the simulator leaves it out.
-- A potion restores its tooltip's mean. Items take no global cooldown and wait for a cast to end.
+- A potion restores its tooltip's mean, and what it costs you to replace is not weighed. Items take no global cooldown
+  and wait for a cast to end.
 - Each rule is fitted with the other cooldowns on the habit. "All fitted" in the table of whole kits shows what they do
   together.
 - The habit's cue limits were chosen on 15 December 2026 from pulls that include five of the visits scored here. The
