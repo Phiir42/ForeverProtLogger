@@ -222,7 +222,7 @@ class Learning(unittest.TestCase):
         self.assertIsNone(self.learn(bad, {}, bad)[1])
 
     def test_a_danger_no_earlier_visit_saw_still_spends(self):
-        # Health fell under 50% at worst, and no use on the way there paid.
+        # Health passed six of the limits at worst, and no use on the way there paid.
         seen = moment(1, 1, -0.5, down_to=6)
         self.assertEqual(self.learn(seen, {}, seen)[1], cs.SHARES[6])
 
@@ -233,7 +233,7 @@ class Learning(unittest.TestCase):
         self.assertEqual(cl.weight(50, 50), 1.0)
         self.assertEqual(cl.weight(50, 53), 1.0)
         self.assertAlmostEqual(cl.weight(50, 50 - LEVEL_SCALE), math.exp(-1))
-        # Every limit from 90% to 50% spends at the second moment. The highest of them stands for all.
+        # The second to the sixth limit all spend at the second moment. The highest of them stands for all.
         near, far = {(1, 0): (1, 1.0), (1, 5): (3, 2.0)}, {(1, 0): (1, 3.0), (1, 5): (3, 0.5)}
         earned = [cl.earn(table([p], trials=2), self.rows, "attackers")[0] for p in (near, far)]
         # Alone the second visit prefers the first moment. From 16 levels below it can't outweigh the first.
