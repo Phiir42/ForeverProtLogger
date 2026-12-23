@@ -184,7 +184,11 @@ class Launcher:
 def stopped_file(base: Path) -> Path:
     """versions-stopped, the file with which tools/install-refresh-task.ps1 gives the PC to the checkout's own service. The
     installer writes a new number into it each time, and once more after the task no longer starts a launcher."""
-    home = Path(json.loads((base / "settings.json").read_text(encoding="utf-8"))["home"])
+    settings = base / "settings.json"
+    try:
+        home = Path(json.loads(settings.read_text(encoding="utf-8"))["home"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"{settings} is damaged ({type(exc).__name__})") from exc
     return home / "inputs" / "auto" / "versions-stopped"
 
 

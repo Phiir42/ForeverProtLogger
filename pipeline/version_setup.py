@@ -13,7 +13,7 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import destinations, game_paths, locations, pc_service, table_install, versions
-from pipeline.version_marks import PROBLEM, may_run, pick
+from pipeline.version_marks import PROBLEM, marked, may_run, pick
 
 CODE = Path(__file__).resolve().parent
 LAUNCHER = ("service_launcher.py", "version_marks.py", "_paths.py")
@@ -44,6 +44,32 @@ def write(path: Path, data: bytes) -> None:
     os.replace(part, path)
 
 
+def served(base: Path) -> str | None:
+    """The data folder of the service in base; None before its first start. Where the settings are damaged the finished
+    versions say it, so that no other checkout takes the service over by repairing it."""
+    settings = destinations.read(base / versions.SETTINGS)
+    if settings is None:
+        return None
+    if settings.get("home") and isinstance(settings["home"], str):
+        return settings["home"]
+    for version in versions.versions(base):
+        if marked(version, "ready"):
+            try:
+                home = Path((version / "code" / locations.HOME_FILE).read_text(encoding="utf-8").strip())
+            except (FileNotFoundError, UnicodeDecodeError):         # its code was deleted, or this is damaged too
+                continue
+            if home.is_absolute() and home.is_dir():
+                return str(home)
+    return None
+
+
+def belongs(home: Path, base: Path) -> None:
+    """Failed when the service in base serves another checkout."""
+    now = served(base)
+    if now and destinations.real(now) != destinations.real(home):
+        raise versions.Failed(f"The service in {base} serves {now}")
+
+
 def record(home: Path, base: Path, within: Path | None) -> bytes:
     """The record of where the installation may write (destinations.py), after checking that a trial stays in its folder and
     that neither takes the other's data. The paths are the ones that the settings name now."""
@@ -53,11 +79,9 @@ def record(home: Path, base: Path, within: Path | None) -> bytes:
         raise versions.Failed(problem)
     # A damaged file says neither and is replaced: running the installer again is the documented repair.
     known = (destinations.read(destinations.record_path(home)) or {}).get("service")
-    if known and destinations.real(known) != destinations.real(base):
+    if isinstance(known, str) and destinations.real(known) != destinations.real(base):
         raise versions.Failed(f"{home} belongs to the service in {known}")
-    serves = (destinations.read(base / versions.SETTINGS) or {}).get("home")
-    if serves and destinations.real(serves) != destinations.real(home):
-        raise versions.Failed(f"The service in {base} serves {serves}")
+    belongs(home, base)
     local = home / "config" / "local.yaml"
     addon = table_install.addon_dir(game_paths.configured(local)["paths"]["saved_variables"])
     for path in (addon, destinations.shared_folder(home)):
@@ -96,8 +120,9 @@ def verified(home: Path, repo: Path) -> tuple[str, str, str]:
     return url, branch, commit
 
 
-def returnable(home: Path) -> None:
+def returnable(home: Path, base: Path) -> None:
     """Failed unless the checkout's own service may take the PC back: its files are those of a commit that passed."""
+    belongs(home, base)
     verified(home, home)
     if versions.must(versions.git(home, "status", "--porcelain", "--untracked-files=no"), "Cannot read the checkout"):
         raise versions.Failed("The checkout has local changes")
@@ -122,6 +147,7 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     url, branch, commit = verified(home, home)
     destinations.record_path(home).parent.mkdir(parents=True, exist_ok=True)        # a new checkout has no folder for its data
     settings = versions.Settings(home, url, branch, update)
+    versions.renew(base)            # a fetch doesn't notice a damaged file
     versions.fetch(base, settings)
     files = {name: (CODE / name).read_bytes() for name in LAUNCHER}
     # Named by its content, so a new launcher is never written over one in use.
@@ -157,7 +183,7 @@ def main() -> None:
     report: list[str] = []
     try:
         if args.may_return:
-            return returnable(args.home.resolve())
+            return returnable(args.home.resolve(), args.base.resolve())
         ready = prepare(args.home.resolve(), args.base.resolve(), not args.no_update, report,
                         args.within.resolve() if args.within else None)
     except (versions.Failed, versions.Rejected, OSError, ValueError) as exc:

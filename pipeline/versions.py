@@ -76,7 +76,8 @@ def call(command: list[str], limit: float, cwd: Path, env: dict[str, str] | None
 
 
 def git(cwd: Path, *args: str) -> Run:
-    return call(["git", *args], GIT_LIMIT_S, cwd)
+    """Run git in the repository in cwd. Without the limit it would take one from the folders above when this one is damaged."""
+    return call(["git", *args], GIT_LIMIT_S, cwd, {"GIT_CEILING_DIRECTORIES": str(cwd.parent)})
 
 
 def must(done: Run, what: str) -> str:
@@ -115,8 +116,10 @@ def renew(base: Path) -> bool:
     """Delete the service's repository when a file of it is damaged, or when a git command that was ended left a lock file,
     which stops every later one. It holds nothing that is not on the server, and the next fetch() makes it again."""
     repo = repository(base)
-    left = any(time.time() - lock.stat().st_mtime > GIT_LIMIT_S for lock in repo.rglob("*.lock"))   # git() lets none run longer
-    if not left and git(repo, "fsck").returncode in (0, TIMED_OUT, NOT_STARTED):
+    ages = [time.time() - lock.stat().st_mtime for lock in repo.rglob("*.lock")]
+    if any(-AHEAD_S <= age <= GIT_LIMIT_S for age in ages):
+        return False                            # a git command may be running: git() lets none run longer
+    if not ages and git(repo, "fsck").returncode in (0, TIMED_OUT, NOT_STARTED):
         return False
     delete(repo)
     return True
@@ -265,8 +268,9 @@ def test_home(version: Path, home: Path) -> Path:
         (scratch / "config").mkdir()
         shutil.copyfile(home / "config" / "local.yaml", scratch / "config" / "local.yaml")
     (work / locations.PUBLISHER).write_text(version.name, encoding="utf-8")
-    # The tests make their game folders in the system's folder for temporary files.
-    record = {"addon": None, "service": str(scratch), "within": [str(scratch), tempfile.gettempdir()]}
+    # The tests make their game folders in the system's folder for temporary files. The settings lead to none that exists.
+    record = {"addon": None, "service": str(scratch), "within": [str(scratch), tempfile.gettempdir()],
+              "paths": {"forever_root": str(scratch / "game")}}
     destinations.record_path(scratch).write_text(json.dumps(record), encoding="utf-8")
     return scratch
 

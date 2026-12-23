@@ -1,6 +1,11 @@
 """Overlap the isolated integration classes, which need Git, end other processes or make a link, with the rest of Windows
 discovery in CI."""
 import argparse
+import contextlib
+import os
+from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -40,6 +45,34 @@ def parallel(suite, runner):
         return child.wait() != 0 or not result.wasSuccessful()
 
 
+def files(folder):
+    return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+@contextlib.contextmanager
+def game_folder():
+    """On GitHub's machine, a game where the settings lead on a PC that has it. The tests must leave it alone: one of them wrote
+    its own message into the real addon folder of a PC (22 December 2026)."""
+    root = Path(re.search('forever_root: "(.*)"', Path("config/constants.yaml").read_text(encoding="utf-8"))[1])
+    if os.environ.get("GITHUB_ACTIONS") != "true" or root.exists():
+        yield
+        return
+    addon = Path(shutil.copytree("addon/ForeverProtLogger", root / "Interface" / "AddOns" / "ForeverProtLogger"))
+    for name in ("ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua", "ServiceHealthData.lua"):
+        (addon / name).write_text("-- the PC's own", encoding="utf-8")
+        with (addon / "ForeverProtLogger.toc").open("a", encoding="utf-8") as toc:
+            toc.write(f"\n{name}")
+    save = root / "WTF" / "Account" / "1" / "SavedVariables" / "ForeverProtLogger.lua"
+    save.parent.mkdir(parents=True)
+    save.write_text("ForeverProtLoggerDB = {}", encoding="utf-8")
+    held = files(root)
+    yield
+    now = files(root)
+    changed = sorted(name for name in held | now if held.get(name) != now.get(name))
+    if changed:
+        sys.exit(f"The tests changed the game folder: {', '.join(changed)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sandbox", action="store_true", help="Run only the sandbox half of a Windows review")
@@ -55,7 +88,8 @@ def main():
     selected = unittest.defaultTestLoader.loadTestsFromNames(GIT_CLASSES)
     if sorted(t.id() for t in cases(selected)) != sorted(external):
         raise ValueError("Git integration test selection differs from discovery")
-    return parallel(suite, runner)
+    with game_folder():
+        return parallel(suite, runner)
 
 
 if __name__ == "__main__":

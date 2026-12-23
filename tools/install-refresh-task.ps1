@@ -245,7 +245,8 @@ if ($existing) {
     if (Test-Launcher (Export-ScheduledTask -TaskName $Name)) {
         $text = Read-Text (Join-Path $ServiceDir 'settings.json')
         $served = try { ($text | ConvertFrom-Json).home } catch { }
-        if (-not $served) { $served = $Repo }       # missing or damaged settings name no checkout; this script repairs them
+        # Missing or damaged settings name no checkout. This script repairs them (version_setup.py asks the versions first).
+        if ($served -isnot [string] -or -not $served) { $served = $Repo }
     } else {
         $served = "$(@($existing.Actions)[0].Arguments)" -replace '^.*?"?([^"]*)[\\/]pipeline[\\/]fpl_\w+\.py.*$', '$1'
     }

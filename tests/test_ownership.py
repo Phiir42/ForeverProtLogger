@@ -323,6 +323,10 @@ class Claims(Folder):
         base = self.tmp / "service"
         base.mkdir()
         self.assertRaises(FileNotFoundError, service_launcher.returned, base)       # no settings, so no answer
+        for damaged in (b"", b"{", b"[]", b"{}", bytes(40), b"\xff"):
+            (base / "settings.json").write_bytes(damaged)
+            with self.subTest(damaged), self.assertRaisesRegex(ValueError, "settings.json"):    # launcher.log names the file
+                service_launcher.returned(base)
         (base / "settings.json").write_text(json.dumps({"home": str(self.home)}), encoding="utf-8")
         version = self.tmp / "service" / "versions" / "0001-a" / "code"
         version.mkdir(parents=True)

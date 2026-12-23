@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import destinations, locations, paired_build, service_health, table_install, version_setup, versions
+from pipeline import destinations, locations, paired_build, service_health, table_install, version_marks, version_setup, versions
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
@@ -185,6 +185,29 @@ class Setup(Folder):
         self.assertEqual(json.loads(version_setup.record(self.home, self.base, self.trial)),
                          {"addon": str(self.game / ADDON), "service": str(self.base), "within": [str(self.trial)],
                           "paths": {"forever_root": str(self.game)}})
+
+    def test_a_service_with_damaged_settings_stays_with_its_checkout(self):
+        """Its finished versions say whose it is. Before the first service has started, no settings do."""
+        self.settings(self.game)
+        other = self.trial / "another checkout"
+        (other / "inputs" / "auto").mkdir(parents=True)
+        shutil.copytree(self.home / "config", other / "config")
+        version_marks.put_mark(self.code.parent, "ready")
+        unfinished = self.base / "versions" / "0002-bbbbbbbbbbbb" / "code"      # it names the folder of its tests
+        unfinished.mkdir(parents=True)
+        (unfinished / locations.HOME_FILE).write_text(str(other), encoding="utf-8")
+        for text in (None, "", "{", "[]", "{}", '{"home": 5}', "\0" * 40):
+            if text is not None:
+                (self.base / versions.SETTINGS).write_text(text, encoding="utf-8")
+            with self.subTest(text), mock.patch.object(version_setup, "verified"), \
+                    mock.patch.object(versions, "git", return_value=versions.Run([], 0, "", "")):
+                version_setup.record(self.home, self.base, self.trial)
+                version_setup.returnable(self.home, self.base)
+                if text is not None:
+                    for part in (lambda: version_setup.record(other, self.base, self.trial),
+                                 lambda: version_setup.returnable(other, self.base)):
+                        with self.assertRaisesRegex(versions.Failed, "serves .*home"):
+                            part()
 
     def test_a_trial_does_not_take_the_data_of_another_service(self):
         self.settings(self.game)

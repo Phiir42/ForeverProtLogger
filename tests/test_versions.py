@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -205,13 +206,31 @@ class Install(Folder):
                 versions.install(self.base, self.first, None, self.settings, [])
             self.assertEqual(versions.fetch(self.base, self.settings), self.first)
             versions.install(self.base, self.first, None, self.settings, [])
-        second = self.commit("pass")
-        lock = repo / "refs" / "heads" / "main.lock"
-        lock.write_text("")
-        with self.assertRaisesRegex(versions.Failed, "fetch failed"):       # a git command that runs now can hold it
-            versions.fetch(self.base, self.settings)
-        os.utime(lock, (time.time() - versions.GIT_LIMIT_S - 60,) * 2)
-        self.assertEqual(versions.fetch(self.base, self.settings), second)
+        lock, real = repo / "refs" / "heads" / "main.lock", versions.git
+
+        def newer(cwd, *args):
+            """Git 2.54 calls every lock file there a damaged branch, 2.43 and 2.56 don't."""
+            return versions.Run(args, 8, "", "badRefContent") if args[0] == "fsck" and lock.exists() else real(cwd, *args)
+        for asked in (real, newer):
+            with self.subTest(asked.__name__), mock.patch.object(versions, "git", asked):
+                newest = self.commit("pass")
+                lock.write_text("")
+                (repo / "mine").touch()
+                with self.assertRaisesRegex(versions.Failed, "fetch failed"):
+                    versions.fetch(self.base, self.settings)
+                self.assertTrue((repo / "mine").exists())                   # a git command that runs now can hold the lock
+                os.utime(lock, (time.time() - versions.GIT_LIMIT_S - 60,) * 2)
+                self.assertEqual(versions.fetch(self.base, self.settings), newest)
+
+    def test_a_repository_above_the_service_folder_is_left_alone(self):
+        """Git takes one from the folders above when the repository it was started in is damaged. A fetch then changed that
+        one's branch, and the damage was never found."""
+        git(self.tmp, "init", "-q", "-b", "other")
+        versions.fetch(self.base, self.settings)
+        (versions.repository(self.base) / "HEAD").write_text("")
+        self.assertEqual(versions.fetch(self.base, self.settings), self.first)
+        self.assertEqual(git(self.tmp, "for-each-ref"), "")
+        self.assertEqual(git(versions.repository(self.base), "rev-parse", "main"), self.first)
 
     def test_a_run_of_the_tests_without_a_result_is_tried_again(self):
         """Only unittest's own result rejects a commit. The run can also be ended from outside or not start at all."""
@@ -567,6 +586,15 @@ class InstallationTests(unittest.TestCase):
                 for part in ("addon", "config", "model", "pipeline", "tests", "tools"):
                     shutil.copytree(ROOT / part, version / "code" / part,
                                     ignore=shutil.ignore_patterns("__pycache__", "local.yaml"))
+                # Where the settings lead, as on a PC with the game. A test wrote its own message into the real addon folder.
+                game, constants = Path(folder) / "game", version / "code" / "config" / "constants.yaml"
+                constants.write_text(re.sub("forever_root: .*", f'forever_root: "{game.as_posix()}"',
+                                            constants.read_text(encoding="utf-8")), encoding="utf-8")
+                health = shutil.copytree(ROOT / "addon" / "ForeverProtLogger", game / "Interface" / "AddOns" / "ForeverProtLogger")
+                with (health / "ForeverProtLogger.toc").open("a", encoding="utf-8") as toc:
+                    toc.write("\nServiceHealthData.lua\n")
+                (health / "ServiceHealthData.lua").write_text("-- the PC's own", encoding="utf-8")
+                held = {path: path.read_bytes() for path in game.rglob("*") if path.is_file()}
                 scratch = versions.test_home(version, home)
                 if installed:
                     versions.set_home(version / "code", scratch)
@@ -580,6 +608,8 @@ class InstallationTests(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr[-3000:])
                 self.assertEqual(left, {locations.PUBLISHER, "installation.json"})
                 self.assertEqual((work / locations.PUBLISHER).read_text(encoding="utf-8"), version.name)
+                now = {path: path.read_bytes() for path in game.rglob("*") if path.is_file()}
+                self.assertEqual([path.name for path in held | now if held.get(path) != now.get(path)], [])
 
 
 if __name__ == "__main__":

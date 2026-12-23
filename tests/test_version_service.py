@@ -198,7 +198,7 @@ class Checkout(Folder):
         git(self.home, "fetch", "-q")
         git(self.home, "merge", "-q", "--ff-only", installed)
         for ask in (lambda: version_setup.verified(self.home, self.home),
-                    lambda: (version_setup.returnable(self.home),)):
+                    lambda: (version_setup.returnable(self.home, self.base),)):
             for question, found in self.unanswered(ask):
                 with self.subTest(question):
                     self.assertIsInstance(found, str)
@@ -255,13 +255,13 @@ class Checkout(Folder):
         """Its service asks GitHub about newer commits only, so the commit it stands at is asked about before it returns."""
         with mock.patch.object(fs, "ci_result", return_value="CI failed on x") as checks:
             with self.assertRaisesRegex(versions.Failed, "CI failed"):
-                version_setup.returnable(self.home)
+                version_setup.returnable(self.home, self.base)
             self.assertEqual(checks.call_args.args[:2], (str(self.origin), self.first))
             checks.return_value = None
-            version_setup.returnable(self.home)
+            version_setup.returnable(self.home, self.base)
             (self.home / self.tracked()).write_text("changed", encoding="utf-8")
             with self.assertRaisesRegex(versions.Failed, "local changes"):
-                version_setup.returnable(self.home)
+                version_setup.returnable(self.home, self.base)
 
     def tracked(self):
         return git(self.home, "ls-files").splitlines()[0]
@@ -287,11 +287,14 @@ class Checkout(Folder):
 
     def test_the_repair_of_damaged_settings_can_test_its_version(self):
         """While nobody can read where the PC's real installation writes, no other copy of the code may write anywhere, and
-        that includes the tests of the version that is to repair it. A new checkout has no folder for its data yet."""
+        that includes the tests of the version that is to repair it. A new checkout has no folder for its data yet. A
+        damaged repository is downloaded again in the same run."""
         base = self.tmp / "CharacterExport-files" / "service"
         settings, record = base / versions.SETTINGS, destinations.record_path(self.home)
         game = self.tmp / "game" / "Interface" / "AddOns" / "ForeverProtLogger"
-        planned = json.dumps({"addon": str(game), "service": str(base), "new": True})
+        (self.home / "config").mkdir(exist_ok=True)
+        (self.home / "config" / "local.yaml").write_text(json.dumps({"paths": {"forever_root": str(self.tmp / "game")}}))
+        repo = versions.repository(base)
         whole = {settings: json.dumps({"home": str(self.home), "url": "x", "branch": "main"}),
                  record: json.dumps({"addon": str(game), "service": str(base)})}
         other = self.tmp / "other" / "Interface" / "AddOns" / "ForeverProtLogger"
@@ -300,16 +303,16 @@ class Checkout(Folder):
             self.assertIsNone(destinations.problem(other))
             self.assertEqual(destinations.problem(game) is None, not settings.exists())     # still the real one's folder
             self.assertTrue((self.home / "inputs").is_dir())
+            self.assertEqual(versions.git(repo, "fsck").returncode, 0)
             version = base / "versions" / "0009-x"
             vs.put_mark(version, "ready", "env")
             vs.put_mark(version, "removed")
             return version
         self.assertFalse((self.home / "inputs").exists())
         for damaged in ({settings: None, record: None}, {}, {settings: "{"}, {record: ""}, {settings: "[]", record: "null"},
-                        {settings: '{"home": 5}'}, {settings: "{}", record: '{"service": "x"}'}, {record: None}):
+                        {settings: '{"home": 5}'}, {settings: "{}", record: '{"service": 5}'}, {record: None}):
             present = {path: text for path, text in {**whole, **damaged}.items() if text is not None}
             with self.subTest(damaged=list(damaged.values())), mock.patch.dict(os.environ, USERPROFILE=str(self.tmp)), \
-                    mock.patch.object(version_setup, "record", return_value=planned.encode()), \
                     mock.patch.object(fs, "ci_result", return_value=None), \
                     mock.patch.object(versions, "install", side_effect=install) as made, \
                     mock.patch.object(version_setup, "can_run", return_value=versions.Run([], 0, "", "")):
@@ -318,6 +321,9 @@ class Checkout(Folder):
                 for path, text in present.items():
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(text, encoding="utf-8")
+                for name in git(repo, "rev-list", "--objects", "--no-object-names", "main").split() if repo.exists() else ():
+                    if git(repo, "cat-file", "-t", name) == "blob":         # a fetch notices a missing commit by itself
+                        (repo / "objects" / name[:2] / name[2:]).unlink()
                 self.assertEqual(destinations.problem(other) is None, not damaged or not present)
                 version_setup.prepare(self.home, base, True, [])
                 made.assert_called_once()
