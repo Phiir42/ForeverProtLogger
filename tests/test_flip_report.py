@@ -133,6 +133,14 @@ class Words(unittest.TestCase):
                       fr.headline(choice(sure=.9)))
         self.assertNotIn("redraws", fr.headline(choice(sure=1.)))
 
+    def test_the_redraws_for_and_against_a_pick_add_up(self):
+        """200 redraws give half percents, which both shares round."""
+        for lost in range(11, 60):
+            made = choice(sure=1 - lost / 200)
+            held, other = (int(re.search(r"(\d+)% of the redraws", text)[1])
+                           for text in (fr.unsure(made), fr.headline(made)))
+            self.assertEqual(held + other, 100, lost)
+
     def test_a_seal_gives_its_gain_and_error_to_the_same_digit(self):
         for gain, error, more, twice in (.0187, .003, "1.9%", "0.6%"), (.0037, .0004, "0.37%", "0.08%"):
             lead = dict(LEAD, threat=gain, threat_se=error)

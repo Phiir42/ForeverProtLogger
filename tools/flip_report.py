@@ -137,6 +137,11 @@ def unsure(choice):
     return "" if choice["sure"] is None or choice["sure"] >= SURE else f"in {percent(choice['sure'], 0)} of the redraws"
 
 
+def _lost(choice):
+    """The share of the redraws that another option wins: what unsure() leaves of 100%."""
+    return f"{100 - round(100 * choice['sure'])}%"
+
+
 def rival(choice):
     """The option to compare the pick with: the installed one where that is another, else the closest one."""
     if choice["installed"] not in (None, choice["picked"]):
@@ -220,7 +225,7 @@ def gear_headline(choice):
     if not picked:
         text += f" The installed scores put {candidate} first."
     if unsure(choice):
-        text += (f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error the other item wins, so "
+        text += (f" In {_lost(choice)} of the redraws of the trials' error the other item wins, so "
                  "these trials don't tell the two apart.")
     margin = f" with a margin of {swap['margin']:.1f}" if swap["margin"] else ""
     text += f" The installed score of {new} is {swap['score']:.1f}{margin}."
@@ -244,7 +249,7 @@ def headline(choice):
         text = f"{pick} wins today. The installed table has {named(choice['options'][installed])}."
     text = f"{text} {lead_text(choice, rival(choice))}"
     if unsure(choice):
-        text += f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error another option wins."
+        text += f" In {_lost(choice)} of the redraws of the trials' error another option wins."
     return text
 
 
