@@ -17,7 +17,15 @@
 
 ## 2026-12-22
 
-- The PC service waits if Git cannot read the update details or either revision's required checks.
+- The party replay compares attacks on loose enemies with a trial that keeps the recorded enemy targets and heals.
+  Before, it compared them with a forecast that chose both by rule. The forecast's rules for enemy targets, swing damage
+  and healer mana now come from the recorded swings and casts. Fight length, damage to you and healer mana are closer to
+  the logs, but the forecast still does not show who dies. `tools/party_study.py` measures both.
+- The healer attack report (`tools/healer_attacks.py`) shows when enemies turn to the healer, whether the healer then
+  heals you less, and what more or less of your threat would have changed. 10% more threat would have saved 0.09%
+  (0.03% to 0.17%) of the survival cost through the healer, so the simulator's chance of an attacked healer still
+  depends on the number of enemies alone. The facts register gains Judgement of Fury's taunt and the fitted threat of
+  healing.
 - The party replay matches deaths by player in each pull. It accounts for changing maximum health,
   environmental hits, self-damage, passive heals, Dark Sacrifice costs, mana recovery and cheaper heals.
   Players can finish enemies that outlive their recorded killing blows.
@@ -26,6 +34,7 @@
   compares the estimates with each recorded run and identifies pulls without enough evidence.
 - The offline party simulation compares damage, healing and deaths for each member when you change melee targets
   to recover threat. The fight length study lets the timing of enemy deaths change with your casts.
+- The PC service waits if Git cannot read the update details or either revision's required checks.
 - The dungeon replay can show both studies and compare the fight length after changing one decision.
 - The offline dungeon replay shows decisions, combat events and the estimated results of alternative casts.
 - The adaptive replay compares skipping a cast after waiting for mana with using a cheaper spell over a whole run.

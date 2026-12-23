@@ -119,7 +119,7 @@ def attach_party(pulls, rows):
         if key in by_key:
             raise ValueError("Ambiguous party pull in the native log.")
         result = select(r, "seconds enemies warnings group_delta_range dynamic_reason")
-        for name in ("observed", "model", "alternative"):
+        for name in ("observed", "model", "replay", "alternative"):
             side = r[name]
             if side is None:
                 result[name] = None

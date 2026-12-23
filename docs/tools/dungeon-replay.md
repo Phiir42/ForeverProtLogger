@@ -46,16 +46,17 @@ Both trials allow the same cheaper casts described below. The saved pattern comp
 ```
 
 Use either study on its own or combine them. They answer separate questions. The filter above the pull list
-can select fights with recorded swings at your teammates or trials where both sides killed every enemy.
+can select fights with recorded swings at your teammates or pulls where both plans killed every enemy.
 Each option appears only when at least one pull qualifies.
 
-`--party` matches the pull number and start in the native log. The [party simulation](party-sim.md) compares
-the model with a change to your melee targets. Each plan can end at a different time. Open the party kill
-times to see which enemies lived longer. The healer table shows mana use and rejected casts. Choose Log, Model or Recovery
-above the member table to see who took damage and received healing. A dash marks a missing health reading.
-An attack redirected to someone else retains the same damage or miss even when their armor differs.
-The party comparison needs no other flag to vary the fight length. The filter **Both party plans clear**
-selects pulls that finish on both sides. A fixed window means the log did not verify every enemy death.
+`--party` matches the pull number and start in the native log. The [party simulation](party-sim.md) shows a
+forecast by rule, a replay that follows the log and a switch that moves your attacks to enemies on your
+teammates. Compare the switch with the replay. Each trial can end at a different time. Open the party kill
+times to see which enemies lived longer. The healer table shows mana use and rejected casts. Choose Log,
+Forecast, Replay or Switch above the member table to see who took damage and received healing. A dash marks a
+missing health reading. The party comparison needs no other flag to vary the fight length. The filter
+**Both party plans clear** selects pulls that finish in the replay and the switch. A fixed window means the
+log did not verify every enemy death.
 
 `--dynamic` uses the same local inputs as a single decision replay. The [fight length study](dynamic-fights.md)
 compares your casts with Auto from your first action using your median reaction over the run.
