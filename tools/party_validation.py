@@ -16,6 +16,9 @@ from tools import party_sim
 
 
 CASES = ("observed", "model", "alternative")
+ROLES = {"You": "tank", "Likely healer": "healer"}
+# (Recorded death, modeled death) for one player in one pull.
+DEATH_OUTCOME = {(True, True): "matched", (False, True): "false", (True, False): "missed", (False, False): "neither"}
 TOTALS = ("kills", "deaths", "group_damage", "off_tank_swings", "healer_spent", "healer_left",
           "healer_attacks", "healer_offense_spent", "healer_utility_spent", "healer_recovered")
 DIAGNOSTICS = ("redirects", "extra_swings", "healer_spent", "healer_left", "healer_attacks",
@@ -32,7 +35,7 @@ def _measurements(case):
     measures["member_low_pct"] = lows
     group = [v for k, v in lows.items() if k != "You"]
     measures["group_low_pct"] = min(group) if group and None not in group else None
-    for label, role in (("You", "tank"), ("Likely healer", "healer")):
+    for label, role in ROLES.items():
         member = next((m for m in case["members"] if m["label"] == label), {})
         measures[role + "_low_pct"] = lows.get(label)
         for key in ("taken", "healed", "dealt", "died"):
@@ -41,7 +44,7 @@ def _measurements(case):
 
 
 def _statistics(samples, keys):
-    """Sum matched values. Only the model keeping the logged targets has an observed outcome to score."""
+    """Sum matched values. Only the plan without extra tank switches has a logged outcome to score."""
     n = len(samples)
     totals = {key: sum(values[i] for values in samples) if n else None for i, key in enumerate(keys)}
     model, alternative = totals["model"], totals.get("alternative")
@@ -76,6 +79,21 @@ def _diagnostics(pairs):
                                if all(r[k].get(field) is not None for k in keys)], keys) for field in DIAGNOSTICS}
 
 
+def _death_outcomes(paired):
+    """A player label identifies the same person only within a pull. Missing readings have no outcome."""
+    counts = {role: dict(n=0, matched=0, false=0, missed=0, neither=0) for role in ("all", "tank", "healer", "other")}
+    for row in paired:
+        model = {m["label"]: m.get("died") for m in row["model"]["members"]}
+        for member in row["observed"]["members"]:
+            label = member["label"]
+            outcome = DEATH_OUTCOME.get((member.get("died"), model.get(label)))
+            if outcome:
+                for role in ("all", ROLES.get(label, "other")):
+                    counts[role]["n"] += 1
+                    counts[role][outcome] += 1
+    return counts
+
+
 def summary(rows):
     paired = [r for r in rows if r["model"] and r["alternative"]]
     dynamic = [r for r in paired if r["observed"]["status"] == "clear"]
@@ -89,6 +107,7 @@ def summary(rows):
                 exclusions=Counter(r["warnings"][-1] for r in rows if not (r["model"] and r["alternative"])),
                 dynamic_reasons=Counter(r["dynamic_reason"] for r in paired if r["dynamic_reason"]),
                 status={k: Counter(r[k]["status"] for r in paired) for k in CASES},
+                death_outcomes=_death_outcomes(paired),
                 metrics=_metrics(paired), baseline_metrics=_metrics(baseline, CASES[:2]),
                 complete_metrics=_metrics(complete), diagnostics=_diagnostics(paired))
 

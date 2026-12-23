@@ -8,6 +8,209 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Boss advice and cooldown plans from the Sunken Temple forecast, 22 December 2026
+
+The first-visit forecast of the temple read damage taken 63% to 116% too high by pull size
+([forecast against the run](#sunken-temple-first-visit-forecast-against-the-run-19-december-2026)). On 19 December
+its packs gave the same gear verdicts, sets and ability orders as the run's own pulls, apart from Consecration at low
+opening mana on 5+ attackers. This comparison covers bosses and long cooldowns. No installed decision depends on the
+error.
+
+### Bosses
+
+The forecast's 23 boss pulls and the run's own 7 went through the order search with its aura, seal and utility checks
+(`live_encounters.rotation_orders`) and the gear weights (`gear_trials.stat_weights`, 40 runs), each side at full
+weight. In the game the rest of the history dilutes them. The sheets are the one from before the run (level 53) and
+the current one (level 54), at 9179f8c with TZ=America/New_York and PYTHONHASHSEED=0. Two of the run's 7 boss pulls
+replay exactly. An enemy whose death doesn't replay took its logged damage as its health (4 enemies in the run, 42 in
+the forecast), and an enemy with no logged damage was left out (3 and 1).
+
+| Decision | Forecast's bosses | Run's bosses |
+|---|---|---|
+| Ability order, both levels | Judgement, Seal of Fury, Swift Judgement, Consecration, Holy Shield, Holy Strike, with Holy Shield's mana kept | same |
+| Aura, both levels | Devotion | Devotion |
+| Hammer of Wrath, Hammer of Justice, Exorcism, Holy Wrath, Turn Undead | left out | left out |
+| Seeds of 4 that open with Seal of the Crusader, level 53 | 1 | 2 |
+| Seeds of 4 that open with Seal of the Crusader, level 54 | 3 | 0 |
+| Damage taken per second, level 53 | 133 | 96 |
+
+The opening seal is the only pick that differs, and it changes between seeds of the same side. Crusader's mean gain
+over Fury is 64 to 168 threat a pull, 0.2% to 0.8% of a boss pull's threat.
+
+At level 53 the best item is the same in 95 of 105 slots over 7 boss profiles, from two seeds a side. The other picks
+cost 0.5 to 5.4 points on the run's weights against margins of 8.8 to 26.8, and two seeds of the same side already
+change 8 or 9 picks. At level 54, from one seed a side, 74 of 75 are the same and the other costs 12.3 points against
+a margin of 30.7. None of the 2,772 and 1,985 scores changes sign beyond its margin on both sides.
+
+### Long cooldowns
+
+No installed cooldown decision reads a projected pull: `USE_POLICY` comes from 16 logged visits, and
+`tools/cooldown_timing.py` learns from earlier logged visits. The table shows the run's outcome if the thresholds of
+`cooldown_runs.fit` had come from the forecast's three projected runs instead of the 13 logged visits before it. The
+pulls were converted from history rows with every enemy in reach, so only the two columns compare.
+
+| Use | Damage avoided, logged visits | Damage avoided, forecast | Damage dealt, logged visits | Damage dealt, forecast |
+|---|---:|---:|---:|---:|
+| Defensive, 10 min | 2,219 | 1,340 | - | - |
+| Defensive, 5 min | 3,666 | 2,135 | - | - |
+| Area, 10 min | 2,779 | 1,202 | 35,840 | 21,280 |
+| Area, 5 min | 4,654 | 4,676 | 65,380 | 58,520 |
+| Area, 30 min | 842 | 842 | 13,020 | 13,020 |
+
+So thresholds fitted on projected pulls would do worse on this run. It is one visit: the 879 points between the 10 min
+defensive plans are inside the spread of one visit (973, from
+[the study's 16](#long-cooldowns-over-whole-runs-19-december-2026)).
+
+### What causes the error
+
+These sizes come from the recorded enemies without a simulation: landed hits times the share this run let through
+(0.29), plus spell damage, per second. For the temple they give +120%, +71% and +28% on 2-4 attackers, 5+ and bosses,
+where the simulator gave +116%, +81% and +33%.
+
+The mix of elite melee, casters and ordinary enemies is the largest cause. With the run's own mix, 2-4 attackers fall
+from +120% to +48%. No other first visit supports a correction, because their small pulls held 0.0 to 0.8 ordinary
+enemies against the temple's 1.3.
+
+Caster swing rates are wrong in both directions. A projected enemy keeps the swing times of the logged enemy whose
+place it takes, so 147 casters swung like melee enemies and 33 melee enemies swung like casters. Correcting both with
+rates measured before each visit doesn't help on the whole:
+
+| First visit | 2-4 attackers | 5+ attackers | Boss |
+|---|---|---|---|
+| Uldaman | -23% to -25% | +17% to +17% | -14% to -15% |
+| Zul'Farrak (4, 9 and 1 pulls) | +2% to -7% | +18% to +10% | +25% to +18% |
+| Maraudon | -10% to -7% | +5% to +8% | +2% to +5% |
+| Alcaz Prison | +4% to -7% | -20% to -28% | -31% to -35% |
+| Sunken Temple | +120% to +107% | +71% to +59% | +28% to +25% |
+
+Alcaz Prison gets worse because its casters' spells hit much harder than those of the logged enemies.
+
+Two faults are in the generated tables. Nightmare Scalebane and Jammal'an read 624 a swing, twice the temple's other
+elites, and Scalebane's 87 landed hits give 0.64 of that. The temple's generated swing times run from 1,183 to
+1,258 ms, so a classic time of exactly 1,200 would pass the whole-tenth test of `dungeon_spawn_build.measured_speed`;
+the classic dump was not read, so that is an inference. Correcting these hits alone gives +104%, +63% and +24%. The
+catalog also holds 9 of the temple's names under a second, Forever-only ID with no listed health. The game used the
+classic ID every time (88 enemies). The only other such pair is Blackrock Depths' Fireguard Destroyer, whose second ID
+makes up 34 of the 1,156 enemies in the forecast of 22 December.
+
+## Party deaths by player, 22 December 2026
+
+The [all-run comparison](tools/party-validation.md) checks the same player in the same pull. A false
+death is a player who died only in the model. A missed death is a player who died only in the log.
+The comparison counts each player once per pull, even if several players die together.
+
+The desktop ran the replay at `9179f8c` and the corrected replay on the same frozen inputs.
+The 49 files contained 2,198 distinct pulls and matched all 1,358 dungeon history rows.
+
+```powershell
+python -m tools.party_validation --root $root --workers 4 --out inputs\local-comparisons\party\validation.json
+python -m tools.party_report inputs\local-comparisons\party\validation.json --out inputs\local-comparisons\party\comparison.html
+```
+
+### Where deaths diverged
+
+Of 45 modeled and 21 recorded deaths, 11 agreed. The 34 false and 10 missed deaths occurred in
+26 pulls. Across 6,549 player appearances, the tank had 15 false and four missed deaths, the
+likely healer seven and three, and other players 12 and three.
+
+In local diagnostic replays, replacing the healer's actions with the recorded ones reduced false
+deaths to 12. Using the recorded enemy melee targets alone left 33. Omitting extra swings after
+recorded kills left 22. These controls overlap. Unlimited healer mana left only four false deaths
+but missed 14 of the 21 recorded deaths.
+
+### What changed the estimates
+
+The healer lacked the usual direct heal's mana at 26 of the 34 false deaths. A cast can hide
+a gain between mana readings. Of 342 isolated payments within 0.1 seconds, 53 differed from the
+listed price. A discount can resemble a gain. The [recovery estimate](tools/party-healer.md)
+therefore uses evidence for the same spell ID and listed cost in that pull. All 24 direct heals
+cast below 10% mana cost less than the fitted direct heal. The model can repeat a cheaper
+cast already observed in the pull with its own size and duration.
+
+Removing continued attacks eliminated twelve false deaths. In six of the eight affected pulls,
+a blocked healer attack delayed the first kill. In the other two a player died before attacking.
+Of 21 enemies that survived their recorded killing blow and hit those players, 19 received
+no more melee attacks while other enemies still took damage. Both estimates give those enemies
+priority for existing melee swings. The tank can still switch to regain threat.
+
+The desktop varied these rules on the same pulls. The rows for cheaper heals alone and
+melee alone both start with the maximum health correction.
+
+| Rules in the replay | Matched deaths | False deaths | Missed deaths |
+|---|---:|---:|---:|
+| Original replay | 11 | 34 | 10 |
+| Estimate mana gains hidden by a payment | 11 | 26 | 10 |
+| Also preserve health percentage when maximum health changes | 12 | 27 | 9 |
+| Health correction and cheaper heals | 12 | 22 | 9 |
+| Health correction and melee on surviving enemies | 12 | 17 | 9 |
+| Health correction and both changes | 12 | 14 | 9 |
+| Include environmental hits and self-damage | 12 | 19 | 9 |
+| Also account for Dark Sacrifice and delayed passive heals | 13 | 20 | 8 |
+
+The intermediate replay with 14 false deaths omitted 78 environmental hits and 1,722 self-hits.
+The environmental overkill field was zero even on a fatal hit. Of 58 hits with a prior comparable
+health reading, 54 agreed with the loss capped at that reading. Keeping these hits gives the
+healer the actual injuries to respond to. Omitting them understates the work.
+
+Each of 219 Dark Sacrifice ticks followed a successful cast by that player with the same spell ID.
+One tick shared its timestamp with a hit. The median loss on the other 218 ticks was 8.96% of prior health.
+The replay uses the measured losses where the health readings support them. Allowing mana from
+a rejected cast gave the healer a benefit it had not paid for. The [healer schedule](tools/party-healer.md)
+links both effects to the cast.
+
+All 18 Touch of the Grave self-hits had an equal effective heal 7 to 17 milliseconds later.
+Of 1,389 healer hits on enemies, 1,379 had a unique heal with the same spell ID within 25 milliseconds.
+Matching only at the hit timestamp paired 156 heals. Just 27 matched the damage in effective HP.
+The 25 ms limit is a judgement based on those timings.
+
+### Same players and pulls
+
+Both replays compared 1,582 pulls, including 1,249 in dungeons. Of the 1,358 dungeon history rows,
+1,164 supported both trials. A matched history row can lack the health or combat evidence needed
+for a paired result. Across the 94 session and zone combinations the corrected model counted
+33 deaths against 21 recorded.
+
+| Player | Matched | False | Missed |
+|---|---:|---:|---:|
+| Tank | 7 | 9 | 3 |
+| Likely healer | 2 | 4 | 2 |
+| Other players | 4 | 7 | 3 |
+| Total | 13 | 20 | 8 |
+
+The replay kept all 11 original matches, caught one more tank death and one more healer death,
+and removed 16 false deaths in ten pulls. Two new false tank deaths came from melee swings.
+Either substitution below corrected one. The other persisted with both. The number of player
+outcomes that differed fell from 44 in 26 pulls to 28 in 18 pulls.
+
+The 20 false deaths spanned 11 pulls, all in dungeons. In 16 cases there was a modeled healer.
+In 12 of those cases the healer lacked mana for the usual direct heal and had no affordable
+earlier rank. Five deaths followed the healer's death, three were the healer's own death and
+four occurred with a living healer free to cast.
+
+| Same pulls with recorded actions substituted | Matched deaths | False deaths | Missed deaths |
+|---|---:|---:|---:|
+| Healer actions | 17 | 13 | 4 |
+| Enemy melee targets | 14 | 14 | 7 |
+| Both | 19 | 4 | 2 |
+
+The two misses with both substitutions were tank deaths. Even the recorded actions leave
+uncertainty about health between readings. The controls use information from the same log.
+They measure the effect of each assumption on these replays and cannot establish accuracy
+on future runs or the outcome of a different tank decision.
+
+The modeled enemies made 2,681 extra swings, down from 6,586. Opening mana plus gains equaled
+spending plus remaining mana on all 979 pulls with a simulated healer under both plans.
+Mean absolute errors fell on the same pulls. The common damage comparison includes environmental
+hits and self-damage in the observed total for both replays. The original report excluded both.
+
+| Measure | Original | Corrected |
+|---|---:|---:|
+| Tank minimum health in percentage points | 5.965 | 5.784 |
+| Damage to other players in HP against common observations | 250.60 | 177.06 |
+| Damage to other players in HP as reported by each version | 210.48 | 177.06 |
+| Healer spending in mana | 379.34 | 357.86 |
+| Duration in seconds on 1,182 common clears | 2.1655 | 2.0312 |
+
 ## Party healer mana and time to clear, 22 December 2026
 
 The [party replay](tools/party-sim.md) uses the healer's mana at a successful cast as the balance

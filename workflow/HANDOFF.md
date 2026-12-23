@@ -167,28 +167,15 @@ one can keep running with nothing recorded. The fix is to return the cleanup's o
 `TimeoutExpired` text, and have `fpl_refresh.step` and `fpl_service.run` write it to the build log and `service.log`.
 A test is needed in which `taskkill` fails.
 
-## Sunken Temple advice with accurate encounters, 19 December 2026 (open)
+## First-visit forecast errors left as they are, 22 December 2026
 
-Chris asked which gear, rotation and cooldown advice would have changed had the Sunken Temple forecast predicted the
-encounters correctly, with the original forecast kept as held-out evidence. Done: on the PC, gear scores, gear plan
-and rotation were built at 145ae2e (the prep sheet's code) from the 137 projected pulls (A) and from the 40 real pulls
-that replay (B, recorded session, `enemy_lifetimes.require_kill` relaxed so unfinished pulls score at their recorded
-end). Results are in `C:\CharacterExport\inputs\local-comparisons\st-cf\out\A` and `out\B` (worktree `st-cf\wt`;
-outputs stay on the PC). Findings are in the Sunken Temple forecast doc, section "What the overprediction changed in
-the advice": no gear verdict, set or ability order changes; Consecration on 5+ attackers is cast at low opening mana
-with the real pulls (28 s fights, mana carried over).
-
-Two questions remain open.
-
-1. Boss advice. Both builds take their seven boss profiles from the Alcaz export, so boss gear and boss rotation were
-   not compared. B also has no 1-attacker or single-boss pulls that replay, so its 1-attacker gear profile is missing
-   and its single-target plans fall back to defaults. Next: rebuild with the Sunken Temple boss pulls (Jammal'an,
-   Atal'alarion, Eranikus and the others in the 18 December log) as boss profiles in both A and B, so the comparison
-   covers boss gear and openers.
-2. Cooldowns (ROADMAP milestone 3). The 145ae2e build does not rank Divine Protection, Lay on Hands, emergency
-   thresholds, trinket timing or potions. In the run Chris used none of the defensives or potions and Templar's
-   Bulwark 8 times. Next: run `pipeline/cooldown_runs.py` on the forecast run and on the real run and compare which
-   uses each policy picks.
+The Sunken Temple forecast's errors changed no gear pick, order, aura or cooldown decision beyond the measured error
+([comparison and causes](../docs/parser-validation.md#boss-advice-and-cooldown-plans-from-the-sunken-temple-forecast-22-december-2026)),
+so nothing was corrected. If Chris assigns ROADMAP milestone 5's 15% target, start with the two faults in the generated
+tables: read the classic dump's rows for Nightmare Scalebane and Jammal'an before changing
+`dungeon_spawn_build.measured_speed`, and stop drawing a Forever-only ID with no listed health when its classic
+namesake has one. Correcting caster swing rates made Alcaz Prison worse, so it needs the casters' spells as well. The
+study's scripts and outputs are on the laptop in `inputs\local-comparisons\first-visit-20261222`.
 
 ## Dungeon names the game reports, 19 December 2026 (PR 439)
 

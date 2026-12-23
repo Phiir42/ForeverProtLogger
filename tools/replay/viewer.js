@@ -271,7 +271,7 @@ function partyPanel(p) {
     for (const [name,s] of sides)
       row(h,[name,fmt(s.healer_spent),fmt(s.healer_offense_spent),fmt(s.healer_utility_spent),fmt(s.healer_recovered),fmt(s.healer_left),
              fmt(s.healer_cast_conflicts),fmt(s.healer_cast_short)]);
-    panel.append(node("p","Recorded spells compete with generated heals for time and mana. Only visible increases count as mana recovered. Busy and Too little mana count rejected casts. A dash means no reading."));
+    panel.append(node("p","Recorded spells compete with generated heals for time and mana. Estimated mana gains can include recovery hidden by a payment. Busy and Too little mana count rejected casts. A dash means no reading."));
     const detail = node("details","");
     detail.append(node("summary","Healer attack and cost checks"));
     const audit = scrollTable(detail,["Plan","Attacks","Swings blocked","Unlinked impacts","Missing costs"]);

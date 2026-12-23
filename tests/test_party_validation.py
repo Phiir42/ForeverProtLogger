@@ -36,7 +36,51 @@ def history_row(row):
     return {k: row[k] for k in ("index", "start", "zone")}
 
 
+def deaths(case, *labels):
+    for member in case["members"]:
+        if member["label"] in labels:
+            member.update(low=0, died=True)
+    case["deaths"] = len(labels)
+
+
 class PartySummary(unittest.TestCase):
+    def test_equal_death_totals_can_hide_a_different_player_dying(self):
+        row = pull()
+        for key in pv.CASES:
+            row[key].update(status="window", seconds=None, kill_times=[])
+            row[key]["members"].extend(dict(label=name, low=.5, died=False) for name in ("Member 1", "Member 2"))
+        deaths(row["observed"], "You", "Member 1")
+        deaths(row["model"], "You", "Member 2")
+        row["model"]["members"].reverse()
+        stats = pv.summary([row])
+        self.assertEqual(stats["metrics"]["deaths"]["mae"], 0)
+        self.assertEqual(stats["death_outcomes"], {
+            "all": dict(n=4, matched=1, false=1, missed=1, neither=1),
+            "tank": dict(n=1, matched=1, false=0, missed=0, neither=0),
+            "healer": dict(n=1, matched=0, false=0, missed=0, neither=1),
+            "other": dict(n=2, matched=0, false=1, missed=1, neither=0),
+        })
+
+    def test_deaths_match_only_in_the_same_pull_and_include_wipes(self):
+        wipe, other, excluded = pull(), pull(2), pull(3)
+        wipe["model"].update(status="wipe", kills=0, kill_times=[None, None])
+        deaths(wipe["model"], "You", "Likely healer")
+        deaths(wipe["observed"], "Likely healer")
+        deaths(other["observed"], "You", "Likely healer")
+        excluded.update(alternative=None, warnings=["Unpaired."])
+        outcomes = pv.summary([wipe, other, excluded])["death_outcomes"]
+        self.assertEqual(outcomes["tank"], dict(n=2, matched=0, false=1, missed=1, neither=0))
+        self.assertEqual(outcomes["healer"], dict(n=2, matched=1, false=0, missed=1, neither=0))
+        self.assertEqual(outcomes["all"], dict(n=4, matched=1, false=1, missed=2, neither=0))
+        self.assertEqual(outcomes["other"]["n"], 0)
+
+    def test_absent_player_or_missing_death_flag_does_not_count_as_survival(self):
+        row = pull()
+        row["observed"]["members"][0]["died"] = None
+        row["model"]["members"][1].pop("died")
+        row["observed"]["members"].append(dict(label="Member 1", low=0, died=True))
+        self.assertEqual(pv.summary([row])["death_outcomes"]["all"]["n"], 0)
+
     def test_recovery_on_same_clears_and_baseline_errors(self):
         clear, timeout, wipe = pull(), pull(2), pull(3)
         clear["model"]["members"][0]["low"] = .6
@@ -164,6 +208,10 @@ class Corpus(unittest.TestCase):
         self.assertEqual(runs[SESSION, "Maraudon"]["paired"], 2)
         self.assertEqual(runs[MISSING, "Maraudon"]["paired"], 0)
         self.assertEqual(runs[MISSING, "Maraudon"]["missing_indices"], [7])
+        self.assertEqual(data["overall"]["death_outcomes"]["all"]["neither"], 8)
+        self.assertEqual(data["dungeon"]["death_outcomes"]["all"]["neither"], 4)
+        self.assertEqual(runs[SESSION, "Maraudon"]["death_outcomes"]["all"]["neither"], 4)
+        self.assertEqual(runs[MISSING, "Maraudon"]["death_outcomes"]["all"]["n"], 0)
 
     def test_bad_header_or_missing_history_does_not_hide_other_logs(self):
         (self.logs / LOG).touch()
