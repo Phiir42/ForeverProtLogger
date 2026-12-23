@@ -8,6 +8,46 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Plans for spending mana over whole runs, 22 December 2026
+
+[`python -m tools.run_planner`](tools/run-planner.md) at 37ed8fc on the desktop: 32 runs with 1,306 pulls, 894 of them
+with a modeled healer, 10 trials and 8 dice a table, snapshot #321, `TZ=America/New_York`, `PYTHONHASHSEED=0`, 1,159 s
+with 4 workers. Each run plays plans learned from the runs that ended before it. Changes are against what the rotation
+panel shows in a dungeon (781.5 healer pools over all runs), ± two standard errors over the trials.
+
+| Way of playing | Survival cost (pools) | Threat | Seconds waited a run | By the build's margins |
+|---|---:|---:|---:|---|
+| your casts | +24.01 ± 2.42 | -9.2 ± 0.2% | 0 | less safe |
+| whole run known, least survival cost | -4.45 ± 2.00 | +2.8 ± 0.2% | 0 | tie |
+| whole run known, the owner's rule | -5.75 ± 1.37 | +6.0 ± 0.1% | 0 | tie |
+| learned plans | -1.48 ± 1.65 | +2.3 ± 0.1% | 0 | tie |
+| one learned plan per kind of pull, whatever your mana | -1.29 ± 1.19 | +1.4 ± 0.1% | 0 | tie |
+| one learned plan for every pull, whatever your mana | -1.95 ± 1.21 | +1.2 ± 0.1% | 0 | tie |
+| panel's advice, drinking while still | -1.73 ± 0.54 | +1.2 ± 0.1% | 0 | tie |
+| panel's advice, waiting to 40% of maximum mana | -5.05 ± 0.85 | +3.1 ± 0.1% | 25 | tie |
+| panel's advice, waiting to 100% | -6.96 ± 1.01 | +5.7 ± 0.1% | 129 | tie |
+| learned plans, drinking while still | -4.44 ± 1.22 | +4.6 ± 0.1% | 0 | tie |
+| learned plans, waiting to 40% | -9.50 ± 1.74 | +7.9 ± 0.1% | 46 | tie |
+| learned plans, waiting to 60% | -10.52 ± 1.54 | +11.1 ± 0.1% | 107 | passes, on threat |
+| learned plans, waiting to 100% | -13.69 ± 1.51 | +15.3 ± 0.2% | 224 | passes, on threat |
+
+No way of playing that makes nobody wait clears the margins by which the build changes the installed advice, 2% of the
+survival cost and 8% of threat. Knowing every pull in advance doesn't either, and saves 0.7% of the survival cost. No
+advice changes. The learned plans made more threat in 24 of 32 runs and were safer in 12.
+
+Drinking helps more than any plan. The logs show you standing still, while nobody in the group fought, for 4,105 of the
+45,643 seconds between pulls. Drinking through those seconds costs no time. With the same seconds of waiting, the learned
+plans were 2.1 to 3.8 pools safer than the panel's advice with lines up to 60% and made 3.4 to 5.6% more threat, which
+is inside the margins.
+
+With deaths left out, the learned plans change the survival cost by -2.28 ± 0.90 pools. All of that saving is less melee
+on other players (-2.96 ± 0.26), which the logs can't confirm that a plan changes. With each hit you take back charged
+at the 36% of `loose.moved` and deaths counted, the plans change the cost by -0.41 ± 1.63.
+
+The [mana strategies of 21 December](#mana-strategies-over-whole-runs-21-december-2026) replayed advice that switches to
+Survival and Sustain by your health and the group's threat, which the panel can't read in a dungeon, and assumed a drink
+rate. Compare no row of one table with a row of the other.
+
 ## Threat and attacks on the healer, 22 December 2026
 
 Does a pull get safer when you hold threat better, because enemies stay off the healer? By too little to model. The
