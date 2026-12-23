@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from pipeline import ownership
+from pipeline import destinations, ownership
 from pipeline.generated import remove, replace
 
 
@@ -88,8 +88,7 @@ def _publish(files: list[Path], dest: Path, verify: Callable[[], None],
             return
         try:
             if backup is None:
-                if current == version:
-                    remove(target)
+                remove(target)
             else:
                 retained.add(backup)
                 if current is None:
@@ -144,6 +143,9 @@ def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None
     """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
     code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a /reload."""
     dest = addon_dir(sv)
+    refused = destinations.problem(dest)
+    if refused:
+        return False, refused
     listed = toc_entries(sv)
     if listed is None:
         return False, f"No installed addon at {dest}: run tools/deploy.ps1."
@@ -153,6 +155,7 @@ def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None
                        "and /reload.")
 
     def check_manifest() -> None:
+        destinations.require(dest)
         if verify:
             verify()
         if not {t.name for t in tables}.issubset(toc_entries(sv) or set()):

@@ -10,6 +10,7 @@ With --watch, local builds follow stable saves unless this PC has a paired role.
 import argparse
 import datetime as dt
 import collections
+import contextlib
 import json
 import os
 from collections.abc import Callable
@@ -28,22 +29,19 @@ from uuid import uuid4
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline.after_run_job import AfterRunJob
-from pipeline import build_revision
-from pipeline import child_process, defense_observations, fpl_common, fpl_logs, fpl_sv
-from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
-from pipeline.generated import write_atomic
-from pipeline import recovery, service_health, snapshot_archive
 from model import run_rejected
+from pipeline import (build_revision, child_process, defense_observations, destinations, fpl_common, fpl_logs, fpl_sv,
+                      history_files, locations, ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
+from pipeline.after_run_job import AfterRunJob
+from pipeline.checkout_lock import RefreshBusy, build_lock, builds_held, pulse
+from pipeline.generated import replace, write_atomic
 from pipeline.run_windows import local, runs, slug
-from pipeline import step_cache
-from pipeline import table_install
 from pipeline.table_install import FileVersion, drop, file_version
 from pipeline.refresh_types import (Built, Exports, Failures, Generate, Log, LogSignature, PathLike, Run, Snapshot,
                                      StepFailed)
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "inputs" / "auto"
+WORK = locations.WORK
 PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # the steps print; pythonw has no console
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # run hidden under pythonw
 STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
@@ -87,7 +85,7 @@ def saved_reference(run: Run, export: Path, candidates: list[Path] | None = None
     if not pulls:
         return None
     if candidates is None:
-        candidates = sorted((ROOT / "inputs").glob("*.json")) + sorted(WORK.glob("*_reference.json"))
+        candidates = sorted(WORK.parent.glob("*.json")) + sorted(WORK.glob("*_reference.json"))
         # A same-level run used its snapshot export directly. Never consume an abandoned .part.json.
         candidates += sorted(p for p in WORK.glob("*_snap*.json") if re.search(r"_snap\d+$", p.stem) and p != export)
     for path in candidates:
@@ -127,7 +125,7 @@ def mark_outdoor(export: PathLike) -> None:
     try:
         data = json.loads(Path(export).read_text(encoding="utf-8"))
         data["selection"]["outdoor"] = True
-        Path(export).write_text(json.dumps(data), encoding="utf-8")
+        write_atomic(Path(export), json.dumps(data))
     except (OSError, ValueError, KeyError, TypeError):
         pass
 
@@ -210,7 +208,7 @@ def pool(exports: list[Path], run_level: int | None, level: int, work: Path | No
             data["selection"]["pooled_zone"] = zones.most_common(1)[0][0]
             data["selection"]["pooled"] = names
             target = Path(path).with_name(Path(path).stem + "_pooled.json")
-            target.write_text(json.dumps(data), encoding="utf-8")
+            write_atomic(target, json.dumps(data))
             out.append(target)
         return out, f"Pooled {len(added)} more near-level pulls: {', '.join(names)}."
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
@@ -222,8 +220,8 @@ class SaveChanged(Exception):
 
 
 def refresh_lock() -> AbstractContextManager[None]:
-    """Serialize manual and scheduled builds and the code update (fpl_service.py)."""
-    return checkout_lock(WORK)
+    """Serialize manual and scheduled builds and the code update."""
+    return build_lock(WORK)
 
 
 class StepTimeout(Exception):
@@ -315,7 +313,7 @@ def step(log: Log, *args: object, cache: step_cache.StepCache | None = None) -> 
                     result.stderr += f"\nno output written to {final.name}"
         if ok:
             for part, final in outputs:
-                os.replace(part, final)
+                replace(part, final)
         if ok and manifest and cached is not None and key:
             stdout = "\n".join((result.stdout + result.stderr).strip().splitlines()[-3:])
             why = cached.store(key, manifest, outputs, stdout)
@@ -353,7 +351,7 @@ def copy_save(sv: str, version: FileVersion | None) -> str:
     if file_version(sv) != version or partial.stat().st_size != version[1]:
         drop(partial)
         raise SaveChanged("SavedVariables changed while it was copied. Waiting for a stable save.")
-    os.replace(partial, copy)
+    replace(partial, copy)
     return str(copy)
 
 
@@ -370,6 +368,7 @@ def refresh(sv: str, deploy: bool = True, refine: bool = True, expected_version:
         def verify() -> None:
             # Only this process writes the copy while it holds the lock, so a change means another tool broke the
             # lock; the tables would then mix two saves.
+            locations.require_publisher()
             if file_version(read) != copied:
                 raise SaveChanged("The copy of SavedVariables changed during the refresh.")
 
@@ -554,10 +553,10 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
     with table_install.publish(built, WORK, verify, restore_errors):
         table_install.keep_report(sampling, WORK, log)
         if not deploy:
-            log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
+            log.append("Built in inputs/auto. Skipped installation (--no-deploy).")
             return Built(True, log)
         # deploy.ps1 needs the new inputs even if the installed manifest is missing.
-        with table_install.publish(built, ROOT / "inputs", verify, restore_errors):
+        with table_install.publish(built, WORK.parent, verify, restore_errors):
             tables = [scores, rotation]
             if advised:
                 # An addon installed before this table existed doesn't load it: the other tables still go in,
@@ -690,7 +689,7 @@ def build_tables(sv: str, deploy: bool, refine: bool, build: Path, verify: Calla
         ok = step(log if into is None else into, ROOT / "pipeline" / script, *args, cache=cache)
         verify()
         if ok and publish_as:
-            os.replace(build / publish_as.name, publish_as)
+            replace(build / publish_as.name, publish_as)
         return ok
 
     refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv)
@@ -797,11 +796,11 @@ class _RunSearch:
 
 
 def write_status(log: Log) -> None:
-    """Write log to inputs/auto/last-refresh.md under a timestamp heading. A failure to write it is printed, not
-    raised, so the watcher keeps going."""
+    """Write log to inputs/auto/last-refresh.md under a timestamp heading, with the history copies kept since the last
+    status. A failure to write it is printed, not raised, so the watcher keeps going."""
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        write_atomic(WORK / "last-refresh.md", f"# Refresh, {stamp}\n\n" + "\n".join(log) + "\n")
+        write_atomic(WORK / "last-refresh.md", f"# Refresh, {stamp}\n\n" + "\n".join(log + history_files.notices()) + "\n")
     except OSError as exc:
         print(f"Cannot write the refresh status: {exc}", file=sys.stderr)
 
@@ -903,9 +902,8 @@ def check_wisdom(cfg: dict, pending: LogSignature | None, handled: LogSignature 
 def code_revision() -> str | None:
     """The installed table and report revisions, or None outside a git checkout."""
     try:
-        result = subprocess.run(["git", "ls-tree", "-rz", "HEAD", "--", "pipeline", "model", "config",
-                                 *build_revision.PACKAGES], cwd=ROOT,
-                                capture_output=True, creationflags=NO_WINDOW, timeout=60)
+        result = subprocess.run(["git", "ls-tree", "-rz", "HEAD", "--", "pipeline", "model", "config", *build_revision.PACKAGES],
+                                cwd=ROOT, capture_output=True, creationflags=NO_WINDOW, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return build_revision.revisions(result.stdout) if result.returncode == 0 and result.stdout else None
@@ -913,12 +911,9 @@ def code_revision() -> str | None:
 
 def drop_old_builds() -> None:
     """Remove the build folders of builds whose process was ended before it could clean up."""
-    try:
-        with refresh_lock():
-            for folder in WORK.glob(".build-*"):
-                shutil.rmtree(folder, ignore_errors=True)
-    except RefreshBusy:
-        pass
+    with contextlib.suppress(RefreshBusy), refresh_lock():
+        for folder in WORK.glob(".build-*"):
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
@@ -926,16 +921,17 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
     The saved state names the code that built the tables, so a watcher started on changed code refreshes the
     current save again. While nothing waits to be built, finished dungeon runs get their after-run report
     (AfterRunJob)."""
+    if deploy:
+        destinations.require(table_install.addon_dir(sv))
     state = WORK / "state.json"
     drop_old_builds()
     settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy, code=code_revision())
-    seen, failures = None, NO_FAILURES
-    identity = None
+    seen, failures, identity = None, NO_FAILURES, None
     cfg = fpl_common.load_constants()
     cfg["paths"]["saved_variables"] = sv
     pending = handled = None
     after = AfterRunJob(WORK)
-    paired = ROOT / "inputs" / "paired" / "settings.json"
+    paired = WORK.parent / "paired" / "settings.json"
     while True:
         if deploy and paired.exists():
             from pipeline import paired_build
@@ -966,6 +962,7 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
                 after.start_if_due()
             except Exception as exc:                           # the report is optional; the watcher keeps going
                 print(f"Cannot start the after-run report. {exc}", file=sys.stderr, flush=True)
+        pulse(WORK)
         time.sleep(interval)
 
 
@@ -977,12 +974,15 @@ def main() -> None:
     ap.add_argument("--no-deploy", action="store_true", help="build the tables but don't install them")
     ap.add_argument("--fast", action="store_true", help="skip the rotation search's finer second pass")
     ap.add_argument("--no-cache", action="store_true", help="run every step, without reusing stored outputs")
+    ap.add_argument("--check", action="store_true", help="say if the PC's settings can be used; write nothing")
     args = ap.parse_args()
+    if args.check:
+        sys.exit(ready_check.report(WORK, args.sv, code_revision))
     global STEP_CACHE
     STEP_CACHE = not args.no_cache
     sv = str(Path(args.sv or fpl_common.load_constants()["paths"]["saved_variables"]).resolve())
     if args.watch:
-        return watch(sv, args.interval, not args.fast, not args.no_deploy)
+        return child_process.only_watcher(WORK, lambda: watch(sv, args.interval, not args.fast, not args.no_deploy))
     try:
         ok, log = refresh(sv, deploy=not args.no_deploy, refine=not args.fast)
     except StepTimeout as exc:

@@ -3,7 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline import paired_build as pair
+from private_home import setUpModule  # noqa: F401
+from pipeline import history_files, paired_build as pair
+
+HISTORY = b'{"version": 3, "guid": "me", "sessions": {"built": {}}}'
 
 
 class ExchangeTests(unittest.TestCase):
@@ -91,6 +94,30 @@ class ExchangeTests(unittest.TestCase):
 
     def test_after_run_rows_and_weights_round_trip(self):
         self.transfer(case="rows")
+
+    def test_a_reply_without_the_players_own_sessions_replaces_a_file_that_is_kept(self):
+        self.transfer(case="history")
+
+    def test_a_reply_replaces_a_damaged_history_that_is_kept(self):
+        self.transfer(case="history-damaged")
+
+    def test_a_reply_never_replaces_a_history_that_can_not_be_read_or_is_newer(self):
+        request = dict(job="job", code="version", player="laptop", builder="desktop")
+        reply = dict(request, phase="tables", files={name: self.box.send(self.save) for name in pair.REQUIRED})
+        self.save.write_bytes(b'{"version": 1, "guid": "me", "sessions": {}}')
+        reply["files"]["wisdom.json"] = self.box.send(self.save)
+        work = self.root / "player" / "inputs" / "auto"
+        work.mkdir(parents=True)
+        path = work / "wisdom.json"
+        newer = b'{"version": 2, "guid": "me", "sessions": {"a": {}}}'
+        for case in ("newer", "unreadable"):
+            path.write_bytes(newer) if case == "newer" else path.mkdir()
+            with self.subTest(case), self.assertRaisesRegex(OSError, "wisdom.json"):
+                pair.accept(self.box, request, reply, work, self.root / "sv", lambda: None)
+            self.assertEqual([p.name for p in work.iterdir()], ["wisdom.json"])
+            if case == "newer":
+                self.assertEqual(path.read_bytes(), newer)
+                path.unlink()
 
     def test_later_report_for_same_save_reaches_player(self):
         self.transfer(case="late")
@@ -238,6 +265,9 @@ class ExchangeTests(unittest.TestCase):
         work.mkdir(parents=True)
         if case == "reports":
             (work / "RotationData.lua").write_bytes(b"prior")
+        own = {"history": b'{"version": 3, "guid": "me", "sessions": {"mine": {}}}', "history-damaged": b"{"}.get(case)
+        if own:
+            (work / "dungeon-history.json").write_bytes(own)
         paths = dict(saved_variables=str(sv), combat_logs_dir=str(source.parent),
                      combat_log_archive=str(source.parent / "archive"))
         identity = dict(player="laptop", builder="desktop", code="version")
@@ -275,7 +305,7 @@ class ExchangeTests(unittest.TestCase):
                     self.assertEqual((outputs / "previous-rotation.lua").read_bytes(), b"prior")
                     self.assertFalse((outputs / "RotationData.lua").exists())
                 self.assertEqual(option, "--no-deploy")
-                (outputs / "dungeon-history.json").write_bytes(b"cumulative")
+                (outputs / "dungeon-history.json").write_bytes(HISTORY)
                 for name in retained:
                     self.assertEqual((outputs / name).read_text(), '{"runs":1}')
                     if case != "rows":
@@ -348,7 +378,8 @@ class ExchangeTests(unittest.TestCase):
             self.box.write("reports", reply)
             tick(job)
             self.assertEqual((work / "after-run.md").read_bytes(), b"first")
-        self.assertEqual((work / "dungeon-history.json").read_bytes(), b"cumulative")
+        self.assertEqual((work / "dungeon-history.json").read_bytes(), HISTORY)
+        self.assertEqual([p.read_bytes() for p in (work / history_files.KEPT).rglob("*.json") if p.is_file()], [own] * bool(own))
         if case in ("recovery-unwritable", "recovery-stuck", "recovery-truncated", "recovery-denied"):
             self.assertFalse((work / "recovery.md").exists())
         elif case and case.startswith("recovery"):

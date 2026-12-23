@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+from private_home import setUpModule  # noqa: F401
 from pipeline import fpl_refresh as fr, generated
 
 
@@ -362,6 +363,26 @@ class RefreshFiles(unittest.TestCase):
         self.assertEqual(failures, (fr.mtime_of(self.sv), 1))
         self.assert_previous(self.addon)
         self.assertEqual(list(self.addon.rglob("*.old")), [])
+
+    def test_a_rollback_removes_a_new_table_whose_identity_can_not_be_read(self):
+        """There was no such table before the failed installation. Left there, it would stand beside tables of another
+        build."""
+        first, second = (self.addon / name for name in TABLES)
+        first.unlink()
+        replace, identity, failed = os.replace, fr.table_install.file_version, []
+
+        def locked(src, dest):
+            if Path(dest) == second:
+                failed.append(dest)
+                raise PermissionError("second table in use")
+            return replace(src, dest)
+
+        with mock.patch.object(fr.os, "replace", side_effect=locked), mock.patch.object(
+                fr.table_install, "file_version", lambda path: None if failed and Path(path) == first else identity(path)):
+            seen, failures = self.check()
+        self.assertEqual((seen, failures), (None, (fr.mtime_of(self.sv), 1)))
+        self.assertFalse(first.exists())
+        self.assertEqual(second.read_text(), "previous")
 
     def test_a_build_reports_its_outcome_to_the_game(self):
         self.assertEqual(self.check(), (fr.mtime_of(self.sv), fr.NO_FAILURES))
