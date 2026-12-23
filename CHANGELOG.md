@@ -15,6 +15,13 @@
 - Match EllesmereUI style now uses its background and border on the rotation panel and its accent colour on the
   suggested action, row numbers, highlight, count badge, inner border and dividers.
 
+## 2026-12-23
+
+- The PC service tests each update in a separate folder before it can publish tables or copy addon files.
+  The watcher starts from the new version between builds. If startup fails, the last working version stays available.
+  A failed checkout update blocks publication until Git restores the previous code.
+- Build steps track source modules loaded at startup and ignore the publication lock when reusing results.
+
 ## 2026-12-22
 
 - `tools/run_planner.py` asks how hard to spend mana in each pull of a dungeon run and whether to drink first, against

@@ -147,15 +147,16 @@ the required benchmark has not run on this revision in your review.
 
 Windows Codex can run ordinary tests in its workspace sandbox. Git for Windows starts MSYS even for a local
 clone. The sandbox can deny creation of its named objects. For a broad review there, run both commands from
-the same checkout with the launcher's Python. The first runs inside the sandbox. Inspect the two integration
-classes and their dependencies before requesting normal command approval for just the second command.
+the same checkout with the launcher's Python. The first runs inside the sandbox. Inspect the Git
+integration classes, which include those that end other processes or make a link, and their dependencies before
+requesting normal command approval for just the second command.
 
 ```sh
 python .github/windows_tests.py --sandbox
-python -m unittest tests.test_fpl_service.Update tests.test_review_script.ReviewScript
+python -m unittest tests.test_fpl_service.Update tests.test_review_script.ReviewScript tests.test_version_faults.Faults tests.test_versions.Install tests.test_versions.InstallationTests tests.test_version_service.Checkout tests.test_refresh_task.InstallRefreshTask tests.test_service_processes.Processes tests.test_destinations.Links
 ```
 
-For focused checks involving either class, request approval only for the needed targets. Never grant standing
+For focused checks involving one of these classes, request approval only for the needed targets. Never grant standing
 access or disable the sandbox. Report both results for a split run. A failed command, a missing Git or shell,
 or a skip of a required integration class leaves verification incomplete. Report BLOCKED if you cannot complete
 a required check. The regular developer and CI suite still discovers every test.
