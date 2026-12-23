@@ -18,7 +18,7 @@ from typing import TypeVar
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline.version_marks import HANDOVER, MAX_STARTS, PROBLEM, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, \
-    only_one, pick, put_mark, starts, written
+    only_one, pick, put_mark, starts, waiting, written
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_LIMIT_S = 600         # a start that gives no sign for this long is ended
@@ -135,7 +135,7 @@ class Launcher:
     def once(self) -> None:
         """Choose a version, run it until it ends and note a failure."""
         now = time.time()
-        self.skip = {version: until for version, until in self.skip.items() if now < until}
+        self.skip = {version: until for version, until in self.skip.items() if waiting(until, now)}
         version = pick(self.base, now, deferred=self.skip)
         if version is None or version in self.skip or not may_run(version, now):
             note(self.base, "No installed version works.")
