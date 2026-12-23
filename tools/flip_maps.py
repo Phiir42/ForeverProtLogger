@@ -88,7 +88,8 @@ class Sweep:
         return self._result(choice, [Job(choice.kind, band) for band in choice.bands])
 
     def _result(self, choice, jobs):
-        return flip_trials.joined(choice, [self.results[job] for job in jobs])
+        today = [self.results[Job(choice.kind, band)] for band in choice.bands]
+        return flip_trials.joined(choice, [self.results[job] for job in jobs], today)
 
     def jobs(self, choice, a, x):
         """The job of each band, today's where the setting leaves the band's pulls as they are."""
@@ -125,6 +126,8 @@ class Sweep:
         of the recorded range. Pulls of several sizes together span more than one change of all of them can reach."""
         kept = [a.today]
         for x in sorted(a.steps, key=lambda x: abs(x - a.today)) if a.value else a.steps:
+            if not flip_trials.can_play(choice.kind, x):
+                continue
             if a.value is None:
                 new = any(job.assumption for job in self.jobs(choice, a, x))
             else:
@@ -209,7 +212,9 @@ def _rounded(value):
     return float(f"{value:.{DIGITS}g}") if isinstance(value, float) else value
 
 
-ROW = ("survival", "healer_mana", "lowest", "taken", "group_taken", "saved", "value", "threat", "dps", "seconds", "died")
+ROW = ("worth", "survival", "healer_mana", "lowest", "taken", "group_taken", "saved", "value", "threat", "dps", "seconds",
+       "died")
+SWAP = ("place", "score", "margin", "left_out")
 
 
 def reach(flip, low, high):
@@ -244,6 +249,8 @@ def _choice(found, choice):
                held=choice.kind == "order" and bands[0].held,
                rows=[{k: r.get(k) for k in ROW} for r in result.rows], leads=result.leads(picked),
                reasons=result.reasons(), maps=[_map(found, choice, a, picked) for a in found.assumptions])
+    if choice.swap:
+        out["swap"] = {k: getattr(choice.swap, k) for k in SWAP}
     if choice.kind == "seal" and len(choice.bands) > 1:
         out["by_band"] = {name: flip_points.Checks((check,)).pick()
                           for name, check in zip(choice.bands, result.checks, strict=True)}
@@ -255,6 +262,7 @@ def report(found: Sweep) -> dict:
     world = found.world
     return _rounded(dict(
         version=VERSION, level=world.level, mana_value=world.mana_value, sample=world.sample,
+        pulls={name: (len(b.cases), len(_recorded(b))) for name, b in world.bands.items()},
         gaps=list((world.gaps or {}).values()),
         ties=dict(survival=history.TAKEN_TOLERANCE, threat=le.TOLERANCE, damage=le.TOLERANCE),
         assumptions={a.key: dict(title=a.title, unit=a.unit, digits=a.digits, suffix=a.suffix, names=a.names)
@@ -290,7 +298,7 @@ def main(argv=None):
         files = flip_trials.find(args.inputs)
         if args.export:
             files = replace(files, export=args.export)
-        source = files, args.mana_value, args.sample
+        source = files, args.mana_value, args.sample, not args.choices or "gear" in args.choices
         world = flip_trials.load(*source)
     except flip_trials.InputError as error:
         parser.error(str(error))

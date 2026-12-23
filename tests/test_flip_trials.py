@@ -76,7 +76,7 @@ class Today(unittest.TestCase):
                              {k: theirs[k] for k in ("gains", "costs", "weight", "pulls", "runs")})
         choice = next(c for c in ft.choices(w) if c.kind == "seal")
         self.assertEqual(choice.bands, ("1 attacker", PACK))
-        found = ft.joined(choice, parts)
+        found = ft.joined(choice, parts, parts)
         self.assertEqual(fp.Checks.options[found.pick()], le.prepull_pick(built)["pick"])
 
     def test_the_rule_on_the_ability_orders(self):

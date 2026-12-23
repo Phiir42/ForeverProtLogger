@@ -1,8 +1,9 @@
 """Draw the report of tools/flip_maps.py as one offline HTML page, readable in light and dark mode.
 
 A chart shows how far today's pick is ahead of each rival in survival and in net threat over the tested values of one
-assumption. The strip under it holds the recorded range, today's value and the flips. Colors are the first three slots
-of a palette checked for color-blind readers on both surfaces, so a chart draws at most three rivals.
+assumption. An item's chart has its value in place of survival. The strip under it holds the recorded range, today's
+value and the flips. Colors are the first three slots of a palette checked for color-blind readers on both surfaces, so
+a chart draws at most three rivals.
 """
 from html import escape
 import json
@@ -17,7 +18,7 @@ LETTERS = "ABCDEFGH"
 # between the panels and the strip, at least LABEL apart.
 WIDTH, HEIGHT = 360, 294
 LEFT, RIGHT = 44, 336
-SURVIVAL, THREAT = (26, 128), (150, 216)
+PLACES = (26, 128), (150, 216)
 LABELS, STRIP, TICKS, UNIT = 233, 244, 266, 285
 LABEL = 46
 
@@ -88,7 +89,7 @@ const tip = document.getElementById("tip");
 const line = (tag, text, parent = tip) => {
   const made = document.createElement(tag); made.textContent = text; parent.append(made); return made; };
 document.querySelectorAll("svg.chart").forEach((svg, n) => {
-  const {x, today, rows} = charts[n], cross = svg.querySelector(".cross"), width = svg.viewBox.baseVal.width;
+  const {x, today, what, rows} = charts[n], cross = svg.querySelector(".cross"), width = svg.viewBox.baseVal.width;
   let at = today;
   const hide = () => { tip.hidden = true; cross.style.visibility = "hidden"; };
   const show = i => {
@@ -97,12 +98,12 @@ document.querySelectorAll("svg.chart").forEach((svg, n) => {
     tip.replaceChildren();
     line("b", rows[i].value);
     line("div", rows[i].wins);
-    for (const [slot, name, survival, threat] of rows[i].leads) {
+    for (const [slot, name, first, threat] of rows[i].leads) {
       const row = line("div", "");
       row.className = slot;
       row.append(document.createElement("i"));
-      line("b", survival, row);
-      row.append(" survival, ");
+      line("b", first, row);
+      row.append(" " + what + ", ");
       line("b", threat, row);
       row.append(" net threat" + (name ? " over " + name : ""));
     }
@@ -181,16 +182,25 @@ def _diamond(x, y, r, name):
 # What a chart holds
 
 
-def error(lead, part):
-    """Two standard errors of a lead in survival or threat."""
-    return 2 * (math.hypot(lead["survival_se"], lead["effect_se"]) if part == "survival" else lead["threat_se"])
+def panels(choice):
+    """(field of a lead, title, what one is shown as, unit) of a chart's two panels."""
+    first = ("worth", "Lead in points of Stamina", 1, "") if choice["kind"] == "gear" else (
+        "survival", "Lead in survival", 100, "%")
+    return first, ("threat", "Lead in net threat", 100, "%")
+
+
+def bounds(lead, part):
+    """The ends of a lead's error band: two standard errors, or the 95% interval of an item's value."""
+    if part == "worth":
+        return lead["worth_low"], lead["worth_high"]
+    error = 2 * (math.hypot(lead["survival_se"], lead["effect_se"]) if part == "survival" else lead[f"{part}_se"])
+    return lead[part] - error, lead[part] + error
 
 
 def drawn(choice):
     """{option: its slot} of the rivals the charts show: the DRAWN closest ones, in the order of the options."""
-    order = ("tie", "replay error", "damage", "threat", "survival")
     rivals = [i for i, lead in enumerate(choice["leads"]) if lead]
-    near = sorted(rivals, key=lambda i: (order.index(choice["reasons"][i]), choice["leads"][i].get("survival", 0.)))
+    near = sorted(rivals, key=lambda i: (fr.CLOSEST.index(choice["reasons"][i]), choice["leads"][i].get("survival", 0.)))
     return {i: "abc"[n] for n, i in enumerate(sorted(near[:DRAWN]))}
 
 
@@ -207,29 +217,29 @@ def _span(choice, part, rivals):
             for i in rivals:
                 lead = s["leads"][i]
                 if lead and part in lead:
-                    found += [lead[part] - error(lead, part), lead[part] + error(lead, part)]
+                    found += bounds(lead, part)
     low, high = min(found), max(found)
     room = .06 * (high - low) or .01
     return low - room, high + room
 
 
-def _panel(choice, m, rivals, x, part, place, title, tie):
+def _panel(choice, m, rivals, x, panel, place, tie):
     """One panel: the lead over each rival with its error band, on the shared axis of the choice."""
+    part, title, unit, suffix = panel
     low, high = _span(choice, part, rivals)
     y = Scale((low, high), (place[1], place[0]))
     out = []
     if tie:
         top, bottom = y.held(tie), y.held(-tie)
         out.append(f'<rect class="tie" x="{LEFT}" y="{_f(top)}" width="{RIGHT - LEFT}" height="{_f(bottom - top)}"/>')
-    made = ticks(100 * low, 100 * high, 4)
+    made = ticks(unit * low, unit * high, 4)
     for t in made:
-        out += [_line("zero" if abs(t) < 1e-9 else "grid", LEFT, y(t / 100), RIGHT, y(t / 100)),
-                _text(LEFT - 6, y(t / 100) + 4, tick_text(t, made) + "%", "end")]
+        out += [_line("zero" if abs(t) < 1e-9 else "grid", LEFT, y(t / unit), RIGHT, y(t / unit)),
+                _text(LEFT - 6, y(t / unit) + 4, tick_text(t, made) + suffix, "end")]
     ends: list[tuple[float, str]] = []
     for i, slot in rivals.items():
         points = [(x(s["value"]), s["leads"][i]) for s in m["settings"] if s["leads"][i] and part in s["leads"][i]]
-        upper = [(px, y(lead[part] + error(lead, part))) for px, lead in points]
-        lower = [(px, y(lead[part] - error(lead, part))) for px, lead in points]
+        lower, upper = ([(px, y(bounds(lead, part)[end])) for px, lead in points] for end in (0, 1))
         edge = "L".join(f"{_f(px)} {_f(py)}" for px, py in [*upper, *lower[::-1]])
         path = "L".join(f"{_f(px)} {_f(y(lead[part]))}" for px, lead in points)
         out += [f'<path class="band {slot}" d="M{edge}Z"/>', f'<path class="line {slot}" d="M{path}"/>']
@@ -284,18 +294,18 @@ def _measured(m):
 def chart(report, choice, m, rivals):
     a = report["assumptions"][m["assumption"]]
     x = Scale(axis(m), (LEFT + 8, RIGHT - 8))
-    ties = report["ties"] if choice["kind"] != "seal" else {}
+    ties = report["ties"] if choice["kind"] in fr.TIED else {}
     found = _measured(m)
     places = [x(f["value"]) for f in found]
-    body = [*(_line("flip", place, SURVIVAL[0], place, LABELS - 11) for place in places),
-            *_panel(choice, m, rivals, x, "survival", SURVIVAL, "Lead in survival", ties.get("survival")),
-            *_panel(choice, m, rivals, x, "threat", THREAT, "Lead in net threat", ties.get("threat")),
+    body = [*(_line("flip", place, PLACES[0][0], place, LABELS - 11) for place in places),
+            *(line for panel, place in zip(panels(choice), PLACES, strict=True)
+              for line in _panel(choice, m, rivals, x, panel, place, ties.get(panel[0]))),
             *(_text(at, LABELS, fr.number(f["value"], a), "middle", "strong")
               for at, f in zip(apart(places, LABEL, (LEFT + LABEL / 2, RIGHT)), found, strict=True)),
             *_strip(m, x, STRIP, found)]
     made = ticks(*axis(m), 5)
     body += [_text(x(t), TICKS, tick_text(t, made)) for t in made]
-    body += [_text((LEFT + RIGHT) / 2, UNIT, a["unit"]), _line("cross", LEFT, SURVIVAL[0], LEFT, STRIP)]
+    body += [_text((LEFT + RIGHT) / 2, UNIT, a["unit"]), _line("cross", LEFT, PLACES[0][0], LEFT, STRIP)]
     words = f"{choice['title']}. {a['title']}: {fr.flips_text(choice, a, m)}. The values are in the table below."
     return (f'<svg class="chart" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" tabindex="0" aria-label="{escape(words)}">'
             f'{"".join(body)}</svg>')
@@ -307,10 +317,11 @@ def readout(report, choice, m, rivals):
     values = [s["value"] for s in m["settings"]]
     x = Scale(axis(m), (LEFT + 8, RIGHT - 8))
     several = len(rivals) > 1
-    return dict(x=[round(x(v), 1) for v in values], today=values.index(m["today"]), rows=[dict(
+    what, text = fr.lead_columns(choice)[0]
+    return dict(x=[round(x(v), 1) for v in values], today=values.index(m["today"]), what=what, rows=[dict(
         value=fr.measured(s["value"], a),
         wins=f"{fr.capital(fr.named(choice['options'][s['picked']]))} wins",
-        leads=[[slot, fr.named(choice["options"][i]) if several else "", fr.survival_lead(s["leads"][i]),
+        leads=[[slot, fr.named(choice["options"][i]) if several else "", text(s["leads"][i]),
                 fr.threat_lead(s["leads"][i])] for i, slot in rivals.items() if s["leads"][i]],
         runs=f"{s['runs']} runs a pull") for s in m["settings"]])
 
@@ -332,10 +343,10 @@ def _table(head, rows, numbers=(), name=""):
 def settings_table(report, choice):
     """Every tested value of every assumption with the lead over every rival."""
     rivals = [i for i, lead in enumerate(choice["leads"]) if lead]
-    head = ["Assumption", "Value", "Wins"]
+    head, columns = ["Assumption", "Value", "Wins"], fr.lead_columns(choice)
     for i in rivals:
         over = "" if len(rivals) == 1 else f" over {fr.named(choice['options'][i])}"
-        head += [f"Survival{over}", f"Net threat{over}", f"Damage{over}"]
+        head += [f"{fr.capital(what)}{over}" for what, _ in (*columns, ("damage", None))]
     rows = []
     for m in choice["maps"]:
         a = report["assumptions"][m["assumption"]]
@@ -344,10 +355,10 @@ def settings_table(report, choice):
                    fr.capital(fr.named(choice["options"][s["picked"]]))]
             for i in rivals:
                 lead = s["leads"][i]
-                row += [fr.survival_lead(lead), fr.threat_lead(lead), fr.percent(lead["damage"], signed=True)]
+                row += [*(text(lead) for _, text in columns), fr.percent(lead["damage"], signed=True)]
             rows.append([*row, s["runs"], "" if s["sure"] is None else fr.percent(s["sure"], 0)])
-    return _table([*head, "Runs a pull", "Redraws with this winner"], rows,
-                  (1, *range(3, 3 * len(rivals) + 5)))
+    head += ["Runs a pull", "Redraws with this winner"]
+    return _table(head, rows, (1, *range(3, len(head))))
 
 
 def matrix(report):
@@ -391,7 +402,7 @@ def _legend(choice, rivals):
     out = [key(f'<rect class="band {slot}" x="0" y="1" width="26" height="12"/><path class="line {slot}" d="M1 7L25 7"/>',
                f"{slot.upper() + ': ' if several else ''}lead of {pick} over {fr.named(choice['options'][i])}")
            for i, slot in rivals.items()]
-    if choice["kind"] != "seal":
+    if choice["kind"] in fr.TIED:
         out.append(key('<rect class="tie" x="0" y="1" width="26" height="12"/>', "counts as a tie"))
     out += [key('<rect class="range" x="0" y="4" width="26" height="6" rx="3"/>', "recorded range"),
             key('<circle class="today" cx="7" cy="7" r="4"/>', "today", 14),

@@ -15,10 +15,15 @@ SHORT = {"enemies": "Enemies", "swings": "Swing timing", "damage": "Enemy damage
 # Why the new option wins at a flip, by what the old one loses on there (flip_points).
 WHY = {"survival": "it costs the healer less", "threat": "survival ties and it makes more threat",
        "damage": "survival and threat tie and it deals more damage",
-       "replay error": "the other order is ahead on survival alone, by less than the replay error"}
+       "replay error": "the other order is ahead on survival alone, by less than the replay error",
+       "worth": "the trials value it higher"}
 # What the table of today's trials says about an option, by what it loses on.
 RESULT = {None: "wins", "survival": "loses on survival", "threat": "loses on threat", "damage": "loses on damage",
-          "tie": "loses the tie", "replay error": "ahead within the 8% replay error"}
+          "tie": "loses the tie", "replay error": "ahead within the 8% replay error", "worth": "loses on value"}
+# The same reasons from the closest rival to the farthest.
+CLOSEST = ("tie", "replay error", "damage", "threat", "survival", "worth")
+# The choices whose rule has ties of a fixed size (the report's `ties`).
+TIED = ("aura", "order")
 # A pick that fewer redraws than this confirm is called unsure, as in the 95% intervals.
 SURE = .95
 
@@ -129,10 +134,9 @@ def rival(choice):
     """The option to compare the pick with: the installed one where that is another, else the closest one."""
     if choice["installed"] not in (None, choice["picked"]):
         return choice["installed"]
-    order = ("tie", "replay error", "damage", "threat", "survival")
     field = {"threat": "threat", "damage": "damage"}
     return min((i for i, lead in enumerate(choice["leads"]) if lead),
-               key=lambda i: (order.index(choice["reasons"][i]),
+               key=lambda i: (CLOSEST.index(choice["reasons"][i]),
                               choice["leads"][i].get(field.get(choice["reasons"][i], "survival"), 0.)))
 
 
@@ -156,6 +160,17 @@ def _threat(lead, sign=1, signed=False):
 def threat_lead(lead):
     """A lead in net threat with two standard errors."""
     return " ± ".join(_threat(lead, signed=True))
+
+
+def worth_lead(lead):
+    """An item's lead in value with its 95% interval, in points of Stamina."""
+    return f"{lead['worth']:+.1f} ({lead['worth_low']:.1f} to {lead['worth_high']:.1f})"
+
+
+def lead_columns(choice):
+    """(what it is, its text) of the leads that the tables show for a choice."""
+    columns = [("survival", survival_lead), ("net threat", threat_lead)]
+    return [("points of Stamina", worth_lead), *columns] if choice["kind"] == "gear" else columns
 
 
 def _errors(lead):
@@ -186,8 +201,27 @@ def lead_text(choice, i):
     return f"It ties with {other} on survival, threat and damage, and ties go to {named(choice['options'][0])}."
 
 
+def gear_headline(choice):
+    """The item that wins today and its value in these trials beside the installed score."""
+    picked, (worn, new), swap = choice["picked"], choice["options"], choice["swap"]
+    lead = choice["leads"][1 - picked]
+    candidate = f"{new} ({swap['place']})" if swap["place"] else new
+    text = (f"{candidate} wins today, as installed." if picked else
+            f"{worn} wins today. The installed scores put {candidate} first.")
+    text += (f" These trials value it {lead['worth']:.1f} points of Stamina above {choice['options'][1 - picked]} "
+             f"(95% interval {lead['worth_low']:.1f} to {lead['worth_high']:.1f}).")
+    if choice["sure"] < SURE:
+        text += (f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error the other item wins, so these "
+                 "trials don't tell the two apart.")
+    margin = f" with a margin of {swap['margin']:.1f}" if swap["margin"] else ""
+    text += f" The installed score of {new} is {swap['score']:.1f}{margin}."
+    return f"{text} {new} has {swap['left_out']}, which the trials don't play." if swap["left_out"] else text
+
+
 def headline(choice):
     """Today's pick, whether it is the installed one, and its lead over the option that matters most."""
+    if choice["kind"] == "gear":
+        return gear_headline(choice)
     picked, installed = choice["picked"], choice["installed"]
     pick = capital(named(choice["options"][picked]))
     if picked == installed:
@@ -207,6 +241,12 @@ def headline(choice):
 
 def options_table(choice):
     """(head, rows) of today's trials, one row per option."""
+    if choice["kind"] == "gear":
+        return (["Item", "Value in points of Stamina", "Survival cost", "Damage you take", "Net threat per s",
+                 "Damage per s", "Result"],
+                [[name, f"{row['worth']:+.1f}" if i else "0", percent(row["survival"]), f"{row['taken']:,.0f}",
+                  f"{row['value']:,.0f}", f"{row['dps']:,.0f}", RESULT[choice["reasons"][i]]]
+                 for i, (name, row) in enumerate(zip(choice["options"], choice["rows"], strict=True))])
     healed = choice["rows"][0]["survival"] is not None
     head = ["Option", "Survival cost", "Your lowest health", "Damage you take", "Net threat per s", "Damage per s",
             "Result"]
@@ -224,14 +264,15 @@ def options_table(choice):
 
 def situation_table(choice, a, m):
     """(head, rows) of an assumption without a scale: the pick at each setting and its lead over each other option."""
-    head = [a["title"], "Wins", "Today's pick against", "Its lead in survival", "Its lead in net threat"]
+    columns = lead_columns(choice)
+    head = [a["title"], "Wins", "Today's pick against", *(f"Its lead in {what}" for what, _ in columns)]
     rows = []
     for s in m["settings"]:
         share = f" ({percent(m['share'])} of pulls)" if s["name"] == "recorded" else ""
         first = [capital(a["names"][s["name"]]) + share, capital(named(choice["options"][s["picked"]]))]
         for i, lead in enumerate(s["leads"]):
             if lead:
-                rows.append([*first, named(choice["options"][i]), survival_lead(lead), threat_lead(lead)])
+                rows.append([*first, named(choice["options"][i]), *(text(lead) for _, text in columns)])
                 first = ["", ""]
     return head, rows
 
@@ -246,16 +287,16 @@ def table(head, rows):
 
 def intro(report):
     """What the page is made from, in a few sentences."""
-    pulls = {c["bands"][0]: c for c in report["choices"] if len(c["bands"]) == 1}
+    pulls, total = report["pulls"], [sum(counts) for counts in zip(*report["pulls"].values())]
     made = [f"Each choice is played again on the recorded pulls near level {report['level']} with one assumption changed "
             "and everything else fixed. A flip is the value at which another option wins.",
-            "Pulls: " + ", ".join(f"{c['pulls']} with {band}" if band != "Single boss" else f"{c['pulls']} boss pulls"
-                                  for band, c in pulls.items()) + "."]
+            "Pulls: " + ", ".join(f"{n} with {band}" if band != "Single boss" else f"{n} boss pulls"
+                                  for band, (n, _) in pulls.items()) + "."]
     if report["sample"]:
         made.append(f"This is a sample of at most {report['sample']} pulls of each size, for a quick look only.")
-    elif any(c["recorded"] < c["pulls"] for c in pulls.values()):
-        made.append(f"{sum(c['recorded'] for c in pulls.values())} of them are recorded. The others are projected for "
-                    "dungeons without a recording, as in the installed tables. The recorded ranges leave them out.")
+    elif total[1] < total[0]:
+        made.append(f"{total[1]} of them are recorded. The others are projected for dungeons without a recording, as in "
+                    "the installed tables. The recorded ranges leave them out.")
     return made + [f"{gap}." for gap in report["gaps"]]
 
 
@@ -272,10 +313,16 @@ NOTES = (
     "The recorded range holds the middle 80% of the recorded pulls. For how early the healer starts and her heal size it "
     "runs from the lowest to the highest median of the healers fitted from the logs. For procs it is the measured rate "
     "with two standard errors on each side.")
+GEAR_NOTE = (
+    "The gear plan's best items that you own or can get now are put on whole: stats, weapon and procs, without enchants. "
+    "The value is what the change in survival and threat is worth in points of Stamina, the unit of the gear scores. At "
+    "every setting a point of Stamina saves the share of the healer's mana that it saves on today's pulls. The item with "
+    "the higher value wins, by however little. Without a healer there is no value.")
 
 
 def notes(report):
-    return [note.format(mana=report["mana_value"]) for note in NOTES]
+    made = [note.format(mana=report["mana_value"]) for note in NOTES]
+    return [*made, GEAR_NOTE] if any(c["kind"] == "gear" for c in report["choices"]) else made
 
 
 def markdown(report):

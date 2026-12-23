@@ -189,7 +189,7 @@ class Markdown(unittest.TestCase):
         every = " ".join(fr.intro(dict(MADE, sample=None)))
         self.assertNotIn("sample", every)
         self.assertNotIn("projected", every)
-        some = dict(MADE, sample=None, choices=[dict(c, pulls=9, recorded=2) for c in MADE["choices"]])
+        some = dict(MADE, sample=None, pulls={name: (9, 2) for name in MADE["pulls"]})
         self.assertIn("6 of them are recorded. The others are projected", " ".join(fr.intro(some)))
 
 

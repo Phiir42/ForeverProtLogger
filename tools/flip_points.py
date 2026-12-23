@@ -46,11 +46,12 @@ def blend(a, b, t):
     return a + t * (b - a)
 
 
-def deviations(options: Sequence[Sequence[Sequence[float]]]) -> list[list[float]]:
+def deviations(options: Sequence[Sequence[Sequence[float]]], group: str = "") -> list[list[float]]:
     """Each option's error in every draw. options holds, per option and pull, the runs' shares of a measured value
     (sampling_errors.Sample.influence). A draw's error is the sum of the runs' distances from their pull's mean, each
     times a normal weight that depends on the draw, the pull and the run alone. Over the draws the difference between
-    two options has their paired standard error."""
+    two options has their paired standard error. Pulls of different groups are other pulls, with weights of their
+    own."""
     out = [[0.] * DRAWS for _ in options]
     n = len(options[0][0])
     if n < 2:
@@ -58,7 +59,7 @@ def deviations(options: Sequence[Sequence[Sequence[float]]]) -> list[list[float]
     size = math.sqrt(n / (n - 1))
     centred = [[(sum(runs) / n, runs) for runs in pulls] for pulls in options]
     for k in range(n):
-        rng = random.Random(f"run {k}")
+        rng = random.Random(f"run {k}{group and f' of {group}'}")
         for i in range(len(options[0])):
             weights = [rng.gauss(0, 1) for _ in range(DRAWS)]
             for total, pulls in zip(out, centred, strict=True):
@@ -75,11 +76,19 @@ def _normal(what: str) -> tuple[float, ...]:
     return tuple(rng.gauss(0, 1) for _ in range(DRAWS))
 
 
-def _share(difference, of):
-    return difference / abs(of) if of else 0.
+def share_of(difference, whole):
+    return difference / abs(whole) if whole else 0.
 
 
-def _sure(result):
+def interval(values):
+    """The two values between which 95% of the draws' values lie."""
+    ordered = sorted(values)
+    outside = round(OUTSIDE * len(ordered))
+    return ordered[outside], ordered[-1 - outside]
+
+
+def confirmed(result):
+    """The share of the draws in which a setting's pick stays."""
     picked = result.pick()
     return sum(result.drawn(draw).pick(picked) == picked for draw in range(DRAWS)) / DRAWS
 
@@ -123,7 +132,7 @@ class Rows:
 
     def sure(self):
         """The share of the draws in which this setting's pick stays, or None without a healer or draws."""
-        return _sure(self) if self.cost_draws and self.rows[0]["survival"] is not None else None
+        return confirmed(self) if self.cost_draws and self.rows[0]["survival"] is not None else None
 
     def reasons(self):
         """What each option loses to the pick on, None for the pick itself."""
@@ -149,18 +158,18 @@ class Rows:
             if i == of:
                 out.append(None)
                 continue
-            lead = dict(threat=_share(ours["value"] - r["value"], r["value"]),
-                        threat_se=_share(self.value_se[i][of], r["value"]),
-                        damage=_share(ours["dps"] - r["dps"], r["dps"]))
+            lead = dict(threat=share_of(ours["value"] - r["value"], r["value"]),
+                        threat_se=share_of(self.value_se[i][of], r["value"]),
+                        damage=share_of(ours["dps"] - r["dps"], r["dps"]))
             if r["survival"] is None:
                 lead.update(lowest=ours["lowest"] - r["lowest"], lowest_se=math.hypot(ours["lowest_se"], r["lowest_se"]),
-                            taken=_share(r["taken"] - ours["taken"], r["taken"]))
+                            taken=share_of(r["taken"] - ours["taken"], r["taken"]))
             else:
-                lead.update(survival=_share(r["survival"] - ours["survival"], r["survival"]),
-                            survival_se=_share(self.cost_se[i][of], r["survival"]),
-                            effect_se=_share(math.hypot(ours["effect_se"], r["effect_se"]), r["survival"]))
+                lead.update(survival=share_of(r["survival"] - ours["survival"], r["survival"]),
+                            survival_se=share_of(self.cost_se[i][of], r["survival"]),
+                            effect_se=share_of(math.hypot(ours["effect_se"], r["effect_se"]), r["survival"]))
                 if self.pulls_se:
-                    lead["pulls_se"] = _share(self.pulls_se[i][of], r["survival"])
+                    lead["pulls_se"] = share_of(self.pulls_se[i][of], r["survival"])
             out.append(lead)
         return out
 
@@ -210,7 +219,7 @@ class Checks:
         return self.options.index(le.prepull_pick(self.checks)["pick"])
 
     def sure(self):
-        return _sure(self)
+        return confirmed(self)
 
     def reasons(self):
         found = le.prepull_pick(self.checks)
@@ -229,11 +238,11 @@ class Checks:
 
         def lead(change, error, field):
             theirs = sum(c["weight"] * field(c["fury"]) for c in self.checks) / total + (change if other else 0.)
-            return _share(sign * change, theirs), _share(error, theirs)
+            return share_of(sign * change, theirs), share_of(error, theirs)
         threat, threat_se = lead(found["gain"], found["gain_se"], lambda r: r["value"] * r["seconds"])
         saved, saved_se = lead(found["cost"], found["cost_se"], lambda r: r[cost])
         dps = [r["dps"] for r in self.rows]
-        out = {"threat": threat, "threat_se": threat_se, "damage": _share(dps[of] - dps[other], dps[other]),
+        out = {"threat": threat, "threat_se": threat_se, "damage": share_of(dps[of] - dps[other], dps[other]),
                cost: -saved, f"{cost}_se": saved_se}
         if cost == "survival":
             out["effect_se"] = 0.
@@ -312,8 +321,8 @@ def flips(settings, start):
         measured, sign = _first_change(side, held), 1 if up else -1
         changes = [_first_change(moved, held) for _, moved in drawn]
         # Distances from today's value outward, with the draws that never change last.
-        places = sorted(sign * c[0] if c and (measured or c[0] != today) else math.inf for c in changes)
-        near, far = (places[i] for i in (round(OUTSIDE * DRAWS), DRAWS - 1 - round(OUTSIDE * DRAWS)))
+        places = [sign * c[0] if c and (measured or c[0] != today) else math.inf for c in changes]
+        near, far = interval(places)
         if measured is None and near == math.inf:
             continue
         flip = Flip(up, None, sign * near if near < math.inf else None, sign * far if far < math.inf else None,

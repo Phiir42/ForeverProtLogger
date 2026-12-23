@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import cached_property
+from functools import cached_property, partial
 import math
 from pathlib import Path
 import re
@@ -22,7 +22,7 @@ from pipeline import boss_spells, carried_runs, fpl_common, fpl_sv, lua_data, sa
 from pipeline import live_encounters as le
 from pipeline import rotation_cumulative as history
 from pipeline import talent_history
-from tools import flip_assumptions, flip_points
+from tools import flip_assumptions, flip_gear, flip_points
 
 BANDS = (*history.PACKS, le.BOSS_BAND)
 AURAS = (le.RETRIBUTION, le.DEVOTION)
@@ -44,11 +44,16 @@ class InputError(ValueError):
 
 @dataclass(frozen=True)
 class Files:
-    """The character export, the addon's saved variables, the recorded dungeons and the installed rotation table."""
+    """The character export, the addon's saved variables, the recorded dungeons and the installed rotation table, with the
+    installed score table beside it."""
     export: Path
     saved: Path
     history: Path
     rotation: Path
+
+    @property
+    def scores(self):
+        return self.rotation.with_name("ItemScoreData.lua")
 
 
 def find(folder):
@@ -81,9 +86,9 @@ class Band:
 
 @dataclass(frozen=True)
 class World:
-    """Everything the trials read. seal and opening are the installed seals before a trash pull and before a boss, gaps
-    says why a band or its recorded range is missing, and sample is the most pulls a band may play, None for all of
-    them."""
+    """Everything the trials read. seal and opening are the installed seals before a trash pull and before a boss, gear
+    the items to test (flip_gear.load). gaps says why a band, its recorded range or an item is missing, and sample is the
+    most pulls a band may play, None for all of them."""
     bands: dict
     mana_value: float
     assumptions: list
@@ -92,6 +97,7 @@ class World:
     gaps: dict | None = None
     sample: int | None = None
     level: int | None = None
+    gear: flip_gear.Gear | None = None
 
     @cached_property
     def by_key(self):
@@ -103,16 +109,18 @@ class World:
 
 @dataclass(frozen=True)
 class Choice:
-    """One choice of the installed advice: its options as the reader sees them and the place of the installed one."""
+    """One choice of the installed advice: its options as the reader sees them and the place of the installed one. swap
+    is the item that a gear choice tests."""
     kind: str
     bands: tuple
     title: str
     options: tuple
     installed: int | None
+    swap: flip_gear.Swap | None = None
 
     @property
     def key(self):
-        return f"{self.kind}: {' + '.join(self.bands)}"
+        return f"{self.kind}: {self.swap.slot if self.swap else ' + '.join(self.bands)}"
 
 
 @dataclass(frozen=True)
@@ -202,9 +210,10 @@ def installed_seals(table):
     return table.get("prepull_seal") or ps.FURY, (boss.get("opening") or {}).get("seal")
 
 
-def load(files, mana_value=None, sample=None):
+def load(files, mana_value=None, sample=None, gear=True):
     """The World of these files. mana_value is the threat a point of mana is worth, by default the one the build wrote
-    into rotation-comparison.md beside the rotation table. sample limits each band to that many pulls."""
+    into rotation-comparison.md beside the rotation table. sample limits each band to that many pulls. gear=False leaves
+    the items out."""
     for path, what in ((files.export, "character export"), (files.saved, "copy of the saved variables"),
                        (files.history, "dungeon history"), (files.rotation, "rotation table")):
         if not path.is_file():
@@ -229,11 +238,12 @@ def load(files, mana_value=None, sample=None):
                             carried_runs.whole_run_picks(files.rotation, installed),
                             {key for key, s in sessions.items() if s.get("projected")}, sample)
         errors = flip_assumptions.proc_errors(ch)
-    if not found:
-        raise InputError("Nothing to compare. " + ". ".join(gaps.values()))
+        if not found:
+            raise InputError("Nothing to compare. " + ". ".join(gaps.values()))
+        items, left = flip_gear.load(files, sessions, mana_value, partial(sampled, count=sample)) if gear else (None, {})
     seal, opening = installed_seals(table)
-    return World(found, mana_value, flip_assumptions.assumptions(errors), seal, opening, gaps, sample,
-                 ch.char["LEVEL"])
+    return World(found, mana_value, flip_assumptions.assumptions(errors), seal, opening, {**gaps, **left}, sample,
+                 ch.char["LEVEL"], items)
 
 
 # Choices
@@ -283,6 +293,9 @@ def choices(world):
         out.append(Choice("seal", (le.BOSS_BAND,), "Seal before a boss pull", seals, _place(seals, world.opening)))
     out += [Choice("order", (b.name,), f"Ability order, {b.name}",
                    tuple(order_name(key, b.key) for key in order_keys(b)), 0) for b in world.bands.values()]
+    if world.gear:
+        names = tuple(name for name in world.bands if name in world.gear.events.bands)
+        out += [Choice("gear", names, f"Gear, {s.slot}", (s.worn, s.name), 1, s) for s in world.gear.swaps]
     return out
 
 
@@ -354,7 +367,18 @@ def _seal(world, band, cases, _counted):
     return le.prepull_check(cases, band.key, world.mana_value, band.stride * SEAL_SEED)
 
 
-KINDS = {"aura": _aura, "seal": _seal, "order": _order}
+def _gear(world, band, cases, _counted):
+    """One band's trials of the worn gear and of every item."""
+    return flip_gear.play(world.gear, band.name, cases, today=cases is world.gear.cases(band.name))
+
+
+KINDS = {"aura": _aura, "seal": _seal, "order": _order, "gear": _gear}
+
+
+def can_play(kind, x):
+    """Whether a choice has an answer at a setting. An item's value counts what a pull costs the healer, so it has none
+    without her."""
+    return kind != "gear" or x != "none"
 
 
 def changed(world, name, key, x):
@@ -365,17 +389,20 @@ def changed(world, name, key, x):
 
 
 def play(world, job):
-    """The trials of one job: Rows for an aura or an order, one band's prepull_check for a seal."""
+    """The trials of one job: Rows for an aura or an order, one band's part of a seal or of the gear. The gear plays the
+    same pulls on the sheets of its own trials, which hold a few more spells (talent_history.Events)."""
     band = world.bands[job.band]
-    cases = counted = band.cases
+    cases = counted = world.gear.cases(job.band) if job.kind == "gear" else band.cases
     if job.assumption:
         a = world.assumption(job.assumption)
         cases, counted = a.apply(cases, job.x), a.effects(cases, job.x)
     return KINDS[job.kind](world, band, cases, counted)
 
 
-def joined(choice, parts):
-    """The result of a choice from its bands' parts."""
+def joined(choice, parts, today):
+    """The result of a choice from its bands' parts at a setting and today."""
+    if choice.kind == "gear":
+        return flip_gear.joined(choice.swap.name, parts, today)
     return flip_points.Checks(tuple(parts)) if choice.kind == "seal" else parts[0]
 
 
@@ -383,7 +410,10 @@ def work(world, job):
     """About how long a job takes, for the order in which jobs start: enemy seconds times trials."""
     cases = changed(world, job.band, job.assumption, job.x) if job.assumption else world.bands[job.band].cases
     trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.HAMMER_BLOCKS * le.HAMMER_RUNS,
-              "order": ORDER_BLOCKS * auras.BLOCK_RUNS * len(order_keys(world.bands[job.band]))}[job.kind]
+              "order": ORDER_BLOCKS * auras.BLOCK_RUNS * len(order_keys(world.bands[job.band])),
+              "gear": flip_gear.RUNS * (1 + len(world.gear.swaps)) if world.gear else 0}[job.kind]
+    if job.kind == "gear" and not job.assumption:
+        trials += 2 * flip_gear.UNIT_RUNS
     if job.x == "none" and job.kind == "aura":
         trials *= BARE_RUNS // auras.BLOCK_RUNS
     seconds = fmean(max((m.party.end if m.party else m.leave or enc.max_seconds) for m in enc.mobs) * len(enc.mobs)
