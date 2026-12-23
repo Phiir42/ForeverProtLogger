@@ -365,6 +365,42 @@ class Checkout(Folder):
 
 
 class Repair(Folder):
+    def test_setup_stages_logs_from_the_new_configuration_even_if_the_old_record_is_unreadable(self):
+        local = self.home / "config" / "local.yaml"
+        local.parent.mkdir(parents=True)
+        logs = self.tmp / "game" / "Logs"
+        logs.mkdir(parents=True)
+        local.write_text(json.dumps({"paths": {"forever_root": str(logs.parent)}}))
+        sample = logs / ("sample-" + versions.TEST_LOG)
+        sample.write_text("fixture")
+        record = destinations.record_path(self.home)
+        record.parent.mkdir(parents=True)
+        cfg = self.base / versions.SETTINGS
+        cfg.parent.mkdir(parents=True)
+        addon = logs.parent / "Interface" / "AddOns" / "ForeverProtLogger"
+        for n, name in enumerate(("forever_root", "combat_logs_dir", "combat_log_archive", None)):
+            if name:
+                cfg.write_text(json.dumps(dict(home=str(self.home), url="origin", branch="main")))
+                record.write_text(json.dumps(dict(addon=str(addon), within=None, paths={name: 5})))
+            else:
+                cfg.unlink()
+                record.write_text("{")
+            before = record.read_bytes()
+
+            def stage(*args):
+                scratch = versions.test_home(self.tmp / f"trial-{n}", self.home, *args[5:])
+                self.assertEqual((scratch / "game" / "Logs" / sample.name).read_text(), "fixture")
+                raise versions.Failed("end of staging")
+
+            with (self.subTest(name=name), mock.patch.multiple(locations, HOME=self.home, CODE=self.home),
+                  mock.patch.object(version_setup, "record", return_value=b"{}"),
+                  mock.patch.object(version_setup, "verified", return_value=("origin", "main", "a" * 40)),
+                  mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
+                  mock.patch.object(versions, "install", side_effect=stage),
+                  self.assertRaisesRegex(versions.Failed, "end of staging")):
+                version_setup.prepare(self.home, self.base, True, [])
+            self.assertEqual(record.read_bytes(), before)
+
     def test_partial_record_cannot_block_the_installation_tests_that_repair_it(self):
         (self.base / "next").mkdir(parents=True)
         (self.base / versions.SETTINGS).write_text(json.dumps(dict(home=str(self.home), url="origin", branch="main")))

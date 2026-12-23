@@ -256,7 +256,7 @@ def set_home(code: Path, home: Path) -> None:
     write_atomic(code / locations.HOME_FILE, str(home))
 
 
-def test_home(version: Path, home: Path) -> Path:
+def test_home(version: Path, home: Path, local: Path | None = None) -> Path:
     """A folder with copies of the recordings the tests read, where the version may publish. Nothing leads back to the
     real data."""
     scratch = version / "test-home"
@@ -267,7 +267,8 @@ def test_home(version: Path, home: Path) -> Path:
             target = scratch / "inputs" / source.relative_to(home / "inputs")
             target.parent.mkdir(exist_ok=True)
             shutil.copyfile(source, target)
-    paths = game_paths.configured()["paths"]
+    # During setup the record being replaced may be unreadable. Automatic updates use the installed paths.
+    paths = game_paths.configured(local)["paths"]
     for name, folder in (("combat_logs_dir", "Logs"), ("combat_log_archive", "Logs/warcraftlogsarchive")):
         for source in sorted(Path(paths[name]).glob(f"*{TEST_LOG}")) if paths.get(name) else ():
             (scratch / "game" / folder).mkdir(parents=True, exist_ok=True)
@@ -292,7 +293,8 @@ def run_tests(version: Path, env: Path, changed: list[str] | None) -> Run:
     return call([str(env_python(env)), str(code / "pipeline" / "install_tests.py"), str(listing)], TEST_LIMIT_S, code)
 
 
-def install(base: Path, commit: str, changed: list[str] | None, settings: Settings, report: list[str]) -> Path:
+def install(base: Path, commit: str, changed: list[str] | None, settings: Settings, report: list[str],
+            local: Path | None = None) -> Path:
     """Make a version of the commit, which fetch() has brought into the repository, and test it. Returns the ready version.
     Raises Failed or OSError when it could not be finished, and Rejected when its tests failed."""
     with only_one(base / "install.lock"):
@@ -313,7 +315,7 @@ def install(base: Path, commit: str, changed: list[str] | None, settings: Settin
         copied = time.monotonic()
         env = environment(base, code / LOCK)
         built = time.monotonic()
-        scratch = test_home(version, settings.home)
+        scratch = test_home(version, settings.home, local)
         set_home(code, scratch)
         tested = run_tests(version, env, changed)
         times = (f"code {copied - began:.0f} s, environment {built - copied:.0f} s, tests {time.monotonic() - built:.0f} s")

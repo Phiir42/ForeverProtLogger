@@ -1,6 +1,5 @@
-"""Prepare the service folder for tools/install-refresh-task.ps1: the settings, the launcher and a first version made
-from this checkout's commit with every installation test. The scheduled task, the running service and the data are not
-touched. Prints what the task must run, as JSON on the last line."""
+"""Prepare a version and its settings without changing the scheduled task.
+Replace unreadable settings and installation records after saving copies. Print the launch paths as JSON."""
 import argparse
 import contextlib
 import hashlib
@@ -99,7 +98,7 @@ def mend(home: Path, base: Path) -> None:
     if destinations.read(settings) is None:
         return                                          # nothing is installed yet
     held = destinations.read(record) or {}
-    # test_home reads these paths before the installer can activate the planned record.
+    # Other installations must be able to identify the live game folder while the setup tests run.
     addon = held.get("addon")
     # A trial can be confined to its folder without naming an addon. The live service must name the game.
     bounds = held.get("within")
@@ -181,7 +180,7 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     else:
         version = None
     if version is None:
-        version = versions.install(base, commit, None, settings, report)
+        version = versions.install(base, commit, None, settings, report, home / "config" / "local.yaml")
         versions.must(can_run(base, version, staged), f"{version.name} can't run here")
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
