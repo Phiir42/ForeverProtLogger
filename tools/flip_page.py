@@ -51,7 +51,8 @@ td.n {text-align:right; white-space:nowrap}
 thead th.n {text-align:right}
 .matrix th {white-space:nowrap}
 .matrix th,.matrix td {padding-right:11px}
-.matrix svg {display:block; width:91px; height:13px; margin-bottom:2px}
+.matrix td:nth-child(2) {min-width:170px}
+.matrix svg {display:block; width:84px; height:12px; margin-bottom:2px}
 .matrix span {display:block; color:var(--muted)}
 .matrix .inside {color:var(--ink); font-weight:650}
 .legend {display:flex; flex-wrap:wrap; gap:6px 20px; margin:16px 0 4px; padding:0; list-style:none}
