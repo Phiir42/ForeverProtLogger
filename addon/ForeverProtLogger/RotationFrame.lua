@@ -10,6 +10,7 @@ local rotation = ns.rotation and ns.rotation.R
 local W, PAD, ICON, ROW, ROW_ICON = 260, 8, 40, 18, 16
 -- The panel's width follows its text, between these two. Past MAX the conditions are cut, never the names.
 local MIN_W, MAX_W = 220, 420
+local COLUMN_GAP = 12           -- between a dungeon mob's name and what to do about it
 V.MIN_W, V.MAX_W = MIN_W, MAX_W
 -- Every colour the panel draws, in one place ({ r, g, b } or { r, g, b, a }).
 local C = {
@@ -272,6 +273,10 @@ local function newNote(f)
     n.dot:SetSize(5, 5)
     n.text = text(f, "GameFontHighlightSmall")
     n.text:SetTextColor(rgb(C.note))
+    -- The right column of a dungeon mob's line: what to do about it.
+    n.right = text(f, "GameFontHighlightSmall")
+    n.right:SetTextColor(rgb(C.nextName))
+    n.right:SetJustifyH("RIGHT")
     return n
 end
 
@@ -701,22 +706,31 @@ local function showAction(st, ui)
     end
 end
 
+-- The PC's dungeon tips (pipeline/dungeon_tips.py) as one line per mob: its name, then everything the tips say about
+-- it. The player sees a mob and looks up its name, so a mob that is in several lists gets one line. Mobs to open on come
+-- first, then the ones Exorcism hits, then the casters, each in the PC's order.
+local TIP_LISTS = { { "long", "Crusader + Judgement" }, { "exorcism", "Exorcism" }, { "mana", "caster" } }
+local function dungeonMobs(tips, notes)
+    local byName = {}
+    for _, list in ipairs(TIP_LISTS) do
+        for _, name in ipairs(tips[list[1]] or EMPTY) do
+            local line = byName[name]
+            if line then line[3] = line[3] .. ", " .. list[2]
+            else
+                if next(byName) == nil then notes[#notes + 1] = { "label", "Mobs in this dungeon" } end
+                line = { "mob", name, list[2] }
+                byName[name], notes[#notes + 1] = line, line
+            end
+        end
+    end
+end
+
 local function fillRows(st, ui, rows, notes)
     local profile, when, spells = st.profile, st.when or EMPTY, st.spells or EMPTY
     -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
     if st.taunt then notes[#notes + 1] = { "taunt", st.taunt } end
     if st.rebuff then notes[#notes + 1] = { "aura", "Rebuff: " .. st.rebuff } end
     if st.because and not st.compact then notes[#notes + 1] = { "why", st.because } end
-    local tips = st.tips
-    if tips and tips.long and #tips.long > 0 then
-        notes[#notes + 1] = { "aura", "Open Crusader + Judgement on: " .. table.concat(tips.long, ", ") }
-    end
-    if tips and tips.exorcism and #tips.exorcism > 0 then
-        notes[#notes + 1] = { "aura", "Exorcism hits: " .. table.concat(tips.exorcism, ", ") }
-    end
-    if tips and tips.mana and #tips.mana > 0 then
-        notes[#notes + 1] = { "aura", "Mana bar (casters): " .. table.concat(tips.mana, ", ") }
-    end
     if st.advisor then
         ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
         if st.preview then notes[#notes + 1] = { "aura", st.preview } end
@@ -755,6 +769,7 @@ local function fillRows(st, ui, rows, notes)
     if st.seals then notes[#notes + 1] = { "aura", "Seal before a pull: " .. st.seals } end
     -- The next planned talent while a point is unspent, out of combat. Kept in compact mode: it's an action.
     if st.talent then notes[#notes + 1] = { "talent", "Talent point: " .. tostring(st.talent) } end
+    if st.tips then dungeonMobs(st.tips, notes) end
     -- Show only carried items. Keep the original order for equal or unknown values.
     local prep = st.prep
     if prep and #prep > 0 then
@@ -834,7 +849,8 @@ local function fitWidth(ui, f, rows, notes, st)
         local n = ui.notes[i] or newNote(f)
         ui.notes[i] = n
         n.text:SetText(note[2])
-        want = math.max(want, PAD + 10 + measure(n.text) + PAD)
+        n.right:SetText(note[3] or "")
+        want = math.max(want, PAD + 10 + measure(n.text) + (note[3] and COLUMN_GAP + measure(n.right) or 0) + PAD)
     end
     local width = math.min(MAX_W, math.max(want, tonumber(st.width) or 0, MIN_W))
     if ui.grip and ui.grip.dragging then width = V.width end   -- the grip owns the width while it's held
@@ -853,6 +869,11 @@ local function fitWidth(ui, f, rows, notes, st)
     end
 end
 
+local function textHeight(fs)
+    local h = fs:GetStringHeight()
+    return type(h) == "number" and not secret(h) and h or 0
+end
+
 local function placeNotes(ui, f, notes, gold, y)
     if #notes > 0 then
         y = y - 3
@@ -863,7 +884,16 @@ local function placeNotes(ui, f, notes, gold, y)
     end
     for i, note in ipairs(notes) do
         local n = ui.notes[i]
-        n.text:SetWidth(V.width - 2 * PAD - 10)
+        -- A mob's name keeps its width and the right column wraps in what is left.
+        local room = V.width - 2 * PAD - 10
+        local nameRoom = note[3] and math.min(measure(n.text) + 1, room * 0.6) or room
+        n.text:SetWidth(nameRoom)
+        n.right:SetShown(note[3] ~= nil)
+        if note[3] then
+            n.right:SetWidth(room - nameRoom - COLUMN_GAP)
+            n.right:ClearAllPoints()
+            n.right:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, y)
+        end
         n.text:ClearAllPoints()
         n.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 10, y)
         n.text:Show()
@@ -872,18 +902,20 @@ local function placeNotes(ui, f, notes, gold, y)
             n.dot:Hide()
             n.text:SetTextColor(rgb(gold))
         else
-            local c = note[1] == "aura" and gold or C.notes[note[1]]
+            local c = (note[1] == "aura" or note[1] == "mob") and gold or C.notes[note[1]]
             n.dot:SetColorTexture(c[1], c[2], c[3], 1)
             n.dot:ClearAllPoints()
             n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
             n.dot:Show()
             n.text:SetTextColor(rgb(C.note))
         end
-        local h = n.text:GetStringHeight()
-        h = (type(h) == "number" and not secret(h) and h > 0) and h or 12
-        y = y - math.max(12, h) - 3
+        y = y - math.max(12, textHeight(n.text), note[3] and textHeight(n.right) or 0) - 3
     end
-    for i = #notes + 1, #ui.notes do ui.notes[i].dot:Hide(); ui.notes[i].text:Hide() end
+    for i = #notes + 1, #ui.notes do
+        ui.notes[i].dot:Hide()
+        ui.notes[i].text:Hide()
+        ui.notes[i].right:Hide()
+    end
     f:SetHeight(-y + PAD - 2)
 end
 

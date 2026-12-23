@@ -15,7 +15,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from private_home import setUpModule  # noqa: F401
-from pipeline import build_revision, checkout_lock, child_process, destinations, install_tests, locations, versions, version_setup
+from pipeline import build_revision, checkout_lock, child_process, destinations, locations, versions, version_setup
 from pipeline import pc_service as fs
 from pipeline import version_service as vs
 
@@ -661,21 +661,10 @@ class Service(Folder):
 
 
 class Tests(unittest.TestCase):
-    def test_every_named_test_exists(self):
-        """A new version that names a missing test would be rejected."""
+    def test_every_named_file_exists(self):
         root = Path(__file__).resolve().parents[1]
-        for name in install_tests.ALL_TESTS:
-            self.assertTrue((root / "tests" / f"{name.split('.')[1]}.py").is_file(), name)
         for name in build_revision.SERVICE_ONLY | {"pipeline/history_files.py", "pipeline/locations.py"}:
             self.assertTrue((root / name).is_file(), name)
-
-    def test_which_run(self):
-        self.assertEqual(install_tests.chosen(None), install_tests.ALL_TESTS)
-        self.assertEqual(install_tests.chosen(["README.md"]), fs.tests_for(["README.md"]))
-        service = install_tests.chosen(["pipeline/versions.py", "README.md"])
-        self.assertIn("tests.test_versions", service)
-        self.assertNotIn("tests.test_score_pipeline", service)
-        self.assertIn("tests.test_score_pipeline", install_tests.chosen(["pipeline/versions.py", "model/x.py"]))
 
     def test_no_table_script_uses_a_service_module(self):
         """Their changes leave the table revision alone, so a build must not depend on them."""

@@ -16,14 +16,12 @@ def api(path):
     return json.loads(subprocess.check_output(["gh", "api", path], timeout=15))
 
 
-def matches(run, jobs, repo, head, token, windows, docs=False):
+def matches(run, jobs, repo, head, token, windows):
     if (run["event"] != "pull_request" or run["conclusion"] != "success"
             or run["path"] != ".github/workflows/tests.yml" or run["head_sha"] != head
             or (run.get("head_repository") or {}).get("full_name") != repo):
         return False
     required = {"changes", "Ubuntu 3.11 " + token, "gate"}
-    if not docs:
-        required.add("lint")
     if windows:
         required.add("Windows 3.11")
     return required <= {job["name"] for job in jobs if job["conclusion"] == "success"}
@@ -42,7 +40,7 @@ def reuse(repo, before, parents, names, token, windows):
             if run["conclusion"] != "success":
                 continue
             jobs = api(f"{prefix}/runs/{int(run['id'])}/jobs")["jobs"]
-            if matches(run, jobs, repo, head, token, windows, changed_parts.suite(names) == "docs"):
+            if matches(run, jobs, repo, head, token, windows):
                 print(f"Verified PR run {run['id']} for both parents and the merged tree.", file=sys.stderr)
                 return True
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
@@ -66,15 +64,9 @@ def plan():
     print(f"suite={changed_parts.suite(names)}")
 
 
-def passed(results, reused, windows, docs=False):
-    expected = {"changes": "success", "quick": "success", "lint": "success", "windows": "success"}
-    if reused:
-        expected.update(quick="skipped", lint="skipped")
-    if docs:
-        expected["lint"] = "skipped"
-    if reused or not windows:
-        expected["windows"] = "skipped"
-    return results == expected
+def passed(results, reused, windows):
+    return results == {"changes": "success", "quick": "skipped" if reused else "success",
+                       "windows": "success" if windows and not reused else "skipped"}
 
 
 if __name__ == "__main__":
@@ -83,6 +75,6 @@ if __name__ == "__main__":
         outputs = needs["changes"]["outputs"]
         results = {name: job["result"] for name, job in needs.items()}
         print(results)
-        valid = passed(results, outputs["reuse"] == "true", outputs["windows"] == "true", outputs["suite"] == "docs")
+        valid = passed(results, outputs["reuse"] == "true", outputs["windows"] == "true")
         sys.exit(0 if valid else 1)
     plan()

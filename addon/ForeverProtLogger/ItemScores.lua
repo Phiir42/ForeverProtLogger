@@ -10,8 +10,7 @@ local takenOff, catalogItem, comparisonRows = C.takenOff, C.catalogItem, C.compa
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
 local scoreHeader = "FPL upgrade score"
 local valueHeader = "FPL item value"         -- a worn item, when the table holds its own value
--- Short names for the gear score profiles; a boss profile keeps the boss's name.
-local SHORT = { ["1 attacker"] = "Single target", ["2-4 attackers"] = "2-4 mobs", ["5+ attackers"] = "5+ mobs" }
+local SHORT, within = C.SHORT, C.within
 local rendered = setmetatable({}, { __mode = "k" })
 -- baselineWhy is the first line of the note when baselineOK is false: what changed since the table was built.
 local baselineOK, baselineWhy
@@ -81,15 +80,8 @@ local RELOAD_AGAIN = "The PC rebuilds the scores after each /reload or logout. T
 local AMBER = { 1, 0.82, 0.4 }
 local LISTED = "Scored on your PC from its Forever tooltip stats: not in your bags or bank"
 local UNITS = "Values in Stamina equivalents"
--- A score no larger than its margin is no real difference: the margin is the error of each stat's value measured on
--- whole dungeon runs predicted before they were played (model/encounter_scores.py WEIGHT_ERROR).
-local WITHIN_NOTE = "Grey values with \194\177 are within the error measured on dungeon runs predicted in advance:"
-    .. " no real difference"
-local PLUS_MINUS = "\194\177"
-local function within(delta, margin)
-    margin = tonumber(margin)
-    return margin and margin >= 0.05 and math.abs(delta) <= margin
-end
+local UNCERTAIN = " (uncertain)"
+local UNCERTAIN_NOTE = "Uncertain: the difference is no larger than the scores' error on dungeon runs predicted in advance"
 local PAIRED_NOTE = "A ring or trinket counts for the slot it scores best in"
 local WATER_NOTE = "Underwater rows: the score in a fight in water, where this swap changes your swim speed"
 local HINT = "Hold Shift for details"
@@ -372,14 +364,12 @@ local function shortName(name)
 end
 
 local POSITIVE, NEGATIVE, NEUTRAL = { 0.25, 1, 0.40 }, { 1, 0.45, 0.38 }, { 0.6, 0.6, 0.6 }
--- One "Best upgrade" row: green, or grey with its margin when the gain is within the measured error.
+local TONES = { up = POSITIVE, down = NEGATIVE, open = { 0.95, 0.95, 0.95 } }
+-- One "Best upgrade" row: green, or grey and marked uncertain when the gain is within the measured error.
 local function upgradeLine(tooltip, label, labelColor, up, unsure)
     local close = within(up.delta, up.margin)
     local text, color = string.format("+%.1f %s", up.delta, shortName(up.name)), POSITIVE
-    if close then
-        text = string.format("+%.1f %s%.1f %s", up.delta, PLUS_MINUS, up.margin, shortName(up.name))
-        color = NEUTRAL
-    end
+    if close then text, color = text .. UNCERTAIN, NEUTRAL end
     if unsure then color = NEUTRAL end
     tooltip:AddDoubleLine(label, text, labelColor[1], labelColor[2], labelColor[3], color[1], color[2], color[3])
     return close
@@ -482,7 +472,7 @@ end
 local function drawRows(tooltip, entries, signed, shift)
     local close, water = false, false
     local named, lo, hi, slo, shi = 0, nil, nil, nil, nil
-    local unsure, namedUnsure = false, false
+    local unsure, namedUnsure, namedClose, namedClear = false, false, false, false
     for _, e in ipairs(entries) do
         local s = finite(e.survival)
         unsure = unsure or e.unsure or false
@@ -493,6 +483,9 @@ local function drawRows(tooltip, entries, signed, shift)
             namedUnsure = namedUnsure or e.unsure or false
             named = named + 1
             lo, hi = math.min(lo or e.value, e.value), math.max(hi or e.value, e.value)
+            if signed and math.abs(e.value) >= 0.05 then
+                if within(e.value, e.margin) then namedClose = true else namedClear = true end
+            end
         end
     end
     local collapse = named >= NAMED_RANGE
@@ -503,7 +496,7 @@ local function drawRows(tooltip, entries, signed, shift)
         local color = not signed and { 1, 1, 1 } or e.unsure and NEUTRAL
             or e.value >= 0.05 and POSITIVE or e.value <= -0.05 and NEGATIVE or NEUTRAL
         if signed and math.abs(e.value) >= 0.05 and within(e.value, e.margin) then
-            text, color, close = string.format("%s %s%.1f", text, PLUS_MINUS, e.margin), NEUTRAL, true
+            text, color, close = text .. UNCERTAIN, NEUTRAL, true
         end
         local grouped = collapse and not SHORT[e.profile.label]
         if shift then
@@ -521,7 +514,10 @@ local function drawRows(tooltip, entries, signed, shift)
             if grouped then
                 if not ranged then
                     ranged = true
-                    local t, c = rangeText(lo, hi, signed, namedUnsure)
+                    -- the range is uncertain when no boss pull in it is beyond its margin
+                    local vague = namedClose and not namedClear
+                    local t, c = rangeText(lo, hi, signed, namedUnsure or vague)
+                    if vague then t = t .. UNCERTAIN end
                     if not signed then c = { 1, 1, 1 } end
                     tooltip:AddDoubleLine(string.format("  Boss pulls (%d)", named), t, 0.95, 0.95, 0.95,
                         c[1], c[2], c[3])
@@ -605,7 +601,7 @@ local function showWorn(tooltip, cache, wornSlot, values, shown, outdated, shift
         local zone = zoneLine(cache)
         if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
         tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
-        if close then tooltip:AddLine(WITHIN_NOTE, 0.75, 0.75, 0.75, true) end
+        if close then tooltip:AddLine(UNCERTAIN_NOTE, 0.75, 0.75, 0.75, true) end
         if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
         if water then tooltip:AddLine(WATER_NOTE, 0.75, 0.75, 0.75, true) end
         for _, note in ipairs(notes) do tooltip:AddLine(note, 0.80, 0.80, 0.80, true) end
@@ -639,7 +635,7 @@ local function showLegacy(tooltip, cache, wornSlot, shown, outdated, shift, unsu
         local zone = zoneLine(cache)
         if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
         tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
-        if close then tooltip:AddLine(WITHIN_NOTE, 0.75, 0.75, 0.75, true) end
+        if close then tooltip:AddLine(UNCERTAIN_NOTE, 0.75, 0.75, 0.75, true) end
         if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
     else
         tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
@@ -657,6 +653,14 @@ end
 
 local function warnLine(tooltip, warn)
     if warn then tooltip:AddLine(warn[1], warn[2], warn[3], warn[4], true) end
+end
+
+-- The verdict on a candidate's rows, then the warning for another class's armor, which never gets a plain green verdict.
+local function verdictLines(tooltip, entries, incomplete, warn)
+    local verdict, tone = C.verdict(entries, incomplete)
+    local color = TONES[warn and "open" or tone or "open"]
+    if verdict then tooltip:AddLine(verdict, color[1], color[2], color[3], true) end
+    warnLine(tooltip, warn)
 end
 
 local function addNote(extra, seen, note)
@@ -711,9 +715,6 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
     end
     tooltip:AddDoubleLine(scoreHeader, sameName and firstName and ("vs " .. firstName) or "vs best slot",
         1, 0.82, 0, 0.6, 0.6, 0.6)
-    warnLine(tooltip, warn)
-    outdatedLine(tooltip, baseline == false, shift)
-    if oldNote then tooltip:AddLine(oldNote, AMBER[1], AMBER[2], AMBER[3], true) end
     local entries = {}
     for i, profile in ipairs(cache.profiles) do
         local row = rows[i]
@@ -723,6 +724,9 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
                 extra = not sameName and string.format("    Replaces %s (slot %d)", row.name, row.slot) or nil }
         end
     end
+    verdictLines(tooltip, entries, estimated and warnings and warnings[1] ~= nil, warn)
+    outdatedLine(tooltip, baseline == false, shift)
+    if oldNote then tooltip:AddLine(oldNote, AMBER[1], AMBER[2], AMBER[3], true) end
     local close, water = drawRows(tooltip, entries, true, shift)
     local enchantNote = not twoHand and ns.itemEnchants.candidate(tooltip, cache, link, rows, rangeText)
     showSets(tooltip, uses, shift)
@@ -751,7 +755,7 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
     local zone = zoneLine(cache)
     if zone then extra[#extra + 1] = { zone, 0.75, 0.75, 0.75 } end
     extra[#extra + 1] = { UNITS, 0.75, 0.75, 0.75 }
-    if close then extra[#extra + 1] = { WITHIN_NOTE, 0.75, 0.75, 0.75 } end
+    if close then extra[#extra + 1] = { UNCERTAIN_NOTE, 0.75, 0.75, 0.75 } end
     if water then extra[#extra + 1] = { WATER_NOTE, 0.75, 0.75, 0.75 } end
     local seen = {}
     for i = 1, #cache.profiles do
