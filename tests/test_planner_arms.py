@@ -1,6 +1,7 @@
 """One run played whole under every way of spending mana and drinking (tools/planner_arms.py), on made-up runs: one
 plan without drinking is the installed advice, mana is conserved from pull to pull, equal decisions give equal trials,
 and what a run learns comes from the runs that ended before it alone."""
+import functools
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -169,8 +170,7 @@ class Tables(unittest.TestCase):
                        seed=case.seed + pa.TABLE_SEED + DICE * i)
         alone = rm.Chain([half], [self.run.links[i]], self.chain.outside)
         for plan in (mp.BY_COUNT, "Consecration from 2"):
-            policy = mp.Planned(self.menu[i], always(plan).__get__(0))
-            played = alone.play(policies={0: policy})
+            played = alone.play(policies={0: mp.Planned(self.menu[i], functools.partial(always(plan), 0))})
             self.assertEqual([row[0].measures["threat"] for row in played],
                              [die[mv.THREAT] for die in self.tables[i].play(plan)[level]])
 

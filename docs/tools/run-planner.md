@@ -24,8 +24,8 @@ the PC.
 
 ## The plans
 
-Every plan but one is the installed advice with one change. Consecration is the change in most of them. In the
-last pull of 18 December (level 54, 2,975 mana) it costs 392 mana. Hammer of Wrath costs 360 but needs a target at 20% health or
+Every plan but one is the installed advice with one change. Consecration is the change in most of them. In the last pull
+of 18 December (level 54, 2,975 mana) it costs 392 mana. Hammer of Wrath costs 360 but needs a target at 20% health or
 less, and nothing else in the installed orders costs more than 176.
 
 | Plan | What you cast |
