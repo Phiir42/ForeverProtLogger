@@ -51,7 +51,7 @@ class Lock(Folder):
     def test_publication_metadata_never_enters_a_build_manifest(self):
         from pipeline.step_trace import Trace
 
-        with self.local():
+        with self.local(code=locations.CODE):
             trace = Trace(str(self.tmp / "manifest"))
             for name in (locations.PUBLISHER, locations.STOPPED, ownership.LOCK):
                 path = self.work / name
@@ -59,6 +59,9 @@ class Lock(Folder):
                 trace.check(path, "missing")
                 self.assertIsNone(trace.path(path))
                 self.assertIsNotNone(trace.path(self.tmp / name))
+            trace.loaded()
+            for module in (locations, ownership):
+                self.assertIn(trace.path(module.__file__), trace.reads)
             self.assertFalse(trace.writes)
             self.assertFalse(trace.checked)
             self.assertIsNotNone(trace.path(self.work / "installation.json"))
