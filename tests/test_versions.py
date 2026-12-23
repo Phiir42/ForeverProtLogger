@@ -477,6 +477,48 @@ class Choice(Folder):
             one.once()
         self.assertEqual(seen, [(two,)])
 
+    def test_a_refused_rest_still_retries_the_only_confirmed_version(self):
+        version = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
+        one, ran = self.launcher()
+        with mock.patch.object(launcher, "put_mark", side_effect=PermissionError("blocked")):
+            for _ in range(8):
+                one.once()
+        self.assertEqual(ran, [version.name] * 8)
+        self.assertTrue(self.problem.exists())
+
+    def test_a_refused_first_mark_retries_after_a_wait_without_starting_unrecorded(self):
+        version = self.version("0001-aaaaaaaaaaaa", "ready")
+        one, ran = self.launcher()
+        one.wait = mock.Mock()
+        with mock.patch.object(launcher, "put_mark", side_effect=PermissionError("blocked")):
+            for _ in range(3):
+                one.once()
+        self.assertFalse(ran)
+        one.wait.assert_called_with(launcher.WAIT_S)
+        one.once()
+        self.assertEqual(ran, [version.name])
+        self.assertTrue(marks.marked(version, "start-1"))
+        self.assertNotIn(version, marks.skipped(self.base, time.time()))
+
+    def test_a_skipped_version_is_still_checked_before_retry(self):
+        version = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
+        one, ran = self.launcher()
+        with mock.patch.object(launcher, "put_mark", side_effect=PermissionError("blocked")):
+            for _ in range(marks.MAX_STARTS):
+                one.once()
+        marks.put_mark(version, "removed")
+        one.once()
+        self.assertEqual(len(ran), marks.MAX_STARTS)
+
+    def test_two_unwritable_rests_do_not_starve_the_older_version(self):
+        old = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
+        new = self.version("0002-bbbbbbbbbbbb", "ready", "confirmed")
+        one, ran = self.launcher()
+        with mock.patch.object(launcher, "put_mark", side_effect=PermissionError("blocked")):
+            for _ in range(marks.MAX_STARTS * 4):
+                one.once()
+        self.assertEqual(ran, ([new.name] * marks.MAX_STARTS + [old.name] * marks.MAX_STARTS) * 2)
+
     def test_a_start_that_can_not_be_recorded_does_not_happen(self):
         self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
         self.version("0002-bbbbbbbbbbbb", "ready")
