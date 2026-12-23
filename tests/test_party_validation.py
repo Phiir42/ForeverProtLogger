@@ -28,7 +28,7 @@ def result(damage=10, seconds=5, spent=70):
 
 def pull(index=1, zone="Maraudon"):
     return dict(index=index, start=f"2026-11-07T11:01:{index:02}.000", zone=zone, seconds=4, enemies=2,
-                observed=result(), model=result(14, 7, 75), alternative=result(8, 6, 80),
+                observed=result(), model=result(14, 7, 75), replay=result(11, 5.5, 72), alternative=result(8, 6, 80),
                 warnings=[], dynamic_reason=None, group_delta_range=None)
 
 
@@ -67,7 +67,7 @@ class PartySummary(unittest.TestCase):
         deaths(wipe["model"], "You", "Likely healer")
         deaths(wipe["observed"], "Likely healer")
         deaths(other["observed"], "You", "Likely healer")
-        excluded.update(alternative=None, warnings=["Unpaired."])
+        excluded.update(model=None, replay=None, alternative=None, warnings=["Unpaired."])
         outcomes = pv.summary([wipe, other, excluded])["death_outcomes"]
         self.assertEqual(outcomes["tank"], dict(n=2, matched=0, false=1, missed=1, neither=0))
         self.assertEqual(outcomes["healer"], dict(n=2, matched=1, false=0, missed=1, neither=0))
@@ -83,30 +83,34 @@ class PartySummary(unittest.TestCase):
 
     def test_recovery_on_same_clears_and_baseline_errors(self):
         clear, timeout, wipe = pull(), pull(2), pull(3)
-        clear["model"]["members"][0]["low"] = .6
+        clear["replay"]["members"][0]["low"] = .6
         clear["alternative"].update(redirects=1, healer_cast_conflicts=0)
         timeout["alternative"].update(status="unfinished", seconds=None, kills=1, kill_times=[3, None])
         timeout["model"].update(group_damage=6)
         wipe["model"].update(status="wipe", deaths=2, kills=0, kill_times=[None, None])
         stats = pv.summary([clear, timeout, wipe])
-        self.assertEqual((stats["paired"], stats["dynamic"], stats["complete"]), (3, 3, 1))
+        self.assertEqual((stats["paired"], stats["dynamic"], stats["complete"]), (3, 3, 2))
         self.assertEqual(stats["status"]["model"], {"clear": 2, "wipe": 1})
+        self.assertEqual(stats["status"]["replay"], {"clear": 3})
         self.assertEqual(stats["status"]["alternative"], {"clear": 2, "unfinished": 1})
         metrics = stats["metrics"]
-        self.assertEqual(metrics["seconds"]["n"], 1)
-        self.assertEqual(metrics["kill_seconds"]["n"], 3)
+        self.assertEqual(metrics["seconds"]["n"], 2)
+        self.assertEqual(metrics["kill_seconds"]["n"], 4)
         self.assertEqual(metrics["deaths"]["model"], 2)
-        self.assertEqual(metrics["kills"]["alternative"], 5)
+        self.assertEqual(stats["switch_metrics"]["kills"]["alternative"], 5)
+        self.assertEqual(stats["switch_metrics"]["kill_seconds"]["n"], 5)
         self.assertEqual(metrics["group_damage"]["mae"], 4)
         self.assertAlmostEqual(metrics["group_damage"]["bias"], 4 / 3)
         self.assertEqual(stats["baseline_metrics"]["seconds"]["n"], 2)
         self.assertEqual(stats["baseline_metrics"]["seconds"]["mae"], 2)
-        self.assertIsNone(stats["baseline_metrics"]["seconds"]["alternative"])
+        # The switch is compared with the replay on pulls both cleared, whatever the forecast did.
         complete = stats["complete_metrics"]
+        self.assertNotIn("model", complete["seconds"])
         self.assertEqual(complete["group_damage"]["delta"], -6)
-        self.assertEqual(complete["tank_low_pct"]["mae"], 20)
-        self.assertEqual(complete["healer_spent"]["delta"], 5)
-        self.assertEqual(complete["healer_attacks"]["n"], 1)
+        self.assertEqual(complete["group_damage"]["mae"], 1)
+        self.assertEqual(complete["tank_low_pct"]["mae"], 10)
+        self.assertEqual(complete["healer_spent"]["delta"], 16)
+        self.assertEqual(complete["healer_attacks"]["n"], 2)
         self.assertEqual(stats["diagnostics"]["healer_cast_conflicts"]["model"], 3)
         self.assertEqual(stats["diagnostics"]["redirects"]["alternative"], 1)
 
@@ -130,8 +134,8 @@ class PartySummary(unittest.TestCase):
     def test_solo_and_exclusions_stay_in_coverage(self):
         solo, excluded, fallback = pull(), pull(2), pull(3)
         solo["observed"]["members"].pop()
-        solo.update(model=None, alternative=None, warnings=["No party."])
-        excluded.update(model=None, alternative=None, warnings=["Capped.", "Missing health."])
+        for row, warnings in ((solo, ["No party."]), (excluded, ["Capped.", "Missing health."])):
+            row.update(model=None, replay=None, alternative=None, warnings=warnings)
         fallback.update(dynamic_reason="No killing hit.")
         for case in pv.CASES:
             fallback[case].update(status="window", seconds=None, kill_times=[])
@@ -254,3 +258,34 @@ class Corpus(unittest.TestCase):
         self.assertEqual(data["coverage"]["history_sessions"], 0)
         self.assertEqual(data["coverage"]["empty"], 1)
         self.assertEqual(data["overall"]["pulls"], 0)
+
+    def test_every_other_log_file_is_held_out_even_when_a_file_adds_no_pull(self):
+        first, second, third = pull(), pull(2), pull(3)
+        second["model"].update(group_damage=30)
+        deaths(third["model"], "You")
+        logs = {LOG: [first], "WoWCombatLog-110726_113000.txt": [pull()], OTHER: [second],
+                "WoWCombatLog-110726_120500.txt": [], "WoWCombatLog-110726_121000.txt": [],
+                "WoWCombatLog-110726_130000.txt": [third]}
+        for name in logs:
+            (self.logs / name).touch()
+        history = {"2026-11-07T09:00:00": dict(rows=[history_row(pull(7))])}
+        self.history.write_text(json.dumps(dict(version=3, guid="Unpublished", sessions=history)))
+        report = self.run_cli(logs)
+        # A report from before the replay had its own trial scores the same pulls the same way.
+        for run in report["runs"]:
+            run.pop("switch_metrics")
+            for value in run["metrics"].values():
+                value.update(alternative=5, delta=0)
+        self.out.write_text(json.dumps(report), encoding="utf-8")
+        output = StringIO()
+        with redirect_stdout(output):
+            pv.main(["--root", str(self.root), "--halves", str(self.out)])
+        development, held = (json.loads(output.getvalue())[name] for name in pv.HALVES)
+        self.assertEqual((development["pulls"], held["pulls"]), (2, 1))
+        damage = development["metrics"]["group_damage"]
+        self.assertEqual((damage["n"], damage["observed"], damage["model"], damage["bias"], damage["mae"]),
+                         (2, 20, 44, 12, 12))
+        self.assertEqual(development["death_outcomes"]["all"], dict(n=4, matched=0, false=0, missed=0, neither=4))
+        self.assertEqual(held["death_outcomes"]["tank"]["false"], 1)
+        self.assertEqual(held["metrics"]["deaths"]["mae"], 1)
+        self.assertEqual(held["diagnostics"]["healer_cast_conflicts"]["model"], 1)

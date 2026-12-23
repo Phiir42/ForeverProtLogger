@@ -27,7 +27,7 @@ class Viewer(unittest.TestCase):
         member = dict(label="You", guid="private", low=0, died=True)
         data = dict(index=55, start=START, observed=dict(members=[member], source="private", deaths=1,
                                                         healer_recovered=25, healer_spent=40, seconds=2.5),
-                    warnings=["Missing health"], model=None, alternative=None, path="private")
+                    warnings=["Missing health"], model=None, replay=None, alternative=None, path="private")
         other = dict(p, index=56)
         viewer.attach_party([p, other], [dict(data, start="2026-12-19T01:02:00"), data])
         self.assertEqual(p["party"]["observed"]["members"], [dict(label="You", low=0, died=True)])
