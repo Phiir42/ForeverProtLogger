@@ -1,5 +1,6 @@
 """What the flip map reports say and draw (tools/flip_report.py and tools/flip_page.py)."""
 from dataclasses import replace
+from html import escape
 from html.parser import HTMLParser
 import json
 import math
@@ -31,6 +32,8 @@ def setUpModule():
 
 LEAD = dict(survival=.063, survival_se=.0074, effect_se=.0057, pulls_se=.0061, threat=-.0709, threat_se=.0015,
             damage=-.0626)
+TIES = dict(ties=dict(survival=.02, threat=le.TOLERANCE, damage=le.TOLERANCE))
+SEALS = (le.ps.FURY, le.ps.CRUSADER)
 SWINGS = dict(title="Enemy swing timing at the same damage per second",
               unit="seconds between one enemy's recorded swings", digits=2, suffix=" s", names=None)
 
@@ -151,6 +154,41 @@ class Words(unittest.TestCase):
             "installed order over whole dungeon runs."))
         self.assertNotIn("run-orders", fr.headline(choice("order", "tie", 0, 0, options=orders)))
 
+    def test_an_aura_lead_that_would_not_replace_an_order_says_so(self):
+        """The auras are chosen without the margin that select gives the installed order, so the note has to appear
+        exactly where that rule would have kept the other aura."""
+        said = set()
+        for cost, threat in ((.404, 607.), (.404, 653.), (.39, 607.), (.404, 720.), (.36, 653.)):
+            rows = [dict(survival=.431, value=653., dps=218., survival_se=0.),
+                    dict(survival=cost, value=threat, dps=204., survival_se=0.)]
+            self.assertIs(le.aura_pick(rows), rows[1])
+            text = fr.error_note(TIES, choice(rows=rows))
+            self.assertEqual(bool(text), le.select(rows) is rows[0], (cost, threat))
+            said.add(bool(text))
+        self.assertEqual(said, {True, False})
+        text = fr.error_note(TIES, choice(rows=[dict(survival=.431, value=653.), dict(survival=.404, value=607.)]))
+        for words in ("below 8%", "live_encounters.TOLERANCE", "live_encounters.aura_pick", "live_encounters.select",
+                      "Retribution Aura would stay if it were installed"):
+            self.assertIn(words, text)
+        rows = [dict(survival=.431, value=653.), dict(survival=.43, value=553.)]
+        self.assertEqual(fr.error_note(TIES, choice(reason="threat", picked=0, rows=rows)), "")
+
+    def test_a_seal_lead_stands_beside_the_error_of_the_simulator(self):
+        for threat, words in ((.0037, "8% (live_encounters.TOLERANCE), 22 times this lead"),
+                              (.0321, "8% (live_encounters.TOLERANCE), 2.5 times this lead")):
+            text = fr.error_note(TIES, choice("seal", "threat", lead=dict(LEAD, threat=threat), options=SEALS))
+            self.assertIn(words, text)
+            self.assertIn("live_encounters.prepull_pick", text)
+            self.assertIn("It doesn't show which seal is better in the game", text)
+        self.assertEqual(fr.error_note(TIES, choice("seal", "threat", lead=dict(LEAD, threat=.09), options=SEALS)), "")
+        even = fr.error_note(TIES, choice("seal", "tie", 0, 0, dict(LEAD, threat=0.), SEALS))
+        self.assertIn("8% (live_encounters.TOLERANCE). ", even)
+
+    def test_an_order_and_an_item_need_no_such_note(self):
+        orders = ("installed order", "with Consecration last")
+        self.assertEqual(fr.error_note(TIES, choice("order", options=orders)), "")
+        self.assertEqual(fr.error_note(TIES, choice("gear", "worth", lead=dict(LEAD, worth=3.))), "")
+
     def test_an_unsure_pick_says_how_often_the_error_changes_it(self):
         self.assertIn("In 10% of the redraws of the trials' error another option wins.",
                       fr.headline(choice(sure=.9)))
@@ -231,6 +269,17 @@ class Markdown(unittest.TestCase):
             self.assertIn(a["title"], text)
         self.assertIn("no complete recorded pull near your level", text)
         self.assertIn("a sample of at most 2 pulls of each size", text)
+
+    def test_the_notes_on_the_error_and_the_two_rules_are_in_both_reports(self):
+        made = json.loads(json.dumps(MADE))
+        seal = next(c for c in made["choices"] if c["kind"] == "seal")
+        seal["leads"][1 - seal["picked"]]["threat"] = .0037
+        note = fr.error_note(made, seal)
+        self.assertIn(f"\n\n{note}\n\n", fr.markdown(made))
+        self.assertIn(f">{escape(note)}</p>", page.page(made))
+        for name in ("aura_pick", "select", "prepull_pick", "TOLERANCE"):
+            self.assertIn(f"live_encounters.{name}", " ".join(fr.notes(MADE)))
+            self.assertTrue(hasattr(le, name), name)
 
     def test_the_tables_are_even(self):
         for block in re.findall(r"(?:^\|.*\n)+", fr.markdown(MADE), re.M):

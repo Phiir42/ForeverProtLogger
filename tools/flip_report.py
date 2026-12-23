@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 
+from pipeline import live_encounters as le
 from pipeline.generated import write_atomic
 
 # Column titles of the summary, by assumption.
@@ -272,6 +273,28 @@ def headline(choice):
     return " ".join(filter(None, text))
 
 
+def error_note(report, choice):
+    """The simulator's own error beside today's lead, where the rule that made the choice has no margin for it."""
+    i, margin = rival(choice), report["ties"]["threat"]
+    lead, other = choice["leads"][i], choice["rows"][i] if choice["kind"] == "aura" else None
+    error = f"{percent(margin, 0)} (live_encounters.TOLERANCE)"
+    if other and choice["reasons"][i] == "survival" and "survival" in lead:
+        ours = choice["rows"][choice["picked"]]
+        if le.survival_only_reversal([other, ours], [ours], ours["value"]):
+            return (f"That lead is below {error}, the simulator's measured error in the damage and threat of a "
+                    "recorded pull. An ability order ahead by as little on survival alone would not replace the "
+                    "installed one (live_encounters.select). The auras are chosen without that margin "
+                    f"(live_encounters.aura_pick). With it, {choice['options'][i]} would stay if it were installed.")
+    if choice["kind"] == "seal" and (gain := abs(lead["threat"])) < margin:
+        times = margin / gain if gain > margin / 1000 else 0.
+        size = f", {times:.{0 if times >= 10 else 1}f} times this lead" if times else ""
+        return (f"The simulator's measured error in the threat of a recorded pull is {error}{size}. What both seals "
+                "share of it cancels here. How much that is has not been measured, and the seals' rule has no margin "
+                "for the rest (live_encounters.prepull_pick). So a flip below is where the trials stop or start "
+                "confirming a gain. It doesn't show which seal is better in the game.")
+    return ""
+
+
 def options_table(choice):
     """(head, rows) of today's trials, one row per option."""
     if choice["kind"] == "gear":
@@ -338,14 +361,19 @@ NOTES = (
     "installed choices. A survival cost is what a pull costs the healer, as a share of her mana. It includes your "
     "lowest health and the damage the rest of the group takes. Net threat takes off {mana} threat for each point of "
     "mana spent.",
-    "An aura or an order wins on survival when it costs the healer less by more than 2% and more than two standard "
-    "errors. Otherwise net threat decides (8%), then damage (8%), then the tie rule. Seal of the Crusader before the "
-    "pull has to gain threat by more than two standard errors without costing the healer more by as much. The error "
-    "from which pulls were recorded is shown and decides nothing.",
+    "An aura or an ability order wins on survival when it costs the healer less by more than {least} and more than two "
+    "standard errors. Otherwise net threat decides ({tie}), then damage ({tie}), then the tie rule. The {tie} are the "
+    "simulator's measured error in the damage and threat of a recorded pull, rounded up (live_encounters.TOLERANCE). "
+    "An installed order has one more protection: an order that is ahead on survival alone replaces it only when it is "
+    "ahead by more than those {tie} (live_encounters.select). An installed aura has none (live_encounters.aura_pick), "
+    "so a lead of 5% on survival decides between two auras and not between two orders.",
+    "Seal of the Crusader before the pull has to gain threat by more than two standard errors without costing the "
+    "healer more by as much (live_encounters.prepull_pick). The error from which pulls were recorded is shown and "
+    "decides nothing.",
     "Between two tested values the results are taken to change in a straight line, and two more values are tested near "
     "each flip. The 95% intervals come from drawing the trials' error again {draws} times. Where today's pick changes "
-    "in more than 5% of these redraws, the summary says how often it holds. The intervals leave out errors of the "
-    "simulator itself.",
+    "in more than 5% of these redraws, the summary says how often it holds. The intervals leave out the simulator's "
+    "own error. What two options share of it cancels in a lead, and how much that is has not been measured.",
     "The recorded range holds the middle 80% of the recorded pulls. For how early the healer starts and her heal size "
     "it runs from the lowest to the highest median of the healers fitted from the logs. For procs it is the measured "
     "rate with two standard errors on each side.")
@@ -357,7 +385,8 @@ GEAR_NOTE = (
 
 
 def notes(report):
-    made = [note.format(mana=report["mana_value"], draws=report["draws"]) for note in NOTES]
+    least, tie = (percent(report["ties"][k], 0) for k in ("survival", "threat"))
+    made = [note.format(mana=report["mana_value"], draws=report["draws"], least=least, tie=tie) for note in NOTES]
     return [*made, GEAR_NOTE] if any(c["kind"] == "gear" for c in report["choices"]) else made
 
 
@@ -371,6 +400,8 @@ def markdown(report):
                     "Another healer"], rows)
     for c in report["choices"]:
         lines += [f"## {c['title']}", "", headline(c), ""]
+        if note := error_note(report, c):
+            lines += [note, ""]
         if c.get("by_band"):
             lines += ["By pull size alone: " + ", ".join(f"{named(c['options'][i])} with {band}"
                                                          for band, i in c["by_band"].items()) + ".", ""]
