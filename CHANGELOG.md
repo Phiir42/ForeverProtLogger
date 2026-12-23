@@ -17,6 +17,9 @@
 
 ## 2026-12-22
 
+- `tools/cooldown_planner.py` compares ways to spend each long cooldown and potion over whole dungeon visits. Over 8
+  visits no rule for one cooldown beats the habit by the build's margins, so the advice stays. All of them together save
+  4.0% of the survival cost.
 - `tools/run_planner.py` asks how hard to spend mana in each pull of a dungeon run and whether to drink first, against
   what the panel shows. Over 32 recorded runs no plan without waiting beats the advice by the build's margins, even with
   the whole run known, so the advice stays.

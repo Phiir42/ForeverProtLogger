@@ -8,6 +8,44 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## When to spend each long cooldown, 22 December 2026
+
+[`python -m tools.cooldown_planner`](tools/cooldown-planner.md) at 5607a17 on the desktop: 8 visits near level 54 with a
+healer, 357 pulls, 49 of them on bosses, 16 trials of each rule on the same dice, snapshot #321, `TZ=America/New_York`,
+`PYTHONHASHSEED=0`, 2,013 s with 4 workers. The report's sentences come from d9070fc, which changes no number. Each rule
+is learned from the visits that ended before. Changes are against the habit, ± two standard errors over the visits.
+
+| Cooldown | Rule | Saved a visit (pools) | Of the cost | Threat a visit | Uses a visit, habit to rule |
+|---|---|---:|---:|---:|---:|
+| Templar's Bulwark | fitted | +0.14 ± 0.26 | 0.5% | -744 ± 2,505 | 8.8 to 10.5 |
+| Lay on Hands | cue at 20% on every pull | +0.18 ± 0.08 | 0.6% | +3,036 ± 1,512 | 0.2 to 0.5 |
+| Divine Shield | cue at 30% on every pull | +0.06 ± 0.05 | 0.2% | -2,194 ± 1,277 | 0.0 to 0.5 |
+| Divine Protection | one limit | +0.17 ± 0.12 | 0.6% | -6,469 ± 4,819 | 0.0 to 2.1 |
+| Blessing of Protection on yourself | fitted | +0.01 ± 0.03 | 0.0% | -430 ± 339 | 0.0 to 0.2 |
+| Superior Healing Potion | on cooldown | +0.46 ± 0.11 | 1.7% | +375 ± 776 | 0.2 to 5.0 |
+| Superior Mana Potion | on cooldown | +0.20 ± 0.09 | 0.7% | +30,011 ± 4,260 | 0.2 to 5.0 |
+| Chained Essence of Eranikus | on cooldown | +0.05 ± 0.05 | 0.2% | +10,736 ± 5,095 | 3.4 to 5.4 |
+
+Each row is the way that the report names: the simplest one that no richer way beats, or the fitted rule. No single
+cooldown passes the 2% of the survival cost or the 8% of threat by which the build changes advice, so no advice changes.
+
+| Whole kit | Saved a visit (pools) | Of the cost | Without its best visit | Threat a visit | Uses a visit |
+|---|---:|---:|---:|---:|---:|
+| habit | 0 | | | 0 | 12.9 |
+| no long cooldown | -1.69 ± 0.94 | -6.1% | -1.86 ± 1.00 | -6,607 ± 4,939 | 0.0 |
+| every installed cue on every pull | +0.18 ± 0.08 | 0.6% | +0.15 ± 0.08 | +2,838 ± 1,579 | 13.3 |
+| all fitted | +1.11 ± 0.51 | 4.0% | +1.00 ± 0.53 | +39,597 ± 13,226 | 28.4 |
+| all fitted but the immunities | +0.98 ± 0.51 | 3.5% | +0.87 ± 0.53 | +58,040 ± 15,137 | 24.8 |
+
+Together the fitted rules pass the 2%, also without the immunities. Most of the added uses are potions. The fitted rules
+drink 3.6 healing and 4.5 mana potions a visit more than the habit when tried alone. What a potion costs you is not
+weighed.
+
+The replay of your own casts took 2.4% more damage than the logs and its lowest health was 1.9 points lower (68.3%
+against 70.2%, 6.0 points of mean absolute error a pull). It had 1.5 deaths against 3 logged. Templar's Bulwark absorbed
+85,231 against 89,324. An immunity's price for the group's damage came to 24,368 against 26,835 logged over 8 uses. In
+one of those uses 4 other members died, which has no price, so an immunity keeps the habit.
+
 ## Plans for spending mana over whole runs, 22 December 2026
 
 [`python -m tools.run_planner`](tools/run-planner.md) at 37ed8fc on the desktop: 32 runs with 1,306 pulls, 894 of them
