@@ -636,38 +636,60 @@ class Choice(Folder):
                 self.assertFalse(ended.is_alive())
         self.assertEqual(run.call_count, 2)
 
-    def test_clock_correction_during_a_refused_first_read(self):
+    def test_a_real_return_survives_a_refused_first_read_and_any_clock_change(self):
+        self.version("0001-aaaaaaaaaaaa", "ready")
         home = self.tmp / "home"
         (home / "inputs" / "auto").mkdir(parents=True)
-        self.version("0001-aaaaaaaaaaaa", "ready")
         (self.base / "settings.json").write_text(json.dumps({"home": str(home)}), encoding="utf-8")
         stopped = launcher.stopped_file(self.base)
+        publisher = stopped.with_name("publisher")
         began = int(time.time())
-        shift = 5 * 3600
         read = launcher.returned
-        for jump, written_at, returned in ((0, shift, False), (0, -60, False), (0, 30, True),
-                                           (-shift, 30, True), (-shift, 30 - shift, True),
-                                           (shift, 30, True), (shift, 30 + shift, True)):
-            stopped.write_text("1")
-            clock, elapsed = began, 0
+        for shift, active in itertools.product((-18000, -45, 0, 45, 18000), (False, True)):
+            stopped.write_text("previous")
+            publisher.write_text("previous owner")
+            clock = began
 
             def refuse(base):
-                nonlocal clock, elapsed
-                if not elapsed:
-                    elapsed = 60
-                    clock = began + elapsed + jump
-                    os.utime(stopped, (began + written_at,) * 2)
+                nonlocal clock
+                if clock == began:
+                    clock += 60 + shift
+                    if not active:
+                        stopped.write_text("returned twice")
+                    os.utime(stopped, (began + 20 + shift,) * 2)
                     raise PermissionError("busy")
                 return read(base)
 
-            with self.subTest(jump=jump, written_at=written_at), mock.patch.object(sys, "argv", ["x", str(self.base)]), \
+            reply = subprocess.CompletedProcess([], 0, b"launcher" if active else b"checkout")
+            with self.subTest(shift=shift, active=active), mock.patch.object(sys, "argv", ["x", str(self.base)]), \
                     mock.patch.object(launcher, "returned", side_effect=refuse), mock.patch.object(time, "sleep"), \
                     mock.patch.object(time, "time", side_effect=lambda: clock), \
-                    mock.patch.object(time, "monotonic", side_effect=lambda: elapsed), \
+                    mock.patch.object(subprocess, "run", return_value=reply), \
                     mock.patch.object(launcher.Launcher, "once", side_effect=SystemExit) as run:
                 with contextlib.suppress(SystemExit):
                     launcher.main()
-                self.assertEqual((run.called, stopped.exists()), (not returned, returned))
+                self.assertEqual((run.called, stopped.exists(), publisher.exists()), (active, not active, not active))
+
+    def test_uncertain_task_ownership_cannot_remove_a_return(self):
+        self.version("0001-aaaaaaaaaaaa", "ready")
+        home = self.tmp / "home"
+        (home / "inputs" / "auto").mkdir(parents=True)
+        (self.base / "settings.json").write_text(json.dumps({"home": str(home)}), encoding="utf-8")
+        stopped = launcher.stopped_file(self.base)
+        stopped.write_text("returned")
+        replies = [PermissionError(), subprocess.TimeoutExpired("query", 15), subprocess.CompletedProcess([], 1, b"launcher"),
+                   subprocess.CompletedProcess([], 0, b""), subprocess.CompletedProcess([], 0, b"checkout")]
+        with mock.patch.object(sys, "argv", ["x", str(self.base), "test task"]), mock.patch.object(time, "sleep"), \
+                mock.patch.object(subprocess, "run", side_effect=replies) as query, \
+                mock.patch.object(launcher.Launcher, "once", side_effect=SystemExit) as run:
+            with contextlib.suppress(SystemExit):
+                launcher.main()
+            run.assert_not_called()
+            self.assertEqual(query.call_count, len(replies))
+            env = query.call_args.kwargs["env"]
+            self.assertEqual(env["FPL_TASK"], "test task")
+            self.assertEqual(env["FPL_ACTION"], f'-E -s "{Path(launcher.__file__).resolve()}" "{self.base.resolve()}" "test task"')
+            self.assertEqual(stopped.read_text(), "returned")
 
     def test_no_refused_read_ends_the_launcher(self):
         """At the logon a virus scanner can hold any of its files for a moment. Nothing starts a launcher that ended. When
@@ -694,7 +716,9 @@ class Choice(Folder):
                         raise PermissionError(13, "in use", str(path))
                     return call(path, *args, **kwargs)
                 return refused
+            reply = subprocess.CompletedProcess([], 0, b"checkout" if returned else b"launcher")
             with self.subTest(name, returned=returned), mock.patch.object(sys, "argv", ["x", str(self.base)]), \
+                    mock.patch.object(subprocess, "run", return_value=reply), \
                     mock.patch.multiple(launcher, WAIT_S=0.05, LOCK_WAIT_S=0), \
                     mock.patch.object(Path, "read_text", refuse(real[0])), mock.patch.object(Path, "stat", refuse(real[1])), \
                     mock.patch.object(os, "open", refuse(real[2])), \
