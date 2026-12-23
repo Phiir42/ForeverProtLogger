@@ -1186,7 +1186,7 @@ def installer_recovery() -> None:
     guard = "tests.test_refresh_task.InstallRefreshTask.test_nothing_changes_when_the_move_cannot_begin"
     move = "tests.test_refresh_task.InstallRefreshTask.test_the_move_changes_only_the_action_and_rolls_back"
     try:
-        path.write_bytes(subprocess.check_output(["git", "show", "HEAD^:tools/install-refresh-task.ps1"], cwd=UNDER))
+        path.write_bytes(subprocess.check_output(["git", "show", "52d6af3d9574c8dca747c218ec11c9aebe1f65e3:tools/install-refresh-task.ps1"], cwd=UNDER))
         red = subprocess.run([sys.executable, "-m", "unittest", guard], cwd=UNDER, capture_output=True, text=True)
         print(red.stderr[-800:], flush=True)
         check("old guard missed a pending recovery", red.returncode == 1 and "checkout-before" in red.stderr and "AssertionError" in red.stderr)
