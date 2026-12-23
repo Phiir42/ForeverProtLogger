@@ -257,6 +257,8 @@ class PartyLogs(unittest.TestCase):
         with redirect_stdout(text):
             party_sim.main(["--guid", ME, "--details", str(self.path)])
         self.assertIn("Likely healer", text.getvalue())
+        self.assertIn("estimated mana", text.getvalue())
+        self.assertNotIn("No regeneration", text.getvalue())
         for secret in ("Player-", "Creature-", "Hidden name", "private-name"):
             self.assertNotIn(secret, text.getvalue() + json.dumps(row, allow_nan=False))
 
