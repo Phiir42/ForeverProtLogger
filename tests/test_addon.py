@@ -18,7 +18,7 @@ snapshot, no debounced trigger). Tests that need the timers but none of the othe
 APIs pass keep_unverified=[TIMERS].
 
 Do not run this file against the addon while it is being rewritten; it is only compiled
-(py_compile) and its use of the harness is checked by tests/test_mock_selftest.py.
+(compile) and its use of the harness is checked by tests/test_mock_selftest.py.
 
 Run from the repository root (PowerShell):
     .venv\\Scripts\\python -m unittest discover -s tests -p test_addon.py -v

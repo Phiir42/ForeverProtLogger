@@ -76,6 +76,8 @@ The after-run reports, the rotation comparisons and the simulator studies.
 - [Enemy swings and healer pressure](tools/party-threat.md)
 - [When enemies turn to the healer](tools/healer-attacks.md)
 - [Choosing a cooldown from earlier visits](tools/reports.md#choosing-a-cooldown-from-earlier-visits-cooldown_timingpy)
+- [What would change the installed advice](tools/flip-maps.md)
+- [When to spend each long cooldown, simulated](tools/cooldown-planner.md)
 
 ## [Talents and consumables](tools/talents.md)
 

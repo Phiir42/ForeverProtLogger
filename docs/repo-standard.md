@@ -96,8 +96,10 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `config/facts.yaml`, `docs/facts.md` | The register of current game facts, with confidence, evidence and what would change each; the page is generated from the register. |
 | `docs/findings.md`, `docs/parser-validation.md` | Client observations and current measurements. |
 | `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. Older pages are in the archive. |
-| `workflow/COORDINATOR.md` | Assignment scope, pause and completion rules. |
-| `workflow/DELEGATION.md` | PC usage readings, review launches and the PC pause. |
+| `workflow/COORDINATOR.md` | Coordinating workers, pauses and audits. |
+| `docs/advice-rules.md` | Rules for evidence, advice, scores and sources, and the accuracy benchmark. |
+| `docs/addon-rules.md` | Rules for the addon and its versions. |
+| `workflow/PC.md` | Where work runs, keeping tests away from live files, holds, usage readings and the PC pause. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
 

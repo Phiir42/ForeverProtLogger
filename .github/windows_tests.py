@@ -82,7 +82,7 @@ def main():
     suite, external = sandbox_suite(unittest.defaultTestLoader.discover("tests"))
     runner = unittest.TextTestRunner()
     if args.sandbox:
-        print("Partial suite. Also required: python -m unittest " + " ".join("tests." + c for c in GIT_CLASSES),
+        print("Partial suite. GitHub's Windows job runs the rest: " + " ".join("tests." + c for c in GIT_CLASSES),
               file=sys.stderr)
         return not runner.run(suite).wasSuccessful()
 

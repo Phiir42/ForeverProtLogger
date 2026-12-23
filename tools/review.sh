@@ -119,15 +119,21 @@ else
   : > "$EARLIER"
   SEEN="The earlier reviews of this pull request could not be read from GitHub; treat every failure as new."
 fi
+# Tests of unmerged code run beside the live installation, so neither reviewer runs them with normal rights.
+if [ "$AGENT" = codex ]; then
+  RIGHTS="Run tests only inside your sandbox and never ask to run one outside it. For broad coverage run
+.github/windows_tests.py --sandbox. GitHub's Windows job covers the integration classes it leaves out."
+else
+  RIGHTS="You have no sandbox. Start every test command with $PY $REPO/tools/protected_run.py, which makes Windows
+refuse writes to live files. Leave tests that end processes to GitHub's Windows job, and name them."
+fi
 PROMPT="Review pull request #$PR of Phiir42/ForeverProtLogger: the changes from $BASE (master) to $HEAD, checked out
 in the current folder (git diff $BASE...HEAD). $SEEN Read REVIEW.md and AGENTS.md first.
 Test the changed behaviour and its consumers as REVIEW.md specifies. The full author suite is not a reviewer
-default. For broad Windows Codex coverage use both parts in REVIEW.md (.github/windows_tests.py --sandbox and the Git
-classes). Never relax sandbox policy. Check earlier failures and subsequent edits; suggestions do not block.
+default. $RIGHTS Never relax sandbox policy. Check earlier failures and subsequent edits; suggestions do not block.
 List the changed behaviours and their readers first and cover the whole list. After confirming a failure, try the same
 cause on related operations, inputs and readers, then continue with the rest. Follow up every unexpected test or probe
-result: report it or explain it. The one-command approval that REVIEW.md describes for the Git classes is within sandbox
-policy. If it is refused, do not work around it. Give the blocked command and what stays unverified, finish the rest,
+result: report it or explain it. If a command is refused, do not work around it. Give the blocked command and what stays unverified, finish the rest,
 and report BLOCKED with your findings. If there is an earlier review, give each failure the earliest revision the
 evidence supports and its origin as REVIEW.md defines.
 Report failures as REVIEW.md

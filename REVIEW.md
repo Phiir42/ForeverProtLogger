@@ -23,8 +23,7 @@ sh tools/review.sh claude <number>   # Codex's pull request
 The launcher checks the PC pause and refreshes the requested provider's subscription readings.
 It needs a successful reading at most 30 minutes old in the current week and remaining included usage
 in the weekly and any applicable five-hour window. No reserve, estimated cost or task registration
-applies. A refused check exits with code 3 before starting a reviewer. Never enable paid usage without
-Chris's permission.
+applies. A refused check exits with code 3 before starting a reviewer.
 
 ## When to request review
 
@@ -32,11 +31,12 @@ Request review as soon as the pushed commit is one you would merge if every rema
 tests, the tests of the code that reads the changed values, your [cases to cover](#cases-to-cover) and the linters
 pass, you have read the whole diff, and no edit is planned. If a result still has to settle a choice in the change,
 such as a constant, the route or a new benchmark baseline, get that result first. A change to the PC service is
-rehearsed first, as "Cases to cover" says.
+rehearsed first, as "Cases to cover" says. Check that the change is
+[one fault or one mechanism](AGENTS.md#scope-and-stopping).
 
 Start the remaining checks on that commit at the same time as the review: the full suite with the accuracy benchmark,
 the score comparison and CI. Don't wait for one to start another, and don't push while they run. The
-[desktop rule](AGENTS.md#desktop-execution) says when desktop jobs can share the PC.
+[desktop rule](workflow/PC.md#desktop-execution) says when desktop jobs can share the PC.
 
 If the review or a check finds a failure that needs an edit, stop your own checks whose results the edit will
 invalidate and let the review finish, so that one correction covers everything found. Renew on the new commit each check
@@ -52,8 +52,7 @@ its availability. For an outage the check cannot see, name the fallback provider
 
 A fallback reviewer works independently with the same evidence and failure criteria. A passing
 fallback needs no additional review just because availability changes. If no eligible provider can
-run, wait for availability. After a reset, continue only the [authorized work](workflow/COORDINATOR.md).
-Check for an existing review before launching again.
+run, wait for availability. Check for an existing review before launching again.
 
 The script checks out the pull request in `$HOME/CharacterExport-files/Reviews/pr-<number>` and posts the report
 on the pull request. The report and log stay under `inputs/review/` in the main checkout. A Codex review takes
@@ -65,7 +64,10 @@ It keeps a checkout whose commit changed and refuses to reuse an existing folder
 
 The author fixes every failure the report confirms, or answers it on the pull request with the evidence that it is not one, before merging.
 
-Batch confirmed fixes and their regression tests before pushing. A clean review is sufficient. After one, leave
+Batch confirmed fixes and their regression tests before pushing. After a second review with confirmed failures, make the
+change smaller before a third, as [scope and stopping](AGENTS.md#scope-and-stopping) says.
+
+A clean review is sufficient. After one, leave
 optional suggestions for a later change and reopen the pull request only for a confirmed failure. Compare the reviewed
 commit with the final head before merging. If an edit changes behaviour materially, including cache validity,
 parsing or timer lifetime, get independent review of that change and its effects. For edits that cannot affect
@@ -77,14 +79,15 @@ A finding is a failure when the change can cause one of these. Everything else i
 not hold up a merge.
 
 1. Wrong advice in game: the rotation panel, the prep list or a gear score shows something the model, the logs or a
-   rule in [AGENTS.md](AGENTS.md#owners-standing-rules) says is wrong, or shows nothing where it should show a value.
+   rule in the [advice rules](docs/advice-rules.md) says is wrong, or shows nothing where it should show a value.
 2. A Lua error, a blocked action or taint in combat, or a write to a Blizzard frame.
 3. Stale or wrong tables installed: the PC service installs a table built from old inputs, from a commit that failed
    its tests, or that the installed addon cannot read.
 4. A result that changes when the pull request says it does not (a refactor), or an accuracy benchmark score that
    gets worse without a reason stated in the pull request.
 5. A broken unattended path: the service, the refresh or the deploy stops, loops or needs Chris to fix it by hand.
-6. Private data in a commit: game logs, SavedVariables, `inputs/` data, account names or real names. The repository
+6. A test or check that can write to the live addon folders, histories, configuration or service state.
+7. Private data in a commit: game logs, SavedVariables, `inputs/` data, account names or real names. The repository
    is public.
 
 ## What the reviewer does
@@ -133,8 +136,9 @@ fallback or recovery route meets the same conditions as the normal route, such a
 publish. A setup that fails leaves the working installation able to go on.
 
 Before requesting review of a change to how the PC service starts, stops, installs or hands over, rehearse the changed
-steps on the desktop with a disposable checkout, data folder and scheduled task that can't write to the real
-installation. The stand-ins in the tests don't show what Windows does with real tasks and processes.
+steps with a disposable checkout, data folder and scheduled task on GitHub's Windows machines, as the
+[PC rules](workflow/PC.md#keep-tests-away-from-live-files) say. The stand-ins in the tests don't show what Windows does
+with real tasks and processes.
 
 ## Selecting review checks
 
@@ -145,26 +149,24 @@ malformed and older records through the refresh path, including damaged cache en
 uncertain. A full suite already runs the accuracy benchmark and prints the table. Use the standalone command when
 the required benchmark has not run on this revision in your review.
 
-Windows Codex can run ordinary tests in its workspace sandbox. Git for Windows starts MSYS even for a local
-clone. The sandbox can deny creation of its named objects. For a broad review there, run both commands from
-the same checkout with the launcher's Python. The first runs inside the sandbox. Inspect the Git
-integration classes, which include those that end other processes or make a link, and their dependencies before
-requesting normal command approval for just the second command.
+Reviewer tests on the desktop never get normal rights (Chris, 23 December 2026). Codex runs them in its workspace
+sandbox. For a broad review run this with the launcher's Python:
 
 ```sh
 python .github/windows_tests.py --sandbox
-python -m unittest tests.test_fpl_service.Update tests.test_review_script.ReviewScript tests.test_version_faults.Faults tests.test_versions.Install tests.test_versions.InstallationTests tests.test_version_service.Checkout tests.test_refresh_task.InstallRefreshTask tests.test_service_processes.Processes tests.test_destinations.Links
 ```
 
-For focused checks involving one of these classes, request approval only for the needed targets. Never grant standing
-access or disable the sandbox. Report both results for a split run. A failed command, a missing Git or shell,
-or a skip of a required integration class leaves verification incomplete. Report BLOCKED if you cannot complete
-a required check. The regular developer and CI suite still discovers every test.
+The command lists the integration classes it leaves out. They use Git, start services, end processes or create links.
+GitHub's Windows job runs them. If the change can affect any of those classes, name them in the report. The author
+checks that the job passed on the reviewed commit before merging. A failure there counts like one the review reported.
+Report BLOCKED for any other failed command, missing tool or skip of a required check.
+
+The Claude reviewer has no sandbox. It runs every test through
+[protected_run.py](workflow/PC.md#keep-tests-away-from-live-files).
 
 ## Checks the environment blocks
 
 A sandbox can refuse clones, shells, links or process control. Do not work around a refusal or ask for wider access.
-The one-command approval described above is part of the policy, and a refused approval is final for that review.
 
 - Give the exact command, the error and the behaviour that stays unverified. Show with a separate probe that the
   environment causes the failure. A test failure without that evidence is an unexpected result to follow up.
@@ -173,8 +175,8 @@ The one-command approval described above is part of the policy, and a refused ap
 - Finish everything else, then report BLOCKED with the failures found.
 
 A BLOCKED review is not a clean review. The author runs each blocked command on the reviewed commit where it can run: a
-disposable checkout on the desktop, or GitHub's Windows job when it ran those tests on that commit. Post the command,
-commit, place, counts and skips on the pull request. Every blocked test must run and pass there before merging. A skip
+disposable checkout on the desktop within the [PC rules](workflow/PC.md#keep-tests-away-from-live-files), or GitHub's
+Windows job when it ran those tests on that commit. Post the command, commit, place, counts and skips on the pull request. Every blocked test must run and pass there before merging. A skip
 leaves it blocked, and a failure counts like one the review reported. Passing tests settle only what they cover. Behaviour that the
 reviewer could not judge, and that no such run covers, still needs independent review.
 
