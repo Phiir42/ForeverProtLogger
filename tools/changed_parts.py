@@ -25,16 +25,16 @@ CAPTURE = tuple(ADDON + name for name in ("Events.lua", "Pulls.lua", "Recovery.l
 # is plain Python that the Ubuntu job covers. A Python file that mentions one of WINDOWS_CALLS also counts, so a new
 # script that starts a process or branches on the platform needs no entry here.
 WINDOWS_CODE = ("pipeline/after_run_job.", "pipeline/checkout_lock.", "pipeline/child_process.",
-                "pipeline/destinations.", "pipeline/fpl_refresh.", "pipeline/fpl_service.", "pipeline/game_paths.",
-                "pipeline/generated.", "pipeline/history_", "pipeline/locations.", "pipeline/ownership.",
+                "pipeline/fpl_refresh.", "pipeline/fpl_service.", "pipeline/game_paths.",
+                "pipeline/generated.", "pipeline/history_", "pipeline/locations.",
                 "pipeline/paired_build.", "pipeline/pc_service.", "pipeline/service_", "pipeline/step_",
-                "pipeline/table_install.", "pipeline/version", "pipeline/_paths.", "tools/protected_run.", ".github/")
+                "pipeline/table_install.", "pipeline/_paths.", "tools/protected_run.", ".github/")
 WINDOWS_CALLS = re.compile(r"\b(subprocess|ctypes|msvcrt|winreg|child_process|sys\.platform|os\.(kill|name|replace))\b")
 # The tests of that code. The Windows job runs these and no others (.github/windows_tests.py).
-WINDOWS_TESTS = ("test_after_run_job", "test_child_process", "test_deploy", "test_destinations", "test_fpl_refresh",
-                 "test_fpl_service", "test_game_paths", "test_history_files", "test_ownership", "test_paired_build",
+WINDOWS_TESTS = ("test_after_run_job", "test_child_process", "test_deploy", "test_fpl_refresh",
+                 "test_fpl_service", "test_game_paths", "test_history_files", "test_paired_build",
                  "test_protected_run", "test_refresh_task", "test_review_script", "test_score_pipeline",
-                 "test_scripts_start", "test_service_", "test_step_", "test_table_install", "test_version")
+                 "test_scripts_start", "test_service_", "test_step_", "test_table_install")
 DOC_TESTS = "document_links docs_flags facts version owner_rules".split()
 ADDON_TESTS = """
 addon addon_records advice_data cleanse_overlay client_behavior consumable_scoring deploy emergency

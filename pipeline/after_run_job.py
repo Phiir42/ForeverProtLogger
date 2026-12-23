@@ -6,7 +6,6 @@ import subprocess
 import sys
 import time
 
-from pipeline import locations
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # the steps print; pythonw has no console
@@ -49,7 +48,7 @@ class AfterRunJob:
 
     def start_if_due(self, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
-        if self.running() or now - self.looked < self.LOOK_S or not locations.publisher():
+        if self.running() or now - self.looked < self.LOOK_S:
             return False
         self.looked = now
         if self.proc is not None:            # the last job ended by itself

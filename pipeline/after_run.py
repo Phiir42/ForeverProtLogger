@@ -27,7 +27,7 @@ from pathlib import Path
 import sys
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import disagreement_report, locations
+from pipeline import disagreement_report
 from pipeline.run_predictions import WORK, auto, pending, summary
 
 
@@ -50,7 +50,6 @@ def main():
     elif args.disagreements is not None:
         disagreements(args.disagreements)
     elif args.auto:
-        locations.require_publisher()
         reported = auto()
         disagreement_report.auto()
         sys.exit(0 if reported is not None else 1)

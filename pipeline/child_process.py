@@ -12,24 +12,23 @@ run() here writes the output to temporary files, which no surviving process can 
 a timeout ends the whole process tree before it raises: taskkill /T on Windows, which follows parent process ids
 from the launcher down while the launcher still runs, and the process group on other systems.
 """
+import errno
 import os
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-
-if not __package__:  # run or imported as a file: put the checkout root on the import path
-    import _paths  # noqa: F401
-from pipeline.version_marks import holder, only_one
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # Seconds to wait for the tree to exit after it was told to end. taskkill /F and SIGKILL can't be refused, so this
 # only covers the time the system takes; a process still there afterwards is left, and the caller is not held.
 END_WAIT_S = 30
 WATCHER_LOCK = "watcher.lock"
+AT = 1024                   # the locked byte of a lock file. Windows lets no other process read it, so it lies behind the text
 _job: object = None          # this process's job object
 LEAVE_S = 5                 # for a process that is ending by itself; a judgement
 
@@ -87,6 +86,43 @@ def tests_failed(done: subprocess.CompletedProcess[str]) -> bool:
     """Whether unittest ended with failures. A run of the tests that was stopped, ended from outside or not started has no
     such result, so it says nothing about the code."""
     return done.returncode != 0 and any(line.startswith("FAILED (") for line in (done.stdout + done.stderr).splitlines()[-30:])
+
+
+@contextmanager
+def only_one(path: Path, wait_s: float = 0) -> Iterator[None]:
+    """Hold the file's lock, which the system releases when the process ends, and write this process's number into the
+    file. BlockingIOError when another process still holds it after wait_s: only a lock that was taken proves that the
+    process which held it is gone or gave it up."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)), "r+b", buffering=0) as lock:
+        end = time.monotonic() + wait_s
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+                    lock.seek(AT)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                if time.monotonic() >= end:
+                    raise BlockingIOError(f"{path.name} is held by another process") from exc
+            time.sleep(0.2)
+        lock.seek(0)
+        lock.write(f"{os.getpid():<20}".encode("ascii"))
+        yield
+
+
+def holder(path: Path) -> int | None:
+    """The number of the process that wrote it into the lock file last. It is that process's own only while the lock is held."""
+    try:
+        return int(path.read_bytes()[:20])
+    except (OSError, ValueError):
+        return None
 
 
 def end_previous_service(work: Path, script: Path) -> None:
