@@ -69,7 +69,6 @@ expects.
 | `test_history_files.py` | `pipeline/history_files.py`, `history_recover.py`, `history_readers.py`: no script replaces a history that it can't read or that newer code wrote, entries that would be lost stay in a kept copy, and only the recovery that a person starts adds usable entries from one. |
 | `test_restore_addon.py` | `tools/restore_addon.py`: the kept copies, putting one back, and the hold for the service and the table installer. |
 | `test_refresh_task.py` | `tools/install-refresh-task.ps1` with a stand-in task scheduler: the task it registers, `-NoUpdate` and `-Remove`. |
-| `test_docs_flags.py` | Every command-line flag of a pipeline script is described in a `docs/tools/` page under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
 | `test_planned_sheet.py` | The planned character (`pipeline/planned_sheet.py`): the same sheet from a snapshot with or without Kings, Fortitude once at the recorded rank, and the recorded sheets and replays unchanged. |
 | `local_data.py` | Tests use `inputs\sv-pinned\` first. The Zul'Farrak rotation comparison also checks `inputs\sv-backup\ForeverProtLogger*.lua` for one save containing both complete snapshots with matching IDs, hashes and character GUID. |
@@ -307,6 +306,8 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
 - Other addons, other characters, realms, factions, races and locales (enUS only).
 - How the real client writes SavedVariables beyond what the fixture shows (key order is
   Lua's `next()` order; floats use 14 significant digits; neither is confirmed).
+
+The studies have their own tests: `python -m unittest discover -s research/tests`.
 
 ## Fidelity check
 

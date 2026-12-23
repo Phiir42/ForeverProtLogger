@@ -3,8 +3,7 @@
 The stage is a folder unpacked from the PC's score-inputs archive: its manifest.json gives build_item_scores's
 arguments as paths relative to the stage, and its inputs/auto files are copied into each checkout, where the build
 reads them. Both builds run at once, each in its own worktree, with PYTHONHASHSEED=0 and TZ=America/New_York. The
-result says whether ItemScoreData.lua and the measurements are byte-identical (the light route in AGENTS.md, "Fixing
-bugs") and otherwise lists the values that moved.
+result says whether ItemScoreData.lua and the measurements are byte-identical and otherwise lists the values that moved.
 
     python tools/score_compare.py --stage DIR BASE HEAD [--out DIR] [--python PATH]
 """
