@@ -1,15 +1,10 @@
-"""Writing generated files: the atomic write every script uses and the Lua literal encoder for the addon's tables.
-
-replace() and remove() change a shared result only while this code may publish (ownership.py).
-"""
+"""Writing generated files: the atomic write every script uses and the Lua literal encoder for the addon's tables."""
 import math
 import os
 import re
 import tempfile
 import time
 from pathlib import Path
-
-from pipeline import ownership
 
 # The layout version of each table the PC writes for the addon. Raise a number when the addon could misread the
 # new layout (a field renamed, removed or given another meaning), and change TABLE_FORMATS in
@@ -32,22 +27,20 @@ def table_file(name: str, source: str, table: dict) -> str:
 
 def replace(src: str | Path, dst: str | Path) -> None:
     """os.replace, tried again after each of REPLACE_WAITS_S when Windows refuses it with PermissionError. Any other
-    error, or a refusal after the last wait, is raised: also ownership.NotPublisher."""
-    with ownership.permit(src, dst):
-        for wait in (*REPLACE_WAITS_S, None):
-            try:
-                os.replace(src, dst)
-                return
-            except PermissionError:
-                if wait is None:
-                    raise
-                time.sleep(wait)
+    error, or a refusal after the last wait, is raised."""
+    for wait in (*REPLACE_WAITS_S, None):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def remove(path: str | Path) -> None:
     """Delete the file if it is there."""
-    with ownership.permit(path):
-        Path(path).unlink(missing_ok=True)
+    Path(path).unlink(missing_ok=True)
 
 
 def write_atomic(path: Path, content: str) -> None:

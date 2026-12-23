@@ -19,9 +19,10 @@
 
 - The PC service checks an update with 17 tests of this PC's own setup instead of up to 421. GitHub still runs the
   whole suite before the service takes a commit.
-- The PC service tests each update in a separate folder before it can publish tables or copy addon files.
-  The watcher starts from the new version between builds. If startup fails, the last working version stays available.
-  Migration stops if the checkout reports that it could not undo an update.
+- The PCs install the `release` branch, so merging to master no longer updates them.
+- Removed the unused second installer. The scheduled task runs the service of the checkout, as before, and the few tests
+  it runs on an update can no longer write to the game folder or your histories.
+- The PC service no longer records Claude and Codex usage.
 - Build steps track source modules loaded at startup and ignore the publication lock when reusing results.
 - The review launcher recognises an unused Claude session when the meter shows 0% without a reset time.
 - `tools/protected_run.py` runs tests on the PC so that Windows refuses their writes to the game folder and your histories.

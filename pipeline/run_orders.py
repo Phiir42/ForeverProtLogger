@@ -242,7 +242,7 @@ CODE_FOLDERS = ("pipeline", "model", "config")
 
 def digest(paths: list[Path], extra: object) -> str:
     """A key of the files' contents (combat logs by size and modification time) and `extra`. The code's own .txt files
-    are read: each installed version has its own copies with new times."""
+    are read, because another checkout's copies have other times."""
     h = hashlib.sha256(json.dumps(extra, sort_keys=True).encode())
     for path in paths:
         path = Path(path)

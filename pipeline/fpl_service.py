@@ -1,5 +1,4 @@
-"""The PC service that updates the checkout itself (pc_service.py), started at Windows logon by a scheduled task from
-before the installed versions (version_service.py)."""
+"""The PC service (pc_service.py), started at Windows logon by a scheduled task."""
 import argparse
 import sys
 

@@ -245,7 +245,7 @@ class Scripts(Case):
                 path.rmdir()
             with self.subTest(name, file="damaged"):
                 path.write_bytes(b"{")
-                if name in (SNAPSHOTS, TEXTS):          # as before the installed versions: a person mends it
+                if name in (SNAPSHOTS, TEXTS):          # a person mends it
                     with self.assertRaises((ValueError, lzma.LZMAError)):
                         run()
                     self.assertEqual(path.read_bytes(), b"{")
@@ -545,10 +545,6 @@ class Recovering(Case):
         copy = self.save_copy(name, {**holding(name), "sessions": {"gone": good}})
         with self.subTest("a build is running"), checkout_lock.checkout_lock(self.work):
             self.refused(copy, "Another refresh is running")
-        with self.subTest("another version publishes"):
-            (self.work / locations.PUBLISHER).write_text("0002-abc")
-            self.refused(copy, "Another installed version publishes results now.*docs/tools/refresh.md")
-            (self.work / locations.PUBLISHER).unlink()
         with self.subTest("no such copy"):
             self.refused(Path("x.json"), "no kept copy has the name x.json")
         with self.subTest("another character"):

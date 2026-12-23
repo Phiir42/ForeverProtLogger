@@ -1,4 +1,4 @@
-"""One service and one watcher at a time, with real processes: the locks of version_marks.only_one() and the job object of
+"""One service and one watcher at a time, with real processes: the locks of child_process.only_one() and the job object of
 child_process.py. What Windows says about a process, or fails to say, is never taken as proof that it ended."""
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import child_process, pc_service, version_marks
+from pipeline import child_process, pc_service
 
 ROOT = Path(__file__).resolve().parents[1]
 START = f"import subprocess, sys, time; sys.path.insert(0, {str(ROOT)!r}); from pathlib import Path; from pipeline import child_process\n"
@@ -89,7 +89,7 @@ with child_process.only_one(Path(sys.argv[1]) / {name!r}):
                 left = self.holder(name)
                 with pc_service.only_service():
                     self.assertIsNotNone(left.wait(5))
-                    with self.assertRaises(BlockingIOError), version_marks.only_one(self.work / "service.lock"):
+                    with self.assertRaises(BlockingIOError), child_process.only_one(self.work / "service.lock"):
                         pass
 
     def test_one_that_can_not_be_ended_keeps_its_place(self):
@@ -125,11 +125,11 @@ def watch():
     assert child_process.end_children_with_this_process()       # again, as in a process that serves twice
     subprocess.run([sys.executable, "-c", {inner!r}, sys.argv[1]])
 child_process.only_watcher(Path(sys.argv[1]), watch)""")
-        with self.assertRaises(BlockingIOError), version_marks.only_one(self.work / "build.lock"):
+        with self.assertRaises(BlockingIOError), child_process.only_one(self.work / "build.lock"):
             pass
-        watcher = version_marks.holder(self.work / child_process.WATCHER_LOCK)
+        watcher = child_process.holder(self.work / child_process.WATCHER_LOCK)
         os.kill(watcher, 9)
-        with version_marks.only_one(self.work / child_process.WATCHER_LOCK, 10), version_marks.only_one(self.work / "build.lock", 10):
+        with child_process.only_one(self.work / child_process.WATCHER_LOCK, 10), child_process.only_one(self.work / "build.lock", 10):
             pass
 
 

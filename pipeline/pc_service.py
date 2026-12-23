@@ -1,7 +1,6 @@
 """Keep the watcher running and install commits that pass the required GitHub and local checks.
 
-The checkout service waits for running builds before changing table code. Installed versions share the watcher,
-deployment and reporting functions. See docs/tools/refresh.md for the two update procedures.
+An update that changes table code waits for the running build. See docs/tools/refresh.md.
 """
 import datetime as dt
 import json
@@ -19,10 +18,9 @@ import urllib.error
 import urllib.request
 
 from pipeline import locations
-from pipeline import child_process, destinations, game_paths, service_health, table_install
+from pipeline import child_process, game_paths, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
-from pipeline.version_marks import PROBLEM
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = locations.WORK
@@ -54,12 +52,10 @@ BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/pc_service.py", "pipeline/build_revision.py",
-                "pipeline/checkout_lock.py", "pipeline/locations.py", "pipeline/ownership.py", "pipeline/child_process.py",
+                "pipeline/checkout_lock.py", "pipeline/locations.py", "pipeline/child_process.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
-                "pipeline/service_health.py", "pipeline/version_marks.py", "pipeline/destinations.py", "pipeline/_paths.py"}
-USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
+                "pipeline/service_health.py", "pipeline/_paths.py"}
 RESTART = 3                     # serve()'s exit code for a restart on new code
-NOT_OWNER = 4                   # and when an installed version owns the PC
 CRASH_WAIT_S = 60               # the supervisor's wait before starting a service that stopped for another reason
 # Reasons the checkout can't update that pass without anyone acting: CI still working on a commit, or a commit
 # whose CI failed (agents see that on GitHub; the installed code keeps working).
@@ -515,9 +511,6 @@ def addon_differs(dest: Path, source: Path | None = None) -> list[str]:
 
 
 def deploy(dest: Path) -> tuple[bool, str]:
-    refused = destinations.problem(dest)
-    if refused:
-        return False, refused
     shell = "powershell"
     result = run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "deploy.ps1"),
                   "-Inputs", str(WORK.parent), "-Destination", str(dest)], 300)
@@ -804,29 +797,6 @@ class Watcher:
             self.start()
 
 
-class UsageMeter:
-    """tools/usage_meter.py record every USAGE_S seconds: the Claude and Codex meters for the coordinator's pacing
-    (workflow/COORDINATOR.md). A separate process, so a hung CLI never holds up updates or the watcher; a reading
-    still running when the next is due is left to finish and that turn is skipped."""
-
-    def __init__(self) -> None:
-        self.proc: subprocess.Popen[bytes] | None = None
-        self.last = -float(USAGE_S)
-
-    def keep_reading(self, now: float) -> None:
-        if now - self.last < USAGE_S or (self.proc and self.proc.poll() is None):
-            return
-        self.last = now
-        if not (ROOT / "tools" / "usage_meter.py").exists():
-            return
-        try:
-            self.proc = subprocess.Popen([PY, str(ROOT / "tools" / "usage_meter.py"), "record"], cwd=ROOT,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                         creationflags=NO_WINDOW)
-        except OSError as exc:
-            note(f"Usage meter did not start: {exc}")
-
-
 def kill_tree(pid: int) -> None:
     try:
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
@@ -842,21 +812,8 @@ def write_pid(name: str, pid: int) -> None:
         pass
 
 
-def gave_way() -> bool:
-    """Whether an installed version owns the PC now. When the files can't be read the service goes on and asks again at its
-    next pass; ownership.permit() asks before every change of a result too."""
-    try:
-        return not locations.publisher()
-    except OSError as exc:
-        note(f"Cannot read who publishes results: {exc}")
-        return False
-
-
 def serve(update_code: bool = True) -> int:
-    """Run the checkout service until a restart or handover."""
-    if not locations.publisher():
-        note("The installed versions own this PC; the checkout's service does not run.")
-        return NOT_OWNER
+    """Run the service until it must restart on new code."""
     lower_priority()
     try:
         with only_service():
@@ -881,15 +838,6 @@ def only_service() -> Iterator[None]:
         yield
 
 
-def clear_problem() -> None:
-    """Delete the launcher's message that no service runs. Every check tries it, because Windows refuses while a program
-    in which a person reads the message holds the file."""
-    try:
-        (WORK / PROBLEM).unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
 def serve_alone(update_code: bool) -> int:
     """serve() once no other service or watcher is there."""
     note("Service started.")
@@ -898,17 +846,11 @@ def serve_alone(update_code: bool) -> int:
     state = load_state()
     watcher = Watcher()
     heartbeat = service_health.Heartbeat()
-    meter = UsageMeter()
     last_check: float = -CHECK_S
     while True:
         now = time.monotonic()
-        if gave_way():
-            note("An installed version owns this PC now; the checkout's service ends.")
-            watcher.stop()
-            return NOT_OWNER
         if now - last_check >= CHECK_S:
             last_check = now
-            clear_problem()
             try:
                 if update_code:
                     update(dest, state, watcher.stop)
@@ -926,12 +868,11 @@ def serve_alone(update_code: bool) -> int:
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
         watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
-        meter.keep_reading(time.monotonic())
         time.sleep(LOOP_S)
 
 
 def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
-    """Restart the child after service updates or crashes until an installed version takes over."""
+    """Restart the child after service updates or crashes."""
     while True:
         try:
             code = subprocess.run([PY, str(ROOT / "pipeline" / "fpl_service.py"), "--child", *args], cwd=ROOT,
@@ -939,8 +880,6 @@ def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> No
         except OSError as exc:
             code = None
             note(f"Cannot start the service: {exc}")
-        if code == NOT_OWNER:
-            return
         if code != RESTART:
             note(f"Service stopped with exit code {code}; starting it again in {CRASH_WAIT_S} s.")
             wait(CRASH_WAIT_S)

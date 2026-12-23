@@ -16,7 +16,6 @@ import os
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from pipeline import ownership
 from pipeline.generated import replace, write_atomic
 
 KEPT = "history-kept"
@@ -191,13 +190,11 @@ def report_kept(work: Path, folder: Path | None = None, extra: tuple[str, ...] =
 
 def write_json(path: Path, data: dict, text: str) -> None:
     """Replace the history file at path with text, the JSON of data, under guard()'s rules."""
-    with ownership.permit(path):        # so that no other version changes the file between the two
-        guard(path, data)
-        write_atomic(path, text)
+    guard(path, data)
+    write_atomic(path, text)
 
 
 def publish(part: str | Path, path: Path, data: dict) -> None:
     """Replace the history file at path with the finished file part, which holds data, under guard()'s rules."""
-    with ownership.permit(path):
-        guard(path, data)
-        replace(part, path)
+    guard(path, data)
+    replace(part, path)
