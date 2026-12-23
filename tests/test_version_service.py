@@ -244,6 +244,15 @@ class Checkout(Folder):
         with self.assertRaisesRegex(versions.Failed, "commits that are not on the branch"):
             version_setup.followed(self.home)
 
+    def test_setup_takes_no_commit_that_failed_its_checks(self):
+        (self.home / "inputs" / "auto").mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(fs, "ci_result", return_value="a check failed") as checks, \
+                mock.patch.object(version_setup, "record"), mock.patch.object(versions, "install") as install, \
+                self.assertRaisesRegex(versions.Failed, "a check failed"):
+            version_setup.prepare(self.home, self.base, True, [])
+        self.assertEqual(checks.call_args.args[:2], (str(self.origin), self.first))
+        install.assert_not_called()
+
     def test_the_checkout_takes_the_pc_back_only_at_a_commit_that_passed(self):
         """Its service asks GitHub about newer commits only, so the commit it stands at is asked about before it returns."""
         with mock.patch.object(fs, "ci_result", return_value="CI failed on x") as checks:
@@ -259,8 +268,226 @@ class Checkout(Folder):
     def tracked(self):
         return git(self.home, "ls-files").splitlines()[0]
 
+    def test_a_setup_that_fails_leaves_the_settings_and_the_record_alone(self):
+        """At each of its steps, with a changed game folder and -NoUpdate."""
+        old_addon = str(self.tmp / "game/Interface/AddOns/old")
+        old = {destinations.record_path(self.home): json.dumps({"addon": old_addon, "paths": {}}).encode(),
+               self.base / versions.SETTINGS:
+               json.dumps({"home": str(self.home), "url": "old", "branch": "main", "update": True}).encode()}
+        for path, data in old.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        steps = {"followed": (version_setup, "followed"), "checks": (fs, "ci_result"), "fetch": (versions, "fetch"),
+                 "write": (version_setup, "write"), "install": (versions, "install"), "check": (versions, "must")}
+        for name, (module, function) in steps.items():
+            with self.subTest(name), mock.patch.object(version_setup, "record", return_value=b'{"addon": "new"}'), \
+                    mock.patch.object(fs, "ci_result", return_value=None), \
+                    mock.patch.object(versions, "install", return_value=self.ready()), \
+                    mock.patch.object(module, function, side_effect=versions.Failed("no")) as failed, \
+                    self.assertRaises(versions.Failed):
+                version_setup.prepare(self.home, self.base, False, [])
+            failed.assert_called()
+            self.assertEqual({path: path.read_bytes() for path in old}, old)
 
-class InstallationReport(Folder):
+    def test_the_repair_of_damaged_settings_can_test_its_version(self):
+        """While nobody can read where the PC's real installation writes, no other copy of the code may write anywhere, and
+        that includes the tests of the version that is to repair it. A new checkout has no folder for its data yet. A
+        damaged repository is downloaded again in the same run."""
+        base = self.tmp / "CharacterExport-files" / "service"
+        settings, record = base / versions.SETTINGS, destinations.record_path(self.home)
+        game = self.tmp / "game" / "Interface" / "AddOns" / "ForeverProtLogger"
+        (self.home / "config").mkdir(exist_ok=True)
+        (self.home / "config" / "local.yaml").write_text(json.dumps({"paths": {"forever_root": str(self.tmp / "game")}}))
+        repo = versions.repository(base)
+        whole = {settings: json.dumps({"home": str(self.home), "url": "x", "branch": "main"}),
+                 record: json.dumps({"addon": str(game), "service": str(base), "paths": {}, "within": None})}
+        other = self.tmp / "other" / "Interface" / "AddOns" / "ForeverProtLogger"
+
+        def install(*_args):
+            self.assertIsNone(destinations.problem(other))
+            self.assertEqual(destinations.problem(game) is None, not settings.exists())     # still the real one's folder
+            self.assertTrue((self.home / "inputs").is_dir())
+            self.assertEqual(versions.git(repo, "fsck").returncode, 0)
+            version = base / "versions" / "0009-ffffffffffff"
+            vs.put_mark(version, "ready", "env")
+            vs.put_mark(version, "removed")
+            return version
+        self.assertFalse((self.home / "inputs").exists())
+        for damaged in ({settings: None, record: None}, {}, {settings: "{"}, {record: ""}, {settings: "[]", record: "null"},
+                        {settings: '{"home": 5}'}, {settings: "{}", record: '{"service": 5}'}, {record: None}):
+            present = {path: text for path, text in {**whole, **damaged}.items() if text is not None}
+            with self.subTest(damaged=list(damaged.values())), mock.patch.object(os, "environ", {**os.environ, "USERPROFILE": str(self.tmp)}), \
+                    mock.patch.object(fs, "ci_result", return_value=None), \
+                    mock.patch.object(versions, "install", side_effect=install) as made, \
+                    mock.patch.object(version_setup, "can_run", return_value=versions.Run([], 0, "", "")):
+                for path in whole:
+                    path.unlink(missing_ok=True)
+                for path, text in present.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding="utf-8")
+                for name in git(repo, "rev-list", "--objects", "--no-object-names", "main").split() if repo.exists() else ():
+                    if git(repo, "cat-file", "-t", name) == "blob":         # a fetch notices a missing commit by itself
+                        blob = repo / "objects" / name[:2] / name[2:]
+                        blob.chmod(0o600)                                   # Windows deletes no read-only file
+                        blob.unlink()
+                self.assertEqual(destinations.problem(other) is None, not damaged or not present)
+                version_setup.prepare(self.home, base, True, [])
+                made.assert_called_once()
+                for path in whole:
+                    if present and path in damaged:
+                        self.assertEqual(path.read_bytes(), (base / "next" / path.name).read_bytes())
+                        if path in present:
+                            self.assertEqual(path.with_name(path.name + ".damaged").read_text(encoding="utf-8"), present[path])
+                    else:
+                        self.assertEqual(path.read_text(encoding="utf-8") if path.exists() else None, present.get(path))
+
+    def test_the_repair_makes_a_new_version_when_the_one_that_may_run_does_not_work(self):
+        """A version that broke just now, or whose rest is over, still may run."""
+        old = self.base / "versions" / "0001-ffffffffffff"
+        vs.put_mark(old, "ready", "env")
+        vs.put_mark(old, "confirmed")
+        problem = destinations.record_path(self.home).with_name(fs.PROBLEM)
+        problem.parent.mkdir(parents=True, exist_ok=True)
+        for works, reported, wanted in ((True, False, old.name), (False, False, "0009-ffffffffffff"), (True, True, "0009-ffffffffffff")):
+            with self.subTest(works=works, reported=reported), mock.patch.object(version_setup, "record", return_value=b"{}"), \
+                    mock.patch.object(fs, "ci_result", return_value=None), \
+                    mock.patch.object(versions, "install", return_value=self.ready()), \
+                    mock.patch.object(version_setup, "can_run", lambda base, version, staged:
+                                      versions.Run([], 0 if works or version != old else 1, "", "broken")):
+                problem.write_text("x") if reported else problem.unlink(missing_ok=True)
+                self.assertEqual(version_setup.prepare(self.home, self.base, True, [])["version"], wanted)
+
+    def ready(self):
+        version = self.base / "versions" / "0009-ffffffffffff"
+        vs.put_mark(version, "ready", "env")
+        vs.put_mark(version, "removed")         # so that pick() passes it over and each case installs
+        return version
+
+
+class Repair(Folder):
+    def test_setup_stages_logs_from_the_new_configuration_even_if_the_old_record_is_unreadable(self):
+        local = self.home / "config" / "local.yaml"
+        local.parent.mkdir(parents=True)
+        logs = self.tmp / "game" / "Logs"
+        logs.mkdir(parents=True)
+        local.write_text(json.dumps({"paths": {"forever_root": str(logs.parent)}}))
+        sample = logs / ("sample-" + versions.TEST_LOG)
+        sample.write_text("fixture")
+        record = destinations.record_path(self.home)
+        record.parent.mkdir(parents=True)
+        cfg = self.base / versions.SETTINGS
+        cfg.parent.mkdir(parents=True)
+        addon = logs.parent / "Interface" / "AddOns" / "ForeverProtLogger"
+        for n, name in enumerate(("forever_root", "combat_logs_dir", "combat_log_archive", None)):
+            if name:
+                cfg.write_text(json.dumps(dict(home=str(self.home), url="origin", branch="main")))
+                record.write_text(json.dumps(dict(addon=str(addon), within=None, paths={name: 5})))
+            else:
+                cfg.unlink()
+                record.write_text("{")
+            before = record.read_bytes()
+
+            def stage(*args):
+                scratch = versions.test_home(self.tmp / f"trial-{n}", self.home, *args[5:])
+                self.assertEqual((scratch / "game" / "Logs" / sample.name).read_text(), "fixture")
+                raise versions.Failed("end of staging")
+
+            with (self.subTest(name=name), mock.patch.multiple(locations, HOME=self.home, CODE=self.home),
+                  mock.patch.object(version_setup, "record", return_value=b"{}"),
+                  mock.patch.object(version_setup, "verified", return_value=("origin", "main", "a" * 40)),
+                  mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
+                  mock.patch.object(versions, "install", side_effect=stage),
+                  self.assertRaisesRegex(versions.Failed, "end of staging")):
+                version_setup.prepare(self.home, self.base, True, [])
+            self.assertEqual(record.read_bytes(), before)
+
+    def test_partial_record_cannot_block_the_installation_tests_that_repair_it(self):
+        (self.base / "next").mkdir(parents=True)
+        (self.base / versions.SETTINGS).write_text(json.dumps(dict(home=str(self.home), url="origin", branch="main")))
+        record = destinations.record_path(self.home)
+        record.parent.mkdir(parents=True)
+        game = self.home / "game"
+        held = dict(addon=str(game / "Interface" / "AddOns" / "ForeverProtLogger"), service=str(self.base), within=None)
+        planned = json.dumps(dict(held, paths=dict(forever_root=str(game))))
+        (self.base / "next" / record.name).write_text(planned)
+        for n, bad in enumerate(({}, {"paths": []}, {"paths": None})):
+            before = json.dumps({**held, **bad})
+            record.write_text(before)
+            with self.subTest(bad=bad), mock.patch.multiple(locations, HOME=self.home, CODE=self.home):
+                version_setup.mend(self.home, self.base)
+                versions.test_home(self.tmp / f"version-{n}", self.home)
+                self.assertEqual(record.read_text(), planned)
+                self.assertEqual(record.with_name(record.name + ".damaged").read_text(), before)
+        valid = json.dumps(dict(held, paths={}))
+        record.write_text(valid)
+        version_setup.mend(self.home, self.base)
+        self.assertEqual(record.read_text(), valid)
+
+    def test_repair_preserves_valid_paths_and_replaces_unusable_ones(self):
+        base = self.tmp / "service"
+        with mock.patch.object(destinations, "live_service", return_value=base):
+            cfg = base / versions.SETTINGS
+            rec = destinations.record_path(self.home)
+            rec.parent.mkdir(parents=True)
+            (base / "next").mkdir(parents=True)
+            addon = self.tmp / "game" / "Interface" / "AddOns" / "ForeverProtLogger"
+            planned = {cfg: dict(home=str(self.home), url="origin", branch="main"),
+                       rec: dict(addon=str(addon), paths={}, service=str(base), within=None)}
+            for path, data in planned.items():
+                (base / "next" / path.name).write_text(json.dumps(data))
+            for key, path in (("addon", rec), ("home", cfg)):
+                for value in (5, "", "x", None, str(self.tmp.anchor)):
+                    with self.subTest(key=key, value=value):
+                        for file, data in planned.items():
+                            file.write_text(json.dumps(data, indent=2))
+                        damaged = json.dumps({**planned[path], key: value})
+                        path.write_text(damaged)
+                        version_setup.belongs(self.home, base)
+                        version_setup.mend(self.home, base)
+                        self.assertIsNone(destinations.live_problem(self.tmp / "other"))
+                        self.assertEqual(path.read_text(), json.dumps(planned[path]))
+                        self.assertEqual(path.with_name(path.name + ".damaged").read_text(), damaged)
+                        other = rec if path == cfg else cfg
+                        self.assertEqual(other.read_text(), json.dumps(planned[other], indent=2))
+            cfg.write_text(json.dumps(dict(planned[cfg], home=str(self.tmp / "elsewhere"))))
+            with self.assertRaises(versions.Failed):
+                version_setup.belongs(self.home, base)
+
+    def test_settings_stay_in_place_if_replacement_fails(self):
+        self.base.mkdir()
+        settings = self.base / versions.SETTINGS
+        settings.write_bytes(b"damaged")
+        record = destinations.record_path(self.home)
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps(dict(within=[str(self.tmp)], paths={})))
+        (self.base / "next").mkdir()
+        (self.base / "next" / versions.SETTINGS).write_bytes(b"new")
+        write = version_setup.write
+
+        def refuse(path, data):
+            if path == settings:
+                raise PermissionError("locked")
+            write(path, data)
+
+        with mock.patch.object(version_setup, "write", refuse), self.assertRaises(PermissionError):
+            version_setup.mend(self.home, self.base)
+        self.assertEqual(settings.read_bytes(), b"damaged")
+        self.assertEqual(settings.with_name(settings.name + ".damaged").read_bytes(), b"damaged")
+
+    def test_an_inconclusive_startup_check_does_not_replace_the_current_version(self):
+        current = self.base / "versions" / "0002-bbbbbbbbbbbb"
+        vs.put_mark(current, "ready", "env")
+        vs.put_mark(current, "confirmed")
+        for code in (versions.TIMED_OUT, versions.NOT_STARTED):
+            with (self.subTest(code=code), mock.patch.object(version_setup, "record", return_value=b"{}"),
+                  mock.patch.object(version_setup, "verified", return_value=("url", "main", "a" * 40)),
+                  mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
+                  mock.patch.object(version_setup, "can_run", return_value=subprocess.CompletedProcess([], code, "", "lost")),
+                  mock.patch.object(versions, "install") as install):
+                with self.assertRaises(versions.Failed):
+                    version_setup.prepare(self.home, self.base, True, [])
+                install.assert_not_called()
+
     def test_installation_is_reported_before_the_version_counts_as_working(self):
         watcher = vs.Watcher()
         current = self.base / "versions" / "0002-bbbbbbbbbbbb"

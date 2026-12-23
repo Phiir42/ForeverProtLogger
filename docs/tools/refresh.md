@@ -194,3 +194,12 @@ The simulator trials of the score build and the rotation comparison (`live_encou
 
 The launcher starts this service with the service folder as its argument. With `--check` it checks whether the
 version can start and exits without starting a watcher. The scheduled task still runs the checkout service.
+
+## Preparing a version (`version_setup.py`)
+
+This helper prepares the service folder named by `--base` from the checkout named by `--home`.
+It stages the settings and the installation record, saves damaged records before replacing them and
+uses the checkout's local configuration to find logs for the installation tests. It leaves the scheduled task alone.
+
+`--within` confines a trial to the specified folder. `--no-update` prepares settings with automatic updates disabled.
+`--may-return` only checks whether the checkout can take over the service again.
