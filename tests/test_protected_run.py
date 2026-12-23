@@ -32,6 +32,13 @@ def run(*command):
 
 @unittest.skipUnless(sys.platform == "win32", "integrity levels exist only on Windows")
 class Protected(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            TOOL.open("r+b").close()
+        except PermissionError:
+            raise unittest.SkipTest("this run is already protected; the tool doesn't start inside itself") from None
+
     def test_nothing_changes_a_normal_folder_and_scratch_still_works(self):
         with tempfile.TemporaryDirectory() as folder:
             table = Path(folder, "table.lua")
