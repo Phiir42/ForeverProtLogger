@@ -2,12 +2,12 @@
 
     python -m tools.run_planner [--zones "Maraudon,..."] [--last N] [--trials 10] [--dice 8] [--out FILE] [--json FILE]
 
-Replays every finished run of the dungeon history whole, with mana carried from pull to pull, under your casts, the
-installed advice, a plan learned from the runs that ended before it, and plans chosen with hindsight, all on the
-same dice (tools/planner_arms.py). Reads the combat logs, and from --work the save's copy, the dungeon history, the
-newest export and RotationData.lua. Prints Markdown or writes it to --out. The JSON file holds each run's totals per
-trial, and --from reads one back to print the report again. Both name runs by zone and date, so keep them on the PC.
-Nothing here feeds the installed advice.
+Replays every finished run of the dungeon history whole, with mana carried from pull to pull, under your casts, what
+the rotation panel shows in a dungeon, plans learned from the runs that ended before it, and plans chosen with
+hindsight, all on the same dice (tools/planner_arms.py). Reads the combat logs, and from --work the save's copy, the
+dungeon history, the newest export and RotationData.lua. Prints Markdown or writes it to --out. The JSON file holds each
+run's totals per trial, and --from reads one back to print the report again. Both name runs by zone and date, so keep
+them on the PC. Nothing here feeds the installed advice.
 """
 import argparse
 import contextlib
