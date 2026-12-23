@@ -21,7 +21,7 @@ from pipeline.generated import replace, write_atomic
 
 KEPT = "history-kept"
 RECOVERED = "history-recovered"
-_notices: list[str] = []
+NOTICES = "history-notices"
 
 
 class Store(NamedTuple):
@@ -142,8 +142,8 @@ def guard(path: Path, new: dict) -> None:
         old = load(path)
     except FileNotFoundError:
         return
-    except ValueError as exc:
-        _notices.append(f"{path.name} was damaged ({exc}) and is replaced. It is kept as {keep(work, name, 'damaged')}.")
+    except ValueError:
+        remember(work, name, "damaged", f"{path.name} was damaged.")
         return
     found = format_of(old, store)
     if found > store.format:
@@ -154,29 +154,39 @@ def guard(path: Path, new: dict) -> None:
     same = isinstance(old, dict) and all(old.get(key) == new.get(key) for key in store.same)
     gone = held - items(new, store).keys() if same else set(held)
     if gone or found != store.format:
-        _notices.append(f"{path.name}: {len(gone)} recorded entries are not in the new file. The old file (format {found}) is "
-                       f"kept as {keep(work, name, f'format-{found}')}.")
+        remember(work, name, f"format-{found}", f"{path.name} (format {found}): {len(gone)} recorded entries "
+                 "are not in the new file.")
 
 
-def report_kept(folder: Path) -> bool:
-    """Include local copies in an existing refresh report, including one received from a builder."""
-    if not _notices:
+def remember(work: Path, name: str, label: str, reason: str) -> None:
+    """Save the latest notice for each history before replacement. A failed refresh can retry in another process."""
+    copy = keep(work, name, label)
+    notice = work / NOTICES / (Path(name).name + ".md")
+    write_atomic(notice, f"{reason} Copy kept as {copy.relative_to(work).as_posix()}.\n")
+
+
+def notices(work: Path) -> list[str]:
+    """The latest saved copy of each history on this PC. All copies remain available to history_recover."""
+    try:
+        return [p.read_text(encoding="utf-8").strip() for p in sorted((work / NOTICES).glob("*.md"))]
+    except (OSError, UnicodeError):
+        return [f"Cannot read all copy notices. Check {KEPT} for saved histories."]
+
+
+def report_kept(work: Path, folder: Path | None = None, extra: tuple[str, ...] = ()) -> bool:
+    """Include this PC's copies in its refresh report, even when the builder sent the report."""
+    lines = [*extra, *notices(work)]
+    if not lines:
         return False
-    report = folder / "last-refresh.md"
+    report = (folder or work) / "last-refresh.md"
     try:
         text = report.read_text(encoding="utf-8")
     except FileNotFoundError:
         text = "# Refresh"
-    write_atomic(report, text.rstrip() + "\n\n" + "\n".join(_notices) + "\n")
-    _notices.clear()
+    missing = [line for line in lines if line not in text.splitlines()]
+    if missing:
+        write_atomic(report, text.rstrip() + "\n\n" + "\n".join(missing) + "\n")
     return True
-
-
-def notices() -> list[str]:
-    """What guard() kept since the last call, for the status that fpl_refresh.py writes."""
-    taken = _notices[:]
-    _notices.clear()
-    return taken
 
 
 def write_json(path: Path, data: dict, text: str) -> None:
