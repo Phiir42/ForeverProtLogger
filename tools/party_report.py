@@ -57,7 +57,7 @@ ul {padding-left:20px; color:var(--muted)}
 
 SCRIPT = """
 const byId = id => document.getElementById(id);
-const rows = document.querySelectorAll("tbody tr");
+const rows = document.querySelectorAll("#runs tbody tr");
 function update() {
   const query = byId("search").value.toLowerCase().trim();
   const kind = byId("scope").value, subset = byId("subset").value;
@@ -138,6 +138,9 @@ def _row(run):
     paired = _ratio(run, "paired", "pulls")
     deaths = run.get("metrics", {}).get("deaths", {})
     totals = f"{_text(deaths['observed'])} / {_text(deaths['model'])}" if deaths.get("n") else "—"
+    outcomes = run.get("death_outcomes", {}).get("all", {})
+    if outcomes.get("n"):
+        totals += f"<span>{_text(outcomes['false'])} false · {_text(outcomes['missed'])} missed</span>"
     cells = "".join(_metric(run, field, switch) for switch in (False, True)
                     for field in ("seconds", "group_damage", "healer_spent"))
     return (f'<tr class="{classes}" data-kind="{kind}"><th scope="row">{zone}<span>{session}</span></th>'
@@ -154,6 +157,22 @@ def _counts(title, items):
 
 def _count(n, label):
     return f"{_text(n)} {label}" + ("" if n == 1 else "s")
+
+
+def _death_table(outcomes):
+    if not outcomes.get("all", {}).get("n"):
+        return ""
+    rows = []
+    roles = (("all", "All players"), ("tank", "You"), ("healer", "Likely healer"), ("other", "Other players"))
+    columns = ("matched", "false", "missed", "neither", "n")
+    for role, name in roles:
+        cells = "".join(f"<td>{_text(outcomes[role][key])}</td>" for key in columns)
+        rows.append(f'<tr><th scope="row">{name}</th>{cells}</tr>')
+    return f"""<p>Each comparison checks the same player in one pull. A false death appears only in the model.
+A missed death appears only in the log.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Deaths by role">
+<table><thead><tr><th>Role</th><th>Matched deaths</th><th>False deaths</th><th>Missed deaths</th>
+<th>No death in either</th><th>Comparisons</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>"""
 
 
 def _survival(overall):
@@ -180,7 +199,7 @@ def _survival(overall):
 <div class="stats"><div><strong>{_text(deaths['observed'])}</strong>Recorded deaths</div>
 <div><strong>{_text(deaths['model'])}</strong>Modeled deaths</div>
 <div><strong>{deaths['mae']:.3f}</strong>Mean absolute error in deaths per pull</div>{health}</div>
-{limits}</section>"""
+{_death_table(overall.get("death_outcomes", {}))}{limits}</section>"""
 
 
 def render(report):

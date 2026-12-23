@@ -5,7 +5,8 @@ import unittest
 import checkout_paths  # noqa: F401
 from model.pull_healer import HEALER_GCD
 from pipeline import combatlog_lines as log
-from tools.party_healer import Cast, Schedule, cast_cost, passive_heals, payments, recorded, recovery
+from tools import party_healer
+from tools.party_healer import Cast, Schedule, cast_cost, payments, recorded, recovery
 
 
 def row(t, event="SPELL_CAST_SUCCESS", spell=1, dst="a", cost=20, mana=100, name="Bolt", src="healer"):
@@ -21,7 +22,119 @@ def native(*events):
     return [(e, False) for e in events]
 
 
+def tick(t, mana, amount=10, overflow=0, spell=7, dst="healer", src="healer", name="Dark Sacrifice"):
+    e = row(t, "SPELL_PERIODIC_ENERGIZE", spell, dst, 0, mana, name, src)
+    e.sfx = [str(amount), str(overflow), "0"]
+    return e
+
+
+class DarkSacrifice(unittest.TestCase):
+    def test_ticks_follow_their_utility_cast_in_log_order_through_a_refresh(self):
+        early, before, after = tick(0, 10), tick(2, 20), tick(2, 30)
+        events = native(early, row(0, spell=8, name="Heal", dst="tank"),
+                        row(0, spell=7, name="Dark Sacrifice", dst="healer"), before,
+                        row(2, spell=7, name="Dark Sacrifice", dst="healer"), after)
+        casts, links = recorded(events, "healer", ["a"], 0)
+        self.assertEqual(casts, (Cast(0, 0, "healer", 20, False), Cast(2, 2, "healer", 20, False)))
+        self.assertEqual(links, {id(before): 0, id(after): 1})
+        clock = Schedule(casts, 20, offense=False)
+        for t in sorted(clock.times()):
+            clock.advance(t, True, {"healer": 100})
+        self.assertTrue(clock.allowed(links[id(before)]))
+        self.assertFalse(clock.allowed(links[id(after)]))
+
+    def test_only_the_same_spell_and_caster_on_self_qualify(self):
+        yes = tick(3, 80)
+        events = native(row(0, spell=7, name="Dark Sacrifice", src="other"), tick(1, 20),
+                        row(1, spell=7, name="Another"), tick(1, 30),
+                        row(2, spell=7, name="Dark Sacrifice", dst="healer"),
+                        tick(2, 40, src="other"), tick(2, 50, dst="tank"), tick(2, 60, spell=8),
+                        tick(2, 70, name="Another"), yes)
+        _, links = recorded(events, "healer", ["a"], 0)
+        self.assertEqual(links, {id(yes): 1})
+
+    def test_only_the_measured_share_of_this_reading_depends_on_the_cast(self):
+        events = native(row(10, spell=7, name="Dark Sacrifice", dst="healer", cost=0, mana=10),
+                        tick(11, 30, 12, 4), row(11, "SWING_DAMAGE", mana=35), tick(12, 38))
+        _, links = recorded(events, "healer", ["a"], 10)
+        self.assertEqual(tuple(party_healer.credits(events, "healer", 10, 100, links)),
+                         ((1, 8, 0), (1, 12, None), (1, 5, None), (2, 3, 0)))
+        self.assertEqual(recovery(events, "healer", 10, 100), ((1, 25), (2, 3)))
+
+    def test_no_extra_gain_for_invalid_or_unlinked_ticks(self):
+        for fields in ([], ["10", "0"], ["0", "0", "0"], ["10", "10", "0"], ["5", "8", "0"],
+                       ["10", "0", "1"], ["10", "-1", "0"], ["nan", "0", "0"], ["10", "nil", "0"]):
+            with self.subTest(fields=fields):
+                invalid = tick(2, 40)
+                invalid.sfx = fields
+                events = native(row(0, "SWING_DAMAGE", mana=20), tick(1, 30),
+                                row(1, spell=7, name="Dark Sacrifice", dst="healer", cost=0, mana=30),
+                                invalid, tick(3, 40))
+                _, links = recorded(events, "healer", ["a"], 0)
+                self.assertEqual(tuple(party_healer.credits(events, "healer", 0, 100, links)),
+                                 ((1, 10, None), (2, 10, None)))
+
+    def test_tick_after_simultaneous_success_still_waits_and_hidden_recovery_is_preserved(self):
+        events = native(row(0), row(.01, "SWING_DAMAGE", mana=80),
+                        row(2, spell=7, name="Dark Sacrifice", dst="healer", cost=0, mana=80),
+                        tick(2, 85), row(4, mana=85), tick(5, 80))
+        _, links = recorded(events, "healer", ["a"], 0)
+        self.assertEqual(tuple(party_healer.credits(events, "healer", 0, 100, links)),
+                         ((2.000001, 5, 1), (5, 10, 1), (5, 5, None)))
+        self.assertEqual(recovery(events, "healer", 0, 100), ((2.000001, 5), (5, 15)))
+
+
 class ManaRecovery(unittest.TestCase):
+    def test_recovery_hidden_by_a_payment_uses_the_same_spells_observed_drop(self):
+        # Three casts of one rank list 20 mana. The first costs at least 18.
+        # The next two readings show 8 and 22 mana recovered after that cost.
+        events = native(row(10, mana=95), row(10.01, "SWING_DAMAGE", mana=77),
+                        row(12, mana=77), row(15, mana=67), row(17, "SWING_DAMAGE", mana=71))
+        self.assertEqual(recovery(events, "healer", 10, 100), ((5, 8), (7, 22)))
+
+    def test_mana_drop_is_a_lower_bound_even_when_both_casts_hide_recovery(self):
+        events = native(row(3, mana=90), row(6, mana=82), row(9, mana=65))
+        self.assertEqual(recovery(events, "healer", 3, 100), ((3, 9),))
+        events[1:1] = native(row(4, "SPELL_CAST_FAILED", cost=None), row(5, src="other"))
+        self.assertEqual(recovery(events, "healer", 3, 100), ((3, 9),))
+
+    def test_insufficient_cost_evidence_leaves_only_visible_gains(self):
+        for cast in (row(0, spell=2), row(0, cost=22), row(0, cost=None),
+                     row(0, cost=0), row(0, spell=None), row(0, src="other")):
+            with self.subTest(cast=cast):
+                events = native(cast, row(.01, "SWING_DAMAGE", mana=80),
+                                row(2, mana=80), row(4, "SWING_DAMAGE", mana=75))
+                self.assertEqual(recovery(events, "healer", 0, 100), ())
+
+    def test_no_inferred_gain_from_a_duplicate_or_ambiguous_payment(self):
+        start = [row(0), row(.02, "SWING_DAMAGE", mana=80), row(2, mana=80)]
+        for end in ([row(2, "SWING_DAMAGE", mana=80), row(3, "SWING_DAMAGE", mana=60)],
+                    [row(2, "SWING_DAMAGE", mana=74)], [row(3, "SWING_DAMAGE", mana=80)],
+                    [row(2, mana=80), row(3, "SWING_DAMAGE", mana=77)],
+                    [row(3, "SPELL_DRAIN", mana=77)],
+                    [row(2.5, "SPELL_LEECH", cost=None, src="enemy", dst="healer"),
+                     row(3, "SWING_DAMAGE", mana=77)],
+                    [row(2.5, cost=None), row(3, "SWING_DAMAGE", mana=77)]):
+            with self.subTest(end=end):
+                self.assertEqual(recovery(native(*start, *end), "healer", 0, 100), ())
+
+    def test_ambiguous_costs_cannot_exceed_the_listed_price_or_available_mana(self):
+        events = native(row(0), row(1, "SWING_DAMAGE", mana=74), row(2, mana=74),
+                        row(3, "SWING_DAMAGE", mana=59), row(4, "SWING_DAMAGE", mana=10),
+                        row(5, mana=10), row(6, "SWING_DAMAGE", mana=8))
+        self.assertEqual(recovery(events, "healer", 0, 100), ())
+
+    def test_visible_gain_after_same_timestamp_payment_still_waits_one_tick(self):
+        events = native(row(0), row(.02, "SWING_DAMAGE", mana=80),
+                        row(2, mana=75), row(2, "SPELL_ENERGIZE", mana=80))
+        self.assertEqual(recovery(events, "healer", 0, 100), ((2.000001, 5),))
+
+    def test_drain_does_not_establish_a_spell_cost_or_hide_visible_gains(self):
+        events = native(row(0), row(.01, "SPELL_DRAIN", mana=80),
+                        row(2, mana=80), row(4, "SWING_DAMAGE", mana=76),
+                        row(6, mana=76), row(7, "SPELL_PERIODIC_DRAIN", mana=81))
+        self.assertEqual(recovery(events, "healer", 0, 100), ((7, 5),))
+
     def test_only_visible_increases_after_the_opening_balance(self):
         events = native(row(10, mana=80, cost=20), row(11, "SPELL_ENERGIZE", mana=75),
                         row(11.100004, "SWING_DAMAGE", mana=87), row(12, "SWING_DAMAGE", mana=87),
@@ -179,14 +292,6 @@ class LogEvidence(unittest.TestCase):
         casts, links = recorded(events, "healer", ["a"], 0)
         self.assertEqual(casts, (Cast(0, 0, "tank", 20, False),))
         self.assertFalse(links)
-
-    def test_passive_heal_needs_paired_healer_damage(self):
-        name = "Touch of the Grave"
-        paired = row(0, "SPELL_HEAL", dst="healer", name=name)
-        events = native(row(0, "SPELL_DAMAGE", name=name), paired,
-                        row(0, "SPELL_HEAL", dst="healer", name=name, src="other"),
-                        row(1, "SPELL_HEAL", dst="healer", name=name), row(2, "SPELL_HEAL", dst="tank"))
-        self.assertEqual(passive_heals(events, "healer", ["a"]), {id(paired): "a"})
 
 
 class CastClock(unittest.TestCase):

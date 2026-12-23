@@ -6,7 +6,7 @@
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import replace
-from itertools import product
+from itertools import groupby, product
 from math import isfinite
 from types import SimpleNamespace
 
@@ -15,7 +15,7 @@ from model.forever_prot_weights_model import ASSUMPTIONS, TALENTS
 from pipeline import combatlog_lines as log
 from pipeline import healer_observations, recorded_encounters, replay_validation
 from pipeline.rotation_observations import SWING_EVENTS, mana_reading
-from tools import party_healer, party_threat, party_windows
+from tools import party_healer, party_ranks, party_returns, party_threat, party_windows
 from tools.party_battle import Action, Fight, Policy, Unit, labels, simulate, summary
 
 
@@ -86,6 +86,9 @@ class _Record:
         self.heals = defaultdict(list)
         self.samples = defaultdict(list)
         self.opening: dict[str, Unit] = {}
+        self.unknown_openings: set[str] = set()
+        self.last_hp: dict[str, tuple[int, int]] = {}
+        self.player_caps: dict[str, int] = {}
         self.mana: dict[str, tuple] = {}
         self.last_mana = {}
         self.low: dict[str, float] = {}
@@ -97,14 +100,34 @@ class _Record:
         player_markers: set[str] = set()
         self.off_tank = 0
         self.warnings: list[str] = []
-        self.changed_cap = self.clipped = self.external = False
-        for e, fury in events:
-            if e.ev in ("UNIT_DIED", "PARTY_KILL"):
-                if e.dst in self.party:
-                    player_markers.add(e.dst)
-                elif e.dst in self.enemies:
-                    self.deaths.add(e.dst)
-            self.collect(e, fury)
+        self.changed_enemy_cap = self.clipped = self.external = False
+        caps: dict[str, float] = {}
+        sacrifices = set()
+        for when, group in groupby(events, key=lambda pair: pair[0].t):
+            self.player_caps.clear()
+            rows = list(group)
+            changed = {e.dst for e, _ in rows if e.ev in log.DAMAGE_EVENTS or e.ev in healer_observations.HEAL_EVENTS
+                       or e.ev in ("ENVIRONMENTAL_DAMAGE", "SWING_DAMAGE_LANDED")}
+            for e, fury in rows:
+                if e.spell_name == "Dark Sacrifice" and e.spell_id and e.src in self.party:
+                    if e.ev == "SPELL_CAST_SUCCESS":
+                        sacrifices.add((e.src, e.spell_id))
+                    elif e.ev == "SPELL_PERIODIC_ENERGIZE" and e.src == e.dst:
+                        if e.dst not in changed and (e.src, e.spell_id) in sacrifices:
+                            self.spend_health(e)
+                        # Even without an advanced block the tick invalidates the previous balance.
+                        self.last_hp.pop(e.dst, None)
+                if e.ev in ("UNIT_DIED", "PARTY_KILL"):
+                    if e.dst in self.party:
+                        player_markers.add(e.dst)
+                    elif e.dst in self.enemies:
+                        self.deaths.add(e.dst)
+                self.collect(e, fury)
+            # Use the final live reading at this timestamp, even if a buff changed twice.
+            for key, cap in self.player_caps.items():
+                if cap != caps.get(key, self.opening[key].cap):
+                    caps[key] = cap
+                    self.events.append(Action(round(when - pull["t_start"], 6), "max_hp", None, key, cap))
         # In the Maraudon fixture eight markers on one player across seven pulls have neither a
         # killing blow nor zero health. Preserve the measured minimum when neither confirms a death.
         self.deaths.update(k for k in player_markers if self.low.get(k) == 0)
@@ -118,23 +141,47 @@ class _Record:
             self.events[i] = replace(self.events[i], amount=self.events[i].amount + delta)
         self.casts, self.costs = (), {}
         self.recovery: tuple[tuple[float, float], ...] = ()
+        self.ranks: tuple[party_ranks.Direct, ...] = ()
         if self.healer:
             self.schedule(events)
 
+    def spend_health(self, e):
+        # 218 of 219 ticks had no tied hit. Infer the cost from adjacent live readings with
+        # the same maximum. A trial can have a different balance when it pays this cost.
+        prior = self.last_hp.get(e.dst)
+        if not prior or not e.adv or e.adv[log.A_GUID] != e.dst:
+            return
+        hp = log.int_or_none(e.adv[log.A_HP])
+        if hp and 0 < hp < prior[0] and log.int_or_none(e.adv[log.A_HPMAX]) == prior[1]:
+            self.native[id(e)] = len(self.events)
+            t = round(e.t - self.pull["t_start"], 6)
+            self.events.append(Action(t, "health_cost", None, e.dst, prior[0] - hp))
+
     def schedule(self, events):
         self.costs = party_healer.payments(events, self.healer)
+        start = self.pull["t_start"]
+        self.casts, links = party_healer.recorded(events, self.healer, self.enemies, start, costs=self.costs)
         if self.healer in self.mana:
             pool = self.mana[self.healer][1]
-            self.recovery = party_healer.recovery(events, self.healer, self.pull["t_start"], pool)
-        self.casts, links = party_healer.recorded(events, self.healer, self.enemies,
-                                                  self.pull["t_start"], costs=self.costs)
-        passive = party_healer.passive_heals(events, self.healer, self.enemies)
+            recovery = defaultdict(float)
+            for t, amount, index in party_healer.credits(events, self.healer, start, pool, links):
+                if index is None:
+                    recovery[t] += amount
+                else:
+                    self.events.append(Action(t, "mana", None, self.healer, amount, cast=index))
+            self.recovery = tuple(recovery.items())
+            self.ranks = party_ranks.options(events, self.healer, start, pool)
         for event_id, i in self.native.items():
-            a = self.events[i]
-            if event_id in passive:
-                self.events[i] = replace(a, kind="passive", trigger=passive[event_id], cast=links.get(event_id))
-            elif event_id in links:
-                self.events[i] = replace(a, cast=links[event_id])
+            if event_id in links:
+                self.events[i] = replace(self.events[i], cast=links[event_id])
+        for heal, damage in party_returns.grave_returns(events).items():
+            i, j = self.native.get(heal), self.native.get(damage)
+            if i is None or j is None or self.events[i].src != self.healer:
+                continue
+            hit = self.events[j]
+            kind = "self_return" if hit.dst == self.healer else "passive"
+            self.events[i] = replace(self.events[i], kind=kind, trigger=j)
+            self.events[j] = replace(hit, trigger=j)
 
     def mult(self, e, fury):
         if e.src != self.me:
@@ -152,16 +199,23 @@ class _Record:
         if hp is not None and cap and 0 <= hp <= cap:
             if key in self.enemies:
                 self.samples[key].append(dict(t=t, hp=hp, max_hp=cap))
+            else:
+                self.last_hp[key] = hp, cap
             self.low[key] = min(self.low.get(key, 1), hp / cap)
             if key not in self.opening:
                 # Advanced health is post-event (incoming_healing). Undo effective damage and healing
                 # up to this sample, including the main swing before its LANDED copy.
                 opening = hp + self.damage[key] - self.restored[key]
-                if opening > 0:
+                if opening > 0 and key not in self.unknown_openings:
                     self.clipped |= opening > cap
                     self.opening[key] = Unit(key, min(opening, cap), cap)
-            else:
-                self.changed_cap |= cap != self.opening[key].cap
+            elif key in self.enemies:
+                self.changed_enemy_cap |= cap != self.opening[key].cap
+            elif self.low[key] > 0 and key not in self.deaths:
+                # Buffs can drop on death. Their removal is not a change to replay on a survivor.
+                self.player_caps[key] = cap
+        else:
+            self.last_hp.pop(key, None)
         if key in self.party:
             value, pool = mana_reading(e, key)
             if value is not None and pool and isfinite(pool):
@@ -176,7 +230,10 @@ class _Record:
         t = round(e.t - self.pull["t_start"], 6)
         if e.dst in self.actors:
             src = e.src if e.src in self.actors else None
-            if e.ev in log.DAMAGE_EVENTS or e.ev in log.MISS_EVENTS:
+            if e.dst in self.party and (e.ev == "ENVIRONMENTAL_DAMAGE" or
+                                        (src == e.dst and e.ev in log.DAMAGE_EVENTS)):
+                self.fixed_damage(t, e)
+            elif e.ev in log.DAMAGE_EVENTS or e.ev in log.MISS_EVENTS:
                 if e.dst in self.enemies or src in self.enemies:
                     self.attack(t, e, src, fury)
             elif e.ev in healer_observations.HEAL_EVENTS:
@@ -193,8 +250,31 @@ class _Record:
                         # and cap there, even if the log recorded the heal before that hit.
                         self.heals[e.dst].append((t, values[0], src))
                     self.events.append(Action(t, "heal", src, e.dst, values[0], self.mult(e, fury)))
+            # Only the target's next reading can establish remaining HP after a hit or heal.
+            if e.ev in log.DAMAGE_EVENTS or e.ev in healer_observations.HEAL_EVENTS or e.ev == "ENVIRONMENTAL_DAMAGE":
+                self.last_hp.pop(e.dst, None)
         if e.adv and e.adv[log.A_GUID] in self.actors:
             self.sample(e, t)
+
+    def fixed_damage(self, t, e):
+        """Damage to a player from the environment or from that player, inside the existing window."""
+        amount = _number(e.sfx[0]) if e.sfx else None
+        if not amount:
+            return
+        # Suffix field 2 was zero on 78 environmental hits, including the one death, and
+        # negative on 1,722 self-hits. Only cap observed damage at a known preceding balance.
+        effective = amount
+        if e.adv and e.adv[log.A_GUID] == e.dst and log.int_or_none(e.adv[log.A_HP]) == 0:
+            prior = self.last_hp.get(e.dst)
+            if prior and prior[0] > 0 and prior[1] == log.int_or_none(e.adv[log.A_HPMAX]):
+                effective = min(amount, prior[0])
+            elif e.dst not in self.opening:
+                self.unknown_openings.add(e.dst)
+        self.damage[e.dst] += effective
+        # Omitting the attacker keeps the hit out of threat and damage dealt. It still lands
+        # on this player when the tank switches targets or the healer forgoes attacks.
+        self.native[id(e)] = len(self.events)
+        self.events.append(Action(t, "spell", None, e.dst, amount))
 
     def attack(self, t, e, src, fury):
         swing = e.ev in SWING_EVENTS
@@ -217,9 +297,8 @@ class _Record:
         self.native[id(e)] = index
         if e.dst in self.enemies and e.ev in log.DAMAGE_EVENTS:
             self.hits[e.dst].append((index, (t, e.src == self.me, amount, over if over is not None else -1)))
-        trigger = e.dst if e.ev == "SPELL_DAMAGE" and e.spell_name == "Touch of the Grave" else None
         self.events.append(Action(t, "swing" if swing else "spell", src, e.dst, amount,
-                                  self.mult(e, fury), overkill=max(0, over or 0), trigger=trigger))
+                                  self.mult(e, fury), overkill=max(0, over or 0)))
 
     def observed(self):
         names = labels(self.party, self.me, self.healer)
@@ -239,6 +318,7 @@ class _Record:
                 t, value, event = self.last_mana[self.healer]
                 limit = end if end is not None else self.end
                 result["healer_recovered"] = sum(amount for when, amount in self.recovery if when <= limit)
+                result["healer_recovered"] += sum(a.amount for a in self.events if a.kind == "mana" and a.t <= limit)
                 cost = self.costs.get(event) if event is not None else 0
                 # Stale readings cannot tell us the final mana after regeneration or later casts.
                 if t == limit and cost is not None and value >= cost:
@@ -260,8 +340,8 @@ class _Record:
             return None
         if self.clipped:
             self.warnings.append("Opening health capped at the first recorded maximum.")
-        if self.changed_cap:
-            self.warnings.append("Maximum health changed. Estimates keep each first maximum.")
+        if self.changed_enemy_cap:
+            self.warnings.append("Enemy maximum health changed. Estimates keep the first maximum for each enemy.")
         if self.external:
             self.warnings.append("Some enemy damage has no party source. It adds no threat.")
         if any(e.rates and e.rates[0] != e.rates[1] for e in self.events):
@@ -282,7 +362,7 @@ class _Record:
         enemies = tuple(self.opening[k] for k in self.enemies)
         return Fight(members, enemies, tuple(self.events), max(self.kills, default=self.end),
                      self.healer, mana, pool, profile, high, kills=self.kills, casts=self.casts,
-                     recovery=self.recovery)
+                     recovery=self.recovery, ranks=self.ranks)
 
     def row(self):
         p = self.pull
@@ -387,8 +467,8 @@ def report(rows, details=False):
     lines += ["", "The log counts a player death on a killing hit or a death marker with zero health. "
               "Highest estimated threat takes each swing. A changed target keeps the original damage or miss. "
               "Healer attacks and utility compete with generated heals for cast time and mana. "
-              "No regeneration, range, "
-              "taunts or other players' threat modifiers are modeled. These estimates do not determine advice.", ""]
+              "Both plans use estimated mana gains. The model omits range, taunts and other players' "
+              "threat modifiers. These estimates do not determine advice.", ""]
     for warning, n in Counter(w for row in rows for w in row["warnings"]).items():
         lines.append(f"- {warning} ({n} of {len(rows)})")
     if details:
@@ -407,8 +487,8 @@ def report(rows, details=False):
             for key, title in cases:
                 if r[key]:
                     side = r[key]
-                    lines.append(f"- {title} spent {_amount(side['healer_spent'])} and recovered "
-                                 f"{_amount(side.get('healer_recovered'))} visible mana.")
+                    lines.append(f"- {title} spent {_amount(side['healer_spent'])} mana. Estimated recovery "
+                                 f"was {_amount(side.get('healer_recovered'))} mana.")
     return "\n".join(lines)
 
 

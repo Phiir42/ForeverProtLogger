@@ -9,6 +9,7 @@ from statistics import fmean, median
 from model.pull_healer import Healer, HEALER_GCD, HOT_EVERY, HOT_TICKS
 from model.pull_rules import Encounter, HEAL_THREAT
 from pipeline.enemy_observations import GAP_RANGE
+from tools import party_ranks
 from tools.party_healer import Cast, Schedule
 
 
@@ -32,6 +33,7 @@ class Unit:
 class Action:
     """Pull seconds, kind, actors and HP before overkill or overheal. Rates are threat per effective HP
     with unknown Righteous Fury off and on. Omit for party defaults. A missing source is outside the roster.
+    A max_hp action carries the player's new maximum in HP, without a current health reading.
     """
     t: float
     kind: str
@@ -41,7 +43,7 @@ class Action:
     rates: tuple[float, float] | None = None
     cast: int | None = None  # Index in Fight.casts for an effect of a recorded healer cast.
     overkill: float = 0
-    trigger: str | None = None  # Enemy damaged at this timestamp for a paired passive heal.
+    trigger: int | None = None  # Unique hit index shared with one passive heal, possibly on a later timestamp.
 
 
 @dataclass(frozen=True)
@@ -57,7 +59,8 @@ class Fight:
     mana_high: float | None = None  # Sensitivity when the first balance is on a paid cast.
     kills: tuple[float, ...] = ()  # Verified killing hits in enemy order. Empty keeps a fixed window.
     casts: tuple[Cast, ...] = ()
-    recovery: tuple[tuple[float, float], ...] = ()  # Observed increases in healer mana, in pull seconds.
+    recovery: tuple[tuple[float, float], ...] = ()  # Estimated healer mana gains, in pull seconds.
+    ranks: tuple[party_ranks.Direct, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,7 @@ class _Battle:
         self.party = [p.key for p in fight.members]
         self.hp = {u.key: u.hp for u in (*fight.members, *fight.enemies)}
         self.cap = {u.key: u.cap for u in (*fight.members, *fight.enemies)}
-        self.low = self.hp.copy()
+        self.low = {u.key: u.hp / u.cap for u in fight.members}
         self.threat: dict[str, Counter[str]] = {u.key: Counter() for u in fight.enemies}
         self.active: dict[str, None] = {}  # First exchange order, including misses.
         self.target: dict[str, str] = {}
@@ -130,7 +133,7 @@ class _Battle:
         self.off_tank = self.redirects = 0
         self.healer_attacks = self.unlinked = self.blocked = 0
         self.recovered = 0.0
-        self.healer_hits: set[str] = set()
+        self.healer_hits: set[int] = set()
         self.kill_times: dict[str, float] = {}
         self.extra_swings = 0
         self.steps = count()
@@ -143,17 +146,24 @@ class _Battle:
                       if self.healer else None)
         self.limit = round(end, _PRECISION)
         self.intervals: dict[str, float] = {}
+        self.recorded_end: dict[str, float] = {}
         if fight.kills:
             # Safety limit from enemy_lifetimes.limit_for. Reaching it never implies a kill.
             self.limit = max(Encounter.max_seconds, 4 * end)
             ends = dict.fromkeys(self.party, end)
-            ends.update(zip(self.threat, fight.kills, strict=True))
+            self.recorded_end = dict(zip(self.threat, fight.kills, strict=True))
+            ends.update(self.recorded_end)
             for interval, event in _continuation(fight.events, ends):
                 if self.keep(event):
                     self.intervals[event.src] = interval
                     self.schedule(event)
         for event in fight.events:
-            if self.keep(event) and event.t <= end:
+            # Only the healer's own schedule can release its cast or global cooldown.
+            if (self.clock and event.kind == "health_cost" and event.cast is not None
+                    and event.t == fight.casts[event.cast].success):
+                # Like its mana gain, a tick logged after a tied success must wait for payment.
+                event = replace(event, t=_later(event.t, 0))
+            if event.kind != "free" and self.keep(event) and event.t <= end:
                 self.schedule(event)
         if self.clock:
             for when in self.clock.times():
@@ -163,7 +173,7 @@ class _Battle:
                     self.schedule(Action(when, "mana", self.healer, self.healer, amount))
 
     def keep(self, event):
-        if self.healer is None or event.src != self.healer:
+        if self.healer is None or event.src != self.healer or event.kind == "self_return":
             return True
         return event.kind != "heal" and self.policy.replay_healer_attacks
 
@@ -208,13 +218,19 @@ class _Battle:
             if src == self.healer and self.clock.casting(event.t):
                 self.blocked += 1
                 return None
-            if src == self.tank and rescue and self.hp[rescue] and dst != rescue:
-                self.redirects += 1
-                dst = rescue
-            elif not self.hp[dst] or (event.kind == "extra" and dst not in self.active):
+            # A recorded switch assumes the previous kill succeeded. In 19 of 21 delayed kills
+            # linked to false deaths the surviving enemy received no more melee. Reuse the
+            # lowest-HP rule for those enemies, only after the recorded time has passed.
+            if self.recorded_end:
+                late = (k for k in self.live_enemies() if self.recorded_end[k] < event.t)
+                dst = min(late, key=self.hp.get, default=dst)
+            if not self.hp[dst] or (event.kind == "extra" and dst not in self.active):
                 # Judgement. Switch to the lowest remaining HP, breaking ties by engagement order.
                 # A continued swing cannot open combat on an abandoned target.
                 dst = min(self.live_enemies(), key=self.hp.get, default=None)
+            if src == self.tank and rescue and self.hp[rescue]:
+                self.redirects += dst != rescue
+                return rescue
         return dst
 
     def attack(self, event, rescue):
@@ -235,10 +251,12 @@ class _Battle:
         if event.kind == "extra" and isclose(damage, self.hp[dst]):
             damage = self.hp[dst]
         self.hp[dst] -= damage
+        if damage and event.trigger is not None:
+            self.healer_hits.add(event.trigger)
         if dst in self.threat and not self.hp[dst]:
             self.kill_times[dst] = round(event.t, _PRECISION)
-        self.low[dst] = min(self.low[dst], self.hp[dst])
         if dst in self.party:
+            self.low[dst] = min(self.low[dst], self.hp[dst] / self.cap[dst])
             self.taken[dst] += damage
             if damage:
                 self.recent[dst].append((round(event.t, _PRECISION), damage))
@@ -248,8 +266,6 @@ class _Battle:
                 self.healer_attacks += 1
                 if event.kind == "spell":
                     self.unlinked += event.cast is None
-                    if damage and event.trigger == dst:
-                        self.healer_hits.add(dst)
             # As in party_threat, one threat per damage is an unmeasured party default.
             rate = event.rates[self.policy.fury] if event.rates else 1
             self.threat[dst][src] += damage * rate
@@ -258,9 +274,10 @@ class _Battle:
         src, dst = event.src, event.dst
         if not self.hp[dst] or (src is not None and not self.hp[src]):
             return
-        if event.kind == "passive":
-            if event.trigger not in self.healer_hits or (self.clock and not self.clock.allowed(event.cast)):
+        if event.kind in ("passive", "self_return"):
+            if event.trigger not in self.healer_hits:
                 return
+            self.healer_hits.remove(event.trigger)
         restored = min(self.cap[dst] - self.hp[dst], event.amount)
         self.hp[dst] += restored
         if dst in self.party:
@@ -271,7 +288,7 @@ class _Battle:
                 for key in active:
                     self.threat[key][src] += rate * restored / len(active)
 
-    def projected(self, key, t, missing):
+    def projected(self, key, t, missing, cast):
         # HealerState.expected's projection over a cast, applied to each player's own incoming damage.
         h = self.fight.profile
         hits = self.recent[key]
@@ -279,7 +296,7 @@ class _Battle:
             return missing
         while hits and hits[0][0] < round(t - h.lookback, _PRECISION):
             hits.popleft()
-        return missing + sum(amount for _, amount in hits) * h.cast / h.lookback / self.cap[key]
+        return missing + sum(amount for _, amount in hits) * cast / h.lookback / self.cap[key]
 
     def triage(self, t):
         h, src = self.fight.profile, self.healer
@@ -290,15 +307,22 @@ class _Battle:
             return
         # One shared caster. Rank by projected missing fraction, then use roster order, tank first.
         # Keep heal sizes at the tank's reference HP even when a different player receives the cast.
-        reference = h.reference_hp or self.cap[self.tank]
-        risk = {key: self.projected(key, t, value) for key, value in missing.items()}
-        patient = max(risk, key=risk.get)
+        reference = h.reference_hp or self.fight.members[0].cap
         cost = round(h.heal_mana * self.fight.pool)
+        cast, amount = h.cast, reference * _quantile(h.size, .5)
+        if cost > self.clock.mana and self.fight.ranks:
+            # All 24 direct heals below 10% mana in the all-run audit cost less than the fit.
+            # Use the size and time of the same earlier cast as the price.
+            cheaper = party_ranks.choose(self.fight.ranks, t, self.clock.mana)
+            if cheaper:
+                cost, cast, amount = cheaper.cost, cheaper.cast, cheaper.amount
+        risk = {key: self.projected(key, t, value, cast) for key, value in missing.items()}
+        patient = max(risk, key=risk.get)
         gcd = _later(t, HEALER_GCD)
         if risk[patient] >= _quantile(h.start_deficit, self.policy.timing) and cost <= self.clock.mana:
-            done = _later(t, h.cast)
+            done = _later(t, cast)
             self.clock.reserve(max(done, gcd), cost, completion=done)
-            self.schedule(Action(done, "direct", src, patient, reference * _quantile(h.size, .5)))
+            self.schedule(Action(done, "direct", src, patient, amount))
             if done < gcd:
                 self.schedule(Action(gcd, "free", src, patient, 0))
             return
@@ -317,13 +341,35 @@ class _Battle:
                 self.schedule(Action(tick, "tick", src, patient, reference * h.hot / HOT_TICKS))
 
     def resolve(self, t, group):
+        if self.clock:
+            group = [e for e in group if e.kind not in ("mana", "health_cost") or self.clock.allowed(e.cast)]
+        # Preserving the tank's health fraction fit 321 Ogre Dominance increases and 32 larger
+        # changes (pull_replay.replay_health and pull_incoming._set_max_health). Applying it to
+        # teammates and applying the new maximum before simultaneous hits are judgements.
+        for e in group:
+            if e.kind == "max_hp" and self.hp[e.dst] > 0:
+                self.hp[e.dst] = self.hp[e.dst] * e.amount / self.cap[e.dst]
+                self.cap[e.dst] = e.amount
+        if all(e.kind == "max_hp" or (e.kind in ("passive", "self_return") and e.trigger not in self.healer_hits)
+               for e in group):
+            return  # A reading or a cancelled effect gives the healer no new decision.
         rescue = self.rescue_target() if self.policy.rescue else None
         attacks = [e for e in group if e.kind in ("swing", "spell", "extra")]
         # Same-time threat cannot explain the target of an incoming swing. Death can cancel
         # a cast. Settle its mana before a new cast starts, preserving native order among hits.
+        outgoing = []
         for e in attacks:
-            if e.src in self.threat:
+            # Self-damage and environmental hits have a player target but no hostile source.
+            if e.src in self.threat or e.dst in self.party:
                 self.attack(e, rescue)
+            else:
+                outgoing.append(e)
+        # A health payment lowers the balance without adding damage or projected incoming hits.
+        # As with damage, exhausting HP is fatal in the trial. This is an unmeasured judgement.
+        for e in group:
+            if e.kind == "health_cost":
+                self.hp[e.dst] = max(0, self.hp[e.dst] - e.amount)
+                self.low[e.dst] = min(self.low[e.dst], self.hp[e.dst] / self.cap[e.dst])
         if self.clock:
             alive = self.hp[self.healer] > 0
             # Native successes show the balance before payment. Cap at the trial's own headroom.
@@ -336,12 +382,10 @@ class _Battle:
                 if e.kind == "direct":
                     self.clock.finish(alive and self.hp[e.dst] > 0)
             self.clock.advance(t, alive, self.hp)
-        self.healer_hits.clear()
-        for e in attacks:
-            if e.src not in self.threat:
-                self.attack(e, rescue)
+        for e in outgoing:
+            self.attack(e, rescue)
         for e in group:
-            if e.kind in ("heal", "passive", "direct", "tick"):
+            if e.kind in ("heal", "passive", "self_return", "direct", "tick"):
                 self.heal(e)
         self.triage(t)
 
@@ -361,7 +405,7 @@ class _Battle:
 
     def result(self, status, seconds):
         names = labels(self.party, self.tank, self.fight.healer)
-        members = [dict(label=names[k], died=self.hp[k] == 0, low=self.low[k] / self.cap[k],
+        members = [dict(label=names[k], died=self.hp[k] == 0, low=self.low[k],
                         taken=self.taken[k], healed=self.healed[k], dealt=self.dealt[k]) for k in self.party]
         result = summary(members, len(self.kill_times), self.off_tank, self.clock.spent if self.clock else None)
         if self.clock:
