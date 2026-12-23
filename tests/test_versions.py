@@ -635,6 +635,39 @@ class Choice(Folder):
                 self.assertFalse(ended.is_alive())
         self.assertEqual(run.call_count, 2)
 
+    def test_clock_correction_during_a_refused_first_read(self):
+        home = self.tmp / "home"
+        (home / "inputs" / "auto").mkdir(parents=True)
+        self.version("0001-aaaaaaaaaaaa", "ready")
+        (self.base / "settings.json").write_text(json.dumps({"home": str(home)}), encoding="utf-8")
+        stopped = launcher.stopped_file(self.base)
+        began = int(time.time())
+        shift = 5 * 3600
+        read = launcher.returned
+        for jump, written_at, returned in ((0, shift, False), (0, -60, False), (0, 30, True),
+                                           (-shift, 30, True), (-shift, 30 - shift, True),
+                                           (shift, 30, True), (shift, 30 + shift, True)):
+            stopped.write_text("1")
+            clock, elapsed = began, 0
+
+            def refuse(base):
+                nonlocal clock, elapsed
+                if not elapsed:
+                    elapsed = 60
+                    clock = began + elapsed + jump
+                    os.utime(stopped, (began + written_at,) * 2)
+                    raise PermissionError("busy")
+                return read(base)
+
+            with self.subTest(jump=jump, written_at=written_at), mock.patch.object(sys, "argv", ["x", str(self.base)]), \
+                    mock.patch.object(launcher, "returned", side_effect=refuse), mock.patch.object(time, "sleep"), \
+                    mock.patch.object(time, "time", side_effect=lambda: clock), \
+                    mock.patch.object(time, "monotonic", side_effect=lambda: elapsed), \
+                    mock.patch.object(launcher.Launcher, "once", side_effect=SystemExit) as run:
+                with contextlib.suppress(SystemExit):
+                    launcher.main()
+                self.assertEqual((run.called, stopped.exists()), (not returned, returned))
+
     def test_no_refused_read_ends_the_launcher(self):
         """At the logon a virus scanner can hold any of its files for a moment. Nothing starts a launcher that ended. When
         the PC is given back meanwhile, the launcher leaves it."""

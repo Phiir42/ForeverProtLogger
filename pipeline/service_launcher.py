@@ -17,7 +17,7 @@ from typing import TypeVar
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline.version_marks import HANDOVER, MAX_STARTS, PROBLEM, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, \
+from pipeline.version_marks import AHEAD_S, HANDOVER, MAX_STARTS, PROBLEM, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, \
     only_one, pick, put_mark, starts, waiting, written
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -251,7 +251,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("base", type=Path, help="the service folder")
     base = ap.parse_args().base.resolve()
-    began, looks = time.time(), 0
+    began, started, looks = time.time(), time.monotonic(), 0
 
     def look() -> str | None:
         nonlocal looks
@@ -260,8 +260,14 @@ def main() -> None:
             ap.error(f"{base} holds no versions")
         seen = returned(base)
         # When the first look failed, the file can say what the installer wrote since then.
-        if seen is not None and looks > 1 and (written(stopped_file(base)) or 0) > began:
-            raise Returned("the PC was returned to the checkout's own service after this launcher began")
+        if seen is not None and looks > 1:
+            stamp = written(stopped_file(base)) or 0
+            now, elapsed = time.time(), time.monotonic() - started
+            # After a clock correction a real return can bear either clock's time.
+            before = began < stamp <= began + elapsed + AHEAD_S
+            corrected = abs(now - began - elapsed) > AHEAD_S
+            if before or (corrected and now - elapsed < stamp <= now + AHEAD_S):
+                raise Returned("the PC was returned to the checkout's own service after this launcher began")
         return seen
 
     with ExitStack() as held:
