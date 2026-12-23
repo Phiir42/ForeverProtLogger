@@ -4,7 +4,8 @@ cooldown_planner.py makes from it.
 A Table plays one visit without the cooldown and notes when each limit a rule could have was first passed. For each of
 those moments it plays that pull again on the same dice with one use there. The difference is what the use was worth.
 A use can also move another cooldown, as when Forbearance after Divine Shield keeps Templar's Bulwark for a later pull.
-Then the pulls after it are played again too, until every other long cooldown stands as it would have.
+Then the pulls after it are played again too, until every other long cooldown stands within MOVED seconds of where it
+would have.
 The mana a use costs is not followed further. 99 mana less at the start of a pull changed a visit's survival cost by
 0.001 pools (six visits of 5 to 18 December 2026, 24 trials each, at most 0.02 either way) and its threat by -470.
 
@@ -25,9 +26,13 @@ import numpy as np
 from pipeline.pull_bands import LEVEL_SCALE
 from tools import cooldown_spends as cs
 
+ps = cs.ps
 NEVER = np.iinfo(np.int32).max
 # Attackers that stand for each band of pull_bands.PACKS.
 _OF_BAND = (1, 2, 5)
+# A use counts as moving another cooldown when it moves it by more than this many seconds. Most uses move the habit's
+# next Templar's Bulwark by a second or two, which later pulls hardly notice (a judgement).
+MOVED = 5.0
 
 
 def _us(seconds):
@@ -48,11 +53,14 @@ class Table:
     boss: np.ndarray
 
 
-def _standing(start, spends, name):
-    """The long cooldowns besides `name`, and Forbearance, that are still running when a pull opens."""
-    own = spends[name].key or name
-    keys = {s.key or n for n, s in spends.items()} - {own}
-    return {k: t for k, t in start.cooldowns.items() if k in keys and t > 0}, start.forbearance_left
+def _moved(start, plain, pull, others, spends, name):
+    """Whether another long cooldown than `name` ends at another time in one opening of the pull than in the other, by
+    more than MOVED seconds. Forbearance counts where one of the other rules can cast a spell that it blocks."""
+    keys = {s.key or n for n, s in spends.items()} - {spends[name].key or name}
+    one, two = ({k: t for k, t in s.cooldowns.items() if k in keys} for s in (start, plain))
+    if any(r.name in ps.FORBEARANCE_SPELLS and r.where in (None, "boss" if pull.boss else "trash") for r in others):
+        one["Forbearance"], two["Forbearance"] = start.forbearance_left, plain.forbearance_left
+    return any(abs(one.get(k, 0.0) - two.get(k, 0.0)) > MOVED for k in one.keys() | two.keys())
 
 
 def _change(without, used):
@@ -83,7 +91,7 @@ def build(visit, orders, rules, spends, name, trials, seed=0):
                     gain = _change(without, used)
                     for q in range(i + 1, len(plain)):
                         later = cs.opening(visit, q, carry)
-                        if _standing(later, spends, name) == _standing(plain[q][0], spends, name):
+                        if not _moved(later, plain[q][0], visit.pulls[q], others, spends, name):
                             break
                         moved, carry, _ = play(k, q, later, others)
                         gain += _change(plain[q][1], moved)

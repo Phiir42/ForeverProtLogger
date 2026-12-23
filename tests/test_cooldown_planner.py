@@ -81,6 +81,15 @@ class Ways(unittest.TestCase):
         self.assertNotIn(ps.BULWARK, [r.name for r in cp.kit(ps.BULWARK, None)])
         self.assertEqual(cp.kit(ps.BULWARK, cs.ladder()[ps.BULWARK]), cp.kit())
 
+    def test_whole_kits_keep_the_habit_where_nothing_was_fitted(self):
+        rule = cs.Rule(ps.BULWARK, (0.4,) * 3)
+        got = cp.kits({ps.BULWARK: {"fitted": rule, "fitted, boss known": rule}})
+        self.assertEqual(got["all fitted"], cp.kit(ps.BULWARK, rule))
+        self.assertEqual([r.name for r in got["fitted, no immunity"]], [ps.BULWARK, ps.LAY_ON_HANDS, cs.CLOUD])
+        self.assertEqual(got["nothing"], ())
+        self.assertEqual({r.name for r in got["every cue"]}, set(cs.ladder()))
+        self.assertNotIn("all fitted", cp.kits({ps.BULWARK: {}}))
+
     def test_on_cooldown_waits_until_a_restore_fits(self):
         self.assertEqual(cp.on_cooldown(ps.BULWARK, SPENDS, CHAR).limits, (2.0,) * 3)
         self.assertEqual(cp.on_cooldown(cs.CLOUD, SPENDS, CHAR).limits, (1,))
@@ -189,6 +198,10 @@ class Words(unittest.TestCase):
         self.assertEqual(cr.verdict(row(-0.1, 0.1, better=True), "cue"), "survival tied, more threat")
         self.assertEqual(cr.verdict(row(-0.1, 0.1), "cue"), "no difference beyond the error")
         self.assertEqual(cr.change((-0.5, 0.125), scale=-1), "+0.50 ± 0.25")
+
+
+    def test_a_measure_the_log_lacks_leaves_a_dash(self):
+        self.assertEqual(cr._accuracy_row(dict(pulls=1, taken_log=0, taken=0.0, deaths=0.0))[1:5], ["-"] * 4)
 
 
 class Command(unittest.TestCase):

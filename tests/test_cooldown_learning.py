@@ -15,6 +15,7 @@ from tools import cooldown_learning as cl, cooldown_spends as cs
 ps = cs.ps
 LONG = replace(SPENDS[ps.BULWARK], cooldown=100.0)
 NEVER = len(cs.SHARES)
+CUE = cs.SHARES.index(0.7)
 
 
 def table(pulls, spend=LONG, trials=1):
@@ -91,7 +92,7 @@ class Tables(unittest.TestCase):
         made = cl.build(v, ORDERS, (), spends, ps.BULWARK, 2, seed=9)
         for k in range(2):
             never = cs.play(v, ORDERS, (), spends, k, seed=9)
-            for limit, j in ((2.0, 0), (0.7, 3)):
+            for limit, j in ((2.0, 0), (0.7, CUE)):
                 rule = cs.Rule(ps.BULWARK, (None, limit, None))
                 spent = cs.play(v, ORDERS, [rule], spends, k, seed=9)
                 second, gain = made.times[k, 0, 1, j], made.gains[k, 0, 1, j]
@@ -101,6 +102,22 @@ class Tables(unittest.TestCase):
         # One attacker falls in the first band only, three in the second only.
         self.assertTrue((made.times[:, 0, 1, 0] < cl.NEVER).all() and (made.times[:, 1, 0, 0] < cl.NEVER).all())
         self.assertTrue((made.times[:, 0, [0, 2]] == cl.NEVER).all() and (made.times[:, 1, 1:] == cl.NEVER).all())
+
+    def test_a_use_that_keeps_another_cooldown_for_a_later_pull_is_worth_that_too(self):
+        # Without Divine Shield, Bulwark goes out in the first pull and is missing in the second, harder one. With it,
+        # Forbearance holds Bulwark back.
+        v = visit(pull(0.0, swing=700.0, seconds=12.0), pull(45.0, swing=900.0, seconds=20.0))
+        spends = {n: SPENDS[n] for n in (ps.BULWARK, ps.DIVINE_SHIELD)}
+        cue = [cs.ladder()[ps.BULWARK]]
+        made = cl.build(v, ORDERS, cue, spends, ps.DIVINE_SHIELD, 3)
+        for k in range(3):
+            plan = cs.Planned(ps.DIVINE_SHIELD, {0: (made.times[k, 0, 1, 0] / 1e6,)})
+            plain, used = (cs.play(v, ORDERS, rules, spends, k) for rules in (cue, [*cue, plan]))
+            self.assertEqual([[u[1] for u in o.uses] for o in plain], [[ps.BULWARK], []])
+            self.assertEqual([[u[1] for u in o.uses] for o in used], [[ps.DIVINE_SHIELD], [ps.BULWARK]])
+            saved = [a.cost - b.cost for a, b in zip(plain, used)]
+            self.assertAlmostEqual(made.gains[k, 0, 1, 0, 0], sum(saved), places=5)
+            self.assertGreater(saved[1], 0.1)
 
     def test_a_use_that_cannot_go_out_is_no_moment(self):
         blocked = pull(0.0, swing=700.0, seconds=12.0)
@@ -113,7 +130,7 @@ class Tables(unittest.TestCase):
         v = visit(pull(0.0, swing=900.0, seconds=20.0))
         alone = cl.build(v, ORDERS, (), spends, cs.HEALING_POTION, 1)
         beside = cl.build(v, ORDERS, [cs.Rule(ps.BULWARK, (2.0,) * 3)], spends, cs.HEALING_POTION, 1)
-        self.assertGreater(beside.times[0, 0, 1, 1], alone.times[0, 0, 1, 1] + 4e6)
+        self.assertGreater(beside.times[0, 0, 1, 1], alone.times[0, 0, 1, 1] + 2e6)
 
 
 class Earning(unittest.TestCase):
@@ -129,7 +146,7 @@ class Earning(unittest.TestCase):
                 rows = cl.candidates(spend, banding)
                 for number in (0, 5, len(rows) - 1):
                     self.assertEqual(cl.row_of(spend, cl.limits_of(spend, rows[number]), banding), number)
-        self.assertEqual(cl.limits_of(LONG, self.rows[self.row(0, 3, NEVER)]), (2.0, 0.7, None))
+        self.assertEqual(cl.limits_of(LONG, self.rows[self.row(0, CUE, NEVER)]), (2.0, 0.7, None))
         self.assertEqual(len(cl.candidates(SPENDS[cs.CLOUD], "attackers")), len(cs.COUNTS) + 1)
         self.assertEqual(len(cl.candidates(SPENDS[cs.CLOUD], "boss")), (len(cs.COUNTS) + 1) ** 2)
 

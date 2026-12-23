@@ -201,11 +201,13 @@ def fitted_ways(study, tables, name, v=None):
 
 
 def kits(fitted):
-    """Whole sets of rules. fitted: {cooldown: fitted_ways()}."""
-    def every(way):
-        return kit(base={n: ways[way] for n, ways in fitted.items() if way in ways} or cs.habit())
-    return {"habit": kit(), "nothing": (), "every cue": kit(base=cs.ladder()), "all fitted": every("fitted"),
-            "all fitted, boss known": every("fitted, boss known")}
+    """Whole sets of rules. fitted: {cooldown: fitted_ways()}. A cooldown that is not compared keeps the habit."""
+    out = {"habit": kit(), "nothing": (), "every cue": kit(base=cs.ladder())}
+    if any(fitted.values()):
+        for way in ("fitted", "fitted, boss known"):
+            out[f"all {way}"] = kit(base={**cs.habit(), **{name: ways[way] for name, ways in fitted.items()}})
+        out["fitted, no immunity"] = tuple(r for r in out["all fitted"] if r.name not in ps.IMMUNITY)
+    return out
 
 
 def evaluate(study, names, workers=1, say=lambda text: None):
@@ -336,7 +338,7 @@ def main(argv=None):
     parser.add_argument("--work", type=Path, default=run_predictions.WORK, help="history, export and rotation folder")
     parser.add_argument("--sv", type=Path, help="the save (default: the copy in the work folder, else the game's)")
     parser.add_argument("--log", type=Path, action="append", help="read this combat log alone (repeat for more)")
-    parser.add_argument("--trials", type=int, default=24, help="plays of each visit with each rule")
+    parser.add_argument("--trials", type=int, default=16, help="plays of each visit with each rule")
     parser.add_argument("--last", type=int, help="try the rules on this many of the newest visits")
     parser.add_argument("--only", action="append", choices=cs.ORDER, help="compare this cooldown alone (repeatable)")
     parser.add_argument("--fights", action="store_true", help="let enemies die from damage for every cooldown")

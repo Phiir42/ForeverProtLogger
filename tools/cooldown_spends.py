@@ -27,8 +27,8 @@ ORDER = (ps.BULWARK, ps.LAY_ON_HANDS, ps.DIVINE_SHIELD, ps.DIVINE_PROTECTION, ps
 # hold it (a judgement).
 GRACE = 1.5
 # The shares of maximum health or mana, and the numbers of attackers, that a rule can use as its limit. No share
-# reaches 2, so that limit spends at once. Steps of a tenth are a judgement: they hold the installed ladder's three.
-SHARES = (2.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1)
+# reaches 2, so that limit spends at once. The steps of a tenth are a judgement. They hold the installed ladder's three.
+SHARES = (2.0, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2)
 COUNTS = (1, 2, 3, 4, 5, 6)
 
 

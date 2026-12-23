@@ -1,5 +1,4 @@
 """The Markdown report of cooldown_planner.py."""
-import math
 from collections import Counter
 
 from pipeline import run_trials
@@ -25,7 +24,9 @@ KITS = {
     "nothing": "no long cooldown at all",
     "every cue": "every installed emergency cue on every pull, without the cloud",
     "all fitted": "every cooldown at its fitted limits",
-    "all fitted, boss known": "the same with separate limits for boss pulls",
+    "fitted, no immunity": "the same without Divine Shield, Divine Protection and Blessing of Protection, which turn the "
+                           "enemies on the group",
+    "all fitted, boss known": "every cooldown at its fitted limits, with separate limits for boss pulls",
 }
 
 
@@ -80,7 +81,7 @@ def captured(ways, way):
 
 
 def _share(value):
-    return "-" if value is None else f"{value:.0%}"
+    return "-" if value is None else f"{round(100 * value) + 0}%"
 
 
 def _table(head, rows):
@@ -126,18 +127,14 @@ def _by_kind(ways, labels, kinds, name):
     return _table(head, rows)
 
 
-def _limits_with_signal(limits, signal):
-    text = limits_text(limits, signal)
-    return f"{signal} under {text}" if "%" in text else text
-
-
 def _answer(doc):
     yield "## Answer"
     yield ""
     yield ("The fitted rule of each cooldown against the habit, per visit. It reads only what the addon can turn into a cue "
-           "in combat. Its limits are for 1 / 2-4 / 5+ attackers. Cost is the saving as a share of the habit's survival "
-           "cost. Of hindsight is the share of what the best uses in hindsight save over not using the cooldown. That "
-           "column and the uses go from the habit's to the rule's.")
+           "in combat. A limit of 70% means to spend while the share it reads is under 70%. Three limits are for 1 / 2-4 / "
+           "5+ attackers. Cost is the saving as a share of the habit's survival cost. Of hindsight is the share of what "
+           "the best uses in hindsight save over not using the cooldown. That column and the uses go from the habit's to "
+           "the rule's.")
     yield ""
     rows = []
     for name, found in doc["cooldowns"].items():
@@ -148,7 +145,7 @@ def _answer(doc):
         saved = -row["change"]["survival"][0]
         cost = sum(v["survival"] for v in ways["habit"]["by_visit"] if v) / ways["habit"]["visits"]
         rule = (found["next"].get("fitted") or {})
-        rows.append([name, _limits_with_signal(rule["limits"], found["signal"]) if rule else "-",
+        rows.append([name, found["signal"], limits_text(rule["limits"], found["signal"]) if rule else "-",
                      change(row["change"]["survival"], scale=-1), f"{saved / cost:.1%}" if cost else "-",
                      f"{_share(captured(ways, 'habit'))} to {_share(share)}", change(row["change"]["threat"], 0),
                      f"{_uses(ways['habit'], name):.1f} to {_uses(row, name):.1f}", verdict(row, "fitted")])
@@ -156,8 +153,8 @@ def _answer(doc):
         yield "No scored visit has an earlier visit to learn from, so there is no fitted rule."
         yield ""
         return
-    yield from _table(["Cooldown", "Limits for the next visit", "Survival cost saved", "Cost", "Of hindsight", "Threat",
-                       "Uses", "Fitted rule against the habit"], rows)
+    yield from _table(["Cooldown", "Reads", "Limits for the next visit", "Survival cost saved", "Cost", "Of hindsight",
+                       "Threat", "Uses", "Fitted rule against the habit"], rows)
 
 
 def _sample(doc):
@@ -205,12 +202,15 @@ def _accuracy(doc):
 
 
 def _accuracy_row(got):
-    n, openings = got.get("lows") or math.nan, got.get("openings") or math.nan
+    lows, openings = got.get("lows"), got.get("openings")
+
+    def mean(key, count, form, scale=1):
+        return format(got.get(key, 0) * scale / count, form) if count else "-"
     return [f"{got['pulls']}", f"{got['taken'] / got['taken_log'] - 1:+.1%}" if got["taken_log"] else "-",
-            f"{got.get('low', 0) / n:.1%}", f"{got.get('low_log', 0) / n:.1%}", f"{100 * got.get('low_off', 0) / n:.1f}",
+            mean("low", lows, ".1%"), mean("low_log", lows, ".1%"), mean("low_off", lows, ".1f", 100),
             *(f"{got.get(f'sim<{s}', 0):.1f} / {got.get(f'log<{s}', 0)}" for s in cv.CROSSED),
-            f"{got['deaths']:.2f} / {got.get('deaths_log', 0)}", f"{got.get('opening', 0) / openings:+.0f}",
-            f"{got.get('opening_off', 0) / openings:.0f}"]
+            f"{got['deaths']:.2f} / {got.get('deaths_log', 0)}", mean("opening", openings, "+.0f"),
+            mean("opening_off", openings, ".0f")]
 
 
 def _cooldown(name, found, doc, kinds):
