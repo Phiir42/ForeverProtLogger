@@ -78,7 +78,7 @@ BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/build_revision.py", "pipeline/checkout_lock.py",
-                "pipeline/child_process.py",
+                "pipeline/child_process.py", "pipeline/locations.py", "pipeline/ownership.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
                 "pipeline/service_health.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
