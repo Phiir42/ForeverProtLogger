@@ -11,10 +11,17 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
+# Whether the file exists. Test-Path also says no when Windows fails to answer; this throws then, because that must not
+# decide who may write or which tables are installed.
+function Test-There([string]$path) {
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
+    try { $null = [IO.File]::GetAttributes($full); return $true }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $false }
+}
 # The rules of pipeline\destinations.py, by the written paths: an installed version writes only where its installation
 # was set up to write, and no other code writes into the game of the PC's real installation.
 function Read-Json([string]$path) {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    if (-not (Test-There $path)) { return }
     $data = Get-Content -Raw -Encoding UTF8 -LiteralPath $path | ConvertFrom-Json
     if (-not $data) { throw "$path is empty." }
     $data
@@ -26,7 +33,7 @@ function Test-Inside([string]$path, [string]$folder) {
 }
 $homeFile = Join-Path $repo '.data-home'
 $dataHome = $repo
-if (Test-Path -LiteralPath $homeFile -PathType Leaf) {
+if (Test-There $homeFile) {
     if (-not $Destination) { throw 'An installed version needs -Destination.' }
     $dataHome = [IO.File]::ReadAllText($homeFile).Trim()
 } elseif (-not $Destination) {
@@ -70,10 +77,10 @@ function Lock-Results {
 }
 function Test-Owner {
     $auto = Join-Path $dataHome 'inputs/auto'
-    $stopped = Test-Path -LiteralPath (Join-Path $auto 'versions-stopped')
+    $stopped = Test-There (Join-Path $auto 'versions-stopped')
     $named = Join-Path $auto 'publisher'
-    if ($dataHome -eq $repo) { return $stopped -or -not (Test-Path -LiteralPath $named) }
-    if ($stopped -or -not (Test-Path -LiteralPath $named)) { return $false }
+    if ($dataHome -eq $repo) { return $stopped -or -not (Test-There $named) }
+    if ($stopped -or -not (Test-There $named)) { return $false }
     return [IO.File]::ReadAllText($named).Trim() -eq (Split-Path -Leaf (Split-Path -Parent $repo))
 }
 
@@ -165,8 +172,8 @@ try {
         foreach ($pair in @(@($ScoreData, 'ItemScoreData.lua'), @($RotationData, 'RotationData.lua'),
                             @($AdviceData, 'AdviceData.lua'), @($RunReviewData, 'RunReviewData.lua'),
                             @($HealthData, 'ServiceHealthData.lua'))) {
-            $installed = Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf
-            if (Test-Path -LiteralPath $pair[0] -PathType Leaf) {
+            $installed = Test-There (Join-Path $Destination $pair[1])
+            if (Test-There $pair[0]) {
                 Copy-Item -LiteralPath $pair[0] -Destination (Join-Path $staging $pair[1]) -Force
                 $copies += $pair[1]
             } elseif ($later -contains $pair[1] -and -not $installed) {

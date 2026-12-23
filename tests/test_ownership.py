@@ -167,6 +167,15 @@ class Handover(Folder):
         self.assertNotEqual(deploy().returncode, 0)
         self.assertEqual(self.results(), before)
         self.owner("0001-a")
+        script = one / "tools" / "deploy.ps1"
+        text = script.read_text(encoding="utf-8")
+        for name in (locations.STOPPED, locations.PUBLISHER, locations.RECORD, locations.HOME_FILE, "ItemScoreData.lua"):
+            with self.subTest("Windows doesn't say whether the file exists", name=name):
+                script.write_text(text.replace("[IO.File]::GetAttributes($full)", f"$(if ($full -like '*{name}') {{ throw 'no answer' }}; "
+                                               "[IO.File]::GetAttributes($full))"), encoding="utf-8")
+                self.assertNotEqual(deploy().returncode, 0)
+                self.assertEqual(self.results(), before)
+        script.write_text(text, encoding="utf-8")
         done = deploy()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertGreater(len(self.results()), len(before) + 5)

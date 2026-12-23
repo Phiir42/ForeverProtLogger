@@ -25,7 +25,8 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 home = Path((root / ".data-home").read_text())
 (root.parent / "seen.json").write_text(json.dumps([sys.prefix, str(home), json.loads(Path(sys.argv[1]).read_text()),
-                                                   sorted(p.name for p in (home / "inputs").iterdir())]))
+                                                   sorted(p.name for p in (home / "inputs").iterdir()),
+                                                   {p.name: p.read_text() for p in (home / "game").rglob("*.txt")}]))
 verdict = (root / "verdict.txt").read_text().strip()
 if verdict == "fail":
     print("FAILED (failures=1)", file=sys.stderr)       # as unittest ends
@@ -151,8 +152,17 @@ class Install(Folder):
     def test_a_version_is_tested_on_copies_and_then_given_the_data(self):
         before = tree(self.home)
         self.assertEqual(versions.fetch(self.base, self.settings), self.first)
-        version = versions.install(self.base, self.first, ["a.py"], self.settings, [])
-        prefix, home, changed, seen = json.loads((version / "seen.json").read_text())
+        logs = {folder: self.tmp / folder for folder in ("combat_logs_dir", "combat_log_archive")}
+        for folder in logs.values():
+            folder.mkdir()
+            (folder / "WoWCombatLog-122126_200000.txt").write_text("a log that no test reads")
+        kept = {folder: (path / f"{'x-' * (folder != 'combat_logs_dir')}{versions.TEST_LOG}") for folder, path in logs.items()}
+        for name, path in kept.items():
+            path.write_text(name)
+        with mock.patch.object(versions.game_paths, "configured", return_value={"paths": {k: str(v) for k, v in logs.items()}}):
+            version = versions.install(self.base, self.first, ["a.py"], self.settings, [])
+        prefix, home, changed, seen, copied = json.loads((version / "seen.json").read_text())
+        self.assertEqual(copied, {path.name: name for name, path in kept.items()})
         env = self.base / "env" / (version / "marks" / "ready").read_text()
         self.assertEqual((Path(prefix), changed, seen), (env, ["a.py"], ["auto", "sv-pinned"]))
         self.assertEqual(Path(home), version / "test-home")
@@ -578,6 +588,8 @@ class InstallationTests(unittest.TestCase):
                  if "\nfrom private_home import setUpModule" in p.read_text(encoding="utf-8")]
         self.assertIn("test_fpl_service", names)
         names[names.index("test_fpl_service")] = "test_fpl_service.ServiceLoop"
+        names[names.index("test_version_service")] = (
+            "test_version_service.Checkout.test_the_repair_of_damaged_settings_can_test_its_version")
         names.append("test_fpl_service.Update.test_a_rejected_update_is_reported_to_the_game")
         for installed in (True, False):
             with self.subTest(installed=installed), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

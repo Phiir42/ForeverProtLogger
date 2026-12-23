@@ -43,10 +43,13 @@ $previousFile = Join-Path $ServiceDir 'previous-task.xml'
 $work = Join-Path $Repo 'inputs\auto'
 $pidFile = Join-Path $work 'service.pid'
 
-# The task and the text of a file, or nothing when there is none. Both throw when Windows doesn't say: that is no answer.
+# The task and the text of a file, or nothing when there is none. Both throw when Windows doesn't say: that is no answer. Its
+# error about a file that it doesn't find has the same category as the answer that there is no such task.
 function Get-Task {
     try { Get-ScheduledTask -TaskName $Name } catch {
-        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw "Windows does not say whether the task '$Name' exists ($_)." }
+        if ($_.FullyQualifiedErrorId -notlike 'CmdletizationQuery_NotFound*') {
+            throw "Windows does not say whether the task '$Name' exists ($_)."
+        }
     }
 }
 function Read-Text([string]$path) {
@@ -113,11 +116,14 @@ function Stop-Left {
             continue
         }
         if ($process.ProcessName -notmatch '^python') { continue }
+        # With its handle open the process keeps its number and its start time when it ends by itself meanwhile. Windows can
+        # refuse the handle, so the time is read once.
+        $null = $process.Handle
+        $began = $process.StartTime
         # A process that began later only has the ended one's number.
-        if ($process.StartTime -and $process.StartTime.ToUniversalTime() -gt [IO.File]::GetLastWriteTimeUtc($file)) { continue }
+        if ($began -and $began.ToUniversalTime() -gt [IO.File]::GetLastWriteTimeUtc($file)) { continue }
         if ($env:OS -eq 'Windows_NT') { try { taskkill.exe /PID $id /T /F 2>&1 | Out-Null } catch { } }
         else { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
-        # The process object keeps a handle, so this asks about that process and not about its number.
         if (-not $process.WaitForExit(10000)) { "The process $id from $left could not be ended." }
     }
     foreach ($lock in 'service.lock', 'watcher.lock') {

@@ -119,6 +119,9 @@ function Get-ScheduledTask { [CmdletBinding()] param($TaskName)
         return Write-Error 'Access is denied.' -Category PermissionDenied -ErrorId 'HRESULT 0x80070005'
     }
     if ($env:FPL_TEST_FAULT -eq 'silent') { throw 'Cannot connect to CIM server. The service is disabled.' }
+    if ($env:FPL_TEST_FAULT -eq 'file') {           # of the same category as the answer that there is no such task
+        return Write-Error 'The system cannot find the file specified.' -Category ObjectNotFound -ErrorId 'HRESULT 0x80070002'
+    }
     $t = Read-Task
     if (-not $t) {
         return Write-Error "No MSFT_ScheduledTask objects found with property 'TaskName' equal to '$TaskName'." `
@@ -176,6 +179,18 @@ if ($env:FPL_TEST_KEEP -eq 'unknown') {
     function global:Get-Process { param($Id, $ErrorAction)
         if ("$Id" -eq '4242') { throw 'Access is denied' }
         Microsoft.PowerShell.Management\\Get-Process -Id $Id -ErrorAction $ErrorAction }
+}
+# The service ends by itself once Windows has said when it began, which it says no second time (22 December 2026).
+if ($env:FPL_TEST_KEEP -eq 'ends') {
+    function global:Get-Process { param($Id, $ErrorAction)
+        $process = Microsoft.PowerShell.Management\\Get-Process -Id $Id -ErrorAction $ErrorAction
+        Add-Member -InputObject $process -Force ScriptProperty StartTime {
+            if ($global:ended) { return }
+            $global:ended = $true
+            $this.PSBase.StartTime
+            $this.PSBase.Kill()
+        }
+        $process }
 }
 """
 
@@ -366,6 +381,20 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn(plain("does not say whether the process 4242"), said)
         self.assertEqual(self.running(), self.old)
+
+    def test_a_service_that_ends_by_itself_meanwhile_does_not_hold_back_the_move(self):
+        self.start_old()
+        left = subprocess.Popen([sys.executable, str(self.service)])
+        self.addCleanup(left.wait, 30)
+        self.addCleanup(left.kill)
+        threading.Thread(target=left.wait, daemon=True).start()
+        for _ in range(100):
+            if (self.work / "started.txt").exists():
+                break
+            time.sleep(0.1)
+        code, said = self.install(keep="ends")
+        self.assertEqual(code, 0, said)
+        self.one_service(said)
 
     def test_a_service_that_holds_its_lock_counts_as_running_whatever_its_number_says(self):
         self.start_old()
@@ -605,7 +634,7 @@ class InstallRefreshTask(unittest.TestCase):
         running, owner = self.saved(), self.owner()
         files = {f: f.read_bytes() for f in (self.work / "installation.json", self.base / "settings.json")}
         (self.repo / "game.txt").write_text("second game")
-        for fault in ("denied", "silent"):
+        for fault in ("denied", "silent", "file"):
             for action in ("", "-Rollback", "-Remove"):
                 with self.subTest(fault=fault, action=action):
                     code, said = self.install(action, fault=fault)

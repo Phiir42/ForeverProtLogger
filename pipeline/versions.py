@@ -20,7 +20,7 @@ import tempfile
 import time
 from typing import NamedTuple
 
-from pipeline import child_process, destinations, locations
+from pipeline import child_process, destinations, game_paths, locations
 from pipeline.generated import replace, write_atomic
 from pipeline.version_marks import AHEAD_S, marked, number, only_one, put_mark, versions
 
@@ -39,6 +39,7 @@ RETRY_LATER_S = 4 * 3600
 # The recordings that tests read when they are there (tests/local_data.py, test_rotation_report.py, test_pull_sim.py).
 TEST_DATA = ("sv-pinned/ForeverProtLogger.lua", "sv-backup/ForeverProtLogger*.lua",
              "fpl_rotation_level48_zulfarrak.json", "fpl_inputs_zulfarrak_2026-12-09.json")
+TEST_LOG = "WoWCombatLog-120826_223605.txt"     # the fights of the pinned save, for tests/test_score_pipeline.py
 
 
 class Settings(NamedTuple):
@@ -264,11 +265,17 @@ def test_home(version: Path, home: Path) -> Path:
             target = scratch / "inputs" / source.relative_to(home / "inputs")
             target.parent.mkdir(exist_ok=True)
             shutil.copyfile(source, target)
+    paths = game_paths.configured()["paths"]
+    for name, folder in (("combat_logs_dir", "Logs"), ("combat_log_archive", "Logs/warcraftlogsarchive")):
+        for source in sorted(Path(paths[name]).glob(f"*{TEST_LOG}")) if paths.get(name) else ():
+            (scratch / "game" / folder).mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, scratch / "game" / folder / source.name)
     if (home / "config" / "local.yaml").is_file():
         (scratch / "config").mkdir()
         shutil.copyfile(home / "config" / "local.yaml", scratch / "config" / "local.yaml")
     (work / locations.PUBLISHER).write_text(version.name, encoding="utf-8")
-    # The tests make their game folders in the system's folder for temporary files. The settings lead to none that exists.
+    # The tests make their game folders in the system's folder for temporary files. The one that the settings lead to holds
+    # nothing but the log.
     record = {"addon": None, "service": str(scratch), "within": [str(scratch), tempfile.gettempdir()],
               "paths": {"forever_root": str(scratch / "game")}}
     destinations.record_path(scratch).write_text(json.dumps(record), encoding="utf-8")

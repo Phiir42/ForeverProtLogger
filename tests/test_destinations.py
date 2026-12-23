@@ -164,6 +164,10 @@ class Rules(Folder):
 
 
 class Setup(Folder):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(locations, "CODE", self.home))      # the installer runs the checkout's scripts
+
     def settings(self, game):
         (self.home / "config").mkdir(exist_ok=True)
         (self.home / "config" / "local.yaml").write_text(json.dumps({"paths": {"forever_root": str(game)}}), encoding="utf-8")
@@ -208,6 +212,23 @@ class Setup(Folder):
                                  lambda: version_setup.returnable(other, self.base)):
                         with self.assertRaisesRegex(versions.Failed, "serves .*home"):
                             part()
+
+    def test_a_return_needs_settings_that_the_checkout_can_use(self):
+        """They also say where the checkout's own service may write. With damaged ones it would run and refresh nothing."""
+        base = destinations.live_service()
+        base.mkdir(parents=True)
+        whole = {base / versions.SETTINGS: {"home": str(self.home)}, destinations.record_path(self.home): {
+            "addon": str(self.game / ADDON), "service": str(base), "paths": {"forever_root": str(self.game)}}}
+        for damaged in (None, *whole):
+            for path, data in whole.items():
+                path.write_text("{" if path == damaged else json.dumps(data), encoding="utf-8")
+            with self.subTest(damaged), mock.patch.object(version_setup, "verified"), \
+                    mock.patch.object(versions, "git", return_value=versions.Run([], 0, "", "")):
+                if damaged is None:
+                    version_setup.returnable(self.home, base)
+                else:
+                    with self.assertRaisesRegex((versions.Failed, OSError), "Run tools/install-refresh-task.ps1 again|no readable record"):
+                        version_setup.returnable(self.home, base)
 
     def test_a_trial_does_not_take_the_data_of_another_service(self):
         self.settings(self.game)

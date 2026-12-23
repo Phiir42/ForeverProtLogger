@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+from private_home import setUpModule  # noqa: F401
 from pipeline import build_revision, checkout_lock, child_process, destinations, install_tests, locations, versions, version_setup
 from pipeline import pc_service as fs
 from pipeline import version_service as vs
@@ -50,7 +51,8 @@ class Checkout(Folder):
         git(self.home, "pull", "-q", "origin", "main")
         git(self.home, "branch", "-q", "--set-upstream-to=origin/main")
         self.first = git(self.home, "rev-parse", "HEAD")
-        self.patched((fs, "ROOT", self.version), (vs, "note", self.notes.append))
+        (self.tmp / "work").mkdir()
+        self.patched((fs, "ROOT", self.version), (fs, "WORK", self.tmp / "work"), (vs, "note", self.notes.append))
         self.follower = vs.Follower(versions.Settings(self.home, str(self.origin), "main"))
 
     def commit(self, name, text):
@@ -323,7 +325,9 @@ class Checkout(Folder):
                     path.write_text(text, encoding="utf-8")
                 for name in git(repo, "rev-list", "--objects", "--no-object-names", "main").split() if repo.exists() else ():
                     if git(repo, "cat-file", "-t", name) == "blob":         # a fetch notices a missing commit by itself
-                        (repo / "objects" / name[:2] / name[2:]).unlink()
+                        blob = repo / "objects" / name[:2] / name[2:]
+                        blob.chmod(0o600)                                   # Windows deletes no read-only file
+                        blob.unlink()
                 self.assertEqual(destinations.problem(other) is None, not damaged or not present)
                 version_setup.prepare(self.home, base, True, [])
                 made.assert_called_once()

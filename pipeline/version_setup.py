@@ -121,11 +121,15 @@ def verified(home: Path, repo: Path) -> tuple[str, str, str]:
 
 
 def returnable(home: Path, base: Path) -> None:
-    """Failed unless the checkout's own service may take the PC back: its files are those of a commit that passed."""
+    """Failed unless the checkout's own service may take the PC back: its files are those of a commit that passed, and it may
+    write where its settings lead (destinations.py)."""
     belongs(home, base)
     verified(home, home)
     if versions.must(versions.git(home, "status", "--porcelain", "--untracked-files=no"), "Cannot read the checkout"):
         raise versions.Failed("The checkout has local changes")
+    refused = destinations.problem(table_install.addon_dir(pc_service.saved_variables()), destinations.shared_folder(home))
+    if refused:
+        raise versions.Failed(refused)
 
 
 def can_run(base: Path, version: Path, staged: Path) -> versions.Run:

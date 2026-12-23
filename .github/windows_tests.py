@@ -51,8 +51,9 @@ def files(folder):
 
 @contextlib.contextmanager
 def game_folder():
-    """On GitHub's machine, a game where the settings lead on a PC that has it. The tests must leave it alone: one of them wrote
-    its own message into the real addon folder of a PC (22 December 2026)."""
+    """On GitHub's machine, a game where the settings lead on a PC that has it. The tests must leave it and the checkout's own
+    data alone: one wrote its message into the real addon folder of a PC, another its report over the service's own
+    (22 December 2026)."""
     root = Path(re.search('forever_root: "(.*)"', Path("config/constants.yaml").read_text(encoding="utf-8"))[1])
     if os.environ.get("GITHUB_ACTIONS") != "true" or root.exists():
         yield
@@ -65,12 +66,13 @@ def game_folder():
     save = root / "WTF" / "Account" / "1" / "SavedVariables" / "ForeverProtLogger.lua"
     save.parent.mkdir(parents=True)
     save.write_text("ForeverProtLoggerDB = {}", encoding="utf-8")
-    held = files(root)
+    kept = {folder: files(folder) for folder in (root, Path("inputs"))}
     yield
-    now = files(root)
-    changed = sorted(name for name in held | now if held.get(name) != now.get(name))
-    if changed:
-        sys.exit(f"The tests changed the game folder: {', '.join(changed)}")
+    for folder, held in kept.items():
+        now = files(folder)
+        changed = sorted(name for name in held | now if held.get(name) != now.get(name))
+        if changed:
+            sys.exit(f"The tests changed {folder}: {', '.join(changed)}")
 
 
 def main():
