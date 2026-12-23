@@ -1001,7 +1001,7 @@ def documented(copy: str = "") -> str:
     page = (ROOT / "docs" / "tools" / "refresh.md").read_text(encoding="utf-8")
     block = re.search(r"```powershell\n(\$service = .*?)```", page, re.S)
     *setup, listing, adding = block[1].strip().splitlines() if block else []
-    return "\n".join([*setup, adding.replace("<copy>", copy) if copy else listing])
+    return "\n".join([*setup, adding.replace("--add COPY", f"--add {copy}") if copy else listing])
 
 
 def broken(name: str) -> None:
