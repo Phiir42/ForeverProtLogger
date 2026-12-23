@@ -415,9 +415,10 @@ NOTES = (
     "An aura or an ability order wins on survival when it costs the healer less by more than {least} and more than two "
     "standard errors. Otherwise net threat decides ({tie}), then damage ({tie}), then the tie rule. The {tie} are the "
     "simulator's measured error in the damage and threat of a recorded pull, rounded up (live_encounters.TOLERANCE). "
-    "An installed order has one more protection: an order that is ahead on survival alone replaces it only when it is "
-    "ahead by more than those {tie} (live_encounters.select). An installed aura has none (live_encounters.aura_pick), "
-    "so a lead of {between} on survival decides between two auras and not between two orders.",
+    "An installed order has one more protection: an order that is ahead on survival alone replaces it only when the "
+    "installed one costs the healer over {tie} more (live_encounters.select). An installed aura has none "
+    "(live_encounters.aura_pick), so a lead of {between} on survival decides between two auras and not between two "
+    "orders.",
     "Seal of the Crusader before the pull has to gain threat by more than two standard errors without costing the "
     "healer more by as much (live_encounters.prepull_pick). The error from which pulls were recorded is shown and "
     "decides nothing.",

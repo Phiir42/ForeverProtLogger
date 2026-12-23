@@ -233,6 +233,12 @@ def _span(choice, part, rivals):
     return low - room, high + room
 
 
+def tied(part, margin):
+    """The least and the largest lead that a rule's margin ties. The rules take it from the better option, the one with
+    the lower cost or the higher threat, and a lead is a share of the rival's value."""
+    return -margin, margin / (1 + margin if part == "survival" else 1 - margin)
+
+
 def _panel(choice, m, rivals, x, panel, place, tie):
     """One panel: the lead over each rival with its error band, on the shared axis of the choice."""
     part, title, unit, suffix = panel
@@ -240,7 +246,7 @@ def _panel(choice, m, rivals, x, panel, place, tie):
     y = Scale((low, high), (place[1], place[0]))
     out = []
     if tie:
-        top, bottom = y.held(tie), y.held(-tie)
+        bottom, top = (y.held(end) for end in tied(part, tie))
         out.append(f'<rect class="tie" x="{LEFT}" y="{_f(top)}" width="{RIGHT - LEFT}" height="{_f(bottom - top)}"/>')
     made = ticks(unit * low, unit * high, 4)
     for t in made:

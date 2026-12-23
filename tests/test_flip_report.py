@@ -359,6 +359,7 @@ class Markdown(unittest.TestCase):
             self.assertTrue(hasattr(le, name), name)
         self.assertIn("a lead of 5% on survival decides between two auras and not between two orders",
                       " ".join(fr.notes(MADE)))
+        self.assertIn("only when the installed one costs the healer over 8% more", " ".join(fr.notes(MADE)))
         wider = dict(MADE, ties=dict(survival=.02, threat=.04, damage=.04))
         self.assertIn("a lead of 3% on survival decides between two auras", " ".join(fr.notes(wider)))
 
@@ -431,6 +432,15 @@ class Page(unittest.TestCase):
         for attrs in charts:
             self.assertTrue(attrs["aria-label"])
             self.assertEqual(attrs["tabindex"], "0")
+
+    def test_the_gray_zone_ends_where_the_rules_do(self):
+        """A rule takes its margin from the better option, and a lead is a share of the rival's value."""
+        even = dict(survival=.5, survival_se=0., effect_se=0., value=400., dps=150.)
+        for part, field, sign, rule in (("survival", "survival", -1, le.safe_rows), ("threat", "value", 1, le.tied)):
+            for end, inward in zip(page.tied(part, MADE["ties"][part]), (1e-6, -1e-6), strict=True):
+                for lead, left in ((end + inward, 2), (end - inward, 1)):
+                    ours = dict(even, **{field: even[field] * (1 + sign * lead)})
+                    self.assertEqual(len(rule([even, ours])), left, (part, lead))
 
     def test_an_orders_legend_gives_the_margin_beyond_the_tie(self):
         """A line can leave the gray zone below zero and the installed order still wins."""

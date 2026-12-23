@@ -104,7 +104,7 @@ rules for the installed choices allow for the rest in different ways:
 | Choice | Rule | The winner has to lead by more than |
 | --- | --- | --- |
 | Aura | `live_encounters.aura_pick` | 2% and two standard errors on survival, else 8% on net threat, else 8% on damage |
-| Ability order | `live_encounters.select` | the same, and 8% where it replaces the installed order on survival alone |
+| Ability order | `live_encounters.select` | the same, but on survival alone the installed order goes only when it costs over 8% more |
 | Seal before a pull | `live_encounters.prepull_pick` | two standard errors on net threat, without costing the healer more by as much |
 | Item | `Scorer` in `talent_history.py` | nothing |
 

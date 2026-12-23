@@ -198,7 +198,7 @@ def _progress(world, jobs, say):
         if int(share * 10) > state["told"]:
             state["told"] = int(share * 10)
             spent = time.monotonic() - state["start"]
-            say(f"{share:.0%} after {spent / 60:.1f} min, about {spent / share * (1 - share) / 60:.1f} min left")
+            say(f"{share:.0%} after {spent / 60:.1f} min, about {spent / share * (1 - share) / 60:z.1f} min left")
     return done
 
 
