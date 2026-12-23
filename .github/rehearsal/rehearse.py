@@ -1162,7 +1162,22 @@ Register-ScheduledTask -TaskName $Name -Action $action -Force | Out-Null
             trial(mode, offset)
 
 
-SCENARIOS = (registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+def checkout_cases() -> None:
+    """The checkout regression cases against the earlier service, only on a disposable host."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or ROOT.exists():
+        raise RuntimeError("Only on a new disposable Windows host")
+    subprocess.run(["git", "apply", str(HERE / "checkout.patch")], cwd=UNDER, check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER, check=True)
+    for test in ("test_fpl_service.FailedCheckout.test_the_recovery_target_survives_refused_writes_and_damaged_status",
+                 "test_fpl_service.FailedCheckout.test_a_refused_recovery_record_prevents_the_update",
+                 "test_fpl_service.ServiceLoop.test_no_update_still_recognizes_a_repaired_checkout",
+                 "test_service_processes.Processes.test_a_leftover_checkout_child_and_an_unrelated_python"):
+        case = subprocess.run([sys.executable, "-m", "unittest", "tests." + test], cwd=UNDER, capture_output=True, text=True)
+        print(case.stderr[-480:], flush=True)
+        check(test, case.returncode == 1 and ("AssertionError" in case.stderr or "TimeoutExpired" in case.stderr))
+
+
+SCENARIOS = (checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
