@@ -5,8 +5,11 @@ import unittest
 import checkout_paths  # noqa: F401
 from model.pull_healer import Healer
 from test_party_native import native
+from test_party_sim import fight as synthetic
 from test_party_threat import A, HEALER, ME, advanced, attack, event, heal
-from tools.party_battle import Policy, simulate
+from tools.party_battle import Action, Policy, simulate
+from tools.party_healer import Cast
+from tools.party_ranks import Direct
 
 
 def sacrifice(t, hp, mana, cast=False, cap=1000):
@@ -21,6 +24,31 @@ def party(*actions):
 
 
 class Sacrifice(unittest.TestCase):
+    def test_health_and_mana_after_an_instant_cast_at_the_same_time(self):
+        _, fight = party(sacrifice(.3, 900, 10, True), sacrifice(.3, 885, 30))
+        for cost, low, gain in [(0, .885, 20), (11, .9, 0)]:
+            result = simulate(replace(fight, casts=(replace(fight.casts[0], cost=cost),)))
+            self.assertEqual((result["members"][1]["low"], result["healer_recovered"]), (low, gain))
+
+    def test_rejected_effects_do_not_offer_a_new_heal(self):
+        pull = synthetic(Action(0, "spell", "a", "tank", 40), end=1, mana=20,
+                         profile=Healer((.3,), (.4,), cast=2, heal_mana=.3))
+        base = replace(pull, casts=(Cast(0, 0, "priest", 21, False),), ranks=(Direct(.25, 10, 40, .1),))
+        for effect in (Action(.5, "mana", None, "priest", 20, cast=0),
+                       Action(.5, "health_cost", None, "priest", 15, cast=0),
+                       Action(.5, "passive", "priest", "priest", 15, trigger=1)):
+            self.assertEqual(simulate(base), simulate(replace(base, events=base.events + (effect,))))
+            valid = Action(.5, "mana", None, "priest", 10)
+            result = simulate(replace(base, events=base.events + (effect, valid)))
+            self.assertEqual(result["healer_recovered"], 10)
+
+    def test_a_missing_health_reading_does_not_shift_two_payments_to_the_later_tick(self):
+        unreadable = sacrifice(.5, 890, 20).replace(",890,1000,", ",nil,1000,")
+        missing = event(.5, "SPELL_PERIODIC_ENERGIZE", HEALER, HEALER, '3,"Dark Sacrifice",0x20,20,0,0')
+        for between in (missing, unreadable):
+            _, fight = party(sacrifice(.3, 900, 10, True), between, sacrifice(1, 875, 30))
+            self.assertFalse(any(e.kind == "health_cost" for e in fight.events))
+
     def test_only_an_accepted_utility_spends_health_and_recovers_its_mana(self):
         record, fight = party(sacrifice(.3, 900, 10, True), sacrifice(1, 885, 35), sacrifice(2, 871, 55))
         self.assertEqual(record.observed()["healer_recovered"], 45)
