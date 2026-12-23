@@ -149,25 +149,26 @@ malformed and older records through the refresh path, including damaged cache en
 uncertain. A full suite already runs the accuracy benchmark and prints the table. Use the standalone command when
 the required benchmark has not run on this revision in your review.
 
-Windows Codex can run ordinary tests in its workspace sandbox. Git for Windows starts MSYS even for a local
-clone. The sandbox can deny creation of its named objects. For a broad review there, run both commands from
-the same checkout with the launcher's Python. The first runs inside the sandbox. Inspect the two integration
-classes and their dependencies before requesting normal command approval for just the second command.
+Reviewer tests on the desktop never get normal rights (Chris, 23 December 2026). Codex runs them in its workspace
+sandbox. For a broad review run this with the launcher's Python:
 
 ```sh
 python .github/windows_tests.py --sandbox
-python -m unittest tests.test_fpl_service.Update tests.test_review_script.ReviewScript
 ```
 
-For focused checks involving either class, request approval only for the needed targets. Never grant standing
-access or disable the sandbox. Report both results for a split run. A failed command, a missing Git or shell,
-or a skip of a required integration class leaves verification incomplete. Report BLOCKED if you cannot complete
-a required check. The regular developer and CI suite still discovers every test.
+It leaves out `tests.test_fpl_service.Update` and `tests.test_review_script.ReviewScript`, whose Git clones the sandbox
+can refuse. GitHub's Windows job runs both, for every pull request that changes a file they load from `pipeline/` or
+`tools/`. If the change can affect either class, say so in the report. That alone does not make the review BLOCKED. The
+author confirms before merging that the job passed on the reviewed commit, and a failure there counts like one the review
+reported. Any other failed command, missing tool or skip of a required test leaves verification incomplete: report
+BLOCKED.
+
+The Claude reviewer has no sandbox. It runs every test through
+[protected_run.py](workflow/PC.md#keep-tests-away-from-live-files).
 
 ## Checks the environment blocks
 
 A sandbox can refuse clones, shells, links or process control. Do not work around a refusal or ask for wider access.
-The one-command approval described above is part of the policy, and a refused approval is final for that review.
 
 - Give the exact command, the error and the behaviour that stays unverified. Show with a separate probe that the
   environment causes the failure. A test failure without that evidence is an unexpected result to follow up.
@@ -176,8 +177,8 @@ The one-command approval described above is part of the policy, and a refused ap
 - Finish everything else, then report BLOCKED with the failures found.
 
 A BLOCKED review is not a clean review. The author runs each blocked command on the reviewed commit where it can run: a
-disposable checkout on the desktop within the [PC rules](workflow/PC.md#keep-tests-away-from-live-files), or GitHub's Windows job when it ran those tests on that commit. Post the command,
-commit, place, counts and skips on the pull request. Every blocked test must run and pass there before merging. A skip
+disposable checkout on the desktop within the [PC rules](workflow/PC.md#keep-tests-away-from-live-files), or GitHub's
+Windows job when it ran those tests on that commit. Post the command, commit, place, counts and skips on the pull request. Every blocked test must run and pass there before merging. A skip
 leaves it blocked, and a failure counts like one the review reported. Passing tests settle only what they cover. Behaviour that the
 reviewer could not judge, and that no such run covers, still needs independent review.
 

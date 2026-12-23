@@ -46,12 +46,6 @@ doesn't fall, tell Chris and propose running the score comparison after a clean 
 AGENTS.md ("Scope and stopping") gained size and review-round limits on 23 December, so count later pull requests
 apart.
 
-## Reviewer tests outside the sandbox, 23 December 2026
-
-REVIEW.md ("Selecting review checks") lets a Codex reviewer ask to run two Git test classes on the desktop with normal
-rights, which nothing outside the tests keeps from the live files. Chris has not decided whether that approval stays.
-Until he does, it is unchanged.
-
 ## Worn slots the game can't name, 22 December 2026
 
 `ItemEstimate.lua` `wornSlot` and its readers are verified on the mock client only. After the first sessions that load

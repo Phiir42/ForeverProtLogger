@@ -79,7 +79,8 @@ class ReviewScript(unittest.TestCase):
         self.git("update-ref", "refs/pull/17/head", "HEAD")
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "new")
         for name, body in {
-            "claude": 'echo DONE "$(git rev-parse HEAD)"; case "$MODE" in fail) exit 1;; '
+            "claude": 'printf %s "$2" > "$HOME/prompt"; '
+                      'echo DONE "$(git rev-parse HEAD)"; case "$MODE" in fail) exit 1;; '
                       'edit) touch new-file;; stop) kill -TERM "$PPID";; '
                       'commit) git -c user.name=Test -c user.email=t@ex.org commit -q --allow-empty -m local;; esac',
             "codex": 'while [ "$1" != "-o" ]; do shift; done; cat > "$HOME/prompt"; echo DONE > "$2"',
@@ -113,12 +114,21 @@ class ReviewScript(unittest.TestCase):
         self.assertEqual(self.check_args(), "review-check codex 17 --fallback-ok")
         prompt = (self.home / "prompt").read_text()
         self.assertIn(".github/windows_tests.py --sandbox", prompt)
+        # Reviews run beside the live installation, so no test gets normal rights (Chris, 23 December 2026).
+        self.assertIn("never ask to run one outside it", prompt)
+        self.assertNotIn("approval", prompt)
         self.assertIn("changed behaviour", prompt)
         self.assertIn("suggestions do not block", prompt)
         for instruction in ("cover the whole list", "try the same\ncause", "every unexpected test or probe",
                             "earliest revision the\nevidence supports",
                             "do not work around it", "report BLOCKED with your findings"):
             self.assertIn(instruction, prompt)
+
+    def test_the_reviewer_without_a_sandbox_runs_tests_through_the_protection(self):
+        self.assertEqual(self.launch("claude").returncode, 0)
+        prompt = (self.home / "prompt").read_text()
+        self.assertIn("tools/protected_run.py", prompt)
+        self.assertNotIn("--sandbox", prompt)
 
     def test_invalid_and_retired_options_are_rejected(self):
         for extra in (("--autonomous", "a"), ("--interactive", "a"), ("--fallback", "x", "--no-fallback")):
