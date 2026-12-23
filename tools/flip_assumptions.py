@@ -119,7 +119,7 @@ def respaced(mob, count, stretch=1.):
                    behind=tuple(sides[i] for i in near))
 
 
-def _longer(hits, factor, first, last):
+def _spread(hits, factor, first, last):
     """(second, amount) hits over `factor` times the seconds with as many times the damage."""
     if not hits:
         return ()
@@ -129,6 +129,13 @@ def _longer(hits, factor, first, last):
     size = factor * sum(a for _, a in hits) / (sum(amounts) or 1.)
     return tuple((t * factor, a * size)
                  for t, a in zip(_times([t for t, _ in hits], places, first, last), amounts, strict=True))
+
+
+def _longer(hits, factor, first, last):
+    """The hits of an enemy that dies at `last`, over `factor` times the seconds. A disease or a poison is recorded past
+    the death, where the simulator plays it only when the enemy lives longer. Those hits stay past the death."""
+    lived, after = [h for h in hits if h[0] <= last], [h for h in hits if h[0] > last]
+    return _spread(lived, factor, first, last) + (_spread(after, factor, after[0][0], after[-1][0]) if after else ())
 
 
 def _scaled(hits, factor):
@@ -162,14 +169,13 @@ def stretched(mob, f):
                     totals=tuple(x * f for x in mob.party.totals), end=last * f)
     if mob.swing_times:
         mob = respaced(mob, max(1, round(len(mob.swing_times) * f)), f)
-    contacts = _places(max(1, round(len(mob.contacts) * f)), len(mob.contacts)) if mob.contacts else []
     return replace(mob, hp=mob.hp * f, arrive=first * f, party=party,
                    focus_at=None if mob.focus_at is None else mob.focus_at * f,
                    retarget=tuple(t * f for t in mob.retarget),
                    heals=tuple((t * f, amount * f, source) for t, amount, source in mob.heals),
                    magic_hits=_longer(mob.magic_hits, f, first, last),
                    other_hits=_longer(mob.other_hits, f, first, last),
-                   contacts=tuple(t * f for t in _times(mob.contacts, contacts, first, last)) if contacts else ())
+                   contacts=tuple(t for t, _ in _longer([(t, 1.) for t in mob.contacts], f, first, last)))
 
 
 def _sized(enc, mobs):
@@ -198,8 +204,8 @@ def _shuffled(what, pull, n):
 
 def _copy(mob, j):
     """The j-th copy of an enemy. The group kills it when it killed the original: its damage on the original, scaled up
-    by the part you did there. You never pick the copy as your target, and its hits come later by a share of its swing
-    time (COPY_PHASE)."""
+    by the part you did there. You never pick the copy as your target. Its hits come later by a share of its swing time
+    (COPY_PHASE), at its death at the latest, except those that the log holds past the original's death (_longer)."""
     end, hp = mob.party.end, float(mob.hp)
     late = mob.speed * ((j + 1) * COPY_PHASE % 1)
     done = mob.party.totals[-1] if mob.party.totals else 0.
@@ -211,7 +217,7 @@ def _copy(mob, j):
         party = ps.PartyDamage((end,), (hp,), end, hp / max(end - mob.arrive, mob.speed))
 
     def later(t):
-        return min(end, t + late)
+        return max(t, min(end, t + late))
     return replace(mob, guid=None, focus_at=None, retarget=(), heals=(), party=party,
                    swing_times=tuple(later(t) for t in mob.swing_times or ()),
                    magic_hits=tuple((later(t), a) for t, a in mob.magic_hits),

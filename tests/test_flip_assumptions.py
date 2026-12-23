@@ -33,6 +33,13 @@ def cases(*pulls, **sheet):
             for i, mobs in enumerate(pulls)]
 
 
+def outlived(**kw):
+    """An enemy whose periodic damage is recorded past its death at 10 s, as a disease or a poison is in the log. The
+    simulator plays those hits only when the enemy lives longer."""
+    return enemy(**{**dict(other_hits=((8.0, 40.0), (11.0, 300.0), (14.0, 300.0)), magic_hits=((6.0, 50.0), (10.5, 70.0)),
+                           contacts=(4.0, 10.2)), **kw})
+
+
 def encounters(rows):
     return [enc for _, (_, enc, _) in rows]
 
@@ -44,6 +51,10 @@ def melee(mob):
 
 def total(hits):
     return sum(amount for _, amount in hits)
+
+
+def while_alive(mob, hits):
+    return tuple(h for h in hits if h[0] <= mob.party.end)
 
 
 BY_KEY = {a.key: a for a in fa.assumptions({"Fire": .1})}
@@ -79,6 +90,32 @@ class Today(unittest.TestCase):
                 result = ps.simulate(sheet, enc, start, le.replay.policy_for((ps.JUDGE, ps.FURY), False, sheet.spells),
                                      runs=1, seed=3)[0]
                 self.assertTrue(result.died_at is not None or len(result.deaths) == len(enc.mobs), (a.key, x))
+
+
+    def test_a_change_too_small_to_matter_changes_no_trial(self):
+        """Otherwise a choice could change between today's value and one beside it for no reason in the pulls."""
+        # Uneven seconds, so that no recorded hit falls together with one of your own actions.
+        uneven = dict(swing_times=(1.013, 3.127, 5.231, 7.339, 9.241), retarget=(5.071,), contacts=(4.057, 10.2),
+                      other_hits=((8.083, 40.0), (11.0, 300.0), (14.0, 300.0)), magic_hits=((6.091, 50.0), (10.5, 70.0)))
+        rows = cases((outlived(**uneven), outlived(level=52, **uneven)), (outlived(boss=True, **uneven),),
+                     item_procs=(Procs.FIRE,))
+
+        def played(changed):
+            out = []
+            for _, (sheet, enc, start) in changed:
+                policy = le.replay.policy_for((ps.JUDGE, ps.FURY), False, sheet.spells)
+                out += [(r.seconds, r.threat, r.health_min, *r.taken.values())
+                        for r in ps.simulate(sheet, enc, start, policy, runs=4, seed=3)]
+            return out
+        today = played(rows)
+        for a in BY_KEY.values():
+            if a.names:
+                continue
+            for step in (-1e-9, 1e-9):
+                changed = a.apply(rows, a.today + step)
+                for now, then in zip(played(changed), today, strict=True):
+                    for x, y in zip(now, then, strict=True):
+                        self.assertAlmostEqual(x, y, delta=1e-4, msg=(a.key, step))
 
 
 class SwingTiming(unittest.TestCase):
@@ -141,6 +178,26 @@ class KillTime(unittest.TestCase):
             self.assertAlmostEqual(new.arrive, f)
             self.assertGreaterEqual(enc.max_seconds, 4 * new.party.end)
 
+    def test_hits_recorded_after_the_kill_stay_after_it(self):
+        rows = cases((outlived(),))
+        for f in (.4, .7, 1.5, 2.5):
+            enc = BY_KEY["seconds"].apply(rows, f)[0][1][1]
+            new = enc.mobs[0]
+            self.assertAlmostEqual(total(while_alive(new, new.other_hits)), f * 40.0)
+            self.assertAlmostEqual(total(new.other_hits), f * 640.0)
+            self.assertAlmostEqual(total(while_alive(new, new.magic_hits)), f * 50.0)
+            self.assertAlmostEqual(total(new.magic_hits), f * 120.0)
+            self.assertLessEqual(new.contacts[0], f * SECONDS)
+            self.assertGreater(new.contacts[-1], f * SECONDS)
+
+    def test_hits_without_an_enemy_keep_their_place_too(self):
+        rows = [(w, (sheet, replace(enc, other_hits=((5.0, 30.0), (12.0, 200.0))), start))
+                for w, (sheet, enc, start) in cases((enemy(),))]
+        for f in (.4, 2.5):
+            enc = BY_KEY["seconds"].apply(rows, f)[0][1][1]
+            self.assertAlmostEqual(sum(a for t, a in enc.other_hits if t <= f * SECONDS), f * 30.0)
+            self.assertAlmostEqual(total(enc.other_hits), f * 230.0)
+
     def test_the_group_is_hit_for_as_much_longer(self):
         """The measured hits on the others are per pull, so a pull twice as long holds twice as many."""
         rows = cases((enemy(),))
@@ -162,6 +219,16 @@ class Enemies(unittest.TestCase):
             self.assertAlmostEqual(melee(copy), melee(enemy()))
         self.assertEqual({m.level for m in second.mobs[2:]}, {52})
         self.assertNotEqual(first.mobs[1].swing_times, first.mobs[2].swing_times)
+
+    def test_a_copy_does_the_damage_of_the_enemy_it_copies(self):
+        """What the log holds past the original's death stays past the copy's."""
+        old, *copies = encounters(BY_KEY["enemies"].apply(cases((outlived(),)), 4.0))[0].mobs
+        self.assertEqual(len(copies), 4)
+        for copy in copies:
+            for hits in ("other_hits", "magic_hits"):
+                self.assertAlmostEqual(total(while_alive(copy, getattr(copy, hits))),
+                                       total(while_alive(old, getattr(old, hits))), msg=hits)
+            self.assertEqual([t <= SECONDS for t in copy.contacts], [True, False])
 
     def test_a_copy_of_an_enemy_you_killed_alone_still_dies_on_time(self):
         rows = cases((enemy(party=ps.PartyDamage((), (), SECONDS, 0.0)),))
