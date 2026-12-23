@@ -301,11 +301,19 @@ class InitialSetup(Folder):
         for n, (update, tip) in enumerate(((True, "b" * 40), (False, "c" * 40), (False, commit), (True, commit))):
             base = self.tmp / str(n)
             new = base / "versions" / "0001-aaaaaaaaaaaa"
+
+            def installed(*args, folder=new):
+                source = folder / "code" / "pipeline"
+                source.mkdir(parents=True)
+                for name in version_setup.LAUNCHER:
+                    (source / name).write_bytes(name.encode())
+                return folder
+
             with (self.subTest(update=update, tip=tip), mock.patch.object(version_setup, "record", return_value=b"{}"),
                   mock.patch.object(version_setup, "verified", return_value=("url", "main", commit)),
                   mock.patch.object(versions, "fetch", return_value=tip),
                   mock.patch.object(versions, "interpreter", return_value=self.tmp / "python"),
-                  mock.patch.object(versions, "install", return_value=new) as install,
+                  mock.patch.object(versions, "install", side_effect=installed) as install,
                   mock.patch.object(version_setup, "can_run", return_value=versions.Run([], 0, "", ""))):
                 if tip != commit:
                     with self.assertRaisesRegex(versions.Failed, "branch tip"):
@@ -314,6 +322,8 @@ class InitialSetup(Folder):
                     continue
                 plan = version_setup.prepare(self.home, base, update, [])
                 self.assertEqual(plan["version"], new.name)
+                for name in version_setup.LAUNCHER:
+                    self.assertEqual(Path(plan["launcher"]).with_name(name).read_bytes(), name.encode())
                 install.assert_called_once_with(base, commit, None, versions.Settings(self.home, "url", "main", update),
                                                 [], self.home / "config" / "local.yaml")
                 self.assertFalse(destinations.record_path(self.home).exists())
