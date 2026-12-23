@@ -1138,8 +1138,8 @@ def registered_owner() -> None:
         command = f"""
 $ErrorActionPreference='Stop'
 $Name='{name}'
-$ready=@{{python='{sys.executable}';launcher='{Path(launcher.__file__).resolve()}'}}
-$ServiceDir='{base}'
+$ready=@{{base='{base}';python='{sys.executable}';launcher='{Path(launcher.__file__).resolve()}'}}
+$ServiceDir='{base.as_posix()}/.'
 {make}
 Register-ScheduledTask -TaskName $Name -Action $action -Force | Out-Null
 """
