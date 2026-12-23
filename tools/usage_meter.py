@@ -103,6 +103,9 @@ def parse_claude(text: str, now: datetime) -> dict:
     if session:
         reading["session"] = float(session.group(1))
         reading["session_resets_at"] = reset_time(session.group(2), now)
+    elif "Current session: 0% used" in text.splitlines():
+        # Claude Code omits the reset time before the first use of a session.
+        reading["session"] = 0.0
     return reading
 
 

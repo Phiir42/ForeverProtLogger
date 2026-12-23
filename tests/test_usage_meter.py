@@ -34,6 +34,17 @@ class Parse(unittest.TestCase):
         self.assertEqual(reading["resets_at"], WEEK_RESET)
         self.assertEqual(reading["session_resets_at"], MIDNIGHT)
 
+    def test_unused_session_without_reset_time(self):
+        week = USAGE.split("\n", 1)[1]
+        reading = um.parse_claude("Current session: 0% used\r\n" + week, NOW)
+        self.assertEqual(reading.get("session"), 0.0)
+        self.assertNotIn("session_resets_at", reading)
+        self.assertEqual(um.capacity(dict(reading, t=NOW.timestamp()), NOW, False), "")
+        for value in ("1% used", "100% used", "0% used (unknown)", "unknown"):
+            with self.subTest(value=value):
+                partial = um.parse_claude(f"Current session: {value}\n" + week, NOW)
+                self.assertIn("missing", um.capacity(dict(partial, t=NOW.timestamp()), NOW, False))
+
     def test_claude_text_without_week_line_is_an_error(self):
         with self.assertRaises(ValueError):
             um.parse_claude("Current session: 3% used", NOW)
