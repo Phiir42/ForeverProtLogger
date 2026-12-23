@@ -387,6 +387,7 @@ class Repair(Folder):
             with (self.subTest(name=name, folder=folder), mock.patch.object(version_setup, "record", return_value=b"{}"),
                   mock.patch.object(version_setup, "verified", return_value=("url", "main", "b" * 40)),
                   mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
+                  mock.patch.object(versions, "interpreter", return_value=python),
                   mock.patch.object(versions, "call", side_effect=run) as call,
                   mock.patch.object(versions, "install", side_effect=versions.Failed("replacement")) as install):
                 if reuse:
