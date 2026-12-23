@@ -432,8 +432,8 @@ def _legend(choice, rivals):
 def _section(report, n, choice, data):
     rivals = drawn(choice)
     out = [f'<section id="c{n}"><h2>{escape(choice["title"])}</h2><p>{escape(fr.headline(choice))}</p>']
-    if note := fr.error_note(report, choice):
-        out.append(f'<p class="note">{escape(note)}</p>')
+    out += [f'<p class="note">{escape(note)}</p>'
+            for note in (fr.installed_order(choice), fr.error_note(report, choice)) if note]
     if choice.get("by_band"):
         out.append('<p class="note">By pull size alone: ' + escape(", ".join(
             f"{fr.named(choice['options'][i])} with {band}" for band, i in choice["by_band"].items())) + ".</p>")

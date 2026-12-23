@@ -305,6 +305,16 @@ def headline(choice):
     return " ".join(filter(None, text))
 
 
+def installed_order(choice):
+    """The abilities of the installed order as the trials cast them, or ''."""
+    if not (order := choice.get("order")):
+        return ""
+    text = f"Installed: {' > '.join(order['cast'])}{' (Holy Shield mana kept)' if order['reserve'] else ''}."
+    if order["left_out"]:
+        text += f" The trials leave out {', '.join(order['left_out'])}, which the build adds after this comparison."
+    return text
+
+
 def error_note(report, choice):
     """The simulator's own error beside today's lead, where the rule that made the choice has no margin for it."""
     i, margin = rival(choice), report["ties"]["threat"]
@@ -394,6 +404,7 @@ def intro(report):
     return made + [f"{gap}." for gap in report["gaps"]]
 
 
+# {worn} is the aura of the saved export between two commas, or a comma when the export holds none.
 NOTES = (
     "Every option and every setting plays the same pulls on the same random rolls, with the functions that make the "
     "installed choices. A survival cost is what a pull costs the healer, as a share of her mana. It includes your "
@@ -412,9 +423,14 @@ NOTES = (
     "each flip. The 95% intervals come from drawing the trials' error again {draws} times. Where today's pick changes "
     "in more than 5% of these redraws, the summary says how often it holds. The intervals leave out the simulator's "
     "own error. What two options share of it cancels in a lead, and how much that is has not been measured.",
-    "The recorded range holds the middle 80% of the recorded pulls. For how early the healer starts and her heal size "
-    "it runs from the lowest to the highest median of the healers fitted from the logs. For procs it is the measured "
-    "rate with two standard errors on each side.")
+    "The recorded range holds the middle 80% of the recorded pulls, taken one by one. For how early the healer starts "
+    "and her heal size it runs from the lowest to the highest median of the healers fitted from the logs. For procs it "
+    "is the measured rate with two standard errors on each side. Today's value and a flip describe all pulls of the "
+    "choice together, because an assumption changes every one of them. So a flip doesn't tell which option suits a "
+    "single pull of that size or length.",
+    "Compare options inside one section. The aura trials add what each aura does for the group. The seal, order and "
+    "item trials play the aura that the saved export holds{worn} whichever aura wins here, as the build does. Each "
+    "section has its own random rolls, so the same setup can cost the healer another share in the next one.")
 GEAR_NOTE = (
     "The gear plan's best items that you own or can get now are put on whole: stats, weapon and procs, without "
     "enchants. The value is what the change in survival and threat is worth in points of Stamina, the unit of the gear "
@@ -424,7 +440,9 @@ GEAR_NOTE = (
 
 def notes(report):
     least, tie = (percent(report["ties"][k], 0) for k in ("survival", "threat"))
-    made = [note.format(mana=report["mana_value"], draws=report["draws"], least=least, tie=tie) for note in NOTES]
+    worn = f", {report['aura']}," if report.get("aura") else ","
+    made = [note.format(mana=report["mana_value"], draws=report["draws"], least=least, tie=tie, worn=worn)
+            for note in NOTES]
     return [*made, GEAR_NOTE] if any(c["kind"] == "gear" for c in report["choices"]) else made
 
 
@@ -440,7 +458,7 @@ def markdown(report):
                     "Another healer"], rows)
     for c in report["choices"]:
         lines += [f"## {c['title']}", "", headline(c), ""]
-        if note := error_note(report, c):
+        for note in filter(None, (installed_order(c), error_note(report, c))):
             lines += [note, ""]
         if c.get("by_band"):
             lines += ["By pull size alone: " + ", ".join(f"{named(c['options'][i])} with {band}"

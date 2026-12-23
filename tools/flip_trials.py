@@ -70,10 +70,10 @@ def find(folder):
 @dataclass(frozen=True)
 class Band:
     """A band's pulls as its checks play them, with what is installed for it. key is the installed (order, reserve)
-    without ADDED_LATER. stride is the unit of the seeds, and armor and worn are what Devotion Aura adds and what a worn
-    one has to give back (live_encounters.refine). whole_runs is the band's part of whole_runs(), or None. recorded
-    holds the pulls from the log, None when all are: the build also plays pulls projected for dungeons without a
-    recording (upcoming_dungeons)."""
+    without ADDED_LATER, and left_out the spells of ADDED_LATER in it. stride is the unit of the seeds, and armor and
+    worn are what Devotion Aura adds and what a worn one has to give back (live_encounters.refine). whole_runs is the
+    band's part of whole_runs(), or None. recorded holds the pulls from the log, None when all are: the build also plays
+    pulls projected for dungeons without a recording (upcoming_dungeons)."""
     name: str
     cases: list
     key: tuple
@@ -81,6 +81,7 @@ class Band:
     armor: float | None = None
     worn: float | None = None
     aura: str | None = None
+    left_out: tuple = ()
     whole_runs: dict | None = None
     recorded: list | None = None
 
@@ -103,6 +104,12 @@ class World:
     @cached_property
     def by_key(self):
         return {a.key: a for a in self.assumptions}
+
+    @property
+    def aura(self):
+        """The aura that the saved export holds, which every trial but the aura's own plays, or None."""
+        band = next(iter(self.bands.values()))
+        return le.RETRIBUTION if band.cases[0][1][0].values.get("RET") else le.DEVOTION if band.worn else None
 
     def assumption(self, key):
         return self.by_key[key]
@@ -200,8 +207,8 @@ def bands(ch, weighted, installed, auras_on, over_runs, projected=(), sample=Non
             gaps[name] = f"{name}: no installed order in the rotation table"
             continue
         summary, _, base = finite
-        order, reserve = installed[name]
-        order = tuple(n for n in order if n not in ADDED_LATER)
+        whole, reserve = installed[name]
+        order = tuple(n for n in whole if n not in ADDED_LATER)
         if ps.JUSTICE in order and justice:
             cases = le.stunning_cases(cases, justice)
         unknown = [n for n in order if n not in cases[0][1][0].spells]
@@ -212,7 +219,8 @@ def bands(ch, weighted, installed, auras_on, over_runs, projected=(), sample=Non
         if not own:
             gaps[name] = f"{name}: only projected pulls near your level, so the recorded ranges are theirs"
         out[name] = Band(name, sampled(cases, sample), (order, reserve), _stride(summary), armor,
-                         le.worn_devotion(ch, base), auras_on.get(name), (over_runs or {}).get(name), own)
+                         le.worn_devotion(ch, base), auras_on.get(name), tuple(n for n in whole if n not in order),
+                         (over_runs or {}).get(name), own)
     return out, gaps
 
 

@@ -184,6 +184,25 @@ class Words(unittest.TestCase):
         even = fr.error_note(TIES, choice("seal", "tie", 0, 0, dict(LEAD, threat=0.), SEALS))
         self.assertIn("8% (live_encounters.TOLERANCE). ", even)
 
+    def test_the_installed_order_is_listed_with_what_the_trials_leave_out(self):
+        order = dict(cast=["Judgement", "Holy Shield", "Consecration"], reserve=True, left_out=[le.ps.HAMMER])
+        self.assertEqual(fr.installed_order(choice("order", order=order)),
+                         "Installed: Judgement > Holy Shield > Consecration (Holy Shield mana kept). The trials leave "
+                         "out Hammer of Wrath, which the build adds after this comparison.")
+        self.assertEqual(fr.installed_order(choice("order", order=dict(order, reserve=False, left_out=[]))),
+                         "Installed: Judgement > Holy Shield > Consecration.")
+        self.assertEqual(fr.installed_order(choice()), "")
+        made = next(c for c in MADE["choices"] if c["kind"] == "order")
+        self.assertIn(f"\n\n{fr.installed_order(made)}\n\n", fr.markdown(MADE))
+        self.assertIn(f">{escape(fr.installed_order(made))}</p>", page.page(MADE))
+
+    def test_the_notes_say_which_aura_the_other_trials_play(self):
+        """It explains why one setup has another cost in another section."""
+        self.assertIn(f"play the aura that the saved export holds, {MADE['aura']}, whichever aura wins here",
+                      " ".join(fr.notes(MADE)))
+        self.assertIn("play the aura that the saved export holds, whichever aura wins here",
+                      " ".join(fr.notes(dict(MADE, aura=None))))
+
     def test_an_order_and_an_item_need_no_such_note(self):
         orders = ("installed order", "with Consecration last")
         self.assertEqual(fr.error_note(TIES, choice("order", options=orders)), "")

@@ -20,7 +20,7 @@ from tools import flip_assumptions as fa
 from tools import flip_maps as fm
 from tools import flip_points as fp
 from tools import flip_trials as ft
-from test_flip_trials import PACK, recorded, world
+from test_flip_trials import KEY, PACK, recorded, world
 from test_pull_sim import setup
 
 ALONE = "1 attacker"
@@ -253,6 +253,13 @@ class Reports(unittest.TestCase):
                            for kind in ("aura", "order"))
             self.assertEqual((order["held"], order["whole_runs"]), (held, found))
             self.assertEqual((aura["held"], aura.get("whole_runs")), (False, None))
+
+    def test_the_report_names_the_installed_order_and_the_aura_of_the_trials(self):
+        w = world(recorded(1), left_out=(ps.HAMMER,))
+        with mock.patch.object(fm, "ROUNDS", 0):
+            made = fm.report(fm.sweep(w, kinds=("order",), assumptions=("healer",)))
+        self.assertEqual(made["aura"], w.aura)
+        self.assertEqual(made["choices"][0]["order"], dict(cast=list(KEY[0]), reserve=KEY[1], left_out=[ps.HAMMER]))
 
     def test_each_option_shows_what_the_objective_weighs(self):
         choice, _ = mapped(world(), "damage")

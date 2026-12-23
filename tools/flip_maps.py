@@ -251,8 +251,11 @@ def _choice(found, choice):
                reasons=result.reasons(), maps=[_map(found, choice, a, picked) for a in found.assumptions])
     if choice.swap:
         out["swap"] = {k: getattr(choice.swap, k) for k in SWAP}
-    if choice.kind == "order" and (over_runs := bands[0].whole_runs):
-        out.update(whole_runs=over_runs, held=over_runs["pick"] == choice.options[choice.installed])
+    if choice.kind == "order":
+        band = bands[0]
+        out["order"] = dict(cast=band.key[0], reserve=band.key[1], left_out=band.left_out)
+        if band.whole_runs:
+            out.update(whole_runs=band.whole_runs, held=band.whole_runs["pick"] == choice.options[choice.installed])
     if choice.kind == "seal" and len(choice.bands) > 1:
         out["by_band"] = {name: flip_points.Checks((check,)).pick()
                           for name, check in zip(choice.bands, result.checks, strict=True)}
@@ -263,7 +266,7 @@ def report(found: Sweep) -> dict:
     """What the sweep found, as plain data for the JSON file and the two readable reports."""
     world = found.world
     return _rounded(dict(
-        version=VERSION, level=world.level, mana_value=world.mana_value, sample=world.sample,
+        version=VERSION, level=world.level, mana_value=world.mana_value, sample=world.sample, aura=world.aura,
         pulls={name: (len(b.cases), len(_recorded(b))) for name, b in world.bands.items()},
         gaps=list((world.gaps or {}).values()), draws=flip_points.DRAWS,
         ties=dict(survival=history.TAKEN_TOLERANCE, threat=le.TOLERANCE, damage=le.TOLERANCE),

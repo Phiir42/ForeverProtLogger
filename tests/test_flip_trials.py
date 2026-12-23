@@ -281,7 +281,21 @@ class Inputs(unittest.TestCase):
                 self.assertEqual(ft.whole_runs(table, {PACK: KEY}), {PACK: dict(pick=name, runs=8, pulls=104)})
             self.assertEqual(ft.whole_runs(table, {PACK: (order[::-1], reserve)}), {}, "another order is installed")
 
-    def bands(self, weighted, projected=(), sample=None):
+    def test_a_spell_the_build_adds_later_is_left_out_by_name(self):
+        order, reserve = KEY
+        weighted = [(w, dict(case=case, session="log")) for w, case in recorded(1)]
+        band = self.bands(weighted, installed=((*order, ps.HAMMER), reserve))[0][PACK]
+        self.assertEqual((band.key, band.left_out), (KEY, (ps.HAMMER,)))
+        self.assertEqual(self.bands(weighted)[0][PACK].left_out, ())
+
+    def test_the_trials_wear_the_aura_of_the_export(self):
+        def worn(ret, armor):
+            full = [(w, (replace(sheet, values=dict(sheet.values, RET=ret)), enc, start))
+                    for w, (sheet, enc, start) in recorded(1)]
+            return world(full, worn=armor).aura
+        self.assertEqual([worn(True, 0), worn(False, 500), worn(False, None)], [le.RETRIBUTION, le.DEVOTION, None])
+
+    def bands(self, weighted, projected=(), sample=None, installed=KEY):
         """ft.bands on pulls that are cases already."""
         character = mock.Mock(char=dict(LEVEL=54), spells={})
         with mock.patch.object(le, "finite_setup", lambda ch, weighted, band: ("summary", "fight", "base")), \
@@ -289,7 +303,7 @@ class Inputs(unittest.TestCase):
                 mock.patch.object(ft, "_stride", lambda summary: 232), \
                 mock.patch.object(le, "devotion_armor", lambda ch: 500), \
                 mock.patch.object(le, "worn_devotion", lambda ch, base: 0):
-            return ft.bands(character, weighted, {PACK: KEY}, {}, None, projected, sample)
+            return ft.bands(character, weighted, {PACK: installed}, {}, None, projected, sample)
 
     def test_projected_pulls_are_told_from_recorded_ones(self):
         """Both are played, as the build plays them, but only the recorded ones show what happens in your dungeons."""
