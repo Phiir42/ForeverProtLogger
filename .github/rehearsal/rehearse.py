@@ -1222,21 +1222,11 @@ def setup_repair():
         return info["version"]
 
     first = setup()
-    for path in (record, settings):
-        shutil.copyfile(base / "next" / path.name, path)
-    last = first
-    for path in (settings, record):
-        path.write_bytes(b'{"')
-        current = setup()
-        check("fresh install after repair of " + path.name, current != last)
-        last = current
-        check("saved " + path.name, path.with_name(path.name + ".damaged").read_bytes() == b'{"')
-        assert json.loads(path.read_bytes())
-    env = (base / "versions" / last / "marks/ready").read_text().strip()
-    python = base / "env" / env / "Scripts/python.exe"
-    assert python.resolve().is_relative_to(trial.resolve())
-    python.rename(python.with_suffix(".unavailable"))
-    check("missing interpreter replaced", setup() != last)
+    before = sorted(base.rglob("*"))
+    refused = run([sys.executable, home / "pipeline/version_setup.py", "--home", home, "--base", base,
+                   "--within", trial], cwd=home, good=False)
+    check("repeat refused", refused.returncode != 0 and "first installation" in refused.stderr)
+    check("no repeated version", before == sorted(base.rglob("*")) and (base / "versions" / first).is_dir())
     check("no live installation", not ROOT.exists() and not SERVICE.exists() and not shell(
         "Get-ScheduledTask -TaskName 'ForeverProtLogger refresh' -ErrorAction SilentlyContinue", good=False).strip())
 
@@ -1245,8 +1235,9 @@ def installation_modes():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists():
         raise RuntimeError("Requires a fresh hosted runner")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER, check=True)
-    subprocess.run([sys.executable, "-"], input=Path(__file__).with_name("setup_probe.py").read_text(encoding="utf-8"),
-                   cwd=UNDER, text=True, timeout=150, check=True)
+    subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_version_service.InitialSetup",
+                    "tests.test_version_service.Checkout.test_setup_refuses_a_checkout_behind_the_fetched_branch"],
+                   cwd=UNDER, check=True)
     result = subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_versions.InstallationTests"],
                             cwd=UNDER, capture_output=True, text=True, timeout=1300)
     print(result.stderr[-1500:])
