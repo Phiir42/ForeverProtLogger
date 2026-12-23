@@ -18,6 +18,7 @@ from pipeline import play_disagreements as pd
 from pipeline import run_mana as rm
 from pipeline import run_trials as rt
 from pipeline import survival_cost as sc
+from pipeline.aura_comparison import MOVED
 from tools import mana_plans as mp
 from tools import mana_value as mv
 
@@ -264,13 +265,16 @@ def _outcome(chain, i, opened, reference):
 
 
 def totals(played, chain):
-    """run_mana.totals with the pulls you made the group wait for, the parts of the survival cost and all of them but
-    death (rest), and the cost of every pull, where mana_value.pull_cost stands in for the healer that some lack."""
+    """run_mana.totals with the pulls you made the group wait for, the parts of the survival cost, all of them but death
+    (rest), and the cost of every pull, where mana_value.pull_cost stands in for the healer that some lack. net: the
+    survival cost when a swing that your threat keeps off another player lands on you for MOVED of it. A recorded pull
+    counts the swing at the other player in full and lets the enemy hit you all the same (Encounter.loose_net)."""
     out = []
     for t, row in zip(rm.totals(played, chain.cases), played, strict=True):
         known = [o.measures for o in row if o.measures["survival"] is not None]
         parts = {part: sum(m[part] for m in known) if known else None for part in PARTS}
         out.append(dict(t, **parts, rest=t["survival"] - parts["death"] if known else None,
+                        net=t["survival"] - MOVED * parts["others"] if known else None,
                         waits=sum(o.wait > 0 for o in row),
                         cost=sum(mv.pull_cost(o.measures, c.setup.char["HP"]) for o, c in zip(row, chain.cases))))
     return out

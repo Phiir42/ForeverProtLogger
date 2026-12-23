@@ -16,6 +16,7 @@ from model.gear_limits import TAKEN_TOLERANCE
 from pipeline import live_encounters as le
 from pipeline import mana_strategies as ms
 from pipeline import run_mana as rm
+from pipeline.aura_comparison import MOVED
 from tools import mana_plans as mp
 from tools import mana_value as mv
 from tools import planner_arms as pa
@@ -289,7 +290,7 @@ def _parts(against):
     if against.total(against.base, "survival") is None:
         return ["## Where the change in survival cost comes from", "",
                 "No pull has a modeled healer, so there is no survival cost to split.", ""]
-    keys = ("survival", *pa.PARTS, "rest")
+    keys = ("survival", "net", *pa.PARTS, "rest")
     own = [f"{mp.PANEL} (its totals)", *(f"{against.total(mp.PANEL, key):,.2f}" for key in keys), ""]
     rows = [[arm, *(_pm(against.change(arm, key), 2) for key in keys),
              "-" if against.between(arm, "rest") is None else f"{against.between(arm, 'rest'):,.2f}"] for arm in SPLIT]
@@ -297,13 +298,19 @@ def _parts(against):
             "The survival cost adds the healer's mana, your lowest health, the melee on other players and "
             f"{le.DEATH_COST:g} pools for each death (pipeline/survival_cost.py), here in healer pools. A single death "
             "more or less in the trials can outweigh what a plan changes, so the last two columns leave deaths out.", "",
-            *_table(["Way of playing", "Survival cost", "Healer's mana", "Lowest health", "Melee on others", "Deaths",
-                     "All but deaths", "Its error between runs"], [own, *rows]),
+            *_table(["Way of playing", "Survival cost", "With the hits you'd take instead", "Healer's mana",
+                     "Lowest health", "Melee on others", "Deaths", "All but deaths", "Its error between runs"],
+                    [own, *rows]),
             "A recorded pull keeps its length, its enemies and their swings at you, so more threat spares you no hit. "
             "It shortens the time in which another player's recorded damage passes 110% of your threat on an enemy, "
             "and the model counts that enemy's melee against the other player for just that time. With four enemies "
             "Consecration is threat on all of them at once. The logs can't confirm this effect of a plan: "
-            "docs/tools/run-planner.md says what they show.", ""]
+            "docs/tools/run-planner.md says what they show.", "",
+            "An enemy that your threat brings back hits you, and the survival cost doesn't count that, because the "
+            f"model lets it hit you all along. In the logs a swing at you takes {MOVED:.0%} of what one at another "
+            "player takes (loose.moved in config/facts.yaml). The second column counts it, which leaves "
+            f"{1 - MOVED:.0%} of the change in the melee on others. The build's choice of orders doesn't count it "
+            "either, so the verdicts keep to the first.", ""]
 
 
 def _worth(found):

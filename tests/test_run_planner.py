@@ -370,7 +370,7 @@ class Study(unittest.TestCase):
             for arm, totals in r["played"].items():
                 for k, t in enumerate(totals):
                     t.update(survival=100.0 + k, cost=100.0 + k, threat=1000.0, dealt=500.0, wait=0.0, low=1.0,
-                             healer=60.0 + k, health=30.0, others=6.0, death=4.0, rest=96.0 + k)
+                             healer=60.0 + k, health=30.0, others=6.0, death=4.0, rest=96.0 + k, net=98.0 + k)
                     for key, more in changes.get(arm, {}).items():
                         t[key] += more
         return found
@@ -413,11 +413,13 @@ class Study(unittest.TestCase):
         self.assertIn("| 3 | 0 | -1.00 ", text)      # the first run's row: 3 pulls, no earlier run
 
     def test_the_change_in_survival_cost_is_split_into_its_parts(self):
-        found = self.made_up(**{pa.LEARNED: dict(survival=-3.0, others=-2.0, healer=1.0, death=-2.0, rest=-1.0)})
+        found = self.made_up(**{pa.LEARNED: dict(survival=-3.0, others=-2.0, healer=1.0, death=-2.0, rest=-1.0,
+                                                 net=-2.25)})
         text = report.report(found)
         row = next(line for line in text.split("## Where the change")[1].split("\n") if line.startswith("| learned plans |"))
         cells = [cell.strip().split(" ")[0] for cell in row.strip("|").split("|")]
-        self.assertEqual(cells[1:7], ["-6.00", "+2.00", "+0.00", "-4.00", "-4.00", "-2.00"])
+        self.assertEqual(cells[1:8], ["-6.00", "-4.50", "+2.00", "+0.00", "-4.00", "-4.00", "-2.00"])
+        self.assertIn("a swing at you takes 36% of what one at another player takes", text)
         self.assertIn("+2.00 ± 0.00 pools for the healer's mana, +0.00 ± 0.00 for your lowest health, -4.00 ± 0.00 for "
                       "the melee on other players and -4.00 ± 0.00 for deaths", text)
 
@@ -452,7 +454,7 @@ class Study(unittest.TestCase):
         for r in one["runs"]:
             r["played"] = {arm: trials[:1] for arm, trials in r["played"].items()}
             for totals in r["played"].values():
-                totals[0].update(survival=1.0, healer=0.5, health=0.3, others=0.2, death=0.0, rest=1.0)
+                totals[0].update(survival=1.0, healer=0.5, health=0.3, others=0.2, death=0.0, rest=1.0, net=0.93)
         text = report.report(one)
         self.assertIn("(one trial has no error)", text)
         self.assertNotRegex(text, r"\b(inf|nan|None)\b")

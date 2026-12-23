@@ -117,24 +117,29 @@ same number of seconds, mixing the trials of the two lines on either side.
 Survival cost is in healer pools, lower is better, and covers the pulls with a modeled healer. Every difference has two
 kinds of verdict.
 
-- "Verdict" asks whether it is real. It is "safer" when the cost is lower by more than two standard errors, and "as safe,
-  more threat" when the cost is not higher by more than two and the threat is higher by more than two. The first error
-  comes from the trials and says whether the simulator can tell the two ways apart on these runs. The error between
-  runs takes the runs as the sample. Its verdict is about the average of runs like these, and a single run can go the
-  other way.
+- "Verdict" asks whether it is real. It is "safer" when the cost is lower by more than two standard errors, and "as
+  safe, more threat" when the cost is not higher by more than two and the threat is higher by more than two. The first
+  error comes from the trials and says whether the simulator can tell the two ways apart on these runs. The error
+  between runs takes the runs as the sample. Its verdict is about the average of runs like these, and a single run can
+  go the other way.
 - "By the build's margins" asks whether it is large enough to change the installed advice, by the rule that chooses the
-  installed orders (`live_encounters.select`). The panel's advice gives way only to a plan that is no less safe, and only
-  if it costs over 8% more than that plan in survival, makes over 8% less threat or, with both tied, deals over 8% less
-  damage. Survival costs within two standard errors or 2% count as tied. In a tie the installed advice stays, however
-  sure the difference is.
+  installed orders (`live_encounters.select`). The panel's advice gives way only to a plan that is no less safe, and
+  only if it costs over 8% more than that plan in survival, makes over 8% less threat or, with both tied, deals over 8%
+  less damage. Survival costs within two standard errors or 2% count as tied. In a tie the installed advice stays,
+  however sure the difference is.
 
 "Where the change in survival cost comes from" splits it into the healer's mana, your lowest health, the melee on other
 players and deaths. A recorded pull keeps its length, its enemies and their swings at you whatever you cast. More threat
-therefore spares you no hit. It shortens the time in which another player's recorded damage passes 110% of your threat on
-an enemy, when the model counts that enemy's melee against the other player. The logs support the link: over 1,306
-pulls, those with more of this modeled time also have more logged melee on other members. They can't show what a plan
-changes, because you cast Consecration in nearly every pull with four enemies and the few without it differ in
-other ways too.
+therefore spares you no hit. It shortens the time in which another player's recorded damage passes 110% of your threat
+on an enemy, when the model counts that enemy's melee against the other player. It lets the enemy hit you all along, so
+it charges you nothing when your threat brings the enemy back. In the logs a swing at you takes 36% of what one at
+another player takes (`loose.moved` in [config/facts.yaml](../../config/facts.yaml)). The column "With the hits you'd
+take instead" counts that, as the build's comparison of auras does (`pipeline/aura_comparison.py`). The build's choice
+of orders doesn't, so the verdicts keep to the plain survival cost.
+
+The logs support the link between threat and melee on others. Over 1,306 pulls, those with more of this modeled time
+also have more logged melee on other members. The logs can't show what a plan changes, because you cast Consecration in
+nearly every pull with four enemies and the few without it differ in other ways too.
 
 The value of mana is what one more point at a pull's start adds to that pull and the rest of the run.
 

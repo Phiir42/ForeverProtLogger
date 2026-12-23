@@ -123,6 +123,8 @@ class Parts(unittest.TestCase):
                 for t in found:
                     self.assertAlmostEqual(sum(t[part] for part in pa.PARTS), t["survival"])
                     self.assertAlmostEqual(t["healer"] + t["health"] + t["others"], t["rest"])
+                    # A swing kept off another player lands on you for 36% as much (facts loose.moved).
+                    self.assertAlmostEqual(t["net"], t["survival"] - 0.36 * t["others"])
                     self.assertGreater(min(t["healer"], t["health"], t["others"]), 0)
                     self.assertAlmostEqual(t["death"], 2.0 * t["deaths"])
                     self.assertEqual(t["deaths"] > 0, dies)
