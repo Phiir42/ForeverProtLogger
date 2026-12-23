@@ -368,7 +368,8 @@ def matrix(report):
            *(f"<th>{escape(fr.SHORT[k])}</th>" for k in keys), "</tr></thead><tbody>"]
     for n, c in enumerate(report["choices"]):
         pick = fr.capital(fr.named(c["options"][c["picked"]]))
-        out.append(f'<tr><th><a href="#c{n}">{escape(c["title"])}</a></th><td>{escape(pick)}</td>')
+        share = f"<span>{fr.unsure(c)}</span>" if fr.unsure(c) else ""
+        out.append(f'<tr><th><a href="#c{n}">{escape(c["title"])}</a></th><td>{escape(pick)}{share}</td>')
         maps = {m["assumption"]: m for m in c["maps"]}
         out += [f"<td>{_matrix_cell(report, c, maps[k])}</td>" for k in keys]
         out.append("</tr>")
@@ -384,7 +385,7 @@ def _matrix_cell(report, choice, m):
         return "<span>nothing to vary</span>"
     x = Scale(axis(m), (6, 106))
     flips = _measured(m)
-    words = "".join(f'<span{" class=inside" if f["reach"] == "inside" else ""}>{escape(fr.side(f, a))}</span>'
+    words = "".join(f'<span{" class=inside" if f["reach"] == "inside" else ""}>{escape(fr.side(f, a, m["today"]))}</span>'
                     for f in flips)
     return (f'<svg viewBox="0 0 112 16" aria-hidden="true">{"".join(_strip(m, x, 8, flips, 5))}</svg>'
             f'{words or "<span>no flip</span>"}')
@@ -441,11 +442,13 @@ def _section(report, n, choice, data):
 
 def _reached(report):
     """The choices that change at values recorded pulls reach, and those where only the error allows that."""
+    def item(n, choice, made):
+        held = f" (today's pick holds {fr.unsure(choice)})" if fr.unsure(choice) else ""
+        return f'<li><a href="#c{n}">{escape(choice["title"])}</a>{held}: {escape(", ".join(made))}</li>'
     out = []
     for find, words in ((fr.inside, "Flips inside the recorded range"),
                         (fr.within_error, "No flip there, but one is within the error")):
-        found = [f'<li><a href="#c{n}">{escape(c["title"])}</a>: {escape(", ".join(made))}</li>'
-                 for n, c in enumerate(report["choices"]) if (made := find(report, c))]
+        found = [item(n, c, made) for n, c in enumerate(report["choices"]) if (made := find(report, c))]
         out.append(f"<h3>{words}</h3>" + (f"<ul>{''.join(found)}</ul>" if found else "<p>None.</p>"))
     return "".join(out)
 

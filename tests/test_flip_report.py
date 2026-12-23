@@ -82,6 +82,12 @@ class Words(unittest.TestCase):
         self.assertIn("; no flip up to 6.34 s, though one above 5.20 s is within the error",
                       fr.flips_text(choice(), SWINGS, mapped(flip(value=1.5, near=1.9, far=1.2, up=False), up)))
 
+    def test_a_flip_beside_todays_value_is_said_to_be_there(self):
+        """Both would read as today's own number."""
+        up, down = flip(value=2.644), flip(value=2.636, up=False)
+        self.assertIn("just above today's 2.64 s (95% interval", fr.flip_text(up, choice(), SWINGS, mapped(up)))
+        self.assertIn("just below today's 2.64 s (95% interval", fr.flip_text(down, choice(), SWINGS, mapped(down)))
+
     def test_no_flip_is_said_plainly(self):
         self.assertEqual(fr.flips_text(choice(), SWINGS, mapped()), "no flip from 1.06 s to 6.34 s")
 
@@ -166,6 +172,19 @@ class Summary(unittest.TestCase):
     def test_each_flip_is_listed_once_by_whether_recorded_pulls_reach_it(self):
         self.assertEqual(fr.inside(self.report, self.choice), ["swing timing above 3.50 s"])
         self.assertEqual(fr.within_error(self.report, self.choice), ["kill time"])
+
+    def test_an_unsure_pick_is_marked_where_its_flips_are_listed(self):
+        """A flip of a pick that the trials hardly tell apart says little."""
+        for sure, words in ((.47, "in 47% of the redraws"), (.96, ""), (None, "")):
+            self.assertEqual(fr.unsure(dict(self.choice, sure=sure)), words)
+        first = MADE["choices"][0]
+        report = dict(MADE, choices=[dict(first, sure=.47)])
+        pick = fr.capital(fr.named(first["options"][first["picked"]]))
+        self.assertIn(f"| {pick} (in 47% of the redraws) |", fr.markdown(report))
+        self.assertIn(f"<td>{pick}<span>in 47% of the redraws</span></td>", page.page(report))
+        listed = page._reached(dict(self.report, choices=[dict(self.choice, sure=.47)]))
+        self.assertIn("</a> (today's pick holds in 47% of the redraws): swing timing above 3.50 s</li>", listed)
+        self.assertNotIn("redraws", page._reached(dict(self.report, choices=[self.choice])))
 
     def test_a_situation_has_no_range_and_its_own_line(self):
         self.assertEqual(fr.situations(self.report, self.choice), ["no healer: Retribution Aura"])

@@ -286,6 +286,22 @@ class Draws(unittest.TestCase):
         for x, y in zip(a, b):
             self.assertAlmostEqual(y, x * ratio)
 
+    def test_other_pulls_get_weights_of_their_own(self):
+        """The errors of two bands add up as independent ones. With the same weights they would add up in full."""
+        rng = random.Random(9)
+        runs = [[rng.gauss(1, .3) for _ in range(8)] for _ in range(30)]
+        first, again, other = (fp.deviations([runs], group)[0] for group in ("a", "a", "b"))
+        self.assertEqual(first, again)
+        together, alone = (math.sqrt(sum(x * x for x in v)) for v in ([x + y for x, y in zip(first, other)], first))
+        self.assertAlmostEqual(together / alone, math.sqrt(2), delta=.25)
+
+    def test_the_interval_leaves_out_the_same_share_at_each_end(self):
+        values = list(range(fp.DRAWS))
+        random.Random(2).shuffle(values)
+        low, high = fp.interval(values)
+        self.assertEqual((low, high), (5, fp.DRAWS - 6))
+        self.assertEqual(sum(low <= v <= high for v in values), .95 * fp.DRAWS)
+
 
 def _variance(values):
     mean = sum(values) / len(values)

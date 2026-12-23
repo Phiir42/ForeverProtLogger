@@ -66,8 +66,10 @@ def _tie_rule(choice):
 # Flips
 
 
-def side(flip, a, value="value"):
-    return f"{'above' if flip['up'] else 'below'} {number(flip[value], a)}"
+def side(flip, a, today, value="value"):
+    """Above or below which value a flip lies. One that reads as today's value lies just beside it."""
+    way, at = "above" if flip["up"] else "below", number(flip[value], a)
+    return f"just {way} today's {at}" if at == number(today, a) else f"{way} {at}"
 
 
 def ends(m, a):
@@ -88,7 +90,7 @@ def flip_text(flip, choice, a, m):
     why = WHY.get(flip["why"]) or _tie_rule(choice)
     if choice["kind"] == "seal" and flip["why"] == "threat":
         why = "it makes more threat"
-    return (f"{side(flip, a)} (95% interval {' to '.join((near, far) if flip['up'] else (far, near))}) "
+    return (f"{side(flip, a, m['today'])} (95% interval {' to '.join((near, far) if flip['up'] else (far, near))}) "
             f"{named(choice['options'][flip['to']])} wins: {why}")
 
 
@@ -102,7 +104,7 @@ def flips_text(choice, a, m):
     if unsure:
         span = (f"from {low} to {high}" if len(unsure) == 2 else f"up to {high}" if unsure[0]["up"]
                 else f"down to {low}")
-        places = (f"at {end}" if number(f["near"], a) == end else side(f, a, "near")
+        places = (f"at {end}" if number(f["near"], a) == end else side(f, a, m["today"], "near")
                   for f in unsure for end in ((low, high)[f["up"]],))
         out.append(f"no flip {span}, though one {' or '.join(places)} is within the error")
     return "; ".join(out) or f"no flip from {low} to {high}"
@@ -110,7 +112,7 @@ def flips_text(choice, a, m):
 
 def inside(report, choice):
     """The flips at values that recorded pulls reach."""
-    return [f"{SHORT[m['assumption']].lower()} {side(f, report['assumptions'][m['assumption']])}"
+    return [f"{SHORT[m['assumption']].lower()} {side(f, report['assumptions'][m['assumption']], m['today'])}"
             for m in choice["maps"] for f in m.get("flips", ()) if f["reach"] == "inside"]
 
 
@@ -128,6 +130,11 @@ def situations(report, choice):
 
 
 # Today's choice
+
+
+def unsure(choice):
+    """How often the redraws of the trials' error confirm today's pick, where that is less often than SURE."""
+    return "" if choice["sure"] is None or choice["sure"] >= SURE else f"in {percent(choice['sure'], 0)} of the redraws"
 
 
 def rival(choice):
@@ -206,11 +213,12 @@ def gear_headline(choice):
     picked, (worn, new), swap = choice["picked"], choice["options"], choice["swap"]
     lead = choice["leads"][1 - picked]
     candidate = f"{new} ({swap['place']})" if swap["place"] else new
-    text = (f"{candidate} wins today, as installed." if picked else
-            f"{worn} wins today. The installed scores put {candidate} first.")
-    text += (f" These trials value it {lead['worth']:.1f} points of Stamina above {choice['options'][1 - picked]} "
-             f"(95% interval {lead['worth_low']:.1f} to {lead['worth_high']:.1f}).")
-    if choice["sure"] < SURE:
+    text = (f"{f'{candidate} wins today, as installed,' if picked else f'{worn} wins today'} by {lead['worth']:.1f} points "
+            f"of Stamina over {choice['options'][1 - picked]} (95% interval {lead['worth_low']:.1f} to "
+            f"{lead['worth_high']:.1f}).")
+    if not picked:
+        text += f" The installed scores put {candidate} first."
+    if unsure(choice):
         text += (f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error the other item wins, so these "
                  "trials don't tell the two apart.")
     margin = f" with a margin of {swap['margin']:.1f}" if swap["margin"] else ""
@@ -234,7 +242,7 @@ def headline(choice):
     else:
         text = f"{pick} wins today. The installed table has {named(choice['options'][installed])}."
     text = f"{text} {lead_text(choice, rival(choice))}"
-    if choice["sure"] is not None and choice["sure"] < SURE:
+    if unsure(choice):
         text += f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error another option wins."
     return text
 
@@ -329,7 +337,7 @@ def markdown(report):
     lines = ["# What would change the installed advice", "", " ".join(intro(report)), "", "## Summary", ""]
     rows = []
     for c in report["choices"]:
-        rows.append([c["title"], capital(named(c["options"][c["picked"]])),
+        rows.append([c["title"], capital(named(c["options"][c["picked"]])) + (f" ({unsure(c)})" if unsure(c) else ""),
                      *("; ".join(find(report, c)) or "none" for find in (inside, within_error, situations))])
     lines += table(["Choice", "Wins today", "Flips inside the recorded range", "Flips there within the error",
                     "Another healer"], rows)
