@@ -5,11 +5,13 @@ import functools
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta
+from unittest import mock
 
 import checkout_paths  # noqa: F401
 import test_mana_plans as tmp
 import test_run_mana as trm
 
+from model import pull_sim as ps
 from pipeline import mana_strategies as ms
 from pipeline import run_mana as rm
 from pipeline import run_trials as rt
@@ -142,6 +144,53 @@ class Pairing(unittest.TestCase):
             self.assertEqual(a[0], b[0])
             self.assertNotEqual(a[1], b[1])
             self.assertLess(a[2][0], b[2][0])      # the mana that Consecration did not cost
+
+
+class Reuse(unittest.TestCase):
+    """An arm uses the plays of the arms before it. It must get what run_mana.Chain.play gives."""
+
+    def setUp(self):
+        self.run = run([MANY, FEW, [0, 0, 6], MANY, MANY], top=1500.0, still=[None, 3.0, None, 6.0, 0.0])
+        self.run.cases[2] = replace(self.run.cases[2], casts=[])       # you took no part in it
+        self.chain = chain_of(self.run)
+        self.menu = pa.menus(self.run, tmp.orders(), {})
+        self.base = self.chain.play()
+
+    def test_every_arm_equals_the_chain_played_afresh(self):
+        lines = (None, pa.Sit(True, (0.0,) * 5), pa.Sit(True, (0.6,) * 5), pa.Sit(False, (0.0, 0.2, 0.9, 1.0, 0.5)))
+        for sit in (*lines, *lines):
+            for plan in (mp.INSTALLED, *mp.PLANS):
+                policies = {i: mp.Planned(plans, functools.partial(always(plan), i)) for i, plans in self.menu.items()}
+                fresh = rm.Chain.play(chain_of(self.run), policies=policies, drink=sit, anchor=self.base)
+                self.assertEqual(pa.play(self.chain, self.base, self.menu, always(plan), sit), fresh)
+
+    def test_a_play_is_made_once(self):
+        made = []
+        real = ps.Pull.run
+        with mock.patch.object(ps.Pull, "run", lambda sim: made.append(1) or real(sim)):
+            first = pa.play(self.chain, self.base, self.menu, always(mp.HOLD))
+            self.assertEqual(len(made), 5 * TRIALS)
+            self.assertEqual(pa.play(self.chain, self.base, self.menu, always(mp.HOLD)), first)
+            self.assertEqual(len(made), 5 * TRIALS)
+            # Asked at each cast, a pull can follow several plans, so what it did under one says nothing. The pull you
+            # took no part in has your casts either way.
+            pa.play(self.chain, self.base, self.menu, always(mp.HOLD), again=True)
+            self.assertEqual(len(made), 9 * TRIALS)
+
+    def test_your_casts_and_a_policy_without_a_name_are_not_mixed_up(self):
+        for _ in range(2):
+            yours = self.chain.pull(0, 0, 900.0)
+            unnamed = self.chain.pull(0, 0, 900.0, mp.Planned(self.menu[0], lambda share: mp.HOLD, True), None)
+            self.assertNotEqual(yours.measures, unnamed.measures)
+
+    def test_the_plan_follows_from_the_mana_the_pull_opens_with(self):
+        asked = []
+
+        def choose(i, share):
+            asked.append((i, share))
+            return mp.BY_COUNT
+        played = pa.play(self.chain, self.base, self.menu, choose)
+        self.assertEqual(asked, [(i, row[i].open / 1500.0) for row in played for i in sorted(self.menu)])
 
 
 class Tables(unittest.TestCase):

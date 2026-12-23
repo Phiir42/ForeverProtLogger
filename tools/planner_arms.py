@@ -97,6 +97,7 @@ class RunChain(rm.Chain):
     def __init__(self, cases, links, still=(), outside=None):
         super().__init__(cases, links, outside)
         self.still = list(still) or [None] * len(self.cases)
+        self.made = {}
 
     def top(self, i):
         return self.cases[i].setup.char["MANA"]
@@ -126,6 +127,20 @@ class RunChain(rm.Chain):
         line = drink.lines[i] * top
         return (mana, 0.0) if mana >= line else (line, (line - mana) / self.rate(i))
 
+    def pull(self, i, k, mana, policy=None, plan=ms.YOURS):
+        """Pull i alone in trial k from an opening of `mana`, as run_mana.Chain.play plays it: run_mana.Opened. Your
+        casts without a policy. plan: the name of what is played, or None when it has none. Nothing else decides what
+        happens, so a play with a name is kept and given again: over half the plays of a run's arms are repeats."""
+        key = i, k, mana, plan
+        if key in self.made:
+            return self.made[key]
+        case = self.cases[i]
+        alone = replace(case, start=replace(case.start, mana=mana), seed=case.seed + k, runs=1)
+        opened = rm.Chain([alone], [self.links[i]], self.outside).play(policies={0: policy} if policy else None)[0][0]
+        if plan is not None:
+            self.made[key] = opened
+        return opened
+
 
 class AtShare(rm.Chain):
     """A run whose every pull opens at one share of maximum mana, whatever the pull before left."""
@@ -149,10 +164,24 @@ def _always(plan):
 
 
 def play(chain, base, menu, choose, sit=None, again=False):
-    """The chain with pull i on the plan that choose(i, opening share) names, anchored to your casts' chain. again:
-    ask at every decision in the pull, with the share you have then."""
-    policies = {i: mp.Planned(plans, functools.partial(choose, i), again) for i, plans in menu.items()}
-    return chain.play(policies=policies, drink=sit, anchor=base)
+    """run_mana.Chain.play of a RunChain, anchored to your casts' chain `base`, with pull i on the plan that
+    choose(i, opening share) names. again: ask at every decision in the pull, with the share you have then."""
+    out = []
+    for k, anchor in enumerate(base):
+        carry, row = None, []
+        for i in range(len(chain.cases)):
+            mana, wait = chain.opening(i, carry, anchor[i - 1].carry if i else None, sit)
+            policy, plan = None, ms.YOURS
+            if i in menu and again:
+                policy, plan = mp.Planned(menu[i], functools.partial(choose, i), True), None
+            elif i in menu:
+                named = choose(i, mana / chain.top(i))
+                # Two plans that can't differ in this pull have one play.
+                policy, plan = mp.Planned(menu[i], lambda share, named=named: named), menu[i][named][1]
+            row.append(replace(chain.pull(i, k, mana, policy, plan), wait=wait))
+            carry = row[-1].carry
+        out.append(row)
+    return out
 
 
 def tables(run, chain, menu, dice=DICE, plans=mp.PLANS):
