@@ -198,9 +198,10 @@ version can start and exits without starting a watcher. The scheduled task still
 ## Preparing a version (`version_setup.py`)
 
 This helper prepares the service folder named by `--base` from the checkout named by `--home`.
-Each setup tests a fresh copy of the verified checkout commit.
-It stages the settings and the installation record, saves damaged records before replacing them and
-uses the checkout's local configuration to find logs for the installation tests. It leaves the scheduled task alone.
+Only a first installation is supported. Setup refuses an existing service folder or installation record.
+It tests a fresh copy of the checkout commit only when that commit passed its checks and matches the
+fetched branch tip. It stages the settings and installation record and leaves the scheduled task alone.
+If preparation fails after the service folder is created, preserve that folder for diagnosis before retrying.
 
 `--within` confines a trial to the specified folder. `--no-update` prepares settings with automatic updates disabled.
 `--may-return` only checks whether the checkout can take over the service again.

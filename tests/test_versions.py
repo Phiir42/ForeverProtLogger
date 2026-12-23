@@ -797,7 +797,7 @@ class InstallationTests(unittest.TestCase):
         self.assertIn("test_fpl_service", names)
         names[names.index("test_fpl_service")] = "test_fpl_service.ServiceLoop"
         names[names.index("test_version_service")] = (
-            "test_version_service.Checkout.test_the_repair_of_damaged_settings_can_test_its_version")
+            "test_version_service.Checkout.test_a_clean_checkout_follows_the_installed_version")
         names.append("test_fpl_service.Update.test_a_rejected_update_is_reported_to_the_game")
         for installed in (True, False):
             with self.subTest(installed=installed), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
