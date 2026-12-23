@@ -96,6 +96,15 @@ class Report(unittest.TestCase):
         self.assertIn('id="sample"', html)
         self.assertIn('id="search"', html)
 
+    def test_a_file_without_a_replay_shows_no_switch(self):
+        data = example()
+        old = dict(n=1, observed=4, model=7, alternative=5, delta=-2, mae=3)
+        data["runs"][0]["complete_metrics"] = dict(seconds=old, group_damage=old)
+        html = party_report.render(data)
+        self.assertIn("2.5", html)
+        self.assertNotIn("-2.00", html)
+        self.assertEqual(html.count('<td class="alternative">—</td>'), 9)
+
     def test_no_results_and_missing_mana(self):
         html = party_report.render(dict(coverage={}, dungeon={}, runs=[]))
         self.assertIn("No runs", html)

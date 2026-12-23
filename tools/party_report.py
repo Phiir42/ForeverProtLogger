@@ -114,10 +114,11 @@ def _metric(run, field, switch):
     value = run.get(source, {}).get(field, {})
     n = value.get("n")
     style = "alternative" if switch else "baseline"
-    if not n or (switch and not run.get("complete")):
+    fields = ("observed", "replay", "alternative") if switch else ("observed", "model")
+    # Files saved before the replay was a trial of its own have nothing to compare the switch with.
+    if not n or (switch and not run.get("complete")) or not value.keys() >= set(fields):
         return f'<td class="{style}">—</td>'
     digits = 2 if field == "seconds" else 1
-    fields = ("observed", "replay", "alternative") if switch else ("observed", "model")
     means = " / ".join(f"{value[key] / n:,.{digits}f}" for key in fields)
     error = f"Change {value['delta'] / n:+,.{digits}f}" if switch else f"Error {value['mae']:,.{digits}f}"
     return f'<td class="{style}">{means}<span><b>{error}</b> · n {_text(n)}</span></td>'
