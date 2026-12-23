@@ -67,9 +67,9 @@ The table of constants repeats the counts behind the simulator's healer under at
 ### What is more threat worth?
 
 The last section decides every recorded swing again with your estimated threat multiplied by 0.75 to 1.5. The threat
-ratio rule gives each swing's chance to be at the healer. The random part of the recorded choice is kept, so the
-recorded threat gives the recorded swings back, and more threat never sends an enemy to the healer. An enemy that
-stays away from the healer in one swing starts its next swing from there.
+ratio rule gives each swing's chance to be at the healer. The random part of the recorded choice is kept: a swing at
+the healer stays there unless its chance falls, and another goes there only if its chance rises. So the recorded threat
+gives the recorded swings back. Where one swing went decides whom the enemy is on for the next.
 
 The change is priced in shares of the healer's mana, like the simulator's
 [survival cost](../../pipeline/survival_cost.py). Damage to the healer costs what the group's damage costs there. Lost
@@ -80,5 +80,6 @@ damage. The last table gives the recorded survival cost for comparison.
 Everything else stays as recorded: when enemies join, swing and die, how long the pull lasts, everyone's damage and
 healing, your judgements, and the other members' threat and the enemies on them. A damage dealer who takes an enemy
 from you therefore doesn't appear here. The simulator charges that already. A fitted rule can't tell cause from
-coincidence, and errors in the estimated threat make its slope too flat, so a true effect can be larger than this one.
-The report compares the result with a condition set beforehand, 2% of a pull size's survival cost for 10% more threat.
+coincidence, and errors in the estimated threat tend to make its slope too flat, so a true effect can be larger than
+this one. The report compares the result with a condition set beforehand, 2% of a pull size's survival cost for 10% more
+threat.
