@@ -1250,8 +1250,20 @@ def setup_repair():
         say(result.stdout[-550:])
         info = json.loads(result.stdout.splitlines()[-1])
         assert all(info[k] for k in ("python", "launcher", "version"))
+        launcher = Path(info["launcher"])
+        for name in names:
+            staged = launcher.with_name(name).read_bytes()
+            tested = (base / "versions" / info["version"] / "code" / "pipeline" / name).read_bytes()
+            check(name + " matches tested clone only", staged == tested and staged != (home / "pipeline" / name).read_bytes())
+        run([sys.executable, "-E", "-s", launcher, "--help"], cwd=base, limit=30)
         return info["version"]
 
+    names = ("service_launcher.py", "version_marks.py", "_paths.py")
+    for name in names:
+        with (home / "pipeline" / name).open("a", encoding="utf-8") as out:
+            out.write("\n# checkout-only change\n")
+            if name == "service_launcher.py":
+                out.write("unfinished edit (\n")
     first = setup()
     before = sorted(base.rglob("*"))
     refused = run([sys.executable, home / "pipeline/version_setup.py", "--home", home, "--base", base,
