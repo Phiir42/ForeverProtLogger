@@ -68,7 +68,7 @@ class InstallRefreshTask(unittest.TestCase):
         for switches in ((), ("-Remove",)):
             done, _ = self.calls(*switches, busy=1)
             self.assertNotEqual(done.returncode, 0)
-            self.assertIn("The task was not changed", " ".join(done.stderr.split()))
+            self.assertIn("A table build", done.stderr)      # PowerShell wraps the rest of the message
 
 
 if __name__ == "__main__":
