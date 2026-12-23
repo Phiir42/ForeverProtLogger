@@ -1,6 +1,7 @@
 """The inputs of tools/flip_maps.py and the trials of one setting (tools/flip_trials.py). With nothing changed they are
 the build's own trials, and every option and setting plays the same pulls on the same random rolls."""
 from dataclasses import replace
+import itertools
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,17 @@ def world(full=None, key=KEY, errors=None, names=(PACK,), **band):
     fields = dict(dict(stride=232, armor=500, worn=0, aura=le.DEVOTION), **band)
     return ft.World(bands={name: ft.Band(name, full, key, **fields) for name in names}, mana_value=MANA_VALUE,
                     assumptions=fa.assumptions(errors or {}), opening=ps.FURY)
+
+
+def sized():
+    """A world whose sizes of pulls each have an installed order of their own."""
+    full = recorded(6)
+    w = world(full, names=(ALONE, PACK, MANY, le.BOSS_BAND))
+    stun = le.with_justice(KEY[0], "first"), KEY[1]
+    pulls = {ALONE: (le.stunning_cases(full[:1], STUN), stun), PACK: (full[1:4], KEY), MANY: (full[4:], OTHER),
+             le.BOSS_BAND: (full[:1], KEY)}
+    return replace(w, bands={name: replace(w.bands[name], cases=cases, key=key)
+                             for name, (cases, key) in pulls.items()})
 
 
 class Woken(ps.Pull):
@@ -183,13 +195,7 @@ class Sizes(unittest.TestCase):
     """More or fewer enemies than recorded: each pull plays the installed order for its new number of them."""
 
     def setUp(self):
-        full = recorded(6)
-        w = world(full, names=(ALONE, PACK, MANY, le.BOSS_BAND))
-        stun = le.with_justice(KEY[0], "first"), KEY[1]
-        pulls = {ALONE: (le.stunning_cases(full[:1], STUN), stun), PACK: (full[1:4], KEY), MANY: (full[4:], OTHER),
-                 le.BOSS_BAND: (full[:1], KEY)}
-        self.w = replace(w, bands={name: replace(w.bands[name], cases=cases, key=key)
-                                   for name, (cases, key) in pulls.items()})
+        self.w = sized()
 
     def expected(self, x, sealed=None):
         """[(weight, the changed pull, its order)] of the pulls recorded with 2 to 4 enemies."""
@@ -238,6 +244,20 @@ class Sizes(unittest.TestCase):
                     cost += weight * (crusader["survival"] - fury["survival"]) / total
                 self.assertAlmostEqual(found["gains"][k], gain, places=6)
                 self.assertAlmostEqual(found["costs"][k], cost)
+
+    def test_any_two_settings_have_results_between_them(self):
+        """All pulls of a size can move to another one, whose order has more spells or fewer."""
+        with mock.patch.object(auras, "MAX_RUNS", auras.BLOCK_RUNS):
+            for choice in (c for c in ft.choices(self.w) if c.kind in ("aura", "seal")):
+                made = []
+                for setting in ((), ("enemies", 1.), ("enemies", 4.), ("enemies", -4.)):
+                    parts = [ft.play(self.w, ft.Job(choice.kind, name, *setting)) for name in choice.bands]
+                    made.append(ft.joined(choice, parts, parts))
+                for a, b in itertools.permutations(made, 2):
+                    for t, end in ((1e-9, a), (1 - 1e-9, b)):
+                        for ours, theirs in zip(a.between(b, t).rows, end.rows, strict=True):
+                            self.assertAlmostEqual(ours["survival"], theirs["survival"], places=5)
+                            self.assertAlmostEqual(ours["value"], theirs["value"], places=2)
 
     def test_a_pull_that_a_setting_leaves_alone_keeps_its_order(self):
         """The log holds pulls of the 2-4 band with a fifth enemy, and the build plays that band's order there."""

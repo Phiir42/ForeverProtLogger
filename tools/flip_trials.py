@@ -452,7 +452,7 @@ def _seal(world, band, cases, _counted, played):
     cases = _equipped(cases, played, {size: world.bands[size].cases[0][1][0].spells for size in played})
     checks = [dict(le.prepull_check(part, world.bands[size].key, world.mana_value, band.stride * SEAL_SEED),
                    pulls=played.count(size)) for size, part in _apart(cases, played).items()]
-    return checks[0] if len(checks) == 1 else flip_points.Checks(tuple(checks)).pooled()
+    return flip_points.Checks(tuple(checks)).pooled()
 
 
 def _gear(world, band, cases, _counted, played):

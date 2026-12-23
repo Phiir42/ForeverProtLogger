@@ -393,6 +393,13 @@ class Sizes(unittest.TestCase):
             self.assertAlmostEqual(half[PACK], few.bands[0][fg.WORN][0]["weight"] / 2)
             self.assertAlmostEqual(sum(half.values()), whole)
 
+    def test_the_report_covers_every_size(self):
+        with mock.patch.object(fm, "ROUNDS", 1):
+            made = fm.report(fm.sweep(self.w, ("gear",), ("enemies",)))
+        settings = made["choices"][0]["maps"][0]["settings"]
+        self.assertGreater(len(settings), 5)
+        flip_report.markdown(json.loads(json.dumps(made, allow_nan=False)))
+
     def test_the_draws_of_pulls_that_come_together_are_added_up(self):
         """Pulls of two recorded sizes have rolls of their own, so the errors of their means add as independent ones."""
         today, parts = self.played(), self.played(4.)

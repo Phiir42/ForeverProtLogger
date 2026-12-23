@@ -18,10 +18,11 @@ from pipeline import rotation_cumulative as history
 from pipeline import survival_cost as sc
 from tools import flip_assumptions as fa
 from tools import flip_maps as fm
+from tools import flip_page
 from tools import flip_points as fp
 from tools import flip_report as fr
 from tools import flip_trials as ft
-from test_flip_trials import KEY, PACK, recorded, world
+from test_flip_trials import KEY, PACK, recorded, sized, world
 from test_pull_sim import setup
 
 ALONE = "1 attacker"
@@ -212,6 +213,16 @@ class Settings(unittest.TestCase):
         self.assertEqual((choice["pulls"], choice["recorded"]), (3, 2))
         self.assertEqual(made["today"], every["today"])
         self.assertAlmostEqual(every["covered"][1] / made["covered"][1], 10)
+
+    def test_every_choice_is_reported_across_sizes_with_orders_of_their_own(self):
+        """Between two settings the pulls of one size can all move to another one, with another order."""
+        with mock.patch.object(auras, "MAX_RUNS", auras.BLOCK_RUNS), mock.patch.object(fm, "ROUNDS", 1):
+            made = fm.report(fm.sweep(sized(), assumptions=("enemies",)))
+        self.assertEqual([c["kind"] for c in made["choices"]], ["aura"] * 4 + ["seal"] * 2 + ["order"] * 4)
+        for write in (fr.markdown, flip_page.page):
+            self.assertIn("othing to vary in these pulls", write(json.loads(json.dumps(made, allow_nan=False))))
+        single = next(c for c in made["choices"] if c["kind"] == "order" and c["bands"] == [ALONE])
+        self.assertEqual(len(single["maps"][0]["settings"]), 1)
 
     def test_the_summary_names_recorded_values_that_no_setting_reaches(self):
         """Four fewer enemies leave two of six, and pulls of several sizes together get no further setting."""
