@@ -95,16 +95,13 @@ makes up 34 of the 1,156 enemies in the forecast of 22 December.
 
 ## Party replay rules against the log, 22 December 2026
 
-The [party simulation](tools/party-sim.md) at `00b1297` replaces several rules of `831f9c7`. They were chosen on the
+The [party simulation](tools/party-sim.md) at `82f7c5a` replaces several rules of `831f9c7`. They were chosen on the
 development half of the logs, every other session in order of time and 25 of the 49 files. It holds 936 pulls that
 support a replay, in 14 sessions, with 10 recorded deaths. The held-out half holds 646 pulls in 11 sessions, with 12
 recorded deaths. Two parts were fitted on held-out logs too. The chance that an enemy turns to the healer comes from
 the [healer attack study](tools/healer-attacks.md) of all 49 files. The forecast's heal thresholds, sizes, cast time
 and mana share come from a fit whose logs include 20 of the 24 held-out files, so the held-out half does not test the
 heals independently.
-
-The held-out figures come from `fdebb16`, before two corrections of the replay. A recorded hit on an enemy that was
-already dead moved to another one, and two swings of one enemy at the same instant shared a roll.
 
 ### Forecast before and after
 
@@ -113,26 +110,26 @@ one set from the log.
 
 | | Development, `831f9c7` | Development, new | Held out, `831f9c7` | Held out, new |
 |---|---:|---:|---:|---:|
-| Deaths in the forecast, 10 and 12 recorded | 15 | 10.2 | 18 | 23.2 |
+| Deaths in the forecast, 10 and 12 recorded | 15 | 10.2 | 18 | 23.1 |
 | Same player died | 7 | 4.2 | 7 | 7.0 |
-| False deaths | 8 | 6.0 | 11 | 16.2 |
+| False deaths | 8 | 6.0 | 11 | 16.1 |
 | Missed deaths | 3 | 5.8 | 5 | 5.0 |
 | Squared error of each player's chance of death | 11.0 | 9.4 | 16.0 | 18.3 |
-| Time to clear in seconds, 694 and 487 clears | 2.28 | 0.87 | 2.01 | 1.02 |
-| Kill time of an enemy in seconds, 2,454 and 1,849 kills | 1.37 | 0.48 | 1.46 | 0.69 |
+| Time to clear in seconds, 694 and 487 clears | 2.28 | 0.87 | 2.01 | 1.08 |
+| Kill time of an enemy in seconds, 2,454 and 1,849 kills | 1.37 | 0.48 | 1.46 | 0.72 |
 | Tank's lowest health in points | 5.40 | 4.42 | 6.34 | 5.97 |
 | Healer's lowest health in points | 3.62 | 3.89 | 4.15 | 3.86 |
 | Lowest teammate in points | 5.10 | 4.11 | 6.12 | 6.20 |
-| Damage to the tank in HP | 174 | 114 | 249 | 169 |
-| Damage to others in HP | 154 | 193 | 211 | 268 |
-| Damage to others in HP, mean of the eight sets | 154 | 168 | 211 | 240 |
+| Damage to the tank in HP | 174 | 114 | 249 | 170 |
+| Damage to others in HP | 154 | 193 | 211 | 269 |
+| Damage to others in HP, mean of the eight sets | 154 | 168 | 211 | 241 |
 | Healer mana spent, 491 and 488 pulls | 376 | 291 | 340 | 295 |
-| Healer casts skipped | 1,394 | 1,047 | 1,308 | 986 |
+| Healer casts skipped | 1,394 | 1,047 | 1,308 | 989 |
 
 The goal was at most 1.5 times the recorded deaths on the held-out half. The forecast has 1.9 times as many, so the goal
 is not met. Neither version is a useful forecast of who dies, and the new one is no better. Over both halves the
 squared errors are 27.0 and 27.7, and saying that nobody dies scores 22. The change has a 95% range over resampled
-sessions of -7.6 to +3.5 on the development half and -2.3 to +7.5 on the held-out half.
+sessions of -7.5 to +3.5 on the development half and -2.4 to +7.5 on the held-out half.
 
 The time to clear, the kill times, the tank's lowest health, the damage to the tank and the healer's mana came closer to
 the log on both halves. The damage to others moved further from it on both, even when the eight sets are averaged.
@@ -146,12 +143,12 @@ Each entry gives the deaths of the same player, the false ones and the missed on
 
 | Taken from the log | Development | Held out |
 |---|---:|---:|
-| Nothing | 4.2 / 6.0 / 5.8 | 7.0 / 16.2 / 5.0 |
+| Nothing | 4.2 / 6.0 / 5.8 | 7.0 / 16.1 / 5.0 |
 | Enemy targets | 4.0 / 3.5 / 6.0 | 10.0 / 13.0 / 2.0 |
 | Heals | 7.1 / 13.6 / 2.9 | 11.0 / 20.8 / 1.0 |
 | Both | 10.0 / 0.0 / 0.0 | 12.0 / 1.0 / 0.0 |
 
-Taking the heals from the log repairs 9.3 of the 16.2 false deaths on the held-out half. On the development half it
+Taking the heals from the log repairs 9.3 of the 16.1 false deaths on the held-out half. On the development half it
 repairs 1.6 of the 6.0 false and 3.2 of the 5.8 missed deaths. It also causes new false deaths while the rules still
 choose the targets. A suggestion for the next step is to measure how healers choose their heals.
 
@@ -237,15 +234,15 @@ sessions.
 
 | Plan | Teammates saved / lost | Tank saved / lost | Damage to others in HP | Damage to the tank in HP | Healer mana |
 |---|---:|---:|---:|---:|---:|
-| Development, switch | 0.9 / 1.9 | 2.4 / 0.8 | -21,621 (-2.8%), -38,751 to -5,653 | +4,216 (+0.3%), -4,203 to +12,160 | -7,842 (-0.9%), -13,487 to -2,886 |
-| Development, control | 0.0 / 3.0 | 1.5 / 1.2 | +6,329 (+0.8%), -8,489 to +26,422 | -13,345 (-0.8%), -27,928 to -3,834 | -5,446 (-0.6%), -10,324 to -1,387 |
-| Development, switch minus control | 0.9 / -1.1 | 0.9 / -0.5 | -27,950 (-3.6%), -44,151 to -14,722 | +17,561 (+1.1%), +6,576 to +29,941 | -2,396 (-0.3%), -5,378 to +101 |
-| Held out, switch | 0.5 / 6.6 | 1.5 / 2.4 | -11,703 (-1.6%), -29,529 to +3,996 | -5,438 (-0.3%), -19,906 to +6,254 | -13,631 (-1.6%), -24,822 to -4,110 |
-| Held out, control | 0.0 / 6.9 | 2.0 / 2.5 | +11,017 (+1.5%), -1,486 to +26,900 | -16,808 (-1.0%), -31,606 to -4,991 | -8,034 (-0.9%), -15,727 to -1,428 |
-| Held out, switch minus control | 0.5 / -0.2 | -0.5 / -0.1 | -22,720 (-3.0%), -39,241 to -9,107 | +11,371 (+0.7%), +4,406 to +19,616 | -5,596 (-0.6%), -9,432 to -2,068 |
+| Development, switch | 0.9 / 1.9 | 2.4 / 0.8 | -21,621 (-2.8%), -37,546 to -5,601 | +4,216 (+0.3%), -4,360 to +12,021 | -7,842 (-0.9%), -13,239 to -2,825 |
+| Development, control | 0.0 / 3.0 | 1.5 / 1.2 | +6,329 (+0.8%), -7,338 to +26,233 | -13,345 (-0.8%), -27,432 to -3,808 | -5,446 (-0.6%), -10,278 to -1,560 |
+| Development, switch minus control | 0.9 / -1.1 | 0.9 / -0.5 | -27,950 (-3.6%), -42,250 to -14,585 | +17,561 (+1.1%), +6,513 to +29,001 | -2,396 (-0.3%), -5,337 to +134 |
+| Held out, switch | 0.5 / 6.5 | 1.5 / 2.4 | -11,250 (-1.5%), -30,480 to +5,611 | -5,536 (-0.3%), -20,321 to +6,886 | -13,272 (-1.5%), -24,123 to -4,072 |
+| Held out, control | 0.0 / 6.8 | 2.0 / 2.5 | +11,505 (+1.5%), -2,182 to +28,081 | -16,896 (-1.0%), -31,893 to -4,891 | -7,176 (-0.8%), -14,851 to -594 |
+| Held out, switch minus control | 0.5 / -0.2 | -0.5 / -0.1 | -22,755 (-3.1%), -39,278 to -9,107 | +11,360 (+0.7%), +4,364 to +19,694 | -6,095 (-0.7%), -10,022 to -2,270 |
 
-The switch shows no saving in deaths. On the held-out half it saves 0.5 teammates and loses 6.6, and the control loses
-6.9, so any departure from the recorded fight costs some. Compared with the control the switch moves damage from
+The switch shows no saving in deaths. On the held-out half it saves 0.5 teammates and loses 6.5, and the control loses
+6.8, so any departure from the recorded fight costs some. Compared with the control the switch moves damage from
 teammates to the tank on both halves. Part of its mana saving also appears with the control.
 
 ## Party deaths by player, 22 December 2026
