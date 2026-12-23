@@ -1176,6 +1176,24 @@ def checkout_cases() -> None:
         check(test, case.returncode == 0 and "skipped" not in case.stderr)
 
 
+def checkout_negative():
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists():
+        raise RuntimeError("Requires a new hosted runner")
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER, check=True)
+    service = UNDER / "pipeline/pc_service.py"
+    line = '        child_process.end_previous_service(WORK, ROOT / "pipeline" / "fpl_service.py")'
+    assert line in service.read_text(encoding="utf8")
+    service.write_text(service.read_text(encoding="utf8").replace(line, ""), encoding="utf8")
+    def failed(case, expected):
+        result = subprocess.run([sys.executable, "-B", "-m", "unittest", "tests." + case], cwd=UNDER, capture_output=True, text=True)
+        print(result.stderr[-1100:], flush=True)
+        check(case, result.returncode == 1 and "FAIL:" in result.stderr and expected in result.stderr)
+    failed("test_service_processes.Processes.test_a_leftover_checkout_child_and_an_unrelated_python", "child")
+    for name in ["pipeline/pc_service.py", "pipeline/checkout_lock.py"]:
+        (UNDER / name).write_bytes(subprocess.check_output(["git", "show", "72c71b6c:" + name], cwd=UNDER))
+    failed("test_fpl_service.Update.test_an_update_outside_the_table_code_goes_in_beside_the_build", "builds_held")
+
+
 def installer_recovery() -> None:
     """Check the old and current migration guards with the paired Windows tests."""
     if os.environ.get("GITHUB_ACTIONS") != "true" or ROOT.exists():
@@ -1252,7 +1270,7 @@ def checkout_cycle():
     one_service(CHECKOUT_RUNS)
 
 
-SCENARIOS = (checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+SCENARIOS = (checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
