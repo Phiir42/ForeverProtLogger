@@ -58,10 +58,15 @@ def put_mark(version: Path, mark: str, text: str = "") -> None:
             time.sleep(wait)
 
 
+def waiting(until: float, now: float) -> bool:
+    """Ignore a rest whose start is more than AHEAD_S ahead of the current clock."""
+    return now < until <= now + REST_S + AHEAD_S
+
+
 def recent(path: Path, now: float) -> bool:
     """Whether the file was written in the last REST_S. A time in the future, after a clock change, doesn't count."""
     then = written(path)
-    return then is not None and -AHEAD_S <= now - then < REST_S
+    return then is not None and waiting(then + REST_S, now)
 
 
 def number(version: Path) -> int:
@@ -107,8 +112,10 @@ def pick(base: Path, now: float, skip: tuple[Path, ...] = (), *, deferred: dict[
         if version in skip or not eligible(version):
             continue
         until = (deferred or {}).get(version)
+        if until is not None and not waiting(until, now):
+            until = None
         if rested(version, now):
-            if until is None or until <= now:
+            if until is None:
                 return version
             retries[version] = until
         elif marked(version, "confirmed"):
@@ -121,7 +128,7 @@ def pick(base: Path, now: float, skip: tuple[Path, ...] = (), *, deferred: dict[
 def skipped(base: Path, now: float) -> tuple[Path, ...]:
     """The versions that the launcher which started this process passes over because it can't write their marks."""
     pairs = (item.rpartition("=") for item in os.environ.get(SKIP, "").split(";") if item)
-    return tuple(base / "versions" / name for name, _, until in pairs if now < float(until))
+    return tuple(base / "versions" / name for name, _, until in pairs if waiting(float(until), now))
 
 
 @contextmanager
