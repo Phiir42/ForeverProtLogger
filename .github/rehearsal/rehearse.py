@@ -1176,6 +1176,16 @@ def checkout_cases() -> None:
         check(test, case.returncode == 0 and "skipped" not in case.stderr)
 
 
+def installation_modes():
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists():
+        raise RuntimeError("Requires a fresh hosted runner")
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER, check=True)
+    result = subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_versions.InstallationTests"],
+                            cwd=UNDER, capture_output=True, text=True, timeout=1300)
+    print(result.stderr[-1500:])
+    check("both checkout and installed modes", result.returncode == 0 and "skipped" not in result.stderr and "Ran 1 test" in result.stderr)
+
+
 def checkout_negative():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists():
         raise RuntimeError("Requires a new hosted runner")
@@ -1275,7 +1285,7 @@ def checkout_cycle():
     one_service(CHECKOUT_RUNS)
 
 
-SCENARIOS = (checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+SCENARIOS = (installation_modes, checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
