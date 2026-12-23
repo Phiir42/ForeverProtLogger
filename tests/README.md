@@ -34,6 +34,7 @@ expects.
 | `test_history_files.py` | Preserve recorded entries across updates and restore compatible entries on request. |
 | `test_ownership.py` | Check the publication lock across writes, rollback and handover. |
 | `test_destinations.py` | Installation records, data folders, publication rights and trial boundaries. |
+| `test_protected_run.py` | `tools/protected_run.py`: on Windows, a protected command and its children can't change a folder outside their scratch folder. |
 | `test_deploy.py` | `tools/deploy.ps1` and the key bindings (`Bindings.xml`). |
 | `test_build_item_scores.py` | `pipeline/build_item_scores.py`: which pulls feed each encounter group, the check that a cached export comes from the same recording, the pairing of an export written under an older pull rule, item variant keys, and scoring with adjusted fight inputs. |
 | `test_score_pipeline.py` | Runs the score generator and loads its Lua output through the installed addon's `.toc`. |
