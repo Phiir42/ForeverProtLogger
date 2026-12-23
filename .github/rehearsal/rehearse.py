@@ -653,6 +653,25 @@ def back() -> None:
     check("the tables stay and no version owns them", tables() == kept and owner() == "checkout")
 
 
+def installed_cache() -> None:
+    """Compare the second build with the first made by the same installed Python."""
+    master, _ = prepare("master")
+    old_service(master, "-NoUpdate")            # or it takes the merged code by itself
+    tables_built("checkout")
+    earlier, before = sessions(), set(processes())
+    merged = merge()
+    git(ROOT, "pull", "-q", "--ff-only")
+    check("the service still runs master's code", set(processes()) == before)
+    one = move(merged, earlier)
+    check("nothing of the old service is left", not before & set(processes()))
+    tables_built(one)
+    held = tables()
+    os.utime(SAVE)
+    tables_built(one)
+    check("checkout and installed builds agree", tables() == held)
+    built_again(one)
+
+
 def direct() -> None:
     """The checkout is brought to the merged code by hand, and the move ends a service that still runs master's code. Then the
     installer starts a service that did not run, and runs beside one that does."""
@@ -1333,7 +1352,7 @@ def checkout_cycle():
     one_service(CHECKOUT_RUNS)
 
 
-SCENARIOS = (setup_repair, installation_modes, checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+SCENARIOS = (installed_cache, setup_repair, installation_modes, checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
