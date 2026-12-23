@@ -4,6 +4,7 @@ import typing
 from collections import Counter, defaultdict
 from datetime import datetime
 
+from pipeline import history_files
 from pipeline.generated import write_atomic
 from pipeline.combatlog_lines import offhand_miss
 from model import pull_sim as ps
@@ -254,10 +255,7 @@ def scanned(paths, me, cache_path=None):
     """{session key: scan_log result} for the log files, reusing the cache where a file is unchanged."""
     import json
     import os
-    try:
-        cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path and cache_path.exists() else {}
-    except (OSError, ValueError):
-        cache = {}
+    cache = history_files.read(cache_path) if cache_path else {}
     if cache.get("version") != SCAN_VERSION or cache.get("guid") != me:
         cache = dict(version=SCAN_VERSION, guid=me, logs={})
     out = {}
@@ -272,7 +270,7 @@ def scanned(paths, me, cache_path=None):
             entry = cache["logs"][key] = dict(fingerprint=fingerprint, scan=scan_log(path, me))
         out[key] = entry["scan"]
     if cache_path:
-        write_atomic(cache_path, json.dumps(cache, separators=(",", ":")) + "\n")
+        history_files.write_json(cache_path, cache, json.dumps(cache, separators=(",", ":")) + "\n")
     return out
 
 

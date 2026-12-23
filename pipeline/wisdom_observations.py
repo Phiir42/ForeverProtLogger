@@ -9,6 +9,8 @@ from math import prod, sqrt
 from pathlib import Path
 import typing
 
+from pipeline import locations
+from pipeline import history_files
 from pipeline.generated import write_atomic
 from model import procs
 from pipeline import fpl_logs
@@ -120,7 +122,7 @@ def trials(hits, gains, window):
             yield t, effect, rank, name, bisect_right(times, t+window) - bisect_left(times, t)
 
 
-ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+ROOT = locations.WORK
 AMOUNT = {20166: 50, 20356: 71, 20186: 33, 20354: 46}
 VERSION = 1
 
@@ -406,15 +408,15 @@ def report(state):
 
 
 def load(guid, root=ROOT):
-    try:
-        state = json.loads((root / "wisdom.json").read_text(encoding="utf-8"))
-        if isinstance(state, dict) and state.get("version") == VERSION and state.get("guid") == guid:
-            # Preserve counts for archived sessions even if their logs have since been removed.
-            if any("prior_matched" not in r for r in state.get("checks", [])):
+    state = history_files.read(root / "wisdom.json")
+    if state.get("version") == VERSION and state.get("guid") == guid:
+        # Preserve counts for archived sessions even if their logs have since been removed.
+        if any("prior_matched" not in r for r in state.get("checks", [])):
+            try:
                 state["history"], state["checks"] = validate(state["sessions"], state.get("speeds", {}))
-            return state
-    except (OSError, ValueError):
-        pass
+            except ValueError:      # counts that can't be right: refresh() begins again and history_files keeps this file
+                return {}
+        return state
     return {}
 
 
@@ -450,7 +452,7 @@ def refresh(cfg, snaps, root=ROOT):
             sessions[date] = {**session, **diagnostics}
     history, checks = validate(sessions, speed)
     state = dict(version=VERSION, guid=guid, speeds=speed, sessions=sessions, history=history, checks=checks)
-    write_atomic(root / "wisdom.json", json.dumps(state, indent=2, allow_nan=False) + "\n")
+    history_files.write_json(root / "wisdom.json", state, json.dumps(state, indent=2, allow_nan=False) + "\n")
     write_atomic(root / "wisdom-validation.md", report(state))
     return state
 
