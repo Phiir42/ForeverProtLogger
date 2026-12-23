@@ -153,7 +153,7 @@ class RecordedHeals(unittest.TestCase):
 
 class ManaRecovery(unittest.TestCase):
     def balances(self, events, start=0):
-        """Mana after each reading's time if she makes every recorded cast at the prices we charge."""
+        """Mana after each reading's time if the healer makes every recorded cast at the prices we charge."""
         costs = payments(events, "healer")
         casts, links = recorded(events, "healer", ["a"], start, costs)
         gains = party_healer.credits(events, "healer", start, links, costs)
@@ -169,7 +169,7 @@ class ManaRecovery(unittest.TestCase):
 
     def test_her_recorded_casts_leave_the_recorded_balance_at_every_reading(self):
         # The first price lists 20 but the balance falls 18 in 0.01 s. Whatever each spell really cost,
-        # paying our price and receiving the rest of the change must end on her next reading.
+        # paying our price and receiving the rest of the change must end on the next reading.
         events = native(row(10, mana=95), row(10.01, "SWING_DAMAGE", mana=77), row(12, mana=77),
                         row(15, mana=67), row(17, "SWING_DAMAGE", mana=71), row(18, mana=71, spell=2, cost=30),
                         row(18.5, mana=41, cost=5), row(20, "SWING_DAMAGE", mana=60))
@@ -203,7 +203,7 @@ class ManaRecovery(unittest.TestCase):
                 self.assertEqual(recovery(events, "healer", 0), ())
 
     def test_a_reading_at_the_success_may_precede_payment(self):
-        # At the time of the cast the log can still show 80 or already show 60. Either way she regained
+        # At the time of the cast the log can still show 80 or already show 60. Either way the healer regained
         # nothing by the reading of 60, and 14 by a reading of 74.
         for same in ([], [80], [60], [80, 60]):
             for later, gains in ((60, ()), (74, ((3, 14),))):
@@ -391,7 +391,7 @@ class LogEvidence(unittest.TestCase):
         self.assertEqual((clock.spent, clock.utility, clock.allowed(2)), (20, 20, False))
 
     def test_her_next_recorded_cast_proves_the_global_cooldown_was_over(self):
-        # Dropping the heal keeps its evidence that she could cast again at 3.1.
+        # Dropping the heal keeps its evidence that the healer could cast again at 3.1.
         events = native(row(0), row(1.1, "SPELL_CAST_START"), row(2), row(3.1, spell=2, dst="tank", name="Renew"),
                         row(9))
         casts, _ = recorded(events, "healer", ["a"], 0)

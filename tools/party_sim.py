@@ -191,7 +191,7 @@ class _Record:
         self.balances[key] = hp, cap, net
 
     def reconcile(self, t):
-        # Of 144,158 development readings 9,878 differed by at least 1 HP (party validation). The
+        # Of 144,158 development readings 9,878 differed by at least 1 HP (parser validation). The
         # largest group was 214 clean Life Taps, a median 14.5% of maximum health each. Others were
         # regeneration and hits the log listed just after the reading. Skip a reading followed by a
         # hit or heal at the same time, and zero, which the death rules judge.

@@ -67,7 +67,7 @@ def credits(events, healer, start, links, costs=None):
     """Yield pull seconds, estimated mana and the required cast index, if any, per reading.
 
     Losses are left out. On 491 development pulls two had a mana drain and two ended at the healer's
-    death. The recorded casts end on the last recorded balance in 483 of them (party validation).
+    death. The recorded casts end on the last recorded balance in 483 of them (parser validation).
     """
     if not healer:
         return
@@ -140,7 +140,7 @@ class Cast:
     def release(self):
         # Judgement. Honor a measured cast interval. Estimate only unpaired successes as instant
         # spells taking the 1.5 s Renew GCD. The log overrules that estimate: the next cast began
-        # sooner after 783 of 1,933 instants (25 development logs, party validation). Match
+        # sooner after 783 of 1,933 instants (25 development logs, parser validation). Match
         # party_battle's microsecond clock.
         if self.start < self.success:
             return self.success

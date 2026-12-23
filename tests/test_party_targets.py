@@ -39,7 +39,7 @@ class Chances(unittest.TestCase):
                 self.assertIn(party_targets.pick(result, rng.random()), PLAYERS)
 
     def test_the_chances_match_the_measured_turns(self):
-        # Turns in the development logs by threat over the current target's (party validation).
+        # Turns in the development logs by threat over the current target's (parser validation).
         for current, key, ratio, low, high in (
                 ("tank", "mage", .1, 0, .002), ("tank", "mage", 1.05, .06, .13), ("tank", "mage", 1.6, .2, .45),
                 ("tank", "mage", 3, .6, .9), ("tank", "priest", 1.05, .01, .03), ("tank", "priest", 3, .04, .16),
