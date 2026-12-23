@@ -73,6 +73,7 @@ The after-run reports, the rotation comparisons and the simulator studies.
 - [Party outcomes across recorded runs](tools/party-validation.md)
 - [Simulated fight lengths](tools/dynamic-fights.md)
 - [Enemy swings and healer pressure](tools/party-threat.md)
+- [When enemies turn to the healer](tools/healer-attacks.md)
 - [Choosing a cooldown from earlier visits](tools/reports.md#choosing-a-cooldown-from-earlier-visits-cooldown_timingpy)
 
 ## [Talents and consumables](tools/talents.md)
