@@ -928,7 +928,7 @@ class RotationDisplay(Base):
         R = g.ns.rotation.R
         labels = [R.glows[g.G["ActionButton%d" % i]].modifier for i in (1, 2)]
         self.assertEqual([m.GetText(m) for m in labels], ["1-4", "5+"])
-        self.assertIn("Fury 5+", self.text("next"))
+        self.assertIn("(Crusader 1-4, Fury 5+)", self.text("next"))
         # With Fury already up, only Crusader still glows beside the Judgement.
         self.cast("Seal of Fury")
         self.assertNotIn(2, self.glowing())

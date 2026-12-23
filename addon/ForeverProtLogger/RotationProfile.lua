@@ -1,4 +1,5 @@
--- Pull size: the attackers counted from nameplates and threat, boss matching, and the profile the panel follows.
+-- Pull size: the attackers counted from nameplates and threat, boss matching, the profile the panel follows,
+-- and the seal for each pull size before a dungeon pull.
 -- Part of the rotation display: Rotation.lua describes the whole and the table the files share.
 local _, ns = ...
 local L = type(ns) == "table" and ns.rotation
@@ -6,6 +7,7 @@ if not L then return end
 local R = L.R
 local secret, note, call, plainNumber, plainString = L.secret, L.note, L.call, L.plainNumber, L.plainString
 local settings, hasTarget, targetGUID = L.settings, L.hasTarget, L.targetGUID
+local FURY, CRUSADER = L.FURY, L.CRUSADER
 
 -- Pull size --------------------------------------------------------------------------------------------
 
@@ -310,6 +312,62 @@ function R.profile(d, s)
     end
     for _, p in ipairs(d.profiles) do if p.kind == "pack" and p.min <= 2 and p.max >= 2 then return p, "default" end end
     return d.profiles[1], "default"
+end
+
+-- Seals before a dungeon pull ------------------------------------------------------------------------------
+
+-- Before a dungeon trash pull whose pull sizes the PC gave different seals (RotationData prepull_bands): the size
+-- is unknown until the pull starts, so both seals are shown, each labelled with its sizes, and the player, who can
+-- see the pack, picks. Returns {[seal] = label} or nil.
+local SIZES = { { "1 attacker", "1" }, { "2-4 attackers", "2-4" }, { "5+ attackers", "5+" } }
+local JOINED = { ["1,2-4"] = "1-4", ["2-4,5+"] = "2+", ["1,5+"] = "1,5+" }
+local SPLIT = {}
+function R.prepullSplit(d)
+    local bands = d.prepull_bands
+    if R.pull or type(bands) ~= "table" or not d.spells[CRUSADER] or not d.spells[FURY] then return nil end
+    local inside, kind = call("prepull_instance", IsInInstance)
+    if inside ~= true or kind == "none" then return nil end
+    SPLIT[CRUSADER], SPLIT[FURY] = nil, nil
+    for _, size in ipairs(SIZES) do
+        local seal = bands[size[1]]
+        if seal == CRUSADER or seal == FURY then
+            SPLIT[seal] = SPLIT[seal] and (SPLIT[seal] .. "," .. size[2]) or size[2]
+        end
+    end
+    if not SPLIT[CRUSADER] or not SPLIT[FURY] then return nil end
+    SPLIT[CRUSADER] = JOINED[SPLIT[CRUSADER]] or SPLIT[CRUSADER]
+    SPLIT[FURY] = JOINED[SPLIT[FURY]] or SPLIT[FURY]
+    return SPLIT
+end
+
+-- The PC's seal for each kind of dungeon pull as text ("Crusader 1-4 and bosses, Fury 5+"), or nil outside a dungeon,
+-- in a pull and when none takes Crusader. It names bosses because the game hides which target is one (30 of 30 reads
+-- in Sunken Temple, 19 December 2026). Built once per installed table.
+local sealsFor, sealsText
+function R.prepullSeals(d)
+    if R.pull or not d.spells[CRUSADER] or not d.spells[FURY] then return nil end
+    local inside, kind = call("prepull_instance", IsInInstance)
+    if inside ~= true or kind == "none" then return nil end
+    if sealsFor == d then return sealsText end
+    sealsFor, sealsText = d, nil
+    local sizes, boss = { [CRUSADER] = {}, [FURY] = {} }, nil
+    for _, size in ipairs(SIZES) do
+        local list = sizes[d.prepull_bands and d.prepull_bands[size[1]] or d.prepull_seal or FURY]
+        if list then list[#list + 1] = size[2] end
+    end
+    for _, p in ipairs(d.profiles) do
+        if p.kind == "boss" and p.generic then boss = p.opening and p.opening.seal end
+    end
+    local parts = {}
+    for _, seal in ipairs({ CRUSADER, FURY }) do
+        local text = table.concat(sizes[seal], ",")
+        text = #sizes[seal] == #SIZES and "trash" or JOINED[text] or text
+        if boss == seal then text = text .. (text ~= "" and " and " or "") .. "bosses" end
+        if text ~= "" then parts[#parts + 1] = (seal == CRUSADER and "Crusader " or "Fury ") .. text
+        elseif seal == CRUSADER then return nil end
+    end
+    sealsText = table.concat(parts, ", ")
+    return sealsText
 end
 
 L.seedPlates, L.engaged, L.isBoss, L.keyOf = seedPlates, engaged, isBoss, keyOf

@@ -80,11 +80,14 @@ class Checks(unittest.TestCase):
     def test_a_clean_session_and_pulls_pass(self):
         session = dict(version="0.5.112", rotation_data=216, gear_scores=216, view=True, ended=1, blocked=0, errors=0,
                        worn_reads=dict(item=17, empty=1, open=0))
-        pull = dict(check=dict(refreshes=40, ms=20.0, max_ms=2.5, glow_checked=10, glow_wrong=0))
+        pull = dict(check=dict(refreshes=40, ms=20.0, max_ms=2.5, glow_checked=10, glow_wrong=0), instance="party",
+                    opener=dict(advice="Crusader 1-4, Fury 5+", seal="Seal of the Crusader"))
         out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull, {"start": 1}]), recorder=CLEAN_GAP)
         self.assertTrue(all(r == "pass" for r, _ in out.values()), out)
         self.assertIn("mean 0.50 ms, longest 2.50 ms", out["Panel refresh under one frame"][1])
         self.assertNotIn("AdviceData.lua loaded", out)
+        self.assertEqual(out["Crusader advice before dungeon pulls"][1],
+                         "shown before 1 of 1 dungeon pulls, 1 opened with it; latest: Crusader 1-4, Fury 5+")
 
     def test_failures_name_what_differed(self):
         session = dict(version="0.5.111", rotation_data=210, gear_scores=216, view=False, view_error="boom", ended=1,

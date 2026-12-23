@@ -8,6 +8,39 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Why Seal of the Crusader was rarely shown, and how often the aura advice changes, 23 December 2026
+
+**What the client hides.** Across 92 saved pulls of 15 to 22 December (13 in a dungeon, all in Alcaz Prison), current
+mana was hidden in every one. Your health and the target's were hidden in all 77 pulls that recorded them. So the seal
+choice by mana and time left (`sealOrder`), the end-of-pull mana estimate, the time left on a target and the automatic
+change to Survival have not acted in a recorded pull. The rule that takes Seal of Wisdom when a spell reports too little
+mana acted in 5 of the 92, and the panel covers Survival by drawing Holy Shield through the client's own health curve.
+
+**Crusader in combat** is left out on purpose: cast there it
+[lost threat](archive/validation/2026-12-17.md#seal-of-the-crusader-before-the-pull-17-december-2026) on single targets
+that lived under 15 seconds, and between 15 and 20 seconds it was level with Seal of Fury within the error.
+
+**Crusader before a pull** has been in every table built since 18 December (35 builds). The newest one, for level 54:
+
+| Pulls | Crusader's gain over Fury, threat a pull net of mana (standard error) | Seal |
+|---|---:|---|
+| 1 attacker | +348 (44) | Crusader |
+| 2-4 attackers | +679 (17) | Crusader |
+| 5+ attackers | -461 (36) | Fury |
+| Boss | +874 (89) | Crusader |
+
+The panel named it only with an enemy targeted, and never said that bosses take it: the boss flag was false on all 30
+targets read in Sunken Temple on 19 December, so a dungeon boss gets the trash line. From 17 December on, 17 of the 34
+dungeon trash pulls with 1 to 4 attackers began with Seal of Fury up and 10 with Crusader. The panel now shows the seal
+for each pull size, bosses included, between dungeon pulls with or without a target. Whether it was seen before a pull
+is recorded for the self-check. No save yet holds a dungeon pull made with this advice loaded.
+
+**The aura** advice has already settled. On 16 December, before a change in combat had to pay for its global cooldown,
+you cast an aura 27 times during 43 Alcaz Prison pulls. Since that rule none of the builds found any change worth making
+in combat, so under Auto the panel suggests none. Before a pull your running aura stays while any trash size picks it.
+Applied to the 35 builds, that rule asks for one change at most, to Devotion Aura on 22 December, when all sizes moved
+to it. The 11 builds after that are identical. Devotion's lead in survival cost is now 4.0% to 6.3%.
+
 ## When to spend each long cooldown, 22 December 2026
 
 [`python -m research.cooldown_planner`](../research/docs/cooldown-planner.md) at 5607a17 on the desktop: 8 visits near level 54 with a

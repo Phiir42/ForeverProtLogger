@@ -59,6 +59,63 @@ class RestrictedOpener(StyledBase):
         self.assertNotEqual(self.state().name, CRUSADER)
         self.assertEqual(g.errors, [])
 
+    def test_the_seal_for_each_pull_size_shows_before_any_enemy_is_targeted(self):
+        # A build for level 54: Crusader before 1 to 4 attackers and bosses, Fury before 5 or more. The game hides
+        # which target is a boss, so the line names bosses.
+        g = self.boss(500)
+        g.lua.execute("""
+            local d = FPLRotationData
+            for _, p in ipairs(d.profiles) do
+                if p.kind == "boss" then p.generic, p.opening = true, {seal="Seal of the Crusader"} end
+            end
+            d.prepull_seal = "Seal of the Crusader"
+            d.prepull_bands = {["1 attacker"]="Seal of the Crusader", ["2-4 attackers"]="Seal of the Crusader",
+                               ["5+ attackers"]="Seal of Fury"}
+            Mock.addon.rotation.R.rebuild()
+            UnitName = function() return Mock.secret("string", "target") end
+        """)
+        note = "Seal before a pull: Crusader 1-4 and bosses, Fury 5+"
+
+        def notes():
+            state = self.state()
+            return [state.notes[i][2] for i in range(1, len(state.notes) + 1)]
+        g.setTarget(None)
+        self.assertNotIn(note, notes())                     # outside a dungeon the target's name decides
+        g.lua.execute('Mock.setInstance("Maraudon")')
+        self.assertIn(note, notes())
+        self.cast("Seal of Fury")                           # left over from the last pull
+        self.assertIn(note, notes())
+        g.lua.execute("Mock.addon.rotation.R.d.reserve = 200")
+        g.setTarget(dict(name="Hidden", classification="elite"))
+        self.assertIn("(Crusader 1-4 and bosses, Fury 5+)", self.state().sub)
+        self.assertNotIn(note, notes())                     # the Next line already says it
+        g.enter_combat()
+        self.assertNotIn(note, notes())
+        g.leave_combat()
+        pulls = g.G.FPLRotationDB.pulls
+        self.assertEqual(dict(pulls[len(pulls)].opener.items()),
+                         dict(advice="Crusader 1-4 and bosses, Fury 5+", seal="Seal of Fury"))
+        self.assertEqual(g.errors, [])
+
+    def test_the_seal_line_covers_tables_that_split_only_on_bosses_or_never_pick_crusader(self):
+        g = self.boss(500)
+        g.lua.execute('Mock.setInstance("Maraudon")')
+        g.setTarget(None)
+
+        def text(boss, prepull):
+            g.lua.execute("""
+                local boss, prepull = ...
+                for _, p in ipairs(FPLRotationData.profiles) do
+                    if p.kind == "boss" then p.generic, p.opening = true, {seal=boss} end
+                end
+                FPLRotationData.prepull_seal = prepull
+                Mock.addon.rotation.R.rebuild()
+            """, boss, prepull)
+            return g.ns.rotation.R.prepullSeals(g.ns.rotation.R.d)
+        self.assertEqual(text(CRUSADER, None), "Crusader bosses, Fury trash")
+        self.assertEqual(text(CRUSADER, CRUSADER), "Crusader trash and bosses")
+        self.assertIsNone(text("Seal of Fury", None))
+
     def test_dungeon_trash_shows_holy_wrath_before_the_pull_beside_the_prepull_seal(self):
         # With the PC's prepull seal and a trash plan the panel takes the opener's line, not R.pick; the cast of Holy
         # Wrath before the pull must still show there (review of PR 438, failure 1).

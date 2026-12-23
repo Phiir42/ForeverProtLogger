@@ -4,6 +4,9 @@
 
 - The panel can suggest recovering threat on your target when the game hides its ID. It pauses suggestions
   to switch enemies while it shows the recovery advice.
+- Between dungeon pulls the panel shows which seal to open with for each pull size, such as "Seal before a pull:
+  Crusader 1-4 and bosses, Fury 5+". Before, it named Seal of the Crusader only with an enemy targeted and left out
+  bosses.
 
 ## 0.5.157 (2026-12-22)
 

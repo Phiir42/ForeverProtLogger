@@ -145,6 +145,16 @@ def _pull_checks(pulls):
     return out
 
 
+def seal_check(pulls):
+    """How often the panel named Seal of the Crusader before a dungeon pull and how often you opened with it. "no data"
+    until a pull has the record (`opener`, from Rotation*.lua): not every table picks Crusader."""
+    told = [p["opener"] for p in pulls if isinstance(p.get("opener"), dict)]
+    used = sum(o.get("seal") == "Seal of the Crusader" for o in told)
+    return ("Crusader advice before dungeon pulls", "pass" if told else "no data",
+            f"shown before {len(told)} of {sum(1 for p in pulls if p.get('instance'))} dungeon pulls, "
+            f"{used} opened with it" + (f"; latest: {told[-1].get('advice')}" if told else ""))
+
+
 def recovery_checks(recorder):
     """Checks over the newest pulls' between-pull records (Recovery.lua): whether the client showed the auras, the mana
     ladder, the moving events and the party's auras out of combat. "no data" until a gap is recorded."""
@@ -219,7 +229,7 @@ def checks(db, recorder, installed):
     if not pulls:
         out.append(("Panel in pulls", "no data", "no pull since the self-check was installed"))
         return out
-    return out + _pull_checks(pulls)
+    return [*out, *_pull_checks(pulls), seal_check(pulls)]
 
 
 def report(results, loaded=None):
