@@ -6,7 +6,7 @@ import checkout_paths  # noqa: F401
 from model.pull_healer import HEALER_GCD
 from pipeline import combatlog_lines as log
 from tools import party_healer
-from tools.party_healer import Cast, Schedule, cast_cost, passive_heals, payments, recorded, recovery
+from tools.party_healer import Cast, Schedule, cast_cost, payments, recorded, recovery
 
 
 def row(t, event="SPELL_CAST_SUCCESS", spell=1, dst="a", cost=20, mana=100, name="Bolt", src="healer"):
@@ -292,14 +292,6 @@ class LogEvidence(unittest.TestCase):
         casts, links = recorded(events, "healer", ["a"], 0)
         self.assertEqual(casts, (Cast(0, 0, "tank", 20, False),))
         self.assertFalse(links)
-
-    def test_passive_heal_needs_paired_healer_damage(self):
-        name = "Touch of the Grave"
-        paired = row(0, "SPELL_HEAL", dst="healer", name=name)
-        events = native(row(0, "SPELL_DAMAGE", name=name), paired,
-                        row(0, "SPELL_HEAL", dst="healer", name=name, src="other"),
-                        row(1, "SPELL_HEAL", dst="healer", name=name), row(2, "SPELL_HEAL", dst="tank"))
-        self.assertEqual(passive_heals(events, "healer", ["a"]), {id(paired): "a"})
 
 
 class CastClock(unittest.TestCase):

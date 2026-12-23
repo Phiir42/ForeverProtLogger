@@ -24,6 +24,14 @@ def strike(t):
 
 
 class SelfReturns(unittest.TestCase):
+    def test_passive_heal_needs_paired_healer_damage(self):
+        hit, paired = strike(0), grave(0, "SPELL_HEAL")
+        other = grave(0, "SPELL_HEAL", actor="Player-1-B")
+        external = grave(0, "SPELL_HEAL")
+        external.dst = other.src
+        events = native(hit, paired, other, grave(1, "SPELL_HEAL"), external)
+        self.assertEqual(grave_returns(events), {id(paired): id(hit)})
+
     def test_matching_spell_id_is_required_on_both_hits_and_heals(self):
         for hit in (grave(1), strike(1)):
             for spell in (0, None, 17):

@@ -132,14 +132,6 @@ def payments(events, healer):
     return costs
 
 
-def passive_heals(events, healer, enemies):
-    """Keep only self-heals paired with the same passive damage in this window (facts grave.heal)."""
-    effects = [e for e, _ in events if e.src == healer and e.spell_name == "Touch of the Grave"]
-    damage = {(e.t, e.spell_id): e.dst for e in effects if e.ev == "SPELL_DAMAGE" and e.dst in enemies}
-    return {id(e): damage[e.t, e.spell_id] for e in effects
-            if e.ev == "SPELL_HEAL" and e.dst == healer and (e.t, e.spell_id) in damage}
-
-
 @dataclass(frozen=True)
 class Cast:
     """Pull seconds of a recorded attempt, the target if known and mana payable once on success."""

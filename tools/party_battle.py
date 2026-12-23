@@ -43,7 +43,7 @@ class Action:
     rates: tuple[float, float] | None = None
     cast: int | None = None  # Index in Fight.casts for an effect of a recorded healer cast.
     overkill: float = 0
-    trigger: str | None = None  # Enemy damaged at this timestamp for a paired passive heal.
+    trigger: int | None = None  # Unique hit index shared with one passive heal, possibly on a later timestamp.
 
 
 @dataclass(frozen=True)
@@ -133,7 +133,7 @@ class _Battle:
         self.off_tank = self.redirects = 0
         self.healer_attacks = self.unlinked = self.blocked = 0
         self.recovered = 0.0
-        self.healer_hits: set[str] = set()
+        self.healer_hits: set[int] = set()
         self.kill_times: dict[str, float] = {}
         self.extra_swings = 0
         self.steps = count()
@@ -169,7 +169,7 @@ class _Battle:
                     self.schedule(Action(when, "mana", self.healer, self.healer, amount))
 
     def keep(self, event):
-        if self.healer is None or event.src != self.healer:
+        if self.healer is None or event.src != self.healer or event.kind == "self_return":
             return True
         return event.kind != "heal" and self.policy.replay_healer_attacks
 
@@ -247,6 +247,8 @@ class _Battle:
         if event.kind == "extra" and isclose(damage, self.hp[dst]):
             damage = self.hp[dst]
         self.hp[dst] -= damage
+        if damage and event.trigger is not None:
+            self.healer_hits.add(event.trigger)
         if dst in self.threat and not self.hp[dst]:
             self.kill_times[dst] = round(event.t, _PRECISION)
         if dst in self.party:
@@ -260,8 +262,6 @@ class _Battle:
                 self.healer_attacks += 1
                 if event.kind == "spell":
                     self.unlinked += event.cast is None
-                    if damage and event.trigger == dst:
-                        self.healer_hits.add(dst)
             # As in party_threat, one threat per damage is an unmeasured party default.
             rate = event.rates[self.policy.fury] if event.rates else 1
             self.threat[dst][src] += damage * rate
@@ -270,9 +270,10 @@ class _Battle:
         src, dst = event.src, event.dst
         if not self.hp[dst] or (src is not None and not self.hp[src]):
             return
-        if event.kind == "passive":
-            if event.trigger not in self.healer_hits or (self.clock and not self.clock.allowed(event.cast)):
+        if event.kind in ("passive", "self_return"):
+            if event.trigger not in self.healer_hits:
                 return
+            self.healer_hits.remove(event.trigger)
         restored = min(self.cap[dst] - self.hp[dst], event.amount)
         self.hp[dst] += restored
         if dst in self.party:
@@ -356,11 +357,17 @@ class _Battle:
                 self.attack(e, rescue)
             else:
                 outgoing.append(e)
+        # A health payment lowers the balance without adding damage or projected incoming hits.
+        # As with damage, exhausting HP is fatal in the trial. This is an unmeasured judgement.
+        for e in group:
+            if e.kind == "health_cost" and (not self.clock or self.clock.allowed(e.cast)):
+                self.hp[e.dst] = max(0, self.hp[e.dst] - e.amount)
+                self.low[e.dst] = min(self.low[e.dst], self.hp[e.dst] / self.cap[e.dst])
         if self.clock:
             alive = self.hp[self.healer] > 0
             # Native successes show the balance before payment. Cap at the trial's own headroom.
             if alive:
-                gain = sum(e.amount for e in group if e.kind == "mana")
+                gain = sum(e.amount for e in group if e.kind == "mana" and self.clock.allowed(e.cast))
                 applied = max(0, min(gain, self.fight.pool - self.clock.mana))
                 self.clock.mana += applied
                 self.recovered += applied
@@ -368,11 +375,10 @@ class _Battle:
                 if e.kind == "direct":
                     self.clock.finish(alive and self.hp[e.dst] > 0)
             self.clock.advance(t, alive, self.hp)
-        self.healer_hits.clear()
         for e in outgoing:
             self.attack(e, rescue)
         for e in group:
-            if e.kind in ("heal", "passive", "direct", "tick"):
+            if e.kind in ("heal", "passive", "self_return", "direct", "tick"):
                 self.heal(e)
         self.triage(t)
 

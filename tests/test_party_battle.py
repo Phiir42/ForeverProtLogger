@@ -102,10 +102,10 @@ class HealerTime(unittest.TestCase):
         from tools.party_healer import Cast
         events = (Action(0, "spell", "a", "tank", 40), Action(1, "spell", "priest", "a", 5, cast=0),
                   Action(1, "swing", "priest", "a", 10),
-                  Action(1.5, "spell", "priest", "a", 5, cast=0, trigger="a"),
+                  Action(1.5, "spell", "priest", "a", 5, cast=0, trigger=3),
                   Action(1.5, "spell", "priest", "a", 1), Action(2, "spell", "priest", "a", 20, cast=1),
                   Action(2.1, "swing", "priest", "a", 5),
-                  Action(1.5, "passive", "priest", "tank", 5, trigger="a"))
+                  Action(1.5, "passive", "priest", "tank", 5, trigger=3))
         casts = (Cast(.25, 1, "a", 10), Cast(2, 2, "a", 10))
         return Fight(PARTY, (Unit("a", 100, 100),), events, 4, "priest", mana, 100, HEALER, casts=casts)
 
@@ -137,7 +137,7 @@ class HealerTime(unittest.TestCase):
         self.assertEqual((result["members"][0]["healed"], result["members"][1]["dealt"]), (45, 21))
         early = simulate(replace(case, seconds=2.999999))
         self.assertEqual((early["healer_spent"], early["members"][0]["healed"]), (10, 5))
-        other = replace(case.events[-1], trigger="b")
+        other = replace(case.events[-1], trigger=4)
         blocked = simulate(replace(case, seconds=2.999999, events=case.events[:-1] + (other,)))
         self.assertEqual(blocked["members"][0]["healed"], 0)
 

@@ -15,7 +15,7 @@ from model.forever_prot_weights_model import ASSUMPTIONS, TALENTS
 from pipeline import combatlog_lines as log
 from pipeline import healer_observations, recorded_encounters, replay_validation
 from pipeline.rotation_observations import SWING_EVENTS, mana_reading
-from tools import party_healer, party_ranks, party_threat, party_windows
+from tools import party_healer, party_ranks, party_returns, party_threat, party_windows
 from tools.party_battle import Action, Fight, Policy, Unit, labels, simulate, summary
 
 
@@ -102,9 +102,19 @@ class _Record:
         self.warnings: list[str] = []
         self.changed_enemy_cap = self.clipped = self.external = False
         caps: dict[str, float] = {}
+        sacrifices = set()
         for when, group in groupby(events, key=lambda pair: pair[0].t):
             self.player_caps.clear()
-            for e, fury in group:
+            rows = list(group)
+            changed = {e.dst for e, _ in rows if e.ev in log.DAMAGE_EVENTS or e.ev in healer_observations.HEAL_EVENTS
+                       or e.ev in ("ENVIRONMENTAL_DAMAGE", "SWING_DAMAGE_LANDED")}
+            for e, fury in rows:
+                if e.spell_name == "Dark Sacrifice" and e.spell_id and e.src in self.party:
+                    if e.ev == "SPELL_CAST_SUCCESS":
+                        sacrifices.add((e.src, e.spell_id))
+                    elif (e.ev == "SPELL_PERIODIC_ENERGIZE" and e.src == e.dst and e.dst not in changed
+                          and (e.src, e.spell_id) in sacrifices):
+                        self.spend_health(e)
                 if e.ev in ("UNIT_DIED", "PARTY_KILL"):
                     if e.dst in self.party:
                         player_markers.add(e.dst)
@@ -133,21 +143,43 @@ class _Record:
         if self.healer:
             self.schedule(events)
 
+    def spend_health(self, e):
+        # 218 of 219 ticks had no tied hit. Infer the cost from adjacent live readings with
+        # the same maximum. A trial can have a different balance when it pays this cost.
+        prior = self.last_hp.get(e.dst)
+        if not prior or not e.adv or e.adv[log.A_GUID] != e.dst:
+            return
+        hp = log.int_or_none(e.adv[log.A_HP])
+        if hp and 0 < hp < prior[0] and log.int_or_none(e.adv[log.A_HPMAX]) == prior[1]:
+            self.native[id(e)] = len(self.events)
+            t = round(e.t - self.pull["t_start"], 6)
+            self.events.append(Action(t, "health_cost", None, e.dst, prior[0] - hp))
+
     def schedule(self, events):
         self.costs = party_healer.payments(events, self.healer)
+        start = self.pull["t_start"]
+        self.casts, links = party_healer.recorded(events, self.healer, self.enemies, start, costs=self.costs)
         if self.healer in self.mana:
             pool = self.mana[self.healer][1]
-            self.recovery = party_healer.recovery(events, self.healer, self.pull["t_start"], pool)
-            self.ranks = party_ranks.options(events, self.healer, self.pull["t_start"], pool)
-        self.casts, links = party_healer.recorded(events, self.healer, self.enemies,
-                                                  self.pull["t_start"], costs=self.costs)
-        passive = party_healer.passive_heals(events, self.healer, self.enemies)
+            recovery = defaultdict(float)
+            for t, amount, index in party_healer.credits(events, self.healer, start, pool, links):
+                if index is None:
+                    recovery[t] += amount
+                else:
+                    self.events.append(Action(t, "mana", None, self.healer, amount, cast=index))
+            self.recovery = tuple(recovery.items())
+            self.ranks = party_ranks.options(events, self.healer, start, pool)
         for event_id, i in self.native.items():
-            a = self.events[i]
-            if event_id in passive:
-                self.events[i] = replace(a, kind="passive", trigger=passive[event_id], cast=links.get(event_id))
-            elif event_id in links:
-                self.events[i] = replace(a, cast=links[event_id])
+            if event_id in links:
+                self.events[i] = replace(self.events[i], cast=links[event_id])
+        for heal, damage in party_returns.grave_returns(events).items():
+            i, j = self.native.get(heal), self.native.get(damage)
+            if i is None or j is None or self.events[i].src != self.healer:
+                continue
+            hit = self.events[j]
+            kind = "self_return" if hit.dst == self.healer else "passive"
+            self.events[i] = replace(self.events[i], kind=kind, trigger=j)
+            self.events[j] = replace(hit, trigger=j)
 
     def mult(self, e, fury):
         if e.src != self.me:
@@ -239,6 +271,7 @@ class _Record:
         self.damage[e.dst] += effective
         # Omitting the attacker keeps the hit out of threat and damage dealt. It still lands
         # on this player when the tank switches targets or the healer forgoes attacks.
+        self.native[id(e)] = len(self.events)
         self.events.append(Action(t, "spell", None, e.dst, amount))
 
     def attack(self, t, e, src, fury):
@@ -262,9 +295,8 @@ class _Record:
         self.native[id(e)] = index
         if e.dst in self.enemies and e.ev in log.DAMAGE_EVENTS:
             self.hits[e.dst].append((index, (t, e.src == self.me, amount, over if over is not None else -1)))
-        trigger = e.dst if e.ev == "SPELL_DAMAGE" and e.spell_name == "Touch of the Grave" else None
         self.events.append(Action(t, "swing" if swing else "spell", src, e.dst, amount,
-                                  self.mult(e, fury), overkill=max(0, over or 0), trigger=trigger))
+                                  self.mult(e, fury), overkill=max(0, over or 0)))
 
     def observed(self):
         names = labels(self.party, self.me, self.healer)
@@ -284,6 +316,7 @@ class _Record:
                 t, value, event = self.last_mana[self.healer]
                 limit = end if end is not None else self.end
                 result["healer_recovered"] = sum(amount for when, amount in self.recovery if when <= limit)
+                result["healer_recovered"] += sum(a.amount for a in self.events if a.kind == "mana" and a.t <= limit)
                 cost = self.costs.get(event) if event is not None else 0
                 # Stale readings cannot tell us the final mana after regeneration or later casts.
                 if t == limit and cost is not None and value >= cost:
