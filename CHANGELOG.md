@@ -17,6 +17,10 @@
 
 ## 2026-12-22
 
+- The party replay compares attacks on loose enemies with a trial that keeps the recorded enemy targets and heals.
+  Before, it compared them with a forecast that chose both by rule. The forecast's rules for enemy targets, swing damage
+  and healer mana now come from the recorded swings and casts. Fight length, damage to you and healer mana are closer to
+  the logs, but the forecast still does not show who dies. `tools/party_study.py` measures both.
 - The party replay matches deaths by player in each pull. It accounts for changing maximum health,
   environmental hits, self-damage, passive heals, Dark Sacrifice costs, mana recovery and cheaper heals.
   Players can finish enemies that outlive their recorded killing blows.

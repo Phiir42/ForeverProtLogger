@@ -93,6 +93,161 @@ catalog also holds 9 of the temple's names under a second, Forever-only ID with 
 classic ID every time (88 enemies). The only other such pair is Blackrock Depths' Fireguard Destroyer, whose second ID
 makes up 34 of the 1,156 enemies in the forecast of 22 December.
 
+## Party replay rules against the log, 22 December 2026
+
+The [party simulation](tools/party-sim.md) at `00b1297` replaces several rules of `831f9c7`. They were chosen on the
+development half of the logs, every other session in order of time and 25 of the 49 files. It holds 936 pulls that
+support a replay, in 14 sessions, with 10 recorded deaths. The held-out half holds 646 pulls in 11 sessions, with 12
+recorded deaths. Two parts were fitted on held-out logs too. The chance that an enemy turns to the healer comes from
+the [healer attack study](tools/healer-attacks.md) of all 49 files. The forecast's heal thresholds, sizes, cast time
+and mana share come from a fit whose logs include 20 of the 24 held-out files, so the held-out half does not test the
+heals independently.
+
+The held-out figures come from `fdebb16`, before two corrections of the replay. A recorded hit on an enemy that was
+already dead moved to another one, and two swings of one enemy at the same instant shared a roll.
+
+### Forecast before and after
+
+Both versions ran on the same pulls. The new one averages eight sets of rolls. Errors are mean absolute differences of
+one set from the log.
+
+| | Development, `831f9c7` | Development, new | Held out, `831f9c7` | Held out, new |
+|---|---:|---:|---:|---:|
+| Deaths in the forecast, 10 and 12 recorded | 15 | 10.2 | 18 | 23.2 |
+| Same player died | 7 | 4.2 | 7 | 7.0 |
+| False deaths | 8 | 6.0 | 11 | 16.2 |
+| Missed deaths | 3 | 5.8 | 5 | 5.0 |
+| Squared error of each player's chance of death | 11.0 | 9.4 | 16.0 | 18.3 |
+| Time to clear in seconds, 694 and 487 clears | 2.28 | 0.87 | 2.01 | 1.02 |
+| Kill time of an enemy in seconds, 2,454 and 1,849 kills | 1.37 | 0.48 | 1.46 | 0.69 |
+| Tank's lowest health in points | 5.40 | 4.42 | 6.34 | 5.97 |
+| Healer's lowest health in points | 3.62 | 3.89 | 4.15 | 3.86 |
+| Lowest teammate in points | 5.10 | 4.11 | 6.12 | 6.20 |
+| Damage to the tank in HP | 174 | 114 | 249 | 169 |
+| Damage to others in HP | 154 | 193 | 211 | 268 |
+| Damage to others in HP, mean of the eight sets | 154 | 168 | 211 | 240 |
+| Healer mana spent, 491 and 488 pulls | 376 | 291 | 340 | 295 |
+| Healer casts skipped | 1,394 | 1,047 | 1,308 | 986 |
+
+The goal was at most 1.5 times the recorded deaths on the held-out half. The forecast has 1.9 times as many, so the goal
+is not met. Neither version is a useful forecast of who dies, and the new one is no better. Over both halves the
+squared errors are 27.0 and 27.7, and saying that nobody dies scores 22. The change on each half is within its 95%
+range over resampled sessions, -7.6 to +3.5 on the development half and -2.3 to +7.5 on the held-out half.
+
+The time to clear, the kill times, the tank's lowest health, the damage to the tank and the healer's mana came closer to
+the log on both halves. The damage to others moved further from it on both, even when the eight sets are averaged.
+
+With the log's targets and heals the replay has all 22 deaths and one false death, which is on the held-out half. It
+gives all 2,475 verified kill times of the development half exactly.
+
+### What the wrong deaths come from
+
+Each entry gives the deaths of the same player, the false ones and the missed ones.
+
+| Taken from the log | Development | Held out |
+|---|---:|---:|
+| Nothing | 4.2 / 6.0 / 5.8 | 7.0 / 16.2 / 5.0 |
+| Enemy targets | 4.0 / 3.5 / 6.0 | 10.0 / 13.0 / 2.0 |
+| Heals | 7.1 / 13.6 / 2.9 | 11.0 / 20.8 / 1.0 |
+| Both | 10.0 / 0.0 / 0.0 | 12.0 / 1.0 / 0.0 |
+
+Taking the heals from the log repairs 9.3 of the 16.2 false deaths on the held-out half. On the development half it
+repairs 1.6 of the 6.0 false and 3.2 of the 5.8 missed deaths. It also causes new false deaths while the rules still
+choose the targets. A suggestion for the next step is to measure how healers choose their heals.
+
+The next table puts one earlier rule back at a time on the development half.
+
+| Rule put back | Same player | False | Missed |
+|---|---:|---:|---:|
+| None | 4.2 | 6.0 | 5.8 |
+| Mana gains are a lower bound | 6.1 | 10.0 | 3.9 |
+| The highest threat always takes the swing | 5.0 | 7.0 | 5.0 |
+| A swing at a different player keeps its damage | 3.8 | 3.4 | 6.2 |
+| Judgement of Fury does not taunt | 4.2 | 6.6 | 5.8 |
+| An instant cast blocks the healer for 1.5 s | 4.2 | 5.9 | 5.8 |
+| Only logged hits and heals change health | 4.4 | 5.9 | 5.6 |
+| All of them | 7.0 | 7.0 | 3.0 |
+
+The earlier replay matched more of these deaths because its healer ran out of mana that the recorded healer had. The
+forecast's healer starts a heal the moment a need reaches the threshold. In 1,830 such moments the recorded healers
+made another cast first in 909, and otherwise began the heal after a median 1.10 s. With heals starting at the rates
+measured over 12,329 free seconds the forecast had 38.7 false deaths, so it does not use them. Ten deaths cannot
+choose between rules, and none was chosen by them.
+
+### Whom an enemy attacks
+
+This section and the next use the development half. Enemies turned away from the tank 855 times. When the highest
+threat always took the swing, the replay had 1,843 turns. Threat here is one point per HP of damage and half a point
+per effective HP healed, times the tank's own multipliers.
+
+| Teammate's threat over the tank's | Chances | Turns |
+|---|---:|---:|
+| Below 1 | 67,746 | 177 |
+| 1 to 1.1 | 990 | 66 |
+| 1.1 to 1.3 | 652 | 117 |
+| 1.3 to 2 | 547 | 281 |
+| 2 or more | 174 | 144 |
+
+A chance is one swing and one teammate other than the healer. With 20 added to both threats, the log odds of a
+turn are -2.3 + 3.2 times the logarithm of the ratio when the enemy is on the tank. When it is on a teammate
+they are -3.4 + 1.1 times the logarithm (614 turns in 12,018 chances), and 1.9 higher for the tank after damage
+since the enemy's last swing. That term lowers the log loss from 2,075 to 1,728. For a turn to the healer they are
+-4.305 + 1.430 times the logarithm, with a log loss of 462. A fit on these logs alone gave -4.00 and 1.67 with 466.
+The fits on these logs predicted each log without itself.
+
+After a Judgement of Fury landed, the next swing was at the tank in 331 of 339 cases when the enemy had been on a
+teammate and in 1,567 of 1,575 when it had been on the tank. After only a melee hit it was 254 of 833.
+
+The next table compares the turns that the rule expects with the log over every swing where it had to choose.
+
+| Turn | Development, log | Expected | Held out, log | Expected |
+|---|---:|---:|---:|---:|
+| From the tank to the healer | 70 | 51 | 76 | 63 |
+| From the tank to another teammate | 785 | 754 | 590 | 770 |
+| From a teammate to the tank | 802 | 769 | 690 | 608 |
+| Between teammates | 160 | 114 | 94 | 47 |
+
+### Damage, mana and health
+
+The same enemy kind dealt the tank 0.36 times the healer's damage per attempt (95% range 0.28 to 0.47, 465 attempts,
+101 kinds) and 0.53 times that of other teammates (0.42 to 0.69, 4,253 attempts, 272 kinds). Misses count as zero.
+A swing at another player than in the log is scaled by the inverse, 2.8 and 1.9. The held-out half has 2.5 and 2.0.
+
+The recorded casts ended 151 mana below the last reading on average when gains were a lower bound. A gain is now the
+change in balance plus the prices in between, and they end on the last reading in 485 of 491 pulls. The other six
+contain a loss: a mana drain in two, the healer's death in two and at most 7 mana in two. The next cast began within
+the assumed 1.5 s after 783 of 1,933 instant casts. The healers gave 1,123 of 1,257 direct heals to the player with the
+highest projected fraction missing.
+
+Of 144,158 health readings 9,878 differed by at least 1 HP from the last one plus the logged hits and heals. The
+largest group was 214 clean Life Taps with a median cost of 14.5% of maximum health.
+
+Of 11,107 tank swings 99% landed within 8.0 yards, and of 2,937 Judgements of Fury 95% within 10.2. Of the hits that
+follow a swing within 0.1 s, 69% (Touch of the Grave) to 100% (Seal of Righteousness) landed on the enemy it hit.
+
+Damage that lands after its source died in the trial is lost. In the replay that is 1,121 hits and 2.3% of the damage
+the party took in the log.
+
+### Attacking loose enemies
+
+The switch moves the tank's attacks to a loose enemy in reach and is compared with the replay that follows the log. The
+control moves attacks to another enemy in reach that is already on the tank. On the development half it moves 924
+attacks against 1,363, and none in 108 of the 336 pulls that the switch changes. The ranges are 95% over resampled
+sessions.
+
+| Plan | Teammates saved / lost | Tank saved / lost | Damage to others in HP | Damage to the tank in HP | Healer mana |
+|---|---:|---:|---:|---:|---:|
+| Development, switch | 0.9 / 1.9 | 2.4 / 0.8 | -21,621 (-2.8%), -38,751 to -5,653 | +4,216 (+0.3%), -4,203 to +12,160 | -7,842 (-0.9%), -13,487 to -2,886 |
+| Development, control | 0.0 / 3.0 | 1.5 / 1.2 | +6,329 (+0.8%), -8,489 to +26,422 | -13,345 (-0.8%), -27,928 to -3,834 | -5,446 (-0.6%), -10,324 to -1,387 |
+| Development, switch minus control | 0.9 / -1.1 | 0.9 / -0.5 | -27,950 (-3.6%), -44,151 to -14,722 | +17,561 (+1.1%), +6,576 to +29,941 | -2,396 (-0.3%), -5,378 to +101 |
+| Held out, switch | 0.5 / 6.6 | 1.5 / 2.4 | -11,703 (-1.6%), -29,529 to +3,996 | -5,438 (-0.3%), -19,906 to +6,254 | -13,631 (-1.6%), -24,822 to -4,110 |
+| Held out, control | 0.0 / 6.9 | 2.0 / 2.5 | +11,017 (+1.5%), -1,486 to +26,900 | -16,808 (-1.0%), -31,606 to -4,991 | -8,034 (-0.9%), -15,727 to -1,428 |
+| Held out, switch minus control | 0.5 / -0.2 | -0.5 / -0.1 | -22,720 (-3.0%), -39,241 to -9,107 | +11,371 (+0.7%), +4,406 to +19,616 | -5,596 (-0.6%), -9,432 to -2,068 |
+
+The switch shows no saving in deaths. On the held-out half it saves 0.5 teammates and loses 6.6, and the control loses
+6.9, so any departure from the recorded fight costs some. Compared with the control the switch moves damage from
+teammates to the tank on both halves. Part of its mana saving also appears with the control.
+
 ## Party deaths by player, 22 December 2026
 
 The [all-run comparison](tools/party-validation.md) checks the same player in the same pull. A false
