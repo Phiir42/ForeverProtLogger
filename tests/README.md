@@ -67,6 +67,7 @@ expects.
 | `test_fpl_service.py` | `pipeline/fpl_service.py`: the fast-forward on temporary git repositories, its undo when the fast tests fail, local changes and commits that stop an update, the refresh lock, the installed-addon comparison, the game's process names and the watcher's restart delays. |
 | `test_service_processes.py` | The services, watchers and their children as real processes: which of them end with the one that started them, and what a new service does about one that is left. |
 | `test_history_files.py` | `pipeline/history_files.py`, `history_recover.py`, `history_readers.py`: no script replaces a history that it can't read or that newer code wrote, entries that would be lost stay in a kept copy, and only the recovery that a person starts adds usable entries from one. |
+| `test_restore_addon.py` | `tools/restore_addon.py`: the kept copies, putting one back, and the hold for the service and the table installer. |
 | `test_refresh_task.py` | `tools/install-refresh-task.ps1` with a stand-in task scheduler: the task it registers, `-NoUpdate` and `-Remove`. |
 | `test_docs_flags.py` | Every command-line flag of a pipeline script is described in a `docs/tools/` page under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
