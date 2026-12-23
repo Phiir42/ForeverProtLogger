@@ -93,17 +93,22 @@ but the comparison shows one false death and one missed death.
 ### Which pulls test the rules?
 
 The rules for enemy targets, swing sizes and mana were chosen on every other log session, in order of time and
-starting with the first. The sessions in between are held out. One exception is the chance that an enemy turns to
-the healer, which comes from a study of all the logs. Read a saved report's forecast scores for both halves
-with the following command. It orders the sessions by the names of the log files and opens no log. It also
-accepts a report from an earlier version, so two versions can be compared on the held-out pulls.
+starting with the first. The sessions in between are held out. Two parts were fitted on held-out logs too. The
+chance that an enemy turns to the healer comes from a [study of all the logs](healer-attacks.md). The forecast's
+heal thresholds, heal sizes, cast time and mana share come from [a fit](../../pipeline/healer_observations.py)
+whose logs include 20 of the 24 held-out files, so the held-out half does not test the heals independently.
+The halves go by position, so a missing early log moves every later session to the other half.
+
+Read a saved report's forecast scores for both halves with the following command. It orders the sessions by the
+names of the log files and opens no log. It also accepts a report from an earlier version, so two versions can be
+compared on the held-out pulls.
 
 ```powershell
 python -m tools.party_validation --root C:\CharacterExport --halves inputs\local-comparisons\party\validation.json
 ```
 
-The forecast draws the enemies' targets from chances. One report uses one set of rolls, and a close
-fight can end differently with another. The study below averages eight.
+The forecast draws the enemies' targets from chances, and `--halves` scores the report's one set of rolls. Close
+fights end differently with another set, so judge deaths by the study below, which averages eight.
 
 ## tools/party_study.py
 
@@ -124,11 +129,11 @@ choose, against the enemies' average shares, and compares the damage of enemy sw
 
 The third section compares plans with the replay. The main plan moves each attack you made at one enemy to a
 loose enemy in reach. Another moves your melee swings only. While an enemy in reach is loose, the control moves
-the same attacks to an enemy that is already on you. That protects nobody, so its deaths and mana show how much
-of a plan's effect comes from changing a close fight at all. The line below it gives the main plan minus the
-control, pull by pull. The last table splits the main plan by the number
-of enemies, the longest time one enemy stayed on your teammates and whether one attacked the healer. Each total
-gives the 95% range over resampled log sessions.
+your attack to another enemy in reach that is already on you. It moves fewer attacks than the main plan, and none
+in the pulls without such an enemy. That protects nobody, so its deaths and mana show how much of a plan's effect
+comes from changing a close fight at all. The line below it gives the main plan minus the control, pull by pull.
+The last table splits the main plan by the number of enemies, the longest time one enemy stayed on your teammates
+and whether one attacked the healer. Each total gives the 95% range over resampled log sessions.
 
 ## tools/party_report.py
 

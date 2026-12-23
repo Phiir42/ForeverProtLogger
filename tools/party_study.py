@@ -3,6 +3,7 @@
     python -m tools.party_study --root C:\\CharacterExport --workers 4 > inputs/local-comparisons/party/study.md
 
 The party replay's rules were chosen on every other log session, from the first. The report keeps the rest apart.
+Turns to the healer and the forecast's heals are exceptions, fitted on logs of both halves.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -25,7 +26,10 @@ MIN_TANK, MIN_MATE = 20, 5  # Judgement. Swings one enemy kind needs in a sessio
 
 
 class _Control(_Battle):
-    """Move the same attacks to an enemy already on the tank. The change alone alters who dies in a close fight."""
+    """Move attacks to another enemy already on the tank while a loose one is in reach.
+
+    It moves fewer attacks than the plan. The change alone alters who dies in a close fight.
+    """
 
     def aim(self, event, loose):
         near = [key for key in self.live_enemies() if event.reach is None or key in event.reach]

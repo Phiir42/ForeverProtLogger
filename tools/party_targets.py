@@ -11,13 +11,14 @@ from random import Random
 # where the log had none yet, and 20 to 40 fitted that study's logs best.
 OFFSET = 20.0
 # Log odds that the next swing goes to a given player, as a base and a slope on the logarithm of that player's
-# threat over the current target's. Fitted on the 14 development logs with a party (parser validation). A chance is
-# one swing and one player it could turn to.
+# threat over the current target's. Fitted on the 14 development logs with a party (parser validation, "Party replay
+# rules against the log"). A chance is one swing and one player it could turn to.
 FROM_TANK = -2.3, 3.2           # To a teammate. 785 turns in 70,109 chances.
 FROM_TEAMMATE = -3.4, 1.1       # To you or to a teammate. 614 turns in 12,018 chances.
 HIT = 1.9                       # Added for you if you damaged the enemy since its last swing.
-# The healer attack study's fit on later swings in all 49 logs, each run predicted without itself. On the development
-# logs it scored better than a fit of its own there (log loss 462 against 466) and than a fixed threat limit.
+# The fit of tools/healer_attacks.py on later swings in all 49 logs, each run predicted without itself (parser
+# validation, "Threat and attacks on the healer"). On the development logs it scored better than a fit of its own there
+# (log loss 462 against 466) and than a fixed threat limit.
 TO_HEALER = -4.305, 1.430
 # A landed Judgement of Fury works as a taunt. On the development logs the next swing was at you in 331 of 339 cases
 # when the enemy had been attacking a teammate and in 1,567 of 1,575 when it had been attacking you.

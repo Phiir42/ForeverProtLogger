@@ -98,10 +98,14 @@ for a new level.
 
 ### How the estimates work
 
-Each player and enemy has its own health. Death stops its attacks and heals. The party's attacks on an
-enemy that died earlier than in the log continue on the engaged enemy with least health. For melee swings
+Each player and enemy has its own health. Death stops its attacks and heals. An attack that the log shows on an
+enemy already dead is lost. When the switch kills an enemy earlier than the replay does, the party's later attacks on
+it continue on the engaged enemy with least health. For melee swings
 [enemies that outlive their recorded kill](party-battle.md) have priority. Damage from outside the roster
 earns no modeled threat for the group. Enemy spells stay on their recorded targets.
+
+Damage that lands after its source died in the trial, such as a spell in flight, is lost as well. In the replay of
+the development logs that is 2.3% of the damage the party took.
 
 The log gives each enemy's first target. After that every swing draws one from chances
 [measured on the recorded swings](../../tools/party_targets.py). An enemy usually keeps its target. The odds that

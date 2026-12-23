@@ -301,7 +301,8 @@ def main(argv=None):
                         help="checkout with the local game paths and dungeon history")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--out", type=Path, help="private JSON report under inputs/local-comparisons")
-    target.add_argument("--halves", type=Path, help="print an earlier report's scores for both halves of the sessions")
+    target.add_argument("--halves", type=Path,
+                        help="print an earlier report's scores for both halves of the sessions, on its one set of rolls")
     parser.add_argument("--workers", type=int, default=sim_pool.workers(), help="log readers to run in parallel")
     args = parser.parse_args(argv)
     if args.workers < 1:
