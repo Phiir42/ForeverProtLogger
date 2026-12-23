@@ -287,11 +287,33 @@ facts:
   value: 0.5 per point healed
   source: classic data
   confidence: D
-  evidence: Classic's rule. Not measured on Forever.
+  evidence: Classic's rule. Enemy attacks on the group's healer fit 0.3 per point healed best (0.2 to 0.5 in 95% of
+    the draws of whole runs) with 1 per point of the healer's damage, or 1.5 per point of damage (1 to 2) with 0.5 per
+    point healed. Both measure the same ratio. 408 turns to the healer in 1,309 dungeon pulls of 28 runs, 49 logs, 7
+    November to 22 December 2026. The simulator uses the value for your own heals, which this doesn't measure.
   feeds: [model/pull_rules.py]
   checks:
     - {at: model/pull_rules.py, expr: HEAL_THREAT, equals: 0.5}
   refit_if: A threat comparison on pulls with self-heals.
+  recipe: tools/healer_attacks.py
+  notes: Two of your passive heals showed little or no threat in the client's readings (NO_THREAT in
+    tools/healer_attacks.py).
+
+- id: threat.taunt
+  fact: Your Judgement of Fury makes an enemy that attacks another member swing at you next.
+  value: 97.8% of the next swings are at you
+  source: logs
+  confidence: A
+  evidence: 633 of 647 next swings of enemies on another member that the judgement had reached (95% interval 96.8% to
+    98.8% from draws of whole runs), against 917 of 5,231 (17.5%) of those you had hit and not judged since their last
+    swing, and 15 of 1,375 (1.1%) of those you had not hit. 1,309 dungeon pulls of 28 runs, 49 logs, 7 November to 22
+    December 2026.
+  feeds: [tools/healer_attacks.py]
+  checks:
+    - {at: tools/healer_attacks.py, expr: TAUNT, equals: Judgement of Fury}
+  refit_if: Under 95% at you in 100 or more later next swings.
+  recipe: tools/healer_attacks.py
+  notes: The simulator counts the judgement's threat but not the taunt.
 
 # ---- Damage taken ----
 
