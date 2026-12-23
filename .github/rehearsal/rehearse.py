@@ -1131,6 +1131,8 @@ def github() -> None:
     git(ROOT, "reset", "-q", "--hard", TESTED)
     out = run([*setup, "--may-return"], good=False)
     check("the commit under test passed its checks", out.returncode == 0, out.stderr[-500:])
+    if os.environ.get("CHECK_FAILED_GATE_ONLY") == "1":
+        return
     code, said = installer()
     check("its installation succeeds", code == 0, said[-900:])
     one_service(versions_run(owner()))

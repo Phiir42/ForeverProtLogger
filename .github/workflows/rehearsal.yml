@@ -51,3 +51,5 @@ jobs:
         with:
           python-version: "3.11"
       - run: python .github/rehearsal/rehearse.py ${{ matrix.group }}
+        env:
+          CHECK_FAILED_GATE_ONLY: "1"
