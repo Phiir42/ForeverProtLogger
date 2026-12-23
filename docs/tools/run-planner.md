@@ -13,8 +13,10 @@ run of the dungeon history whole, with mana carried from pull to pull as in the
 the same dice. It changes no advice.
 
 It reads the combat logs and the save named in `config/constants.yaml`. `--save` names another save. `--work` is the
-folder of `dungeon-history.json`, the newest export, `RotationData.lua`, the enemy tables and
-`rotation-comparison.md`, which holds the installed price of mana. The default is `inputs/auto`.
+folder of `dungeon-history.json`, the newest export, `RotationData.lua` and `rotation-comparison.md`, which holds the
+installed price of mana. The default is `inputs/auto`. The simulator reads `conditions-on-you.json`, `wisdom.json` and,
+where it exists, `ability-modifiers.json` from the checkout's own `inputs/auto` whatever `--work` says, so a fresh
+worktree needs a copy of them.
 
 `--trials` sets the trials of each pull and way of playing, 10 by default. `--dice` sets those of the tables the plans
 are chosen from, 8 by default. `--zones` takes comma-separated dungeons. `--last N` replays the newest N runs, which
