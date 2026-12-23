@@ -212,6 +212,24 @@ class Settings(unittest.TestCase):
         self.assertEqual(made["today"], every["today"])
         self.assertAlmostEqual(every["covered"][1] / made["covered"][1], 10)
 
+    def test_the_settings_reach_at_least_the_recorded_range(self):
+        """One recorded pull hits for a twentieth of the usual damage and another for four times it, past the steps."""
+        full = [(1., case) for _, case in recorded(5)]
+        for i, f in ((0, .05), (1, 4.)):
+            sheet, enc, start = full[i][1]
+            full[i] = 1., (sheet, fa.enemy_damage(enc, f), start)
+        _, made = mapped(world(full), "damage", steps=(.7, 1.5), rounds=0)
+        values = [s["value"] for s in made["settings"]]
+        self.assertEqual(len(values), 5)
+        self.assertAlmostEqual(values[0] / made["covered"][0], 1, places=4)
+        self.assertAlmostEqual(values[-1] / made["covered"][1], 1, places=4)
+        # Pulls of several sizes together never reach the sizes of single pulls.
+        sweep = world(full, names=(ALONE, PACK))
+        with mock.patch.object(fm, "ROUNDS", 0):
+            pooled = fm.sweep(replace(sweep, assumptions=[replace(a, steps=(.7, 1.5)) for a in sweep.assumptions]),
+                              kinds=("seal",), assumptions=("damage",))
+        self.assertEqual([len(s) for s in pooled.steps.values()], [3])
+
     def test_the_answer_does_not_depend_on_the_workers(self):
         found = [fm.report(fm.sweep(world(), kinds=("aura",), assumptions=("damage",), pool=pool))
                  for pool in (None, fm.Pool(2, world))]

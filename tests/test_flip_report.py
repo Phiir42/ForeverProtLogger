@@ -253,6 +253,21 @@ class Page(unittest.TestCase):
         scale = page.Scale((1., 3.), (40., 240.))
         self.assertEqual([scale(v) for v in (1., 2., 3.)], [40., 140., 240.])
 
+    def test_the_axis_holds_the_tested_values_and_the_recorded_range(self):
+        made = mapped()
+        self.assertEqual(page.axis(made), (1.06, 6.34))
+        self.assertEqual(page.axis(dict(made, covered=[.7, 7.])), (.7, 7.))
+        strip = page._strip(dict(made, covered=[.7, 7.]), page.Scale((.7, 7.), (0., 63.)), 0., [flip(far=None)])
+        self.assertIn('x="0.0"', strip[1])
+        self.assertIn('width="63.0"', strip[1])
+        self.assertIn(f'x2="{10 * (6.34 - .7):.1f}"', strip[2])        # an open interval ends where the tests do
+
+    def test_today_and_the_recorded_range_stand_in_the_caption(self):
+        c = MADE["choices"][0]
+        m = next(m for m in c["maps"] if m["assumption"] == "damage")
+        self.assertIn(fr.today_text(m, MADE["assumptions"]["damage"]), self.text)
+        self.assertEqual(fr.today_text(mapped(), SWINGS), "Today 2.64 s, recorded 2.02 s to 3.99 s.")
+
     def test_labels_keep_apart_and_inside(self):
         self.assertEqual(page.apart([100., 200.], 30, (50, 300)), [100., 200.])
         self.assertEqual(page.apart([100., 110.], 30, (50, 300)), [90., 120.])

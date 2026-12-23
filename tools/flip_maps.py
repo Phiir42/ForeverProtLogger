@@ -70,6 +70,10 @@ class Pool:
             self.executor.shutdown(cancel_futures=True)
 
 
+def _recorded(band):
+    return band.cases if band.recorded is None else band.recorded
+
+
 @dataclass
 class Sweep:
     """The trials of every setting. steps holds each choice's inputs of each assumption, today's among them."""
@@ -101,8 +105,24 @@ class Sweep:
             self.values[key] = a.value([c for band in choice.bands for c in a.apply(self.world.bands[band].cases, x)])
         return self.values[key]
 
+    def covered(self, choice, a):
+        """The recorded range of an assumption, over the pulls of the choice that come from the log."""
+        return a.covered([c for name in choice.bands
+                          for c in _recorded(self.world.bands[name]) or self.world.bands[name].cases])
+
+    def _ends(self, choice, a, steps):
+        """Inputs for the ends of the recorded range that these steps stop short of, on the line through today's value
+        and the outermost one."""
+        today = self.value(choice, a, a.today)
+        known = sorted((self.value(choice, a, x), x) for x in steps)
+        low, high = self.covered(choice, a)
+        return [a.today + (target - today) * (x - a.today) / (value - today)
+                for target, (value, x), short in ((low, known[0], low < known[0][0]), (high, known[-1], high > known[-1][0]))
+                if short and x != a.today]
+
     def plan(self, choice, a):
-        """The first inputs of an assumption: its steps that change these pulls, each to a value of its own."""
+        """The first inputs of an assumption: its steps that change these pulls, each to a value of its own, and the ends
+        of the recorded range. Pulls of several sizes together span more than one change of all of them can reach."""
         kept = [a.today]
         for x in sorted(a.steps, key=lambda x: abs(x - a.today)) if a.value else a.steps:
             if a.value is None:
@@ -111,6 +131,8 @@ class Sweep:
                 new = all(abs(self.value(choice, a, x) - self.value(choice, a, k)) > 1e-9 for k in kept)
             if new:
                 kept.append(x)
+        if a.value and len(choice.bands) == 1:
+            kept += self._ends(choice, a, kept)
         self.steps[choice.key, a.key] = kept
 
     def settings(self, choice, a):
@@ -198,10 +220,6 @@ def reach(flip, low, high):
     return "interval" if (flip["near"] <= high if flip["up"] else flip["near"] >= low) else "outside"
 
 
-def _recorded(band):
-    return band.cases if band.recorded is None else band.recorded
-
-
 def _map(found, choice, a, picked):
     """One assumption's settings with the lead of today's pick at each, and the flips where the assumption has a scale."""
     settings, start = found.settings(choice, a)
@@ -209,8 +227,7 @@ def _map(found, choice, a, picked):
         dict(x=s.x, value=s.value, picked=s.result.pick(), runs=s.result.runs, sure=s.result.sure(),
              leads=s.result.leads(picked), reasons=s.result.reasons(), **({"name": s.x} if a.names else {}))
         for s in settings])
-    covered = a.covered([c for name in choice.bands for c in _recorded(found.world.bands[name]) or
-                         found.world.bands[name].cases])
+    covered = found.covered(choice, a)
     if a.names:
         return dict(out, share=covered)
     return dict(out, today=settings[start].value, covered=covered, flips=[

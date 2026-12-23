@@ -58,7 +58,8 @@ thead th.n {text-align:right}
 .charts {display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:26px 28px; margin-top:14px}
 figure {margin:0; display:flex; flex-direction:column}
 figcaption {flex:1; margin-bottom:4px}
-figcaption b {display:block; font-weight:600}
+figcaption b,figcaption span {display:block}
+figcaption b {font-weight:600}
 .chart {display:block; width:100%; height:auto; touch-action:pan-y}
 text {font:11px system-ui,-apple-system,"Segoe UI",sans-serif; fill:var(--muted); font-variant-numeric:tabular-nums;
   paint-order:stroke; stroke:var(--surface); stroke-width:3px; stroke-linejoin:round}
@@ -255,14 +256,21 @@ def apart(places, gap, limits):
     return [middle(g) + (k - (len(g) - 1) / 2) * gap for g in groups for k in range(len(g))]
 
 
+def axis(m):
+    """The ends of a chart's horizontal axis: it holds every tested value and the recorded range."""
+    values = [s["value"] for s in m["settings"]]
+    return min(values[0], m["covered"][0]), max(values[-1], m["covered"][1])
+
+
 def _strip(m, x, y, flips, r=5.5):
-    """The recorded range, today's value and the flips with their 95% intervals on one line."""
-    low, high = (x.held(v) for v in m["covered"])
+    """The recorded range, today's value and the flips with their 95% intervals on one line. An interval that is open
+    ends at the last tested value."""
+    low, high = map(x, m["covered"])
+    tested = m["settings"][0]["value"], m["settings"][-1]["value"]
     out = [_line("zero", x.start, y, x.end, y),
            f'<rect class="range" x="{_f(low)}" y="{_f(y - 3)}" width="{_f(max(3., high - low))}" height="6" rx="3"/>']
     for f in flips:
-        far = x.end if f["up"] else x.start
-        out.append(_line("span", x(f["near"]), y, far if f["far"] is None else x(f["far"]), y))
+        out.append(_line("span", x(f["near"]), y, x(tested[f["up"]] if f["far"] is None else f["far"]), y))
     out.append(f'<circle class="today" cx="{_f(x(m["today"]))}" cy="{_f(y)}" r="{_f(r - 1.5)}"/>')
     return out + [_diamond(x(f["value"]), y, r, "mark" if f["reach"] == "inside" else "maybe")
                   for f in flips]
@@ -275,8 +283,7 @@ def _measured(m):
 
 def chart(report, choice, m, rivals):
     a = report["assumptions"][m["assumption"]]
-    values = [s["value"] for s in m["settings"]]
-    x = Scale((values[0], values[-1]), (LEFT + 8, RIGHT - 8))
+    x = Scale(axis(m), (LEFT + 8, RIGHT - 8))
     ties = report["ties"] if choice["kind"] != "seal" else {}
     found = _measured(m)
     places = [x(f["value"]) for f in found]
@@ -286,7 +293,7 @@ def chart(report, choice, m, rivals):
             *(_text(at, LABELS, fr.number(f["value"], a), "middle", "strong")
               for at, f in zip(apart(places, LABEL, (LEFT + LABEL / 2, RIGHT)), found, strict=True)),
             *_strip(m, x, STRIP, found)]
-    made = ticks(values[0], values[-1], 5)
+    made = ticks(*axis(m), 5)
     body += [_text(x(t), TICKS, tick_text(t, made)) for t in made]
     body += [_text((LEFT + RIGHT) / 2, UNIT, a["unit"]), _line("cross", LEFT, SURVIVAL[0], LEFT, STRIP)]
     words = f"{choice['title']}. {a['title']}: {fr.flips_text(choice, a, m)}. The values are in the table below."
@@ -298,7 +305,7 @@ def readout(report, choice, m, rivals):
     """What the tooltip says at each tested value."""
     a = report["assumptions"][m["assumption"]]
     values = [s["value"] for s in m["settings"]]
-    x = Scale((values[0], values[-1]), (LEFT + 8, RIGHT - 8))
+    x = Scale(axis(m), (LEFT + 8, RIGHT - 8))
     several = len(rivals) > 1
     return dict(x=[round(x(v), 1) for v in values], today=values.index(m["today"]), rows=[dict(
         value=fr.measured(s["value"], a),
@@ -362,10 +369,9 @@ def _matrix_cell(report, choice, m):
     if "flips" not in m:
         return "".join(f"<span>{escape(fr.capital(t))}</span>" for t in fr.situations(report, choice)) or (
             "<span>no flip</span>")
-    values = [s["value"] for s in m["settings"]]
-    if len(values) == 1:
+    if len(m["settings"]) == 1:
         return "<span>nothing to vary</span>"
-    x = Scale((values[0], values[-1]), (6, 106))
+    x = Scale(axis(m), (6, 106))
     flips = _measured(m)
     words = "".join(f'<span{" class=inside" if f["reach"] == "inside" else ""}>{escape(fr.side(f, a))}</span>'
                     for f in flips)
@@ -408,7 +414,8 @@ def _section(report, n, choice, data):
     for m in scaled(choice):
         a = report["assumptions"][m["assumption"]]
         text = fr.capital(fr.flips_text(choice, a, m))
-        out.append(f'<figure><figcaption><b>{escape(a["title"])}</b><span>{escape(text)}.</span></figcaption>')
+        out.append(f'<figure><figcaption><b>{escape(a["title"])}</b><span>{escape(text)}.</span>'
+                   f'<span>{escape(fr.today_text(m, a))}</span></figcaption>')
         if len(m["settings"]) > 1:
             out.append(chart(report, choice, m, rivals))
             data.append(readout(report, choice, m, rivals))

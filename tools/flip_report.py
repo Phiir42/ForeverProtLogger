@@ -70,6 +70,11 @@ def ends(m, a):
     return number(m["settings"][0]["value"], a), number(m["settings"][-1]["value"], a)
 
 
+def today_text(m, a):
+    low, high = (number(v, a) for v in m["covered"])
+    return f"Today {number(m['today'], a)}, recorded {low} to {high}."
+
+
 def flip_text(flip, choice, a, m):
     """One flip in words: from which value on another option wins, its 95% interval, which one and why."""
     low, high = ends(m, a)
