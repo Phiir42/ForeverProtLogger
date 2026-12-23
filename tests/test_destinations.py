@@ -28,7 +28,7 @@ class Folder(unittest.TestCase):
         for patch in (mock.patch.object(locations, "HOME", self.home), mock.patch.object(locations, "CODE", self.code),
                       mock.patch.object(locations, "WORK", self.home / "inputs" / "auto"),
                       mock.patch.object(locations, "INPUTS", self.home / "inputs"),
-                      mock.patch.dict(os.environ, {"USERPROFILE": str(self.profile)})):
+                      mock.patch.object(os, "environ", {**os.environ, "USERPROFILE": str(self.profile)})):
             self.enterContext(patch)
 
     def record(self, addon=None, within=True, home=None):
@@ -187,6 +187,6 @@ class Rules(Folder):
         config.parent.mkdir()
         config.write_text(json.dumps({"folder": str(self.tmp / "shared"), "key": "00" * 32, "role": "player",
                                       "player": "A", "builder": "B"}), encoding="utf-8")
-        with mock.patch.dict(os.environ, {"COMPUTERNAME": "a"}), self.assertRaisesRegex(OSError, "outside this trial"):
+        with mock.patch.object(os, "environ", {**os.environ, "COMPUTERNAME": "a"}), self.assertRaisesRegex(OSError, "outside this trial"):
             paired_build.watch(config, 0, lambda: "x")
         self.assertFalse((self.tmp / "shared").exists())

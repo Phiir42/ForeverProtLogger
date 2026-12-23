@@ -3,14 +3,13 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
-import unittest
 
 import checkout_paths  # noqa: F401
 from pipeline import combatlog_lines
 from test_party_threat import A, B, HEALER, ME, OTHER, advanced, attack, event, heal
-from test_party_sim import fight
+from test_party_sim import CertainTargets, fight, paid_heal
 from tools import party_sim
-from tools.party_battle import Action, simulate
+from tools.party_battle import Action, Policy, simulate
 from tools.party_healer import Cast
 
 
@@ -18,7 +17,7 @@ def kill(t, src, enemy, amount=1000):
     return attack(t, src, enemy, amount).replace(f"{amount},{amount},-1", f"{amount},{amount},0")
 
 
-class Windows(unittest.TestCase):
+class Windows(CertainTargets):
     def read(self, *lines):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "private.txt"
@@ -60,22 +59,19 @@ class Windows(unittest.TestCase):
                              attack(1, ME, A, 950), attack(1.3, A, B, 910, spell), attack(2, B, ME))
             self.assertEqual(row["model"]["kills"], 1)
             self.assertEqual(row["model"]["deaths"], 0)
-            self.assertEqual(row["model"]["group_damage"], 20)
+            self.assertEqual(row["model"]["group_damage"], 29)
 
     def test_paid_cast_without_an_impact_still_competes_for_the_healing_budget(self):
-        pull = fight(Action(0, "swing", "tank", "a", 9), Action(0, "spell", "b", "tank", 40),
-                     Action(2.1, "swing", "a", "tank", 20), Action(3, "swing", "tank", "b", 20),
-                     Action(4, "swing", "a", "tank", 20), mana=20)
-        main, _, spread = party_sim.compare(replace(pull, casts=(Cast(0, 0, "a", 20),)))
-        self.assertEqual(main["healer_offense_spent"], 20)
-        self.assertEqual(spread, [-20, 0])
+        main, _, spread = party_sim.compare(paid_heal(Cast(0, 0, "a", 20), mana=20))
+        self.assertEqual((main["healer_offense_spent"], main["healer_cast_short"]), (20, 1))
+        self.assertEqual(spread, [-10, 0])
 
     def test_gains_allow_a_later_heal_without_resetting_the_balance(self):
         pull = fight(Action(0, "swing", "a", "tank", 40), mana=0, end=4)
         self.assertEqual(simulate(pull)["healer_spent"], 0)
         paid = replace(pull, recovery=((1, 20), (2, 10), (5, 40)))
-        base, alt, _ = party_sim.compare(paid)
-        self.assertEqual(base, alt)
+        base = simulate(paid)
+        self.assertEqual(base, simulate(paid, Policy(rescue=True)))
         self.assertEqual(base["members"][0]["healed"], 40)
         self.assertEqual((base["healer_recovered"], base["healer_spent"], base["healer_left"]), (30, 20, 10))
         self.assertEqual(simulate(replace(paid, events=pull.events + (Action(.3, "free", "mage", "a", 0),))), base)
@@ -125,6 +121,28 @@ class Windows(unittest.TestCase):
                 self.assertEqual(row["observed"]["kill_times"], [])
                 self.assertEqual(row["observed"]["kills"], 0)
                 self.assertTrue(row["dynamic_reason"])
+
+    def test_a_death_shown_after_the_window_counts_if_no_later_hit_explains_it(self):
+        def evidence(who, zero=2.006, marker=2.024):
+            block = advanced(who).replace(",900,", ",0,")
+            return (event(zero, "SPELL_CAST_SUCCESS", who, who, '2,"Buff",0x2,' + block),
+                    event(marker, "UNIT_DIED", A, who))
+
+        lines = attack(0, ME, A), attack(1, OTHER, A), attack(1.5, A, OTHER, 50), attack(2, A, ME, 100)
+        zero, marker = evidence(ME)
+        late = evidence(ME, 2.03)
+        mage, bolt = evidence(OTHER), attack(2.003, A, OTHER, 5, "Bolt")
+        for after, who in (((zero, marker), "You"), ((late[1], late[0]), "You"), ((zero,), None), ((marker,), None),
+                           (mage, "Member 1"), ((bolt, *mage), None), ((bolt, zero, marker), "You")):
+            with self.subTest(after=after):
+                row, = self.read(*lines, *after)
+                died = [m["label"] for m in row["observed"]["members"] if m["died"]]
+                self.assertEqual(died, [who] if who else [])
+                self.assertEqual([m["low"] for m in row["observed"]["members"] if m["died"]], [0] if who else [])
+        # The same evidence after the last kill of a verified pack.
+        row, = self.read(attack(0, A, ME), attack(1, OTHER, A), attack(2, A, ME, 100), kill(3, OTHER, A),
+                         *evidence(ME, 3.2, 3.3))
+        self.assertEqual((row["observed"]["status"], row["observed"]["deaths"]), ("clear", 1))
 
     def test_heals_can_prevent_a_false_kill_and_next_pull_cannot_complete_this_one(self):
         row, = self.read(attack(0, A, ME), attack(1, OTHER, A, 200), attack(2, ME, A, 200),

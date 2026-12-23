@@ -42,6 +42,26 @@ class Folder(unittest.TestCase):
 
 
 class Lock(Folder):
+    def test_loaded_publication_modules_trigger_restart(self):
+        from pipeline import fpl_service
+
+        self.assertFalse({"pipeline/ownership.py", "pipeline/locations.py"} - fpl_service.SERVICE_CODE)
+
+    def test_publication_metadata_never_enters_a_build_manifest(self):
+        from pipeline.step_trace import Trace
+
+        with self.local():
+            trace = Trace(str(self.tmp / "manifest"))
+            for name in (locations.PUBLISHER, locations.STOPPED, ownership.LOCK):
+                path = self.work / name
+                trace.opened(path, None, os.O_RDWR | os.O_CREAT)
+                trace.check(path, "missing")
+                self.assertIsNone(trace.path(path))
+                self.assertIsNotNone(trace.path(self.tmp / name))
+            self.assertFalse(trace.writes)
+            self.assertFalse(trace.checked)
+            self.assertIsNotNone(trace.path(self.work / "installation.json"))
+
     def test_ownership_is_held_until_the_batch_is_restored(self):
         script = """
 from pathlib import Path
