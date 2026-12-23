@@ -1188,7 +1188,71 @@ def installer_recovery() -> None:
     subprocess.run([sys.executable, "-m", "unittest", guard, move], cwd=UNDER, check=True)
 
 
-SCENARIOS = (installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+def checkout_switch(*args):
+    master, _ = prepare("master")
+    old_service(master, *args)
+    previous = set(processes())
+    git(ROOT, "fetch", "-q", "origin", "under-test")
+    git(ROOT, "merge", "--ff-only", "FETCH_HEAD")
+    shell(f"Stop-ScheduledTask -TaskName '{TASK}'")
+    time.sleep(3)
+    log_on()
+    wait("old checkout processes gone", lambda: not previous.intersection(processes()), 150)
+    one_service(CHECKOUT_RUNS)
+
+
+def checkout_off():
+    checkout_switch("-NoUpdate")
+
+
+def checkout_build():
+    master, _ = prepare("merged")
+    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    (WORK / "service.pid").write_text(str(unrelated.pid))
+    old_service(master, "-NoUpdate")
+    check("unrelated Python survived", unrelated.poll() is None)
+    unrelated.terminate()
+    unrelated.wait(timeout=10)
+
+    def build_ids():
+        out = shell("ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Select-Object ProcessId,CommandLine)")
+        return {r["ProcessId"] for r in json.loads(out) if any(name in (r["CommandLine"] or "") for name in KEPT_STEPS)}
+
+    for crash in (False, True):
+        wait("a build is running", build_ids, 180)
+        active = build_ids()
+        previous = set(processes())
+        pid = int((WORK / "service.pid").read_text())
+        if crash:
+            check("service PID is the scheduled service", pid > 1 and "--child" in shell(
+                f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"))
+            if failures:
+                return
+            run(["taskkill", "/PID", pid, "/F"])
+        else:
+            shell(f"Stop-ScheduledTask -TaskName '{TASK}'")
+            time.sleep(2)
+            log_on()
+        wait("build processes ended", lambda: active.isdisjoint(build_ids()), 60)
+        wait("the service restarted", lambda: int((WORK / "service.pid").read_text()) != pid, 170)
+        one_service(CHECKOUT_RUNS)
+        check("only supervisor can remain", len(previous.intersection(processes())) <= int(crash))
+
+
+def checkout_cycle():
+    master, _ = prepare("master")
+    git(UNDER, "push", "-q", SERVER, f"{TESTED}:refs/heads/master")
+    old_service(master, settled=False)
+    def installed(commit):
+        wait("service accepted " + commit[:8], lambda: f"Updated to {commit[:7]}" in (text(WORK / "service.log") or ""), 1400, 6)
+    installed(TESTED)
+    one_service(CHECKOUT_RUNS)
+    check("one restart", (text(WORK / "service.log") or "").count("Restarting:") == 1)
+    installed(push("Ordinary documentation update", add_text("README.md", "\n")))
+    one_service(CHECKOUT_RUNS)
+
+
+SCENARIOS = (checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
