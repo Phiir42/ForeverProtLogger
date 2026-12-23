@@ -304,9 +304,11 @@ facts:
   value: 97.8% of the next swings are at you
   source: logs
   confidence: A
-  evidence: 633 of 647 next swings of enemies on another member that the judgement had reached (95% interval 96.4% to
-    98.7%), against 917 of 5,231 (17.5%) of those you had hit and not judged since their last swing, and 15 of 1,375
-    (1.1%) of those you had not hit. 1,309 dungeon pulls of 28 runs, 49 logs, 7 November to 22 December 2026.
+  evidence: 633 of 647 next swings of enemies on another member that the judgement had reached, against 917 of 5,231
+    (17.5%) of those you had hit and not judged since their last swing, and 15 of 1,375 (1.1%) of those you had not
+    hit. 1,309 dungeon pulls of 28 runs, 49 logs, 7 November to 22 December 2026. The recipe prints the 95% interval,
+    which draws whole runs because swings of one run are alike. On five of these logs it is 94.9% to 98.3% (246 of 255
+    next swings, 8 runs).
   feeds: [tools/healer_attacks.py]
   checks:
     - {at: tools/healer_attacks.py, expr: TAUNT, equals: Judgement of Fury}

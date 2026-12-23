@@ -21,7 +21,8 @@ and scores it on the others.
 ### Which pulls and enemies count?
 
 A pull counts when it started inside an instance and the healer cast something in the minute before it or during it.
-A run is one visit to an instance without a break of 30 minutes. Its healer is the member who healed you most in it.
+A run is one visit to an instance without a break of 30 minutes, also when the visit goes on in the next log file. Its
+healer is the member who healed you most in it, chosen for each file. A run counts as known when any of its files is.
 The log records melee swings, not targets. Each swing at the group is one row, including misses, and the swing before
 it shows whom the enemy had attacked. An enemy on its way to the healer shows nothing until it arrives. An enemy that
 casts from a distance and never swings gets rows for its direct spells that hit one member. The rules are not fitted
@@ -33,9 +34,11 @@ Your threat is your damage times the simulator's multipliers for the day. Others
 [half the effective healing](../facts.md), split over the enemies in an exchange with the group at the time. A joining
 enemy also gets its share of the heals in the 3 s before its first exchange, because it was already running to the
 group. Prayer of Mending, Vampiric Embrace, Devouring Plague and Touch of the Grave count as no threat, and so do your
-own heals. The client's threat readings gave those little or none ([evidence](../../tools/healer_attacks.py)). Only
-events before the swing count. A dead player's threat starts again at zero. Taunts, threat drops and other players'
-modifiers are left out.
+own heals. The client's threat readings gave those little or none ([evidence](../../tools/healer_attacks.py)). Damage
+and heals count only before the swing. One thing looks ahead: a heal is split over the enemies that the log shows
+again after it, so an enemy that is never seen again drops out at its last exchange. Keeping such an enemy for 15 s
+more changes the log loss of the threat ratio by 0.2 of 545, and that of any rule by at most 2.6 (five logs). A dead
+player's threat starts again at zero. Taunts, threat drops and other players' modifiers are left out.
 
 ### Comparing the rules
 
@@ -49,12 +52,17 @@ heals on others. Each interval draws whole runs again.
 The coefficient tables refit the threat rule for several values of threat per point healed and per point of damage.
 The lowest log loss marks the value that fits best.
 
+The table on what brings an enemy back takes the enemies whose last swing was at another member. It counts how often
+the next swing was at you, by what you had done to the enemy: Judgement of Fury since that swing, only other damage, or
+nothing.
+
 ### Damage to the healer and heals on you
 
 The damage table splits what enemies dealt the healer into swings, spells of enemies whose last swing was at the
 healer, spells of enemies attacking someone else, spells before any swing and spells that hit two members at once.
-Better threat can prevent the first two. It can't prevent area damage. An enemy counts as on the healer for 3 s after a
-swing at the healer, or until its next swing or its death.
+Better threat can prevent the first two, and the next two where the enemy was after the healer without a swing that
+shows it. It can't prevent area damage. An enemy counts as on the healer for 3 s after a swing at the healer, or until
+its next swing or its death.
 
 The next tables take every half second in which the healer could start a cast and you missed 20% of your health or
 more. They count the direct heals on you that started within a second and compare them with the same run's healer at
@@ -72,10 +80,19 @@ the healer stays there unless its chance falls, and another goes there only if i
 gives the recorded swings back. Where one swing went decides whom the enemy is on for the next.
 
 The change is priced in shares of the healer's mana, like the simulator's
-[survival cost](../../pipeline/survival_cost.py). Damage to the healer costs what the group's damage costs there. Lost
-heals count as if your lowest point fell by all of them, which overstates most. Your deaths, and the time without a
-living healer, count where enemies on the healer did half or more of the damage to the healer. They follow that
+[survival cost](../../pipeline/survival_cost.py). Damage to the healer costs what the group's damage costs there. A
+swing that stays off the healer counts as a swing at you, even where another member has more threat than you, and costs
+the same for each health bar. An enemy's swing deals you less than it deals the healer, so part of the saving remains.
+This is the net saving, and the report gives the gross one, without that charge, once. What the swing does to your
+lowest health is left out, so the net saving can still be too high.
+
+Lost heals count as if your lowest point fell by all of them, which overstates most. Your deaths, and the time without
+a living healer, count where enemies on the healer did half or more of the damage to the healer. They follow that
 damage. The last table gives the recorded survival cost for comparison.
+
+The row without an enemy on the healer is not the most that threat could save. It leaves the single-target spells of
+enemies whose last swing was not at the healer as recorded, although some of those enemies may have been on the healer
+without a swing.
 
 Everything else stays as recorded: when enemies join, swing and die, how long the pull lasts, everyone's damage and
 healing, your judgements, and the other members' threat and the enemies on them. A damage dealer who takes an enemy
