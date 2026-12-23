@@ -169,10 +169,11 @@ class Drinks(unittest.TestCase):
 class Load(unittest.TestCase):
     """One recorded run from its replayed pulls and its log, both made up."""
 
-    def load(self, run, readings, fights=()):
-        """readings: seconds after the first pull's end, x, y and mana."""
+    def load(self, run, readings, fights=(), beyond=0.0):
+        """readings: seconds after the first pull's end, x, y and mana. beyond: seconds by which the log's own gap
+        reaches into the pulls on either side."""
         end, start = run.links[0].at + run.links[0].seconds, run.links[1].at
-        found = gap([(end + t, *rest) for t, *rest in readings], end=end, start=start)
+        found = gap([(end + t, *rest) for t, *rest in readings], end=end - beyond, start=start + beyond)
         fought = [(end + a, end + b) for a, b in fights]
         inputs = dict(character=dict(guid="me")), None, {}, {}, {}
         with mock.patch.object(rpl, "_inputs", lambda work, save: inputs), \
@@ -200,6 +201,11 @@ class Load(unittest.TestCase):
         run = self.load(made, [(2, 1, 1, 100), (18, 1, 1, 100)], fights=[(6, 9)])
         self.assertAlmostEqual(run.still[1], 9.0)
         self.assertEqual(run.drunk, [0.0, 0.0])
+
+    def test_only_the_seconds_between_the_two_pulls_are_free(self):
+        made = tpa.run([tpa.MANY, tpa.FEW], gap=20, top=3000.0)
+        run = self.load(made, [(-5, 1, 1, 100), (25, 1, 1, 100)], beyond=5.0)
+        self.assertAlmostEqual(run.still[1], 20.0)
 
     def test_every_run_has_dice_of_its_own(self):
         """The runs' errors are added as those of independent samples, so two runs must not meet the same dice."""
