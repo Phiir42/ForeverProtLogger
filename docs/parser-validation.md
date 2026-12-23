@@ -8,6 +8,71 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Threat and attacks on the healer, 22 December 2026
+
+Does a pull get safer when you hold threat better, because enemies stay off the healer? By too little to model. The
+simulator keeps drawing attacks on the healer from the number of enemies alone.
+
+`python -m tools.healer_attacks --workers 4` ([method](tools/healer-attacks.md)) at `f1404f9` read 49 logs of 7 November
+to 22 December 2026: 1,309 dungeon pulls with the group's healer in 28 runs. Enemies that were not on the healer turned
+to the healer 408 times. Five logs helped to choose the rules; the other 44 are unseen. Intervals draw whole runs.
+
+### What makes an enemy turn
+
+The healer's threat over that of the enemy's current target predicts a turn better than the number of enemies does.
+The table gives how much lower its log loss is.
+
+| Comparison | All runs, each predicted without itself | 44 unseen logs |
+|---|---|---|
+| Against pack size, each swing | 641.9 (435.8 to 857.3), 27 of 28 runs | 441.0 (268.4 to 624.8), 19 of 20 runs |
+| Against the simulator's chance by pack size, each pull | 72.5 (30.8 to 119.1) | 53.5 (22.6 to 86.8) |
+| The same from heals on you alone, each pull | 5.2 (-44.6 to 52.3) | 13.3 (-43.0 to 59.5) |
+
+The logarithm of the odds is -4.305 (standard error 0.173), plus 0.959 (0.211) for an enemy's first swing, plus 1.430
+(0.117) times the logarithm of the ratio. The last row is all the simulator could use today, because its healer deals
+no damage and heals nobody else.
+
+After your Judgement of Fury reached an enemy on another member, 633 of its 647 next swings were at you (97.8%, 96.8%
+to 98.8%). After other damage of yours it was 917 of 5,231 (17.5%), and without a hit 15 of 1,375 (1.1%).
+
+### What the attacks cost
+
+Enemies on the healer dealt 29.9 of your health bars, 0.023 a pull. Area spells dealt 24.4, spells of enemies on
+someone else 8.6 and spells before an enemy's first swing 7.4. With one enemy on the healer you got 0.93 (0.68 to
+1.27) of the expected heals, with two 0.41 (0.15 to 0.85). Two or more were on the healer in 65 pulls, for 269 s. The
+healer died in 4 pulls, in 3 of them before you did, and you died in 10. In 3 of those 10 the pull counts as attacked
+and enemies on the healer did half or more of the damage to the healer.
+
+### What more threat is worth
+
+Each recorded swing was decided again by the threat rule with your threat multiplied by a factor, and the change was
+priced with the rates of `pipeline/survival_cost.py`. A swing that stays off the healer lands on you, and that damage
+is charged at the same rate (an enemy's swing deals the healer 2.04 times what it deals you). So the savings are net of
+it. What such a swing does to your lowest health is left out. When enemies join, swing and die, everyone's damage and
+healing, and the other members' threat stay as recorded. The last two columns are changes in the survival cost.
+
+| Attackers | Survival cost a pull, healer pools | 10% more threat | No enemy on the healer |
+|---|---:|---:|---:|
+| 1 | 0.264 | -0.03% (-0.04% to -0.01%) | -0.90% (-1.67% to -0.16%) |
+| 2-4 | 0.632 | -0.05% (-0.10% to -0.01%) | -0.66% (-1.24% to -0.09%) |
+| 5-12 | 1.039 | -0.11% (-0.27% to -0.02%) | -1.50% (-3.64% to +0.02%) |
+| 13+ | 1.609 | -0.23% (-0.47% to -0.04%) | -8.43% (-17.75% to -1.30%) |
+| All | 0.698 | -0.09% (-0.17% to -0.03%) | -1.69% (-3.14% to -0.41%) |
+
+10% more threat avoids 15.7 (10.8 to 21.2) of the 408 turns and saves 0.09% (0.03% to 0.17%), or 0.12% (0.06% to 0.21%)
+before the damage that you then take. The condition for a link in the simulator, set before these numbers existed, was
+a saving of 2% in some pull size with an interval above zero. It isn't met. The last column isn't the most that threat
+could save, because the single-target spells of enemies whose last swing was not at the healer (16.02 health bars) stay
+as recorded. 209 of the turns were by enemies you had not hit yet, which a multiple of your threat can't change. The
+healer's part stays under 2% in every pull size down to 70% of your threat. Other members take enemies from you before
+that.
+
+### The constants for an attacked healer
+
+These logs agree with [`healer.attacked`](facts.md): 6 of 939 attacked pulls below 13 attackers (0.64%, simulator
+0.62%) and 6 of 44 from 13 (14%, simulator 17%). With 40% or more of your health missing, a heal on you followed 0.57
+(0.33 to 0.81) times as often in attacked pulls as in the others (simulator 0.51).
+
 ## Boss advice and cooldown plans from the Sunken Temple forecast, 22 December 2026
 
 The first-visit forecast of the temple read damage taken 63% to 116% too high by pull size
