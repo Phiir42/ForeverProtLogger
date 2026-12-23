@@ -17,6 +17,7 @@
 
 ## 2026-12-23
 
+- The review launcher recognises an unused Claude session when the meter shows 0% without a reset time.
 - `tools/protected_run.py` runs tests on the PC so that Windows refuses their writes to the game folder and your histories.
 
 ## 2026-12-22
