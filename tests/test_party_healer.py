@@ -35,7 +35,7 @@ class DarkSacrifice(unittest.TestCase):
                         row(0, spell=7, name="Dark Sacrifice", dst="healer"), before,
                         row(2, spell=7, name="Dark Sacrifice", dst="healer"), after)
         casts, links = recorded(events, "healer", ["a"], 0)
-        self.assertEqual(casts, (Cast(0, 0, "healer", 20, False), Cast(2, 2, "healer", 20, False)))
+        self.assertEqual(casts, (Cast(0, 0, "healer", 20, False, next=2), Cast(2, 2, "healer", 20, False)))
         self.assertEqual(links, {id(before): 0, id(after): 1})
         clock = Schedule(casts, 20, offense=False)
         for t in sorted(clock.times()):
@@ -274,7 +274,7 @@ class LogEvidence(unittest.TestCase):
         events = native(row(0, "SPELL_CAST_START"), row(1, "SPELL_CAST_FAILED"), row(2),
                         row(4, "SPELL_CAST_START"), row(12))
         casts, _ = recorded(events, "healer", ["a"], 0)
-        self.assertEqual(casts, (Cast(2, 2, "a", 20), Cast(12, 12, "a", 20)))
+        self.assertEqual(casts, (Cast(2, 2, "a", 20, next=12), Cast(12, 12, "a", 20)))
 
     def test_delayed_wand_shot_and_untargeted_area_hits(self):
         shot = row(1.6, "RANGE_DAMAGE")
@@ -282,7 +282,7 @@ class LogEvidence(unittest.TestCase):
         events = native(row(0, "SPELL_CAST_START"), row(.5, cost=0), row(1.3, "SPELL_CAST_START"), shot,
                         row(1.8, cost=0), row(2, spell=2, dst=""), a, b)
         casts, links = recorded(events, "healer", ["a", "b"], 0)
-        self.assertEqual(casts, (Cast(0, .5, "a", 0), Cast(1.3, 1.8, "a", 0), Cast(2, 2, None, 20)))
+        self.assertEqual(casts, (Cast(0, .5, "a", 0, next=1.3), Cast(1.3, 1.8, "a", 0, next=2), Cast(2, 2, None, 20)))
         self.assertEqual(links, {id(shot): 0, id(a): 2, id(b): 2})
 
     def test_utility_costs_stay_and_replaced_heals_leave_no_debits(self):
@@ -290,8 +290,21 @@ class LogEvidence(unittest.TestCase):
                         row(4, spell=3, dst="tank", name="Healing spell"),
                         row(4, "SPELL_HEAL", spell=3, dst="tank", name="Healing spell"))
         casts, links = recorded(events, "healer", ["a"], 0)
-        self.assertEqual(casts, (Cast(0, 0, "tank", 20, False),))
+        self.assertEqual(casts, (Cast(0, 0, "tank", 20, False, next=2),))
         self.assertFalse(links)
+
+    def test_her_next_recorded_cast_proves_the_global_cooldown_was_over(self):
+        # Dropping the heal keeps its evidence that she could cast again at 3.1.
+        events = native(row(0), row(1.1, "SPELL_CAST_START"), row(2), row(3.1, spell=2, dst="tank", name="Renew"),
+                        row(9))
+        casts, _ = recorded(events, "healer", ["a"], 0)
+        self.assertEqual([c.release for c in casts], [1.1, 2, 10.5])
+        clock = Schedule(casts, 100)
+        for t in sorted(clock.times()):
+            clock.advance(t, True, {"a": 10})
+        self.assertEqual((clock.conflicts, clock.spent), (0, 60))
+        self.assertEqual([c.release for c in recorded(native(row(0), row(0, spell=2), row(5)), "healer", ["a"], 0)[0]],
+                         [0, 1.5, 6.5])
 
 
 class CastClock(unittest.TestCase):

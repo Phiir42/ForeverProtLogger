@@ -1,7 +1,7 @@
 """Reconstruct one party healer's casts and share its time and mana with generated heals."""
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from math import isfinite
+from math import inf, isfinite
 from statistics import median
 
 from model.pull_healer import HEALER_GCD
@@ -140,13 +140,17 @@ class Cast:
     target: str | None
     cost: float | None
     offensive: bool = True
+    next: float = inf  # Start of the same healer's next recorded cast of any kind.
 
     @property
     def release(self):
-        # Judgement. Honor a measured cast interval. In the Maraudon fixture Shoot can start
-        # again within the 1.5 s Renew GCD. Estimate only unpaired successes as instant spells
-        # taking that GCD. Match party_battle's microsecond clock.
-        return self.success if self.start < self.success else round(self.start + HEALER_GCD, 6)
+        # Judgement. Honor a measured cast interval. Estimate only unpaired successes as instant
+        # spells taking the 1.5 s Renew GCD. The log overrules that estimate: the next cast began
+        # sooner after 783 of 1,933 instants (25 development logs, party validation). Match
+        # party_battle's microsecond clock.
+        if self.start < self.success:
+            return self.success
+        return max(self.success, min(self.next, round(self.start + HEALER_GCD, 6)))
 
 
 def _successes(rows, start):
@@ -236,7 +240,8 @@ def recorded(events, healer, enemies, start, costs=None):
             continue
         target = e.dst if e.dst and e.dst != "0000000000000000" else None
         indices[index] = len(casts)
-        casts.append(Cast(began, success, target, costs[id(e)], attack))
+        later = successes[index + 1][1] if index + 1 < len(successes) else inf
+        casts.append(Cast(began, success, target, costs[id(e)], attack, later))
     links.update((key, value) for key, value in ticks.items() if value in indices)
     return tuple(casts), {key: indices[value] for key, value in links.items()}
 
