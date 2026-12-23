@@ -112,9 +112,9 @@ class KillTimes(CertainTargets):
         # The changed target kills enemy b at 2 s. In the log the mage's hit at 4 s kills it, and a second one is lost.
         for kills in ((2, 4), ()):
             case = replace(delayed(), kills=kills, profile=None)
-            lost = Action(4, "spell", "mage", "b", 7)
-            for events in (case.events, (*case.events, lost)):
-                with self.subTest(kills=kills, lost=lost in events):
+            for lost in ((), (Action(4, "spell", "mage", "b", 7),), case.events[-1:]):
+                events = (*case.events, *lost)
+                with self.subTest(kills=kills, lost=lost):
                     result = simulate(replace(case, events=events), RECOVER)
                     self.assertEqual(result["kill_times"][1], 2)
                     self.assertEqual(result["members"][2]["dealt"], 60)

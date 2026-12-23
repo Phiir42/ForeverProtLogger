@@ -81,6 +81,7 @@ class Chances(unittest.TestCase):
         rolls = [party_targets.roll(0, enemy, t) for enemy in range(20) for t in range(50)]
         self.assertEqual(rolls, [party_targets.roll(0, enemy, t) for enemy in range(20) for t in range(50)])
         self.assertNotEqual(rolls[0], party_targets.roll(1, 0, 0))
+        self.assertNotIn(party_targets.roll(0, 0, 0, 1), (rolls[0], party_targets.roll(0, 0, 0, 2)))
         self.assertTrue(all(0 <= r < 1 for r in rolls))
         self.assertAlmostEqual(sum(rolls) / len(rolls), .5, delta=.03)
 

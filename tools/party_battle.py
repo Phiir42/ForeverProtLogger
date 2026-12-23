@@ -72,6 +72,11 @@ class Fight:
     recovery: tuple[tuple[float, float], ...] = ()  # Estimated healer mana gains, in pull seconds.
     ranks: tuple[party_ranks.Direct, ...] = ()
 
+    def __post_init__(self):
+        # Trials tell the recorded events apart by identity, so an event listed twice needs copies.
+        if len(set(map(id, self.events))) < len(self.events):
+            object.__setattr__(self, "events", tuple(map(replace, self.events)))
+
 
 @dataclass(frozen=True)
 class Policy:
@@ -150,15 +155,22 @@ class _Battle:
         self.active: dict[str, None] = {}  # First exchange order, including misses.
         self.target: dict[str, str] = {}
         self.number = {u.key: i for i, u in enumerate(fight.enemies)}
+        # The place of each recorded enemy swing among that enemy's swings at the same time, by id.
+        self.place: dict[int, int] = {}
+        together: Counter[tuple[str, float]] = Counter()
+        for event in fight.events:
+            if event.kind == "swing" and event.src in self.threat:
+                self.place[id(event)] = together[event.src, event.t]
+                together[event.src, event.t] += 1
         # Enemies the tank has damaged or judged since their last swing.
         self.struck: set[str] = set()
         self.judged: set[str] = set()
         self.swung: tuple[str | None, str | None] = (None, None)  # Logged and actual target of the tank's last swing.
-        # What a following trial records for its alternative. The roll of an enemy swing by enemy and time, the
+        # What a following trial records for its alternative. The roll of an enemy swing by enemy, time and place, the
         # patient's need at the start of each recorded heal and the needs left untreated after each time. The
         # choices score the target rule, as the enemy's current target, its recorded one and the parts it chose from.
         self.choices: list[tuple[str, str, dict[str, tuple[float, float]]]] = []
-        self.rolls: dict[tuple[str, float], float] = {}
+        self.rolls: dict[tuple[str, float, int], float] = {}
         self.needs: dict[int, float] = {}
         self.wasted: set[int] = set()  # Recorded hits on an enemy that was already dead, by id.
         self.ready = False  # Whether the healer could have begun a direct heal at this time.
@@ -246,12 +258,13 @@ class _Battle:
             return current
         parts = party_targets.spans(self.threat[enemy], current, living, self.tank, self.fight.healer,
                                     enemy in self.struck, enemy in self.judged)
-        value = party_targets.roll(self.policy.seed, self.number[enemy], event.t)
+        place = self.place.get(id(event), 0)
+        value = party_targets.roll(self.policy.seed, self.number[enemy], event.t, place)
         if self.base:
-            value = self.base.rolls.get((enemy, event.t), value)
+            value = self.base.rolls.get((enemy, event.t, place), value)
         elif follow:
             self.choices.append((current, event.dst, parts))
-            value = self.rolls[enemy, event.t] = party_targets.narrow(parts, event.dst, value)
+            value = self.rolls[enemy, event.t, place] = party_targets.narrow(parts, event.dst, value)
         return party_targets.pick(parts, value)
 
     def loose(self):

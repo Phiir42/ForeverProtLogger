@@ -46,6 +46,19 @@ class RecordedTargets(unittest.TestCase):
             base, alternative = plans(case, replace(FOLLOW, seed=seed))
             self.assertEqual(alternative, base)
 
+    def test_each_swing_at_the_same_instant_has_its_own_roll(self):
+        # The enemy leaves the tank for the mage with its first swing at 2 s and stays there with the second.
+        swings = [Action(0, "swing", "a", "tank", 10), *[Action(2, "swing", "a", "mage", 10)] * 2,
+                  Action(3, "swing", "a", "mage", 10)]
+        other = [Action(2, "swing", "b", "tank", 0), Action(2, "spell", "mage", "b", 1)]
+        for seed in range(400):
+            policy = replace(FOLLOW, seed=seed)
+            base, alternative = plans(party(*swings), policy)
+            self.assertEqual(alternative, base)
+            # Nothing else at that instant changes which swing is which.
+            taken = [[m["taken"] for m in trial["members"]] for trial in plans(party(*other, *swings), policy)]
+            self.assertEqual(taken, [[10, 0, 30]] * 2)
+
     def test_an_added_miss_or_reading_changes_nothing(self):
         healer = replace(HEALS, lookback=3, heal_mana=.02)
         moved = 0

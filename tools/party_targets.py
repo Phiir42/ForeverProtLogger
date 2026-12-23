@@ -61,6 +61,10 @@ def narrow(parts, real, value):
     return min(low + value * (high - low), nextafter(high, 0))
 
 
-def roll(seed, enemy, t):
-    """One number from 0 to 1 per seed, enemy number and time, whatever else happened in the trial."""
-    return Random(f"{seed}:{enemy}:{t}").random()
+def roll(seed, enemy, t, place=0):
+    """One number from 0 to 1 per seed, enemy number, time and place among that enemy's swings at that time.
+
+    Nothing else that happened in the trial changes it.
+    """
+    source = Random(f"{seed}:{enemy}:{t}")
+    return [source.random() for _ in range(place + 1)][place]
