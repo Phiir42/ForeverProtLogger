@@ -49,7 +49,7 @@ class FactsRegisterTest(unittest.TestCase):
 
 
     def test_every_permitted_evidence_source_is_accepted(self):
-        # AGENTS.md "Sources" names these; Warcraft Logs Forever counts were allowed on 19 December 2026.
+        # docs/advice-rules.md "Sources" names these; Warcraft Logs Forever counts were allowed on 19 December 2026.
         good = {"id": "x", "fact": "f", "value": "v", "confidence": "C", "evidence": "e",
                 "feeds": ["model/pull_rules.py"], "refit_if": "r"}
         for source in ("logs", "Forever client", "Wowhead Forever", "wowsims/forever", "Warcraft Logs Forever"):

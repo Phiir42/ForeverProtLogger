@@ -2,7 +2,7 @@
 
 A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed the Protection Paladin stat-weight model in `model/forever_prot_weights_model.py` from recorded game data instead of screenshots.
 
-The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md), the [roadmap](ROADMAP.md) and the [project handoff](workflow/HANDOFF.md). For tasks assigned by Chris, see the [coordinator instructions](workflow/COORDINATOR.md).
+The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md), the [roadmap](ROADMAP.md) and the [project handoff](workflow/HANDOFF.md).
 
 ## Status
 
@@ -17,12 +17,13 @@ addon/ForeverProtLogger/   the addon: Lua files in the order the .toc loads them
 pipeline/                  PC scripts: log parser, export, score and rotation builders, reports, background refresh
 model/                     stat-weight model, rotation search and the whole-pull simulator
 config/                    constants.yaml (paths and game data), consumables.yaml, candidates/ (item lists)
-tools/                     deploy.ps1, install-refresh-task.ps1, review.sh
+research/                  optional simulator studies, with their own tests and an index of answers
+tools/                     deploy.ps1, install-refresh-task.ps1, scripts for CI and the PC
 tests/                     Lua 5.1 mock of the Forever client, addon tests, script and model tests
 docs/                      user-guide.md, pc-tools.md, tools/, addon-design.md, savedvariables-schema.md, findings.md,
                            parser-validation.md, repo-standard.md, project-vision.md, prompt.md,
                            facts.md, model/ (model docs), probe/ (raw probe output)
-workflow/                  COORDINATOR.md, HANDOFF.md (open work), IN_GAME_CHECKS.md
+workflow/                  PC.md, HANDOFF.md (open work), IN_GAME_CHECKS.md
 .github/workflows/         tests.yml: tests and linters on pushes to master and on pull requests
 inputs/                    local exports, tables and reports (generated, gitignored)
 ```

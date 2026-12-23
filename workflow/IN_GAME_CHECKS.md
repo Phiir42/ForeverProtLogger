@@ -37,10 +37,14 @@ what the saves showed for them, are in the archive's
   another bar page outside combat: the layer follows it. BugSack shows no ForeverProtLogger error. If nothing
   shows, the save's `workarounds.cleanse_overlay` tells the PC how far setup got.
 
+- [ ] **Dungeon mobs.** Between pulls in a dungeon with tips, the panel lists one mob per line with its action at the
+  right edge, and nothing overlaps.
+
 ## Tooltips and gear
 
 - [ ] **Item tooltips.** Hover a worn item, a bag item in the score table, one outside it, and a scored item linked
-  in chat. Each shows FPL lines; with Shift the detail lines appear; a shirt or tabard shows none.
+  in chat. Each shows FPL lines; with Shift the detail lines appear; a shirt or tabard shows none. A
+  candidate item's lines start with the verdict, and no line shows ±.
 - [ ] **After a gear change.** Swap a worn item for a bag item, then hover another candidate for that slot before
   the PC rebuilds: it reads "vs <item worn now>". The old item in the bags shows an upgrade score, not
   "FPL item value equipped".

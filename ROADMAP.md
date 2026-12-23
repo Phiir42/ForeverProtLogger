@@ -156,7 +156,7 @@ Done when:
 
 ## 6. Keep the advice running unattended
 
-The PC service already installs merged code, rebuilds tables, checks the addon in game, restarts itself on new
+The PC service already installs released code, rebuilds tables, checks the addon in game, restarts itself on new
 service code, retries refused renames, and shows a failed update or build, stale tables or a stopped service on the
 minimap button. Remaining work:
 

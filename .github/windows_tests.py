@@ -1,48 +1,14 @@
-"""Run the tests that need Windows (WINDOWS_TESTS in tools/changed_parts.py) in CI, the integration classes that need
-Git or end other processes beside the rest. With --sandbox, run the whole suite without those classes."""
-import argparse
+"""Run the tests that need Windows (WINDOWS_TESTS in tools/changed_parts.py) on GitHub's Windows machine, and check that
+they leave a stand-in game folder and the checkout's inputs/ alone."""
 import contextlib
 import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import sys
-import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from changed_parts import WINDOWS_TESTS
-
-GIT_CLASSES = ("test_fpl_service.Update", "test_review_script.ReviewScript", "test_service_processes.Processes")
-
-
-def cases(suite):
-    for test in suite:
-        if isinstance(test, unittest.TestSuite):
-            yield from cases(test)
-        else:
-            yield test
-
-
-def sandbox_suite(suite):
-    # Match complete class names so new service tests stay in discovery by default.
-    remaining = unittest.TestSuite()
-    external = []
-    for test in cases(suite):
-        name = test.id().rsplit(".", 1)[0]
-        if name in GIT_CLASSES:
-            external.append(test.id())
-        else:
-            remaining.addTest(test)
-    if {name.rsplit(".", 1)[0] for name in external} != set(GIT_CLASSES) or not remaining.countTestCases():
-        raise ValueError("Unexpected discovery result. Check the Git test classes before proceeding.")
-    return remaining, external
-
-
-def parallel(suite, runner):
-    with subprocess.Popen([sys.executable, "-m", "unittest", *("tests." + c for c in GIT_CLASSES)]) as child:
-        result = runner.run(suite)
-        return child.wait() != 0 or not result.wasSuccessful()
+import changed_parts
 
 
 def files(folder):
@@ -76,23 +42,10 @@ def game_folder():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sandbox", action="store_true", help="Run only the sandbox half of a Windows review")
-    args = parser.parse_args()
-    suite, external = sandbox_suite(unittest.defaultTestLoader.discover("tests"))
-    runner = unittest.TextTestRunner()
-    if args.sandbox:
-        print("Partial suite. GitHub's Windows job runs the rest: " + " ".join("tests." + c for c in GIT_CLASSES),
-              file=sys.stderr)
-        return not runner.run(suite).wasSuccessful()
-
-    # The subprocess runs the complete classes. Verify that selects exactly the cases removed from discovery.
-    selected = unittest.defaultTestLoader.loadTestsFromNames(GIT_CLASSES)
-    if sorted(t.id() for t in cases(selected)) != sorted(external):
-        raise ValueError("Git integration test selection differs from discovery")
-    chosen = unittest.TestSuite(t for t in cases(suite) if t.id().startswith(WINDOWS_TESTS))
+    names = sorted(path.stem for path in Path("tests").glob("test_*.py")
+                   if path.stem.startswith(changed_parts.WINDOWS_TESTS))
     with game_folder():
-        return parallel(chosen, runner)
+        return not changed_parts.run_tests([f"tests.{name}" for name in names], group=1)
 
 
 if __name__ == "__main__":

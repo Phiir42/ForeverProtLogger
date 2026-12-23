@@ -1,4 +1,4 @@
-"""Owner's standing rules in AGENTS.md that a test can check from the addon's source, so a change that breaks one
+"""Owner's standing rules (AGENTS.md, docs/addon-rules.md) that a test can check from the addon's source, so a change that breaks one
 fails CI instead of waiting for a reviewer to notice it. The behaviour behind them (chat stays quiet outside debug
 mode, advice never blank) is tested in test_addon.py and the pipeline tests; these catch the code paths those tests
 do not run."""
@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ADDON = Path(__file__).resolve().parents[1] / "addon" / "ForeverProtLogger"
-# Blizzard's unit and aura frames. The earlier Cleanse cue wrote to them and tainted them (AGENTS.md, Addon).
+# Blizzard's unit and aura frames. The earlier Cleanse cue wrote to them and tainted them (docs/addon-rules.md).
 BLIZZARD_FRAMES = re.compile(r"\b(BuffFrame|DebuffFrame|Compact(?:Raid|Party|Unit)Frame\w*|PartyFrame|PlayerFrame"
                              r"|TargetFrame\w*|FocusFrame\w*)\b")
 # Files allowed to print to chat, with how many print calls each has. Commands.lua answers slash commands, which the

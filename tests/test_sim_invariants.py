@@ -1,4 +1,4 @@
-"""Properties every simulator change must keep, checked on generated pulls (AGENTS.md, "Fixing bugs").
+"""Properties every simulator change must keep, checked on generated pulls (docs/advice-rules.md).
 
 1. An event that changes nothing (a wake with no policy) leaves every field of the result as it was, so no steady
    quantity depends on how events split the time: damage, threat, group exposure, healing, health and the time of

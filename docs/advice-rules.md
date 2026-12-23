@@ -18,7 +18,7 @@ decisions here are standing rules: ask before changing one.
   ([objective](project-vision.md#objective)). Survival covers your lowest health, the healer's work and the
   damage the rest of the group takes, weighted by what each costs the healer on the same pulls
   (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's decision before it changes what the
-  game shows.
+  game shows, and an [independent review](../REVIEW.md) before it merges.
 - The enemy and the fight a calculation assumes come from all recorded pulls weighted toward the current
   level (`pipeline/rotation_cumulative.py`), never from the newest run or export alone. State the sample.
 - Check a formula against the logs before it decides advice, and record the comparison in
@@ -80,18 +80,22 @@ decisions here are standing rules: ask before changing one.
 - Test the invariants before opening the pull request: an unrelated event (an extra wake) changes no result, paired
   trials differ only by the change, a new data format keeps the old rows, and a cached value is rebuilt when its inputs
   change.
-- Don't spend work on the review score or on rotation differences smaller than the measured simulator error.
+- Don't spend work on rotation differences smaller than the measured simulator error.
 
 ## Score comparison
 
-Run it on the desktop from the main checkout, with the same staged inputs for both commits and a separate output folder
-for each comparison. Report only aggregate changes and anonymised examples.
+`tools/score_compare.py` builds the gear scores for two commits on the same inputs and lists what moved. Run it when a
+change to the model, the scoring code or `config/` moves scores and you need to see which, or should leave them alone and
+the tests can't show that. A change that should leave them alone must come out byte-identical. Say in the pull request
+what moved. It doesn't cover rotation or advice orders.
+
+Run it on the desktop from the main checkout, with the same staged inputs for both commits and a new output folder.
+Report only aggregate changes and anonymised examples.
 
 ```sh
 python tools/score_compare.py --stage inputs/local-comparisons/stage --out inputs/local-comparisons/PR-HEAD BASE HEAD
 ```
 
-The comparison must cover the final change. When a later edit can't affect it, reuse the result and say why.
 
 ## Accuracy benchmark
 
