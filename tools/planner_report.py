@@ -197,7 +197,7 @@ def _change(against, arm):
 def _cleared(against, arms, waits=False):
     """The arms that pass the build's margins, in words. waits: with the seconds they make each run wait."""
     passed = [arm for arm in arms if against.margins(arm) == PASSES]
-    return len(passed), ", ".join(
+    return len(passed), "; ".join(
         arm + (f" ({against.total(arm, 'wait') / len(against.arms):,.0f} s a run)" if waits else "") for arm in passed)
 
 
@@ -206,20 +206,20 @@ def _margins(against):
     total = against.total(against.base, "survival")
     if total is None:
         return "- No pull has a modeled healer, so the build's margins can't be applied."
-    least, tied = f"{TAKEN_TOLERANCE:.0%}", f"{le.TOLERANCE:.0%}"
-    text = (f"- The build changes the installed advice only for a challenger that clears its margins: a survival cost "
-            f"lower by more than two standard errors and {least}, here {TAKEN_TOLERANCE * total:,.1f} pools, and by "
-            f"{tied} too while threat is within {tied}. With survival tied it takes {tied} more threat, and with both "
-            f"tied {tied} more damage.")
     count, names = _cleared(against, AT_ONCE)
-    text += f" Of the {len(AT_ONCE)} ways to play that make nobody wait, " + (
-        f"{count} clear{'s' if count == 1 else ''} them: {names}." if count else "none clears them.")
+    text = f"- Of the {len(AT_ONCE)} ways to play that make nobody wait, " + (
+        f"{count} clear{'s' if count == 1 else ''} the margins by which the build changes the installed advice: {names}."
+        if count else "none clears the margins by which the build changes the installed advice.")
     count, names = _cleared(against, pa.HINDSIGHT)
     text += " With every pull known in advance " + (
         f"{count} do{'es' if count == 1 else ''}: {names}." if count else "none does either.")
     count, names = _cleared(against, WAITING, waits=True)
-    return text + " Of those that make the group wait " + (
+    text += " Of those that make the group wait " + (
         f"{count} do{'es' if count == 1 else ''}: {names}." if count else "none does.")
+    least, tied = f"{TAKEN_TOLERANCE:.0%}", f"{le.TOLERANCE:.0%}"
+    return text + (f" A challenger needs a survival cost lower by more than two standard errors and {least}, here "
+                   f"{TAKEN_TOLERANCE * total:,.1f} pools, and by {tied} too while threat is within {tied}. With "
+                   f"survival tied it needs {tied} more threat, and with both tied {tied} more damage.")
 
 
 def _seen(found, name, part):
@@ -243,17 +243,18 @@ def _short(found, against):
             f"- Plans learned from earlier runs alone, without drinking, change {_change(against, pa.LEARNED)}. "
             f"{against.runs(pa.LEARNED, 'survival', -1)} of {runs} runs are safer and "
             f"{against.runs(pa.LEARNED, 'threat', 1)} have more threat."
-            + ("" if parts[0] == "-" else f" The survival cost changes by {parts[0]} in the healer's mana, {parts[1]} in "
-               f"your lowest health, {parts[2]} in the melee on other players and {parts[3]} in deaths."),
-            f"- The client hides your mana from the addon. Learned plans that ignore it change, with one per kind of "
-            f"pull, {_change(against, pa.KIND)}, and with one for every pull {_change(against, pa.SINGLE)}. Against the "
-            f"learned plans that read it, one per kind of pull changes {_change(blind, pa.KIND)}.",
+            + ("" if parts[0] == "-" else f" The parts of the survival cost change by {parts[0]} pools for the healer's "
+               f"mana, {parts[1]} for your lowest health, {parts[2]} for the melee on other players and {parts[3]} for "
+               "deaths."),
+            f"- The client hides your mana from the addon. One learned plan per kind of pull, whatever your mana, "
+            f"changes {_change(against, pa.KIND)}. One for every pull changes {_change(against, pa.SINGLE)}. Against the "
+            f"learned plans that read your mana, one per kind of pull changes {_change(blind, pa.KIND)}.",
             f"- Drinking only while you stand still anyway changes {_change(against, pa.FREE)}, and with the learned "
             f"plans {_change(against, pa.learned(0.0))}.",
-            f"- Waiting to drink before pulls that would open under {pa.EXAMPLE:.0%} changes "
-            + ", and ".join(f"with the {name} {_change(against, arm)} for {seconds:,.0f} s of waiting, "
-                            f"{seconds / runs:,.0f} s a run"
-                            for name, (arm, seconds) in zip((base, pa.LEARNED), waits, strict=True))
+            f"- Waiting to drink before pulls that would open under {pa.EXAMPLE:.0%}, with the {base}, changes "
+            + ". With the learned plans it changes ".join(
+                f"{_change(against, arm)} for {seconds:,.0f} s of waiting, {seconds / runs:,.0f} s a run"
+                for arm, seconds in waits)
             + (f". Against the {base} with the same seconds of waiting the learned plans change "
                f"{_change(level, pa.learned(pa.EXAMPLE))}." if reached else
                f". No fixed line with the {base} waits as long as the learned plans.")]
@@ -293,8 +294,8 @@ def _parts(against):
              "-" if against.between(arm, "rest") is None else f"{against.between(arm, 'rest'):,.2f}"] for arm in SPLIT]
     return ["## Where the change in survival cost comes from", "",
             "The survival cost adds the healer's mana, your lowest health, the melee on other players and "
-            f"{le.DEATH_COST:g} pools for each death (pipeline/survival_cost.py), here in healer pools. Deaths are few "
-            "and dear, so they carry most of the error, and the last two columns leave them out.", "",
+            f"{le.DEATH_COST:g} pools for each death (pipeline/survival_cost.py), here in healer pools. A single death "
+            "more or less in the trials can outweigh what a plan changes, so the last two columns leave deaths out.", "",
             *_table(["Way of playing", "Survival cost", "Healer's mana", "Lowest health", "Melee on others", "Deaths",
                      "All but deaths", "Its error between runs"], [own, *rows]),
             "A recorded pull keeps its length, its enemies and their swings at you, so more threat spares you no hit. "

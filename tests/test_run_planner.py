@@ -381,17 +381,18 @@ class Study(unittest.TestCase):
     def test_the_summary_says_first_what_clears_the_builds_margins(self):
         first = self.short(self.made_up())[0]
         self.assertIn("lower by more than two standard errors and 2%, here 4.0 pools", first)
-        self.assertIn("make nobody wait, none clears them", first)
+        self.assertIn("make nobody wait, none clears the margins", first)
         self.assertIn("With every pull known in advance none does either", first)
         self.assertIn("Of those that make the group wait none does", first)
         # A real saving of 1.5% is no reason to change the game.
         small = self.made_up(**{pa.LEARNED: dict(survival=-1.5)})
-        self.assertIn("none clears them", self.short(small)[0])
+        self.assertIn("none clears the margins", self.short(small)[0])
         self.assertIn("(safer; a tie by the build's margins)", self.short(small)[2])
         large = self.made_up(**{pa.KIND: dict(survival=-9.0), pa.drinking(1.0): dict(survival=-9.0, wait=30.0),
                                 "hindsight: most threat": dict(threat=90.0)})
         first = self.short(large)[0]
-        self.assertIn(f"make nobody wait, 1 clears them: {pa.KIND}.", first)
+        self.assertIn(f"make nobody wait, 1 clears the margins by which the build changes the installed advice: "
+                      f"{pa.KIND}.", first)
         self.assertIn("With every pull known in advance 1 does: hindsight: most threat.", first)
         self.assertIn(f"Of those that make the group wait 1 does: {pa.drinking(1.0)} (30 s a run).", first)
 
@@ -417,8 +418,8 @@ class Study(unittest.TestCase):
         row = next(line for line in text.split("## Where the change")[1].split("\n") if line.startswith("| learned plans |"))
         cells = [cell.strip().split(" ")[0] for cell in row.strip("|").split("|")]
         self.assertEqual(cells[1:7], ["-6.00", "+2.00", "+0.00", "-4.00", "-4.00", "-2.00"])
-        self.assertIn("+2.00 ± 0.00 in the healer's mana, +0.00 ± 0.00 in your lowest health, -4.00 ± 0.00 in the melee "
-                      "on other players and -4.00 ± 0.00 in deaths", text)
+        self.assertIn("+2.00 ± 0.00 pools for the healer's mana, +0.00 ± 0.00 for your lowest health, -4.00 ± 0.00 for "
+                      "the melee on other players and -4.00 ± 0.00 for deaths", text)
 
     def test_the_plans_that_ignore_your_mana_meet_the_learned_ones_that_drink_alike(self):
         found = self.made_up(**{pa.LEARNED: dict(survival=-3.0), pa.KIND: dict(survival=-2.0),
