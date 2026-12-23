@@ -21,7 +21,7 @@ from tools import flip_page, flip_report
 from tools import flip_points as fp
 from tools import flip_trials as ft
 from test_aura_comparison import KEY
-from test_flip_trials import recorded, world
+from test_flip_trials import Woken, recorded, world
 
 PACK = "2-4 attackers"
 PROC = "Equip: When struck in combat has a 1% chance of dealing 75 to 125 Fire damage to the attacker."
@@ -309,6 +309,16 @@ class Trials(unittest.TestCase):
             rates = fg._rates({}, swap)
         self.assertEqual(list(rates), ["Enchant"])
         self.assertAlmostEqual(rates["Enchant"], 1.5)
+
+    def test_an_unrelated_wake_changes_no_result(self):
+        g = gear(made(stats={"Armor": 90., "Strength": 20.}))
+        plain = value(g)
+        with mock.patch.object(ps, "Pull", Woken):
+            woken = value(g)
+        self.assertAlmostEqual(woken.value(), plain.value(), places=6)
+        for ours, theirs in zip(woken.rows, plain.rows, strict=True):
+            for field, was in theirs.items():
+                self.assertAlmostEqual(ours[field], was, places=6, msg=field)
 
     def test_an_unrelated_item_changes_no_result(self):
         alone, beside = value(gear(made())), value(gear(made("Other", stats={"Armor": 90.}), made()))

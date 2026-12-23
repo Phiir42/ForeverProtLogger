@@ -44,6 +44,14 @@ def world(full=None, key=KEY, errors=None, names=(PACK,), **band):
                     assumptions=fa.assumptions(errors or {}), opening=ps.FURY)
 
 
+class Woken(ps.Pull):
+    """A pull with extra events that do nothing."""
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        for when in (.35, 2.21, 4.84, 7.77):
+            self.schedule(when, ps.EV_WAKE, "invariant")
+
+
 def without_costs(rows):
     return [{k: v for k, v in r.items() if k != "paired_costs"} for r in rows]
 
@@ -153,11 +161,6 @@ class Pairing(unittest.TestCase):
 
     def test_an_unrelated_wake_changes_no_result(self):
         """At every setting of every assumption, pulls with extra events that do nothing give the same rows."""
-        class Woken(ps.Pull):
-            def __init__(self, *args, **kw):
-                super().__init__(*args, **kw)
-                for when in (.35, 2.21, 4.84, 7.77):
-                    self.schedule(when, ps.EV_WAKE, "invariant")
         w = world(recorded(3))
         for a in w.assumptions:
             for x in a.steps:
