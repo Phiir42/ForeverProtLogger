@@ -138,14 +138,14 @@ small and large pulls, which neither the placements nor the templates predict we
 Every dungeon from here to 60 is a first visit, so the cost of a forecast error is paid on each one. The Sunken
 Temple forecast of 19 December predicted damage taken 63% to 116% too high by pull size
 ([forecast against the run](docs/parser-validation.md#sunken-temple-first-visit-forecast-against-the-run-19-december-2026)).
-The first step, ahead of further projection work, is to find out which gear, rotation and cooldown recommendations
-would have changed with accurate encounters, because that says how much the remaining error matters.
+The gear picks, ability orders and aura built from that forecast match those built from the run's own pulls within the
+measured error, and no installed cooldown decision reads a forecast
+([comparison](docs/parser-validation.md#boss-advice-and-cooldown-plans-from-the-sunken-temple-forecast-22-december-2026)).
+The one change was casting Consecration at low opening mana on 5+ attackers. A more accurate forecast would therefore
+have changed little of the advice for that run.
 
 Done when:
 
-- for the Sunken Temple run, the gear picks, ability orders, aura and seal choices and cooldown plans built from
-  the original forecast are compared with those built from the run's own pulls, each change listed with its
-  outcome difference and the measured error, and the original forecast is kept unchanged as evidence;
 - projected dungeons draw their trash from spawn counts, and first-visit damage taken per second is within 15%
   of the log on each attacker band over the next three first visits;
 - the gear plan and talent order run to level 60 on the event simulator, refreshed by the PC at each level;
