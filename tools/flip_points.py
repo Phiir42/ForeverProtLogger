@@ -88,7 +88,8 @@ def _sure(result):
 class Rows:
     """One setting of a choice that live_encounters.aura_pick or select makes from measured rows, one per option.
     cost_se and value_se hold the paired standard error from the rolls between each two options in survival cost and
-    net threat, cost_draws and value_draws each option's error in every draw (deviations). decided is the pick on the
+    net threat, cost_draws and value_draws each option's error in every draw (deviations). pulls_se is the error in
+    survival cost with another sample of similar pulls in mind (sampling_errors, se_pulls). decided is the pick on the
     runs themselves; between two settings there are none, and the pick follows from the rows."""
     rule: Callable
     rows: tuple
@@ -96,6 +97,7 @@ class Rows:
     value_se: tuple
     cost_draws: tuple = ()
     value_draws: tuple = ()
+    pulls_se: tuple = ()
     runs: int = 0
     decided: int | None = None
 
@@ -157,13 +159,16 @@ class Rows:
                 lead.update(survival=_share(r["survival"] - ours["survival"], r["survival"]),
                             survival_se=_share(self.cost_se[i][of], r["survival"]),
                             effect_se=_share(math.hypot(ours["effect_se"], r["effect_se"]), r["survival"]))
+                if self.pulls_se:
+                    lead["pulls_se"] = _share(self.pulls_se[i][of], r["survival"])
             out.append(lead)
         return out
 
     def between(self, other, t):
         """A setting without runs a share t of the way to another one."""
         return replace(self, rows=blend(self.rows, other.rows, t), cost_se=blend(self.cost_se, other.cost_se, t),
-                       value_se=blend(self.value_se, other.value_se, t), cost_draws=(), value_draws=(), decided=None)
+                       value_se=blend(self.value_se, other.value_se, t), cost_draws=(), value_draws=(), pulls_se=(),
+                       decided=None)
 
 
 @dataclass(frozen=True)
@@ -176,6 +181,20 @@ class Checks:
     @property
     def runs(self):
         return self.checks[0]["runs"]
+
+    @property
+    def rows(self):
+        """Each seal's row over the bands: rates over the seconds they cover, everything else by the pulls' weight."""
+        out = []
+        for seal in ("fury", "crusader"):
+            made = [(c["weight"], c[seal]) for c in self.checks]
+            total = sum(w for w, _ in made)
+            seconds = sum(w * r["seconds"] for w, r in made)
+            row = {k: sum(w * r[k] * r["seconds"] for w, r in made) / seconds for k in ("threat", "value", "dps")}
+            row.update({k: None if any(r.get(k) is None for _, r in made) else sum(w * r[k] for w, r in made) / total
+                        for k in ("survival", "healer_mana", "lowest", "taken", "group_taken", "seconds", "died")})
+            out.append(row)
+        return tuple(out)
 
     def drawn(self, draw):
         """This setting with one draw's errors: a band's blocks shift together by the error of their mean. Block k has

@@ -208,10 +208,21 @@ class Healer(unittest.TestCase):
         rows = cases((enemy(),))
         old = rows[0][1][1].healer
         early = BY_KEY["heal start"].apply(rows, .4)[0][1][1].healer
-        self.assertEqual(early, replace(old, start_deficit=tuple(x * .4 for x in old.start_deficit)))
+        self.assertEqual(early, replace(old, start_deficit=tuple(x * .4 for x in old.start_deficit),
+                                        hot_deficit=tuple(x * .4 for x in old.hot_deficit)))
         small = BY_KEY["heal size"].apply(rows, .7)[0][1][1].healer
         self.assertEqual(small, replace(old, size=tuple(x * .7 for x in old.size), hot=old.hot * .7,
                                         mend=old.mend * .7))
+
+    def test_a_later_healer_never_waits_longer_than_the_longest_recorded_wait(self):
+        """Past 100% of your health missing she would never heal at all, which is the setting without a healer."""
+        rows = cases((enemy(),))
+        old = rows[0][1][1].healer
+        a = BY_KEY["heal start"]
+        late = a.apply(rows, max(a.steps))[0][1][1].healer
+        for now, then in ((late.start_deficit, old.start_deficit), (late.hot_deficit, old.hot_deficit)):
+            self.assertEqual(max(now), max(then))
+            self.assertEqual(now[10], then[10] * max(a.steps))
 
     def test_under_attack_left_alone_or_absent(self):
         rows = cases((enemy(),))
@@ -256,8 +267,9 @@ class Values(unittest.TestCase):
         self.assertAlmostEqual(value["heal start"], 37.41)
         self.assertAlmostEqual(value["heal size"], 28.4)
         for key in ("damage", "seconds", "heal start", "heal size"):
-            changed = BY_KEY[key].apply(rows, 2.5)
-            self.assertAlmostEqual(BY_KEY[key].value(changed), 2.5 * value[key], msg=key)
+            x = max(BY_KEY[key].steps)
+            changed = BY_KEY[key].apply(rows, x)
+            self.assertAlmostEqual(BY_KEY[key].value(changed), x * value[key], msg=key)
 
     def test_the_recorded_range_is_the_middle_eighty_percent_of_the_pulls(self):
         self.assertEqual(fa.middle([(float(v), 1.0) for v in range(1, 101)]), (10.0, 90.0))

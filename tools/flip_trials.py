@@ -1,0 +1,373 @@
+"""The inputs of tools/flip_maps.py and the trials of one setting of one choice.
+
+The code that makes the installed choices plays them here too: the arms, effects and stopping rule of
+live_encounters.aura_check, live_encounters.prepull_check, and live_encounters.measure and select on the variants of the
+installed order. With nothing changed these are the build's own trials, on the same pulls and random rolls, and every
+other setting uses the same rolls again.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from functools import cached_property
+import math
+from pathlib import Path
+import re
+from statistics import fmean
+
+from model import model_modes
+from model import pull_sim as ps
+from pipeline import aura_comparison as auras
+from pipeline import boss_spells, carried_runs, fpl_common, fpl_sv, lua_data, sampling_errors, survival_cost
+from pipeline import live_encounters as le
+from pipeline import rotation_cumulative as history
+from pipeline import talent_history
+from tools import flip_assumptions, flip_points
+
+BANDS = (*history.PACKS, le.BOSS_BAND)
+AURAS = (le.RETRIBUTION, le.DEVOTION)
+# Spells the build adds to an order after the checks played here, so those checks leave them out (rotation_data).
+ADDED_LATER = (ps.HAMMER, ps.EXORCISM, ps.HOLY_WRATH, ps.TURN)
+# The seeds of the band's checks in live_encounters.late_checks and compare, as multiples of their unit.
+AURA_SEED, SEAL_SEED, ORDER_SEED = 5000, 7000, 7000
+# Runs a pull without a healer. aura_comparison.settled ends such a comparison after one block, because the rule then
+# has no paired errors, so that block is longer: a judgement, half of prepull_check's runs.
+BARE_RUNS = 16
+
+
+class InputError(ValueError):
+    """An input that is missing or that these reports can't use."""
+
+
+@dataclass(frozen=True)
+class Files:
+    """The character export, the addon's saved variables, the recorded dungeons and the installed rotation table."""
+    export: Path
+    saved: Path
+    history: Path
+    rotation: Path
+
+
+def find(folder):
+    """The Files of an inputs folder as the refresh lays it out, with the newest export."""
+    named = [(m[1], int(m[2]), path) for path in Path(folder).glob("*_snap*.json")
+             if (m := re.search(r"_(\d{8}_\d{4})_snap(\d+)$", path.stem))]
+    if not named:
+        raise InputError(f"No character export (*_snap*.json) in {folder}")
+    return Files(max(named)[2], Path(folder) / "save-copy" / "ForeverProtLogger.lua",
+                 Path(folder) / "dungeon-history.json", Path(folder) / "RotationData.lua")
+
+
+@dataclass(frozen=True)
+class Band:
+    """A band's recorded pulls as its checks play them, with what is installed for it. key is the installed (order,
+    reserve) without ADDED_LATER. stride is the unit of the seeds, and armor and worn are what Devotion Aura adds and
+    what a worn one has to give back (live_encounters.refine). held says that whole runs keep the order
+    (carried_runs.whole_run_picks), whatever one pull at a time prefers."""
+    name: str
+    cases: list
+    key: tuple
+    stride: int
+    armor: float | None = None
+    worn: float | None = None
+    aura: str | None = None
+    held: bool = False
+
+
+@dataclass(frozen=True)
+class World:
+    """Everything the trials read. seal and opening are the installed seals before a trash pull and before a boss, gaps
+    says why a band is missing, and sample is the most pulls a band may play, None for all of them."""
+    bands: dict
+    mana_value: float
+    assumptions: list
+    seal: str = ps.FURY
+    opening: str | None = None
+    gaps: dict | None = None
+    sample: int | None = None
+    level: int | None = None
+
+    @cached_property
+    def by_key(self):
+        return {a.key: a for a in self.assumptions}
+
+    def assumption(self, key):
+        return self.by_key[key]
+
+
+@dataclass(frozen=True)
+class Choice:
+    """One choice of the installed advice: its options as the reader sees them and the place of the installed one."""
+    kind: str
+    bands: tuple
+    title: str
+    options: tuple
+    installed: int | None
+
+    @property
+    def key(self):
+        return f"{self.kind}: {' + '.join(self.bands)}"
+
+
+@dataclass(frozen=True)
+class Job:
+    """One band's trials for one setting. Without an assumption: the recorded pulls as they are."""
+    kind: str
+    band: str
+    assumption: str = ""
+    x: float | str | None = None
+
+
+# Inputs
+
+
+@contextmanager
+def _beside(folder):
+    """Read three files the build takes from its own inputs/auto from the inputs folder instead: the simulated values of
+    ability modifiers, the shares of time under conditions and the refreshed boss spells."""
+    before = boss_spells.AUTO
+    fpl_common.load_ability_mods(str(folder / "ability-modifiers.json"))
+    fpl_common.load_conditions(str(folder / "conditions-on-you.json"))
+    boss_spells.AUTO = folder / "boss-spells.json"
+    boss_spells.clear_cache()
+    try:
+        yield
+    finally:
+        boss_spells.AUTO = before
+        boss_spells.clear_cache()
+        fpl_common.load_ability_mods()
+        fpl_common.load_conditions()
+
+
+def _stride(summary):
+    """The unit of a band's seeds in live_encounters.refine."""
+    return 2 * len(summary["shapes"]) * le.TRIALS + le.CONFIRM_RUNS
+
+
+def sampled(pulls, count):
+    """`count` of the pulls, evenly spread over the history, or all of them."""
+    if not count or count >= len(pulls):
+        return pulls
+    return [pulls[i * len(pulls) // count] for i in range(count)]
+
+
+def bands(ch, weighted, installed, auras_on, held, sample=None):
+    """({band: Band}, {band: why it is missing}) from the weighted history and the installed table."""
+    out, gaps = {}, {}
+    justice, armor = le.justice_spell(ch), le.devotion_armor(ch)
+    for name in BANDS:
+        finite = le.finite_setup(ch, weighted, name)
+        cases = le.qualifying_cases(weighted, name, *finite) if finite else []
+        if not cases:
+            gaps[name] = f"{name}: no complete recorded pull near your level"
+            continue
+        if name not in installed:
+            gaps[name] = f"{name}: no installed order in the rotation table"
+            continue
+        summary, _, base = finite
+        order, reserve = installed[name]
+        order = tuple(n for n in order if n not in ADDED_LATER)
+        if ps.JUSTICE in order and justice:
+            cases = le.stunning_cases(cases, justice)
+        unknown = [n for n in order if n not in cases[0][1][0].spells]
+        if unknown:
+            gaps[name] = f"{name}: the installed order holds {', '.join(unknown)}, which the export lacks"
+            continue
+        out[name] = Band(name, sampled(cases, sample), (order, reserve), _stride(summary), armor,
+                         le.worn_devotion(ch, base), auras_on.get(name), name in (held or {}))
+    return out, gaps
+
+
+def installed_seals(table):
+    """(the seal before a trash pull, the seal before a boss) of a rotation table: rotation_table.prepull_entry names the
+    first only where it is not Seal of Fury, and rotation_data.event_opening gives the second."""
+    boss = next((p for p in table.get("profiles") or () if p.get("label") == le.BOSS_BAND), {})
+    return table.get("prepull_seal") or ps.FURY, (boss.get("opening") or {}).get("seal")
+
+
+def load(files, mana_value=None, sample=None):
+    """The World of these files. mana_value is the threat a point of mana is worth, by default the one the build wrote
+    into rotation-comparison.md beside the rotation table. sample limits each band to that many pulls."""
+    for path, what in ((files.export, "character export"), (files.saved, "copy of the saved variables"),
+                       (files.history, "dungeon history"), (files.rotation, "rotation table")):
+        if not path.is_file():
+            raise InputError(f"There is no {what} at {path}")
+    installed = le.installed_orders(files.rotation)
+    if not installed:
+        raise InputError(f"{files.rotation} holds no installed order for any band")
+    report = files.rotation.with_name("rotation-comparison.md")
+    mana_value = mana_value or talent_history.mana_value(report)
+    if not mana_value:
+        raise InputError(f"{report} gives no threat per point of mana. Pass it with --mana-value")
+    consts = fpl_common.load_constants()
+    guid = consts["character"]["guid"]
+    table = lua_data.read_table(files.rotation, "FPLRotationData")
+    with _beside(files.history.parent):
+        ch = le.rt.Character(model_modes.load_inputs(files.export), fpl_sv.load_sv(files.saved), consts)
+        sessions = history.planning_sessions(files.history, guid)
+        if not sessions:
+            raise InputError(f"{files.history} holds no dungeon of this character")
+        found, gaps = bands(ch, history.weigh(sessions, ch.char["LEVEL"]), installed,
+                            {p.get("label"): p.get("aura") for p in table["profiles"]},
+                            carried_runs.whole_run_picks(files.rotation, installed), sample)
+        errors = flip_assumptions.proc_errors(ch)
+    if not found:
+        raise InputError("Nothing to compare. " + ". ".join(gaps.values()))
+    seal, opening = installed_seals(table)
+    return World(found, mana_value, flip_assumptions.assumptions(errors), seal, opening, gaps, sample,
+                 ch.char["LEVEL"])
+
+
+# Choices
+
+
+def order_keys(band):
+    """The installed (order, reserve) first, then the rivals the build tries (live_encounters.variants), with Hammer of
+    Justice at the place it has in the installed order (live_encounters.checked_order)."""
+    order, reserve = band.key
+    spells = band.cases[0][1][0].spells
+    if ps.JUSTICE not in order:
+        return list(dict.fromkeys(le.variants(order, reserve, spells)))
+    bare = tuple(n for n in order if n != ps.JUSTICE)
+    place = next((p for p in le.JUSTICE_PLACES if le.with_justice(bare, p) == order), "last")
+    return list(dict.fromkeys([band.key, *((le.with_justice(o, place), keep)
+                                           for o, keep in le.variants(bare, reserve, spells))]))
+
+
+def order_name(key, installed):
+    """What sets an order apart from the installed one."""
+    (order, reserve), (base, kept) = key, installed
+    parts = [f"without {n}" for n in base if n not in order]
+    for n in (n for n in order if n not in base):
+        i = order.index(n)
+        parts.append(f"with {n} last" if i == len(order) - 1 else f"with {n} before {order[i + 1]}")
+    if set(order) == set(base) and order != base:
+        i = next(i for i, (a, b) in enumerate(zip(order, base)) if a != b)
+        parts.append(f"{order[i]} before {order[i + 1]}")
+    if reserve != kept and ps.GROUND in order:
+        parts.append("mana kept for Holy Shield" if reserve else "no mana kept for Holy Shield")
+    return ", ".join(parts) or "installed order"
+
+
+def _place(options, installed):
+    return options.index(installed) if installed in options else None
+
+
+def choices(world):
+    """Every Choice the recorded pulls can answer."""
+    out = [Choice("aura", (b.name,), f"Aura, {b.name}", AURAS, _place(AURAS, b.aura))
+           for b in world.bands.values() if b.armor and b.worn is not None]
+    seals = flip_points.Checks.options
+    trash = tuple(name for name in world.bands if name != le.BOSS_BAND)
+    if trash:
+        out.append(Choice("seal", trash, "Seal before a trash pull", seals, _place(seals, world.seal)))
+    if le.BOSS_BAND in world.bands:
+        out.append(Choice("seal", (le.BOSS_BAND,), "Seal before a boss pull", seals, _place(seals, world.opening)))
+    out += [Choice("order", (b.name,), f"Ability order, {b.name}",
+                   tuple(order_name(key, b.key) for key in order_keys(b)), 0) for b in world.bands.values()]
+    return out
+
+
+# Trials
+
+
+def _between(samples, field, error):
+    """The matrix of an error of the difference between each two options, 0 on the diagonal."""
+    out = [[0.] * len(samples) for _ in samples]
+    for i, a in enumerate(samples):
+        for j in range(i):
+            out[i][j] = out[j][i] = sampling_errors.difference(a, samples[j], field)[error] or 0.
+    return tuple(map(tuple, out))
+
+
+def measured(rule, arms, seed, mana_value, finish):
+    """flip_points.Rows of the arms, one (cases, (order, reserve)) per option, on the same pulls and random rolls. A
+    comparison near its tie boundary plays more trials (aura_comparison.play). finish(rows) adds effect_se to each."""
+    cases = arms[0][0]
+    size = auras.BLOCK_RUNS if all(enc.healer for _, (_, enc, _) in cases) else BARE_RUNS
+
+    def block(arm, k):
+        return le.measure(*arm, mana_value, size, seed + k * len(cases) * size, paired=True)
+    with sampling_errors.recording() as recorder:
+        sampling_errors.start_band("flip maps")
+        rows, blocks = auras.play(arms, block, le.pooled, finish)
+        samples = [sampling_errors.pooled_sample([recorder.sample_of(b[i]) for b in blocks]) for i in range(len(arms))]
+    picked = rule(rows)
+    scored = rows[0]["survival"] is not None
+    cost_se = tuple(tuple(0. if a is b or not scored else survival_cost.roll_se(a, b) for b in rows) for a in rows)
+    return flip_points.Rows(
+        rule, tuple({k: v for k, v in r.items() if k != "paired_costs"} for r in rows), cost_se,
+        _between(samples, "value", "se_paired"),
+        tuple(map(tuple, flip_points.deviations([s.influence("survival") for s in samples]))) if scored else (),
+        tuple(map(tuple, flip_points.deviations([s.influence("value") for s in samples]))) if scored else (),
+        _between(samples, "survival", "se_pulls") if scored else (), runs=len(blocks) * size,
+        decided=next(i for i, r in enumerate(rows) if r is picked))
+
+
+def _aura(world, band, cases, counted):
+    """aura_check's two arms on the changed pulls. What each aura does for the rest of the group is counted on the cases
+    of Assumption.effects."""
+    effects = ((0, True), (band.armor, False))
+    read = [auras.arm(counted, band.worn, *effect) for effect in effects]
+    played = [[(w, (sheet, replace(enc, aura_saved=other.aura_saved), start))
+               for (w, (sheet, enc, start)), (_, (_, other, _)) in zip(auras.arm(cases, band.worn, *effect), arm)]
+              for effect, arm in zip(effects, read)]
+
+    def finish(rows):
+        for (armor, ret), arm, row in zip(effects, read, rows, strict=True):
+            row["effect_se"] = auras.uncertainty(arm, armor, ret, row, rows[0])
+            row["saved"] = (math.fsum(w * auras.saved_on_others(enc, armor) for w, (_, enc, _) in arm)
+                            / math.fsum(w for w, _ in arm))
+    return measured(le.aura_pick, [(arm, band.key) for arm in played], band.stride * AURA_SEED, world.mana_value, finish)
+
+
+def _order(world, band, cases, _counted):
+    """The installed order against its rivals on the recorded pulls, with the seed of live_encounters.compare's
+    tie-break, which plays those pulls too."""
+    def finish(rows):
+        for row in rows:
+            row["effect_se"] = 0.
+    seed = band.stride + le.CONFIRM_RUNS * (ORDER_SEED - 1)
+    return measured(le.select, [(cases, key) for key in order_keys(band)], seed, world.mana_value, finish)
+
+
+def _seal(world, band, cases, _counted):
+    """One band's part of the seal before the pull."""
+    return le.prepull_check(cases, band.key, world.mana_value, band.stride * SEAL_SEED)
+
+
+KINDS = {"aura": _aura, "seal": _seal, "order": _order}
+
+
+def changed(world, name, key, x):
+    """A band's cases at a setting, or None where the setting changes none of its pulls."""
+    cases = world.bands[name].cases
+    out = world.assumption(key).apply(cases, x)
+    return None if out == cases else out
+
+
+def play(world, job):
+    """The trials of one job: Rows for an aura or an order, one band's prepull_check for a seal."""
+    band = world.bands[job.band]
+    cases = counted = band.cases
+    if job.assumption:
+        a = world.assumption(job.assumption)
+        cases, counted = a.apply(cases, job.x), a.effects(cases, job.x)
+    return KINDS[job.kind](world, band, cases, counted)
+
+
+def joined(choice, parts):
+    """The result of a choice from its bands' parts."""
+    return flip_points.Checks(tuple(parts)) if choice.kind == "seal" else parts[0]
+
+
+def work(world, job):
+    """About how long a job takes, for the order in which jobs start: enemy seconds times trials."""
+    cases = changed(world, job.band, job.assumption, job.x) if job.assumption else world.bands[job.band].cases
+    trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.HAMMER_BLOCKS * le.HAMMER_RUNS,
+              "order": auras.BLOCK_RUNS * len(order_keys(world.bands[job.band]))}[job.kind]
+    if job.x == "none" and job.kind != "seal":
+        trials *= BARE_RUNS // auras.BLOCK_RUNS
+    seconds = fmean(max((m.party.end if m.party else m.leave or enc.max_seconds) for m in enc.mobs) * len(enc.mobs)
+                    for _, (_, enc, _) in cases or world.bands[job.band].cases)
+    return trials * seconds * len(world.bands[job.band].cases)

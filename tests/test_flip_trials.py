@@ -1,0 +1,274 @@
+"""The inputs of tools/flip_maps.py and the trials of one setting (tools/flip_trials.py). With nothing changed they are
+the build's own trials, and every option and setting plays the same pulls on the same random rolls."""
+from dataclasses import replace
+import os
+from pathlib import Path
+import pickle
+import tempfile
+import unittest
+from unittest import mock
+
+import checkout_paths  # noqa: F401
+from model import pull_sim as ps
+from pipeline import aura_comparison as auras
+from pipeline import live_encounters as le
+from pipeline import sampling_errors
+from tools import flip_assumptions as fa
+from tools import flip_points as fp
+from tools import flip_trials as ft
+from test_aura_comparison import KEY, cases
+
+MANA_VALUE = .5
+PACK = "2-4 attackers"
+
+
+def setUpModule():
+    # These trials are too small to be worth sending to worker processes.
+    unittest.enterModuleContext(mock.patch.dict(os.environ, FPL_SIM_WORKERS="1"))
+
+
+def recorded(count=3, **mob):
+    """Pulls with recorded swings, so that every assumption has something to change."""
+    out = []
+    for w, (sheet, enc, start) in cases(count, **mob):
+        enemies = tuple(replace(m, swing_times=tuple(1. + j + .3 * i for j in range(8)), focus_at=0.)
+                        for i, m in enumerate(enc.mobs))
+        out.append((w, (sheet, replace(enc, mobs=enemies), start)))
+    return out
+
+
+def world(full=None, key=KEY, errors=None, names=(PACK,), **band):
+    full = recorded() if full is None else full
+    fields = dict(dict(stride=232, armor=500, worn=0, aura=le.DEVOTION), **band)
+    return ft.World(bands={name: ft.Band(name, full, key, **fields) for name in names}, mana_value=MANA_VALUE,
+                    assumptions=fa.assumptions(errors or {}), opening=ps.FURY)
+
+
+def without_costs(rows):
+    return [{k: v for k, v in r.items() if k != "paired_costs"} for r in rows]
+
+
+class Today(unittest.TestCase):
+    """The unchanged assumption reproduces the choice of the installed code on the same cases."""
+
+    def test_the_aura_check(self):
+        w = world()
+        found = ft.play(w, ft.Job("aura", PACK))
+        built = le.aura_check(w.bands[PACK].cases, KEY, MANA_VALUE, 232 * 5000, 500, 0)
+        self.assertEqual(ft.AURAS[found.pick()], built["pick"])
+        self.assertEqual(found.runs, built["runs"])
+        for ours, theirs in zip(found.rows, built["rows"], strict=True):
+            for field, value in without_costs([theirs])[0].items():
+                self.assertEqual(ours[field], value, field)
+        lead = found.leads(1)[0]
+        self.assertAlmostEqual(lead["survival"], built["lead"])
+        self.assertAlmostEqual(lead["survival_se"], built["lead_se"])
+        self.assertAlmostEqual(lead["effect_se"], built["lead_effect_se"])
+        self.assertAlmostEqual(found.rows[1]["saved"], built["saved"])
+        self.assertEqual(found.rows[0]["saved"], 0.)
+
+    def test_the_seal_check(self):
+        w = world(names=("1 attacker", PACK))
+        parts = [ft.play(w, ft.Job("seal", name)) for name in w.bands]
+        built = [le.prepull_check(b.cases, KEY, MANA_VALUE, 232 * 7000) for b in w.bands.values()]
+        for ours, theirs in zip(parts, built, strict=True):
+            self.assertEqual({k: ours[k] for k in ("gains", "costs", "weight", "pulls", "runs")},
+                             {k: theirs[k] for k in ("gains", "costs", "weight", "pulls", "runs")})
+        choice = next(c for c in ft.choices(w) if c.kind == "seal")
+        self.assertEqual(choice.bands, ("1 attacker", PACK))
+        found = ft.joined(choice, parts)
+        self.assertEqual(fp.Checks.options[found.pick()], le.prepull_pick(built)["pick"])
+
+    def test_the_rule_on_the_ability_orders(self):
+        w = world()
+        band = w.bands[PACK]
+        found = ft.play(w, ft.Job("order", PACK))
+        keys = ft.order_keys(band)
+        self.assertEqual(keys[0], KEY)
+        self.assertEqual(set(keys), {KEY, *le.variants(*KEY, band.cases[0][1][0].spells)})
+        seed = 232 - le.CONFIRM_RUNS + le.CONFIRM_RUNS * 7000        # live_encounters.compare's tie-break
+        blocks = found.runs // auras.BLOCK_RUNS
+        rows = [le.pooled([le.measure(band.cases, key, MANA_VALUE, auras.BLOCK_RUNS,
+                                      seed + k * len(band.cases) * auras.BLOCK_RUNS, paired=True)
+                           for k in range(blocks)]) for key in keys]
+        self.assertIs(le.select(rows), rows[found.pick()])
+        for ours, theirs in zip(found.rows, rows, strict=True):
+            self.assertEqual((ours["survival"], ours["value"], ours["dps"]),
+                             (theirs["survival"], theirs["value"], theirs["dps"]))
+
+    def test_a_stun_in_the_installed_order_keeps_its_place_in_every_rival(self):
+        order = (ps.JUSTICE, *KEY[0])
+        full = recorded()
+        spells = dict(full[0][1][0].spells)
+        spells[ps.JUSTICE] = spells[ps.JUDGE]
+        full = [(w, (replace(sheet, spells=spells), enc, start)) for w, (sheet, enc, start) in full]
+        for key, _ in ft.order_keys(ft.Band(PACK, full, (order, False), 232)):
+            self.assertEqual(key[0], ps.JUSTICE)
+            self.assertEqual(key.count(ps.JUSTICE), 1)
+
+
+class Pairing(unittest.TestCase):
+    def seeds(self, w, job):
+        """The seeds of every pull in the order they were played, one list per measured arm."""
+        real, seen = le.sim_pool.simulate_many, []
+
+        def record(calls):
+            calls = list(calls)
+            seen.append([seed for *_, seed in calls])
+            return real(calls)
+        with mock.patch.object(le.sim_pool, "simulate_many", record):
+            ft.play(w, job)
+        return seen
+
+    def test_options_and_settings_play_the_same_rolls(self):
+        w = world()
+        for kind, options in (("aura", 2), ("order", len(ft.order_keys(w.bands[PACK]))), ("seal", 2)):
+            today = self.seeds(w, ft.Job(kind, PACK))
+            for arms in (today[i:i + options] for i in range(0, len(today), options)):
+                self.assertEqual(len({tuple(seeds) for seeds in arms}), 1)
+            changed = self.seeds(w, ft.Job(kind, PACK, "damage", 1.5))
+            shorter = min(len(today), len(changed))
+            self.assertEqual(changed[:shorter], today[:shorter])
+
+    def test_shared_rolls_cancel_in_the_differences(self):
+        """The errors of the two auras added up would be far larger than the error of their paired difference."""
+        found = ft.play(world(), ft.Job("aura", PACK))
+        apart = (found.rows[0]["survival_se"] ** 2 + found.rows[1]["survival_se"] ** 2) ** .5
+        self.assertLess(found.cost_se[0][1], .5 * apart)
+        spread = [a - b for a, b in zip(*found.cost_draws)]
+        self.assertAlmostEqual((sum(x * x for x in spread) / len(spread)) ** .5 / found.cost_se[0][1], 1, delta=.2)
+
+    def test_a_change_that_changes_nothing_gives_the_same_trials(self):
+        w = world()
+        for kind in ("aura", "order"):
+            today = ft.play(w, ft.Job(kind, PACK))
+            for key in ("swings", "damage", "seconds", "heal start", "heal size"):
+                a = w.assumption(key)
+                same = replace(a, today=None)       # so that the factor 1 goes through the change itself
+                with mock.patch.dict(w.by_key, {key: same}):
+                    again = ft.play(w, ft.Job(kind, PACK, key, 1.))
+                for ours, theirs in zip(again.rows, today.rows, strict=True):
+                    self.assertAlmostEqual(ours["survival"], theirs["survival"], places=9, msg=key)
+                    self.assertAlmostEqual(ours["value"], theirs["value"], places=6, msg=key)
+
+    def test_an_unrelated_wake_changes_no_result(self):
+        """At every setting of every assumption, pulls with extra events that do nothing give the same rows."""
+        class Woken(ps.Pull):
+            def __init__(self, *args, **kw):
+                super().__init__(*args, **kw)
+                for when in (.35, 2.21, 4.84, 7.77):
+                    self.schedule(when, ps.EV_WAKE, "invariant")
+        w = world(recorded(3))
+        for a in w.assumptions:
+            for x in a.steps:
+                job = ft.Job("aura", PACK, a.key, x)
+                with mock.patch.object(auras, "MAX_RUNS", auras.BLOCK_RUNS):
+                    plain = ft.play(w, job)
+                    with mock.patch.object(ps, "Pull", Woken):
+                        woken = ft.play(w, job)
+                for ours, theirs in zip(woken.rows, plain.rows, strict=True):
+                    for field, value in theirs.items():
+                        if isinstance(value, float):
+                            self.assertAlmostEqual(ours[field], value, places=6, msg=(a.key, x, field))
+
+
+class Settings(unittest.TestCase):
+    def test_the_recorder_leaves_nothing_behind(self):
+        ft.play(world(), ft.Job("aura", PACK))
+        self.assertIsNone(sampling_errors.active())
+
+    def test_a_result_travels_between_processes(self):
+        found = ft.play(world(), ft.Job("aura", PACK))
+        again = pickle.loads(pickle.dumps(found))
+        self.assertEqual((again.rows, again.pick()), (found.rows, found.pick()))
+        self.assertNotIn("paired_costs", found.rows[0])
+
+    def test_without_a_healer_the_choice_falls_to_lowest_health(self):
+        found = ft.play(world(), ft.Job("aura", PACK, "healer", "none"))
+        self.assertEqual(found.runs, ft.BARE_RUNS)
+        self.assertIsNone(found.rows[0]["survival"])
+        self.assertIsNone(found.sure())
+        self.assertIn("lowest", found.leads(found.pick())[1 - found.pick()])
+
+    def test_the_effects_on_the_group_follow_the_assumption(self):
+        """Devotion keeps as much more off the others as the enemies hit harder or the pull lasts longer, and as much
+        as before when only the swing timing changes."""
+        w = world()
+        with mock.patch.object(auras, "MAX_RUNS", auras.BLOCK_RUNS):
+            saved = {key: ft.play(w, ft.Job("aura", PACK, key, 1.5)).rows[1]["saved"]
+                     for key in ("damage", "seconds", "swings")}
+            today = ft.play(w, ft.Job("aura", PACK)).rows[1]["saved"]
+        self.assertAlmostEqual(saved["damage"], 1.5 * today)
+        self.assertAlmostEqual(saved["seconds"], 1.5 * today)
+        self.assertAlmostEqual(saved["swings"], today)
+
+    def test_options_are_named_by_what_they_change(self):
+        order = (ps.JUDGE, ps.SHIELD, ps.STRIKE, ps.FURY, ps.GROUND)
+        names = {
+            (order, True): "installed order",
+            (order, False): "no mana kept for Holy Shield",
+            (order[:-1], False): "without Consecration",
+            ((ps.JUDGE, ps.SHIELD, ps.FURY, ps.GROUND), True): "without Holy Strike",
+            ((ps.JUDGE, ps.STRIKE, ps.SHIELD, ps.FURY, ps.GROUND), True): "Holy Strike before Holy Shield",
+        }
+        for key, name in names.items():
+            self.assertEqual(ft.order_name(key, (order, True)), name)
+        short = (ps.JUDGE, ps.SHIELD, ps.FURY)
+        self.assertEqual(ft.order_name(((*short, ps.GROUND), False), (short, False)), "with Consecration last")
+        self.assertEqual(ft.order_name(((ps.JUDGE, ps.SHIELD, ps.STRIKE, ps.FURY), False), (short, False)),
+                         "with Holy Strike before Seal of Fury")
+
+
+class Inputs(unittest.TestCase):
+    def test_each_missing_file_is_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(ft.InputError, "No character export"):
+                ft.find(root)
+            (root / "Zone_20261219_0045_snap3.json").write_text("{}")
+            files = ft.find(root)
+            self.assertEqual(files.export.name, "Zone_20261219_0045_snap3.json")
+            with self.assertRaisesRegex(ft.InputError, "saved variables"):
+                ft.load(files)
+            files.saved.parent.mkdir()
+            files.saved.write_text("ForeverProtLoggerDB = {}")
+            with self.assertRaisesRegex(ft.InputError, "dungeon history"):
+                ft.load(files)
+            files.history.write_text("{}")
+            with self.assertRaisesRegex(ft.InputError, "rotation table"):
+                ft.load(files)
+            files.rotation.write_text("FPLRotationData = {}")
+            with self.assertRaisesRegex(ft.InputError, "installed order"):
+                ft.load(files)
+
+    def test_the_newest_whole_export_is_used(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("A_20261218_2300_snap9.json", "B_20261219_0045_snap10.json", "B_20261219_0045_snap10_x.json"):
+                (root / name).write_text("{}")
+            self.assertEqual(ft.find(root).export.name, "B_20261219_0045_snap10.json")
+
+    def test_a_band_without_pulls_or_an_order_is_left_out_with_the_reason(self):
+        full = recorded(2)
+        installed = {PACK: KEY, "5+ attackers": KEY}
+        setups = {PACK: ("summary", "fight", "base"), "5+ attackers": None, "1 attacker": ("summary", "fight", "base")}
+        character = mock.Mock(char=dict(LEVEL=54), spells={})
+        with mock.patch.object(le, "finite_setup", lambda ch, weighted, band: setups.get(band)), \
+                mock.patch.object(le, "qualifying_cases", lambda *a: full), \
+                mock.patch.object(ft, "_stride", lambda summary: 232), \
+                mock.patch.object(le, "devotion_armor", lambda ch: 500), \
+                mock.patch.object(le, "worn_devotion", lambda ch, base: 0):
+            bands, gaps = ft.bands(character, [], installed, {}, None)
+        self.assertEqual(list(bands), [PACK])
+        self.assertIn("no installed order", gaps["1 attacker"])
+        self.assertIn("no complete recorded pull", gaps["5+ attackers"])
+        self.assertIn("Single boss", gaps)
+
+    def test_a_sample_takes_pulls_from_the_whole_history(self):
+        self.assertEqual(ft.sampled(list(range(10)), 5), [0, 2, 4, 6, 8])
+        self.assertEqual(ft.sampled([1, 2], 5), [1, 2])
+        self.assertEqual(ft.sampled([1, 2, 3], None), [1, 2, 3])
+
+
+if __name__ == "__main__":
+    unittest.main()
