@@ -1176,6 +1176,47 @@ def checkout_cases() -> None:
         check(test, case.returncode == 0 and "skipped" not in case.stderr)
 
 
+def setup_repair():
+    """Check setup and repeated repair without registering a task."""
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists() or SERVICE.exists():
+        raise RuntimeError("Requires a fresh hosted runner")
+    run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER)
+    trial = Path("C:/setup-trial")
+    trial.mkdir()
+    base, home, remote = trial / "service", trial / "home", trial / "server.git"
+    run(["git", "init", "--bare", "-b", "main", remote])
+    git(UNDER, "push", remote, f"{TESTED}:refs/heads/main")
+    run(["git", "clone", "-q", remote, home])
+    local = home / "config/local.yaml"
+    local.write_text(json.dumps({"paths": {"forever_root": str(trial / "game")}}), encoding="utf-8")
+    record = home / "inputs/auto/installation.json"
+    settings = base / "settings.json"
+
+    def setup():
+        result = run([sys.executable, home / "pipeline/version_setup.py", "--home", home, "--base", base,
+                      "--within", trial, "--no-update"], cwd=home, limit=2400)
+        say(result.stdout[-550:])
+        info = json.loads(result.stdout.splitlines()[-1])
+        assert all(info[k] for k in ("python", "launcher", "version"))
+        return info["version"]
+
+    first = setup()
+    for path in (record, settings):
+        shutil.copyfile(base / "next" / path.name, path)
+    for path in (settings, record):
+        path.write_bytes(b'{"')
+        check("reuse after repair of " + path.name, setup() == first)
+        check("saved " + path.name, path.with_name(path.name + ".damaged").read_bytes() == b'{"')
+        assert json.loads(path.read_bytes())
+    env = (base / "versions" / first / "marks/ready").read_text().strip()
+    python = base / "env" / env / "Scripts/python.exe"
+    assert python.resolve().is_relative_to(trial.resolve())
+    python.rename(python.with_suffix(".unavailable"))
+    check("missing interpreter replaced", setup() != first)
+    check("no live installation", not ROOT.exists() and not SERVICE.exists() and not shell(
+        "Get-ScheduledTask -TaskName 'ForeverProtLogger refresh' -ErrorAction SilentlyContinue", good=False).strip())
+
+
 def installation_modes():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists():
         raise RuntimeError("Requires a fresh hosted runner")
@@ -1287,7 +1328,7 @@ def checkout_cycle():
     one_service(CHECKOUT_RUNS)
 
 
-SCENARIOS = (installation_modes, checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+SCENARIOS = (setup_repair, installation_modes, checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
