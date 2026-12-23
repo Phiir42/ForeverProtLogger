@@ -1,4 +1,5 @@
 """The study that sorts forecast errors by cause and measures the switch. Synthetic pulls only."""
+from collections import Counter
 from contextlib import redirect_stdout
 from dataclasses import replace
 from io import StringIO
@@ -177,6 +178,17 @@ class Report(unittest.TestCase):
         self.assertEqual((row["loose"], row["healer"]), (0, False))
         for change in row["plans"].values():
             self.assertFalse(any(change.values()))
+
+    def test_the_difference_from_the_control_is_paired_by_pull(self):
+        # Both plans vary by 100 HP between sessions and always differ by 10.
+        rows = [dict(session=i, enemies=2, loose=1, healer=False, base=dict(others=0, tank=0, mana=0, seconds=0),
+                     plans={"All attacks at one enemy": Counter(others=100 * i - 10, moved=3),
+                            "Melee swings only": Counter(), "Control": Counter(others=100 * i, moved=1)})
+                for i in range(6)]
+        head, rule, *lines = party_study._plan_tables(rows)
+        line, = (line for line in lines if line.startswith("| All attacks minus control"))
+        self.assertIn("| -60, -60 to -60 |", line)
+        self.assertEqual(line.count("|"), head.count("|"))
 
 
 if __name__ == "__main__":

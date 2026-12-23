@@ -247,11 +247,19 @@ def _plan_line(name, rows, plan):
             change("others"), change("tank"), change("mana"), change("seconds"), f"{counts['unfinished']:.1f}")
 
 
+def _less_control(row, first):
+    """The pull with the first plan's change less the control's. Any change alters a close fight."""
+    plan, control = row["plans"][first], row["plans"]["Control"]
+    return dict(row, plans={first: Counter({key: plan[key] - control[key] for key in plan.keys() | control.keys()})})
+
+
 def _plan_tables(rows):
     head = ("Pulls", "Changed", "Attacks moved", "Teammates saved / lost", "You saved / lost", "Damage to others (HP)",
             "Damage to you (HP)", "Healer mana", "Seconds", "Not cleared")
-    yield from _table(("Plan", *head), [_plan_line(name, rows, name) for name in PLANS])
     first = next(iter(PLANS))
+    yield from _table(("Plan", *head), [
+        *(_plan_line(name, rows, name) for name in PLANS),
+        _plan_line("All attacks minus control", [_less_control(row, first) for row in rows], first)])
     groups = ((name, [row for row in rows if belongs(row)]) for name, belongs in STRATA.items())
     yield from _table((first, *head), [_plan_line(name, chosen, first) for name, chosen in groups if chosen])
 
