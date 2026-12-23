@@ -73,6 +73,7 @@ assert.match(content(element("party")),/Unfinished/);
 assert.match(content(element("party")),/15.31/);
 assert.match(content(element("party")),/Offensive mana/);
 assert.match(content(element("party")),/Mana recovered/);
+assert.match(content(element("party")),/estimated mana gains/i);
 assert.match(content(element("party")),/45/);
 assert.doesNotMatch(content(element("party")),/attacks can overlap/);
 assert.match(content(element("party")),/You.*0%/);

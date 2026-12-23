@@ -10,6 +10,20 @@ from tools.party_ranks import Direct
 
 
 class AffordableHealing(unittest.TestCase):
+    def test_fixed_self_damage_precedes_heal_payment_and_outgoing_damage(self):
+        pull = fight(Action(0, "spell", "a", "tank", 50), Action(2, "swing", "priest", "a", 80),
+                     Action(2, "spell", None, "priest", 100), mana=20)
+        result = simulate(pull)
+        self.assertEqual((result["healer_spent"], result["members"][1]["dealt"]), (0, 0))
+        self.assertEqual(result["members"][1]["taken"], 100)
+        self.assertEqual(result["members"][0]["healed"], 0)
+
+    def test_unrelated_wake_does_not_offer_a_new_healing_decision(self):
+        pull = fight(Action(0, "spell", "a", "tank", 80), end=5, mana=10)
+        base = replace(pull, ranks=(Direct(1, 10, 15, 1),))
+        wake = Action(2, "free", "mage", "tank", 0)
+        self.assertEqual(simulate(base), simulate(replace(base, events=base.events + (wake,))))
+
     def test_repeat_only_an_earlier_affordable_cast_with_its_own_size_and_time(self):
         pull = fight(Action(2, "spell", "a", "tank", 80), Action(3.1, "spell", "a", "tank", 25),
                      end=3.3, mana=10)
@@ -37,6 +51,14 @@ class AffordableHealing(unittest.TestCase):
 
 
 class CombatAfterAMissedKill(unittest.TestCase):
+    def test_count_a_rescue_only_if_it_changes_the_melee_choice(self):
+        # The recorded target was b. Both plans finish the surviving a first.
+        case = fight(Action(0, "spell", "mage", "a", 90), Action(.2, "swing", "a", "mage", 5),
+                     Action(1, "spell", "priest", "a", 10, cast=0), Action(2, "swing", "tank", "b", 10),
+                     Action(3, "spell", "mage", "b", 100), mana=0, end=3)
+        case = replace(case, kills=(1, 3), casts=(Cast(1, 1, "a", 20),))
+        self.assertEqual(simulate(case), simulate(case, Policy(rescue=True)))
+
     def test_redirect_existing_melee_only_after_the_original_killing_blow_fails(self):
         pull = fight(Action(0, "swing", "tank", "a", 90), Action(.1, "swing", "a", "tank", 5),
                      Action(.6, "swing", "a", "tank", 5), Action(1, "spell", "priest", "a", 10, cast=0),

@@ -59,7 +59,7 @@ class Fight:
     mana_high: float | None = None  # Sensitivity when the first balance is on a paid cast.
     kills: tuple[float, ...] = ()  # Verified killing hits in enemy order. Empty keeps a fixed window.
     casts: tuple[Cast, ...] = ()
-    recovery: tuple[tuple[float, float], ...] = ()  # Observed increases in healer mana, in pull seconds.
+    recovery: tuple[tuple[float, float], ...] = ()  # Estimated healer mana gains, in pull seconds.
     ranks: tuple[party_ranks.Direct, ...] = ()
 
 
@@ -158,7 +158,8 @@ class _Battle:
                     self.intervals[event.src] = interval
                     self.schedule(event)
         for event in fight.events:
-            if self.keep(event) and event.t <= end:
+            # Only the healer's own schedule can release its cast or global cooldown.
+            if event.kind != "free" and self.keep(event) and event.t <= end:
                 self.schedule(event)
         if self.clock:
             for when in self.clock.times():
@@ -213,21 +214,19 @@ class _Battle:
             if src == self.healer and self.clock.casting(event.t):
                 self.blocked += 1
                 return None
-            if src == self.tank and rescue and self.hp[rescue]:
-                self.redirects += dst != rescue
-                return rescue
             # A recorded switch assumes the previous kill succeeded. In 19 of 21 delayed kills
             # linked to false deaths the surviving enemy received no more melee. Reuse the
             # lowest-HP rule for those enemies, only after the recorded time has passed.
             if self.recorded_end:
                 late = (k for k in self.live_enemies() if self.recorded_end[k] < event.t)
-                survivor = min(late, key=self.hp.get, default=None)
-                if survivor is not None:
-                    return survivor
+                dst = min(late, key=self.hp.get, default=dst)
             if not self.hp[dst] or (event.kind == "extra" and dst not in self.active):
                 # Judgement. Switch to the lowest remaining HP, breaking ties by engagement order.
                 # A continued swing cannot open combat on an abandoned target.
                 dst = min(self.live_enemies(), key=self.hp.get, default=None)
+            if src == self.tank and rescue and self.hp[rescue]:
+                self.redirects += dst != rescue
+                return rescue
         return dst
 
     def attack(self, event, rescue):
@@ -350,9 +349,13 @@ class _Battle:
         attacks = [e for e in group if e.kind in ("swing", "spell", "extra")]
         # Same-time threat cannot explain the target of an incoming swing. Death can cancel
         # a cast. Settle its mana before a new cast starts, preserving native order among hits.
+        outgoing = []
         for e in attacks:
-            if e.src in self.threat:
+            # Self-damage and environmental hits have a player target but no hostile source.
+            if e.src in self.threat or e.dst in self.party:
                 self.attack(e, rescue)
+            else:
+                outgoing.append(e)
         if self.clock:
             alive = self.hp[self.healer] > 0
             # Native successes show the balance before payment. Cap at the trial's own headroom.
@@ -366,9 +369,8 @@ class _Battle:
                     self.clock.finish(alive and self.hp[e.dst] > 0)
             self.clock.advance(t, alive, self.hp)
         self.healer_hits.clear()
-        for e in attacks:
-            if e.src not in self.threat:
-                self.attack(e, rescue)
+        for e in outgoing:
+            self.attack(e, rescue)
         for e in group:
             if e.kind in ("heal", "passive", "direct", "tick"):
                 self.heal(e)
