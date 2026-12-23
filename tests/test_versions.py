@@ -516,6 +516,47 @@ class Choice(Folder):
         self.assertEqual(ran[:marks.MAX_STARTS * 2], [new.name] * marks.MAX_STARTS + [old.name] * marks.MAX_STARTS)
         self.assertEqual(set(ran[marks.MAX_STARTS * 2:]), {old.name, new.name})
 
+    def test_clock_correction_releases_a_refused_start(self):
+        self.mixed_retries_after_clock_change("start-1")
+
+    def test_clock_correction_releases_a_refused_rest(self):
+        self.mixed_retries_after_clock_change("resting")
+
+    def mixed_retries_after_clock_change(self, refused):
+        old = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
+        new = self.version("0002-bbbbbbbbbbbb", "ready")
+        confirmed = refused == "resting"
+        if confirmed:
+            marks.put_mark(new, "confirmed")
+        one, ran = self.launcher()
+        now = time.time()
+        with mock.patch.object(time, "time", return_value=now), mock.patch.object(launcher, "put_mark", side_effect=PermissionError):
+            for _ in range(marks.MAX_STARTS if confirmed else 1):
+                one.once()
+        self.assertIn(new, one.skip)
+        with mock.patch.object(time, "time", return_value=now - 5 * 3600):
+            one.once()
+        self.assertEqual(ran[-1], new.name)
+        self.assertNotIn(new, one.skip)
+        self.assertNotIn(old.name, ran)
+
+    def test_clock_boundaries_match_for_the_launcher_service_and_disk(self):
+        new = self.version("0002-bbbbbbbbbbbb", "ready", "confirmed")
+        old = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
+        now = int(time.time())
+        until = now + marks.REST_S
+        with mock.patch.dict(os.environ, {marks.SKIP: f"{new.name}={until}"}):
+            for offset, waiting in ((-5 * 3600, False), (-marks.AHEAD_S, True), (0, True),
+                                    (marks.REST_S - 1, True), (marks.REST_S, False), (5 * 3600, False)):
+                at = now + offset
+                self.assertEqual(new in marks.skipped(self.base, at), waiting)
+                self.assertEqual(marks.pick(self.base, at, deferred={new: until}), old if waiting else new)
+                path = new / "marks" / "resting"
+                marks.put_mark(new, "resting")
+                os.utime(path, (now, now))
+                self.assertEqual(marks.recent(path, at), waiting)
+                path.unlink()
+
     def test_a_refused_rest_still_retries_the_only_confirmed_version(self):
         version = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
         one, ran = self.launcher()
@@ -553,9 +594,12 @@ class Choice(Folder):
         old = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
         new = self.version("0002-bbbbbbbbbbbb", "ready", "confirmed")
         one, ran = self.launcher()
-        with mock.patch.object(launcher, "put_mark", side_effect=PermissionError("blocked")):
+        clock = time.time()
+        with mock.patch.object(launcher, "put_mark", side_effect=PermissionError("blocked")), \
+                mock.patch.object(time, "time", side_effect=lambda: clock):
             for _ in range(marks.MAX_STARTS * 4):
                 one.once()
+                clock += 60
         self.assertEqual(ran, ([new.name] * marks.MAX_STARTS + [old.name] * marks.MAX_STARTS) * 2)
 
     def test_a_start_that_can_not_be_recorded_does_not_happen(self):
