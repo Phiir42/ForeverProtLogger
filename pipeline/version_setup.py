@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -138,14 +139,26 @@ def returnable(home: Path, base: Path) -> None:
         raise versions.Failed(refused)
 
 
-def can_run(base: Path, version: Path, staged: Path) -> versions.Run:
+def can_run(base: Path, version: Path, staged: Path, home: Path) -> versions.Run:
     """The version's own check of this PC, with the planned record."""
+    code = version / "code"
     try:
-        env = base / "env" / (version / "marks" / "ready").read_text(encoding="utf-8")
-    except (OSError, ValueError) as exc:            # a damaged mark
+        name = (version / "marks" / "ready").read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ValueError("Invalid environment name")
+        python = versions.env_python(base / "env" / name)
+        if not python.is_file():
+            raise ValueError("Missing interpreter")
+        # The staged record overrides path settings during --check. Startup also requires this exact data folder.
+        data = locations.home(code)
+        if data == code or not data.samefile(home):
+            raise ValueError(f"{locations.HOME_FILE} does not name {home}")
+    except PermissionError as exc:
+        return versions.Run([], versions.NOT_STARTED, "", str(exc))
+    except (OSError, ValueError) as exc:
         return versions.Run([], 1, "", str(exc))
-    script = version / "code" / "pipeline" / "version_service.py"
-    return versions.call([str(versions.env_python(env)), str(script), str(base), "--check"], 300, base,
+    script = code / "pipeline" / "version_service.py"
+    return versions.call([str(python), str(script), str(base), "--check"], 300, base,
                          {locations.TRY_RECORD: str(staged)})
 
 
@@ -172,7 +185,7 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     now = time.time()
     version = pick(base, now)
     if version and may_run(version, now) and not destinations.record_path(home).with_name(PROBLEM).exists():
-        check = can_run(base, version, staged)
+        check = can_run(base, version, staged, home)
         if check.returncode in (versions.TIMED_OUT, versions.NOT_STARTED):
             versions.must(check, f"Could not check {version.name}")
         if check.returncode:
@@ -181,7 +194,7 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
         version = None
     if version is None:
         version = versions.install(base, commit, None, settings, report, home / "config" / "local.yaml")
-        versions.must(can_run(base, version, staged), f"{version.name} can't run here")
+        versions.must(can_run(base, version, staged, home), f"{version.name} can't run here")
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
     return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str(folder / LAUNCHER[0]),
