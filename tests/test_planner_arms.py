@@ -1,0 +1,264 @@
+"""One run played whole under every way of spending mana and drinking (tools/planner_arms.py), on made-up runs: one
+plan without drinking is the installed advice, mana is conserved from pull to pull, equal decisions give equal trials,
+and what a run learns comes from the runs that ended before it alone."""
+import unittest
+from dataclasses import replace
+from datetime import datetime, timedelta
+
+import checkout_paths  # noqa: F401
+import test_mana_plans as tmp
+import test_run_mana as trm
+
+from pipeline import mana_strategies as ms
+from pipeline import run_mana as rm
+from pipeline import run_trials as rt
+from tools import mana_plans as mp
+from tools import mana_value as mv
+from tools import planner_arms as pa
+
+TRIALS, DICE = 3, 2
+MANY, FEW = [0] * 6, [0]
+TOP = 900.0
+
+
+def run(arrivals, day="2026-12-18", top=TOP, still=None, level=50, boss=(), gap=20, casts=trm.CASTS):
+    """A made-up run: one pull of 14 s per list of arrival times, `gap` seconds apart, opened at a tenth less mana
+    each time so that the log's openings differ."""
+    cases, at = [], datetime.fromisoformat(f"{day}T19:40:00")
+    for i, arrive in enumerate(arrivals):
+        c = tmp.case(arrive, mana=top, seconds=14)
+        setup = replace(c.setup, char=dict(c.setup.char, LEVEL=level, MANA=top))
+        cases.append(replace(c, setup=setup, when=(at + timedelta(seconds=i * (14 + gap))).isoformat(), casts=casts,
+                             runs=TRIALS, start=replace(c.start, mana=top * (1 - 0.1 * i))))
+    return pa.Run("Maraudon", day, cases, [trm.link(c) for c in cases], [i in boss for i in range(len(cases))],
+                  still or [None] * len(cases), 0.4)
+
+
+def chain_of(r):
+    return pa.RunChain(r.cases, r.links, r.still)
+
+
+def play(r, choose, sit=None, plans=(mp.INSTALLED, *mp.PLANS)):
+    chain = chain_of(r)
+    menu = {i: {p: plan for p, plan in m.items() if p in plans} for i, m in pa.menus(r, tmp.orders(), {}).items()}
+    base = chain.play()
+    return pa.play(chain, base, menu, choose, sit), base, chain
+
+
+def always(plan):
+    return lambda i, share: plan
+
+
+def flat(played):
+    return [[(o.open, o.wait, o.measures) for o in row] for row in played]
+
+
+def visit(tables, end, level=50, fair=True):
+    return pa.Visit(end, level, fair, tables)
+
+
+def biased(kinds, best):
+    """Tables of a run in which one plan is far better than every other in every pull."""
+    def rows(plan):
+        good = plan == best
+        return [[(0.1 if good else 5.0, 1000.0 if good else 1.0, 1.0, share)] * DICE for share in mv.LEVELS]
+    out = [mv.Table(kind=k, opened=1.0, plays={p: rows(p) for p in mp.PLANS}, fill=10.0, top=TOP) for k in kinds]
+    last = {p: [[(*die[:3], None) for die in dice] for dice in levels] for p, levels in out[-1].plays.items()}
+    return [*out[:-1], replace(out[-1], plays=last)]
+
+
+class Baseline(unittest.TestCase):
+    def test_one_plan_and_no_drinking_is_the_installed_advice(self):
+        r = run([MANY, FEW, [0, 0, 6], MANY])
+        played, _, _ = play(r, always(mp.INSTALLED), plans=(mp.INSTALLED,))
+        study = ms.play_strategies(rm.Chain(r.cases, r.links), tmp.orders(), r.reaction,
+                                   ((ms.YOURS, "yours", None, None), (ms.BASE, "advice", None, None)))
+        self.assertEqual(rm.totals(played, r.cases), study[ms.BASE])
+
+    def test_a_pull_you_took_no_part_in_keeps_your_casts(self):
+        r = run([MANY, MANY])
+        r.cases[1] = replace(r.cases[1], casts=[])
+        self.assertEqual(sorted(pa.menus(r, tmp.orders(), {})), [0])
+        tables = pa.tables(r, chain_of(r), pa.menus(r, tmp.orders(), {}), DICE)
+        self.assertEqual(list(tables[1].plays), [mp.BY_COUNT])
+        self.assertEqual(tables[1].play(mp.HOLD), tables[1].play(mp.BY_COUNT))
+
+
+class Mana(unittest.TestCase):
+    """What a pull opens with is what the pull before left, the gap's regeneration and what you drank."""
+
+    def check(self, r, sit):
+        played, base, chain = play(r, always(mp.BY_COUNT), sit)
+        waited = 0
+        for row, own in zip(played, base):
+            for i, o in enumerate(row):
+                if i in chain.first:
+                    self.assertEqual((o.open, o.wait), (r.cases[i].start.mana, 0.0))
+                    continue
+                kept = r.cases[i].start.mana + chain.gap(i, row[i - 1].carry) - chain.gap(i, own[i - 1].carry)
+                sat = (r.still[i] or 0.0) if sit and sit.free else 0.0
+                mana = min(TOP, min(TOP, max(0.0, kept)) + sat * chain.rate(i))
+                line = sit.lines[i] * TOP if sit else 0.0
+                self.assertAlmostEqual(o.open, max(mana, line))
+                self.assertAlmostEqual(o.open, mana + o.wait * chain.rate(i))
+                waited += o.wait > 0
+        return waited
+
+    def test_nothing_is_made_or_lost_between_pulls(self):
+        arrivals = [MANY, MANY, FEW, MANY, MANY]
+        still = [None, 3.0, None, 6.0, 0.0]
+        self.assertEqual(self.check(run(arrivals, still=still), None), 0)
+        self.assertEqual(self.check(run(arrivals, still=still), pa.Sit(True, (0.0,) * 5)), 0)
+        self.assertGreater(self.check(run(arrivals, still=still), pa.Sit(True, (0.6,) * 5)), 0)
+        self.assertGreater(self.check(run(arrivals, still=still), pa.Sit(False, (0.0, 0.2, 0.9, 1.0, 0.5))), 0)
+
+    def test_standing_still_fills_at_most_the_bar(self):
+        r = run([MANY, MANY, MANY], still=[None, 1000.0, 2.0])
+        chain = chain_of(r)
+        self.assertEqual([chain.rest(i) for i in range(2)], [0.0, 1.0])
+        self.assertAlmostEqual(chain.rest(2), 2.0 * chain.rate(2) / TOP)
+        played, _, _ = play(r, always(mp.BY_COUNT), pa.Sit(True, (0.0,) * 3))
+        self.assertEqual({row[1].open for row in played}, {TOP})
+
+    def test_a_break_ends_what_a_pull_leaves(self):
+        r = run([MANY, MANY], gap=2 * 3600)
+        self.assertEqual([chain_of(r).follows(i) for i in range(2)], [False, False])
+        self.assertEqual(chain_of(run([MANY, MANY], still=[None, 9.0], gap=2 * 3600)).rest(1), 0.0)
+
+
+class Pairing(unittest.TestCase):
+    def test_equal_decisions_give_equal_trials(self):
+        r = run([MANY, FEW, MANY])
+        plain = flat(play(r, always(mp.BY_COUNT))[0])
+        self.assertEqual(plain, flat(play(r, lambda i, share: mp.BY_COUNT if share > 0.5 else mp.BY_COUNT)[0]))
+        self.assertEqual(plain, flat(play(r, always(mp.BY_COUNT), pa.Sit(True, (0.0,) * 3))[0]))
+
+    def test_a_later_change_leaves_the_earlier_pulls_alone(self):
+        r = run([MANY, MANY, MANY], top=3000.0)     # enough for Consecration in every pull
+        plain = flat(play(r, always(mp.BY_COUNT))[0])
+        changed = flat(play(r, lambda i, share: mp.HOLD if i == 1 else mp.BY_COUNT)[0])
+        for a, b in zip(plain, changed, strict=True):
+            self.assertEqual(a[0], b[0])
+            self.assertNotEqual(a[1], b[1])
+            self.assertLess(a[2][0], b[2][0])      # the mana that Consecration did not cost
+
+
+class Tables(unittest.TestCase):
+    def setUp(self):
+        self.run = run([MANY, [0, 0, 9, 9, 9], FEW], still=[None, 4.0, None], boss=(2,))
+        self.chain = chain_of(self.run)
+        self.menu = pa.menus(self.run, tmp.orders(), {})
+        self.tables = pa.tables(self.run, self.chain, self.menu, DICE)
+
+    def test_every_plan_is_played_from_every_level(self):
+        self.assertEqual([t.kind for t in self.tables], [2, 1, 3])
+        for i, t in enumerate(self.tables):
+            for plan in mp.PLANS:
+                self.assertEqual([len(dice) for dice in t.play(plan)], [DICE] * len(mv.LEVELS))
+            self.assertEqual((t.opened, t.top), (self.run.cases[i].start.mana / TOP, TOP))
+            self.assertAlmostEqual(t.fill, TOP / self.chain.rate(i))
+        self.assertAlmostEqual(self.tables[1].free, 4.0 / self.tables[1].fill)
+        self.assertEqual({die[-1] for dice in self.tables[-1].play(mp.HOLD) for die in dice}, {None})
+        self.assertNotIn(None, {die[-1] for dice in self.tables[0].play(mp.HOLD) for die in dice})
+
+    def test_a_table_is_the_pull_played_from_that_mana(self):
+        """The plays from half a bar are those of a run opened at half a bar, on the tables' own dice."""
+        i, level = 1, mv.LEVELS.index(0.4)
+        case = self.run.cases[i]
+        half = replace(case, start=replace(case.start, mana=0.4 * TOP), runs=DICE, seed=case.seed + pa.TABLE_SEED + DICE * i)
+        alone = rm.Chain([half], [self.run.links[i]], self.chain.outside)
+        for plan in (mp.BY_COUNT, "Consecration from 2"):
+            policy = mp.Planned(self.menu[i], always(plan).__get__(0))
+            played = alone.play(policies={0: policy})
+            self.assertEqual([row[0].measures["threat"] for row in played],
+                             [die[mv.THREAT] for die in self.tables[i].play(plan)[level]])
+
+    def test_the_tables_share_no_dice_with_the_trials(self):
+        more = replace(self.run, cases=[replace(c, runs=TRIALS + 4) for c in self.run.cases])
+        self.assertEqual(pa.tables(more, chain_of(more), self.menu, DICE), self.tables)
+        used = {c.seed + pa.TABLE_SEED + DICE * i + k for i, c in enumerate(self.run.cases) for k in range(DICE)}
+        self.assertEqual(len(used), DICE * len(self.run.cases))
+        self.assertGreater(min(used), max(c.seed for c in self.run.cases) + 1000)
+
+
+class Learning(unittest.TestCase):
+    """A run learns from the runs that ended before it, and from nothing else."""
+
+    def setUp(self):
+        self.run = run([MANY, [0, 0, 0], MANY])
+        self.menu = pa.menus(self.run, tmp.orders(), {})
+        self.own = pa.tables(self.run, chain_of(self.run), self.menu, DICE)
+
+    def arms(self, *visits, own=None):
+        return pa.arms(self.run, chain_of(self.run), self.menu, own or self.own, visits)
+
+    def test_a_first_run_plays_the_advice_and_still_drinks(self):
+        found = self.arms()
+        self.assertEqual(found.past, [])
+        self.assertEqual(found.totals[pa.LEARNED], found.totals[mp.BY_COUNT])
+        for line in pa.LINES:
+            self.assertEqual(found.totals[pa.learned(line)], found.totals[pa.drinking(line)])
+        self.assertGreater(rm.mean_of(found.totals[pa.learned(1.0)], "wait"), 0)
+        for price in pa.PRICES:     # nothing says what a second is worth, so nobody waits
+            self.assertEqual(found.totals[pa.priced(price)], found.totals[pa.FREE])
+
+    def test_the_future_changes_nothing(self):
+        start, end = self.run.start, self.run.end
+        past = visit(biased([2, 1, 2], "Consecration from 2"), start - 60)
+        plain = self.arms(past)
+        self.assertEqual(plain.chosen[pa.LEARNED]["pulls"], {"Consecration from 2": 3.0})
+        poison = biased([2, 1, 2, 0, 3], mp.HOLD)
+        later = self.arms(past, visit(poison, end + 86400), visit(poison, end), visit(poison, start + 1),
+                          visit(poison, start))
+        self.assertEqual((plain.totals, plain.chosen), (later.totals, later.chosen))
+
+    def test_only_hindsight_reads_the_runs_own_tables(self):
+        past = visit(biased([2, 1, 2], "Consecration from 2"), self.run.start - 60)
+        plain, poisoned = self.arms(past), self.arms(past, own=biased([2, 1, 2], mp.HOLD))
+        known = {*pa.HINDSIGHT, *(pa.foreseen(p) for p in pa.PRICES)}
+        for name, totals in plain.totals.items():
+            if name not in known:
+                self.assertEqual(totals, poisoned.totals[name], name)
+        self.assertEqual(poisoned.totals["hindsight: most threat"], poisoned.totals[mp.HOLD])
+
+    def test_a_line_worth_its_price_is_waited_for(self):
+        """Each pull costs a healer pool less from a full bar than from an empty one. Filling it takes 10 s, which
+        every price makes cheaper than that, so the line is a full bar whether you know the run or learned it."""
+        def rows(last):
+            return [[(2.0 - share, 1000.0, 1.0, None if last else 0.0)] * DICE for share in mv.LEVELS]
+        tables = [mv.Table(kind=t.kind, opened=t.opened, plays={p: rows(i == 2) for p in mp.PLANS}, fill=10.0, top=TOP)
+                  for i, t in enumerate(self.own)]
+        found = self.arms(visit(tables, self.run.start - 60), own=tables)
+        self.assertGreater(rm.mean_of(found.totals[pa.drinking(1.0)], "waits"), 0)
+        for price in pa.PRICES:
+            self.assertEqual(found.totals[pa.foreseen(price)], found.totals[pa.drinking(1.0)])
+            self.assertEqual(found.totals[pa.priced(price)], found.totals[pa.drinking(1.0)])
+
+    def test_a_visit_counts_when_it_is_in_reach_of_your_level(self):
+        tables, end = biased([1], mp.HOLD), self.run.start - 60
+        kept = pa.earlier(self.run, [visit(tables, end), visit(tables, end, level=50 - rt.MAX_LEVELS_BELOW),
+                                     visit(tables, end, level=49 - rt.MAX_LEVELS_BELOW), visit(tables, end, fair=False)])
+        self.assertEqual([w for w, _ in kept],
+                         rt.weights([dict(level=50), dict(level=50 - rt.MAX_LEVELS_BELOW)], 50))
+
+    def test_the_next_run_learns_from_every_run(self):
+        visits = [visit(biased([2, 1], mp.HOLD), 5.0), visit(biased([2, 0], mp.HOLD), 9e9)]
+        ahead = pa.next_run(visits, 50)
+        self.assertEqual(sorted(ahead[pa.LEARNED]["plans"]), sorted((mv.KINDS[0], mv.KINDS[1], mv.KINDS[2])))
+        self.assertEqual(set(ahead[pa.learned(0.4)]["plans"][mv.KINDS[1]]), {mp.HOLD})
+        self.assertEqual(set(ahead), {pa.LEARNED, *(pa.learned(x) for x in pa.LINES), *(pa.priced(p) for p in pa.PRICES)})
+
+    def test_a_point_of_mana_is_worth_what_it_adds(self):
+        """One pull whose threat is twice the mana it opens with, and whose cost falls by a pool over the bar."""
+        def rows(plan):
+            return [[(2.0 - share, 2 * TOP * share, 1.0, None)] * DICE for share in mv.LEVELS]
+        table = mv.Table(kind=1, opened=1.0, plays={p: rows(p) for p in mp.PLANS}, fill=10.0, top=TOP)
+        worth = pa.worth([visit([table], 5.0)], 50)
+        self.assertEqual(list(worth), [mv.KINDS[1]])
+        for threat, pools in worth[mv.KINDS[1]]:
+            self.assertAlmostEqual(threat, 2.0)
+            self.assertAlmostEqual(pools, 1000 / TOP)
+
+
+if __name__ == "__main__":
+    unittest.main()

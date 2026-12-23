@@ -82,7 +82,7 @@ class Learned(unittest.TestCase):
     def test_a_run_like_the_last_one_is_solved_exactly(self):
         tables = three_pulls()
         known, total = mv.foresee(tables, PLANS, pick=mv.most_threat)
-        choice, value = mv.learn([(1.0, tables)], PLANS, pick=mv.most_threat)
+        choice, value = mv.Past([(1.0, tables)], PLANS).learn(pick=mv.most_threat)
         for i, t in enumerate(tables):
             for share in mv.LEVELS:
                 self.assertEqual(choice.plan(t.kind, share), known.plan(i, share))
@@ -93,43 +93,44 @@ class Learned(unittest.TestCase):
         rng = random.Random(3)
         visits = [(w, [*random_tables(rng, 5), table(rng.randrange(4), {
             p: (lambda j: (0.2, 0.3, 0.1, None)) for p in PLANS})]) for w in (1.0, 0.4)]
-        choice, value = mv.learn(visits, PLANS, pick=mv.most_threat)
-        entries = mv.entries_by_kind(visits)
-        cells = {(k, j): mv.cell(rows, choice.plan(k, share), j, False)
-                 for k, rows in entries.items() for j, share in enumerate(mv.LEVELS)}
+        past = mv.Past(visits, PLANS)
+        choice, value = past.learn(pick=mv.most_threat)
+        cells = {(k, j): past.cells[k][choice.plan(k, share)][j].mean
+                 for k in past.cells for j, share in enumerate(mv.LEVELS)}
         at, total = {(0, 3): 1.0} if (0, 3) in cells else {next(iter(cells)): 1.0}, 0.0
         start = next(iter(at))
         for _ in range(2000):
             ahead = {}
             for node, chance in at.items():
-                total += chance * cells[node].threat
-                for after, share in cells[node].onward.items():
+                (_, threat, _), onward = cells[node]
+                total += chance * threat
+                for after, share in onward.items():
                     ahead[after] = ahead.get(after, 0.0) + chance * share
             at = ahead
         self.assertAlmostEqual(value[start][mv.THREAT], total, places=6)
 
     def test_an_unknown_kind_plays_the_incumbent_and_does_not_wait(self):
-        choice, value = mv.learn([], PLANS, price=0.01)
+        choice, value = mv.Past([], PLANS).learn(price=0.01)
         self.assertEqual((choice.plan(2, 0.5), choice.line(2), value), (SAVE, 0.0, {}))
-        choice, _ = mv.learn([(1.0, three_pulls())], PLANS, price=0.01)
+        choice, _ = mv.Past([(1.0, three_pulls())], PLANS).learn(price=0.01)
         self.assertEqual((choice.plan(3, 0.5), choice.line(3)), (SAVE, 0.0))
 
     def test_the_owners_rule_keeps_the_incumbent_in_a_tie_and_puts_survival_first(self):
         tie = {SAVE: lambda j: (1.0, 100, 50, None), SPEND: lambda j: (1.0, 107, 50, None)}
-        choice, _ = mv.learn([(1.0, [table(0, tie)])], PLANS)
+        choice, _ = mv.Past([(1.0, [table(0, tie)])], PLANS).learn()
         self.assertEqual(choice.plan(0, 1.0), SAVE)            # 7% more threat is inside live_encounters.TOLERANCE
         more = dict(tie, **{SPEND: lambda j: (1.0, 120, 50, None)})
-        choice, _ = mv.learn([(1.0, [table(0, more)])], PLANS)
+        choice, _ = mv.Past([(1.0, [table(0, more)])], PLANS).learn()
         self.assertEqual(choice.plan(0, 1.0), SPEND)
         deadly = dict(tie, **{SPEND: lambda j: (1.5, 900, 50, None)})
-        choice, _ = mv.learn([(1.0, [table(0, deadly)])], PLANS)
+        choice, _ = mv.Past([(1.0, [table(0, deadly)])], PLANS).learn()
         self.assertEqual(choice.plan(0, 1.0), SAVE)
 
     def test_weights_decide_between_runs_that_disagree(self):
         a = [table(0, {SAVE: lambda j: (0, 10, 0, None), SPEND: lambda j: (0, 30, 0, None)})]
         b = [table(0, {SAVE: lambda j: (0, 30, 0, None), SPEND: lambda j: (0, 10, 0, None)})]
         for w, best in ((0.9, SPEND), (0.1, SAVE)):
-            choice, _ = mv.learn([(w, a), (1 - w, b)], PLANS, pick=mv.most_threat)
+            choice, _ = mv.Past([(w, a), (1 - w, b)], PLANS).learn(pick=mv.most_threat)
             self.assertEqual(choice.plan(0, 0.0), best)
 
 
@@ -144,7 +145,7 @@ class Drinking(unittest.TestCase):
         # The step at 30% costs 9 s of the 30 s a whole bar takes, so it pays under 1/9 of a pool a second.
         for price, line in ((None, 0.0), (0.05, 0.3), (0.11, 0.3), (0.12, 0.0)):
             with self.subTest(price=price):
-                self.assertEqual(mv.learn([(1.0, self.tables())], (SAVE,), price=price)[0].line(2), line)
+                self.assertEqual(mv.Past([(1.0, self.tables())], (SAVE,)).learn(price=price)[0].line(2), line)
                 choice, total = mv.foresee(self.tables(), (SAVE,), price=price)
                 self.assertEqual([choice.line(i) for i in range(3)], [line] * 3)
                 # From 10% each pull waits for 20% of the bar: 6 s.
@@ -158,7 +159,7 @@ class Drinking(unittest.TestCase):
             self.assertAlmostEqual(mv.foresee(tables, (SAVE,), free=free)[1][mv.COST], cost)
 
     def test_the_first_pull_waits_too_when_it_is_worth_it(self):
-        _, value = mv.learn([(1.0, self.tables())], (SAVE,), price=0.05)
+        _, value = mv.Past([(1.0, self.tables())], (SAVE,)).learn(price=0.05)
         self.assertAlmostEqual(value[2, 1][mv.WAIT] - value[2, 3][mv.WAIT], 6.0)
 
 
@@ -168,7 +169,7 @@ class Grid(unittest.TestCase):
             mix = mv.between(share)
             self.assertAlmostEqual(sum(w for _, w in mix), 1.0)
             self.assertAlmostEqual(sum(w * mv.LEVELS[j] for j, w in mix), min(1.0, max(0.0, share)))
-        self.assertEqual([mv.nearest(x) for x in (0.0, 0.04, 0.06, 0.5, 0.9)], [0, 0, 1, 4, 6])
+        self.assertEqual([mv.LEVELS[mv.nearest(x)] for x in (0.0, 0.04, 0.06, 0.45, 0.95)], [0.0, 0.0, 0.1, 0.4, 1.0])
 
     def test_a_pull_is_known_by_the_enemies_that_arrive_together(self):
         def encounter(*arrive):
