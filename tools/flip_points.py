@@ -209,8 +209,8 @@ class Checks:
         return tuple(out)
 
     def pooled(self):
-        """All the checks as one, as prepull_pick adds them up. The rows name no order, since each check can have another
-        one."""
+        """All the checks as one, as prepull_pick adds them up. Its rows name no order, since each check can have its
+        own."""
         total = sum(c["weight"] for c in self.checks)
         blocks = {k: [sum(c["weight"] / total * x for c, x in zip(self.checks, column, strict=True))
                       for column in zip(*(c[k] for c in self.checks), strict=True)] for k in ("gains", "costs")}
