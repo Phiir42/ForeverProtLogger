@@ -122,9 +122,10 @@ kinds of verdict.
   runs takes the runs as the sample. Its verdict is about the average of runs like these, and a single run can go the
   other way.
 - "By the build's margins" asks whether it is large enough to change the installed advice, by the rule that chooses the
-  installed orders (`live_encounters.select`). A plan passes with a survival cost lower by more than two standard errors
-  and 2%, and by 8% too while threat is within 8%. With survival tied it takes 8% more threat, and with both tied 8%
-  more damage. In a tie the installed advice stays, however sure the difference is.
+  installed orders (`live_encounters.select`). The panel's advice gives way only to a plan that is no less safe, and only
+  if it costs over 8% more than that plan in survival, makes over 8% less threat or, with both tied, deals over 8% less
+  damage. Survival costs within two standard errors or 2% count as tied. In a tie the installed advice stays, however
+  sure the difference is.
 
 "Where the change in survival cost comes from" splits it into the healer's mana, your lowest health, the melee on other
 players and deaths. A recorded pull keeps its length, its enemies and their swings at you whatever you cast. More threat

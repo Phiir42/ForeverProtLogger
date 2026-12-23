@@ -216,10 +216,11 @@ def _margins(against):
     count, names = _cleared(against, WAITING, waits=True)
     text += " Of those that make the group wait " + (
         f"{count} do{'es' if count == 1 else ''}: {names}." if count else "none does.")
-    least, tied = f"{TAKEN_TOLERANCE:.0%}", f"{le.TOLERANCE:.0%}"
-    return text + (f" A challenger needs a survival cost lower by more than two standard errors and {least}, here "
-                   f"{TAKEN_TOLERANCE * total:,.1f} pools, and by {tied} too while threat is within {tied}. With "
-                   f"survival tied it needs {tied} more threat, and with both tied {tied} more damage.")
+    wide = f"{le.TOLERANCE:.0%}"
+    return text + (f" The {against.base} gives way only to a challenger that is no less safe, and only if it costs over "
+                   f"{wide} more than that one in survival, makes over {wide} less threat or, with both tied, deals "
+                   f"over {wide} less damage. Survival costs within two standard errors or {TAKEN_TOLERANCE:.0%}, here "
+                   f"{TAKEN_TOLERANCE * total:,.1f} pools, count as tied.")
 
 
 def _seen(found, name, part):

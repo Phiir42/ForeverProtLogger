@@ -380,7 +380,7 @@ class Study(unittest.TestCase):
 
     def test_the_summary_says_first_what_clears_the_builds_margins(self):
         first = self.short(self.made_up())[0]
-        self.assertIn("lower by more than two standard errors and 2%, here 4.0 pools", first)
+        self.assertIn("within two standard errors or 2%, here 4.0 pools, count as tied", first)
         self.assertIn("make nobody wait, none clears the margins", first)
         self.assertIn("With every pull known in advance none does either", first)
         self.assertIn("Of those that make the group wait none does", first)
@@ -482,7 +482,7 @@ class Numbers(unittest.TestCase):
 
     def test_the_builds_margins_are_wider_than_the_error(self):
         """The build keeps the installed advice within 2% of the least survival cost, within 8% while threat is tied,
-        and within 8% of the most threat (live_encounters.select)."""
+        and within 8% of the most threat (live_encounters.select), which a challenger passes with 8.7% more."""
         def against(cost, threat=100.0, spread=0.0, runs=1, **kw):
             base = trials([100.0, 101.0, 99.0])
             arm = trials([100.0 + cost + spread, 101.0 + cost, 99.0 + cost - spread], threat, **kw)
@@ -490,7 +490,7 @@ class Numbers(unittest.TestCase):
         for cost, threat, verdict, margins in (
                 (-1.5, 102.0, "safer", "tie"), (-5.0, 100.0, "safer", "tie"), (-5.0, 109.0, "safer", "passes"),
                 (-9.0, 100.0, "safer", "passes"), (3.0, 200.0, "less safe", "less safe"),
-                (1.0, 109.0, "less safe", "passes"), (0.0, 107.0, "as safe, more threat", "tie"),
+                (1.0, 109.0, "less safe", "passes"), (0.0, 108.5, "as safe, more threat", "tie"),
                 (0.0, 109.0, "as safe, more threat", "passes"), (0.0, 90.0, "as safe, less threat", "less threat"),
                 (0.0, 100.0, "no difference beyond the error", "tie")):
             for runs in (1, 3):
