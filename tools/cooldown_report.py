@@ -131,11 +131,11 @@ def _by_kind(ways, labels, kinds, name):
 def _judged(rules, visits):
     """How a comparison is judged and what chance does to it."""
     one, some = ca.by_chance(visits, rules)
-    return (f"Each way is judged twice. The paired error says whether a difference is real. If none of these {rules} fitted "
-            f"rules were worth anything, about one in {1 / one:.0f} would still pass it by chance, and about {some:.0%} of "
-            f"such reports would find at least one. The build calls two ways tied within {TAKEN_TOLERANCE:.0%} of the lower survival cost "
-            f"and then within {TOLERANCE:.0%} of the threat and the damage. A real saving inside those margins is too small "
-            "to change what the game shows.")
+    chance = (f" If none of these {rules} fitted rules were worth anything, about one in {1 / one:.0f} would still pass it by "
+              f"chance, and about {some:.0%} of such reports would find at least one." if one else "")
+    return (f"Each way is judged twice. The paired error says whether a difference is real.{chance} The build calls two ways "
+            f"tied within {TAKEN_TOLERANCE:.0%} of the lower survival cost and then within {TOLERANCE:.0%} of the threat and "
+            "the damage. A real saving inside those margins is too small to change what the game shows.")
 
 
 def _answer(doc):
@@ -156,10 +156,10 @@ def _answer(doc):
         yield ""
         yield from (f"- {ca.advice(name, found, doc['windows'])}" for name, found in fitted.items())
         yield ""
-    yield ("The table shows the way that the answer names, or the fitted rule where the answer keeps the habit. A limit of "
-           "70% means to spend while the share it reads is under 70%. Three limits are for 1 / 2-4 / 5+ attackers. Of "
-           "hindsight is the share of what the plans in hindsight save over not using the cooldown. That column and the "
-           "uses go from the habit's to the rule's.")
+    yield ("The table shows the way that the answer names, or the fitted rule where it names none. A limit of 70% means to "
+           "spend while the share it reads is under 70%. Three limits are for 1 / 2-4 / 5+ attackers. Of hindsight is the "
+           "share of what the plans in hindsight save over not using the cooldown. That column and the uses go from the "
+           "habit's to the rule's.")
     yield ""
     rows = []
     for name, found in fitted.items():
@@ -214,7 +214,8 @@ def _immunities(doc):
     if seen["uses"]:
         yield (f"The logs of these visits and the ones before them show {seen['uses']} use{'s' if seen['uses'] != 1 else ''} "
                f"in a fight, {seen['first']} to {seen['last']}, {seen['seconds']:.0f} seconds together. That price comes to "
-               f"{seen['charged']:,.0f} damage for them, and the enemies dealt the group {seen['logged']:,.0f} more than in as many seconds before. "
+               f"{seen['charged']:,.0f} damage for them, and the enemies dealt the group {seen['logged']:,.0f} more than in "
+               "as many seconds before. "
                f"{seen['deaths'] or 'No'} other member{'s' if seen['deaths'] != 1 else ''} died in "
                f"{seen['with_deaths'] or 'any'} of them.")
     yield ("The price leaves out the death of another member and the heals that you lose while the enemies attack the healer. "

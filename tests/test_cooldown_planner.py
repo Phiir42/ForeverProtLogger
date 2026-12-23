@@ -330,6 +330,15 @@ class Evaluation(unittest.TestCase):
         self.assertNotIn("fitted", doc["cooldowns"][ps.BULWARK]["ways"])
         self.assertIn("| hindsight |", text)
 
+    def test_a_rule_that_only_one_visit_could_learn_has_no_error(self):
+        s = study(recorded(1, *HARD[:3]), recorded(2, *HARD[:3]), scored=[0, 1], trials=1)
+        text = cr.report(json.loads(json.dumps(cp.evaluate(s, NAMES[:1]))))
+        answer = text.split("## Answer\n")[1].split("\n## ")[0]
+        self.assertIn("- Templar's Bulwark: keep the habit. Only one visit had an earlier one to learn from, so the fitted rule "
+                      "has no error (", answer)
+        self.assertNotIn("by chance", answer)
+        self.assertNotIn("beyond the error", answer)
+
     def test_the_cloud_is_tried_where_enemies_die_from_damage(self):
         s = study(recorded(1, *MILD), recorded(2, *MILD))
         self.assertEqual((s.world(cs.CLOUD), s.world(ps.BULWARK), s.world()), ("fights", "recorded", "recorded"))

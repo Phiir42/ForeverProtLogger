@@ -187,14 +187,17 @@ def spend_text(limits, signal):
         f"{part} with {band}" for part, band in zip(parts, ("one attacker", "2-4", "5 or more"), strict=True))
 
 
+def _figures(row):
+    return (f"({change(row['change']['survival'], scale=-1)} pools a visit, {percent(row['share'])} of the cost, threat "
+            f"{change(row['change']['threat'], 0)})")
+
+
 def _result(row):
     found = {"better survival": "saved survival cost against the habit", "worse survival": "cost survival against the habit",
              "survival tied, more threat": "was as safe as the habit and made more threat",
              "survival tied, less threat": "was as safe as the habit and lost threat"}.get(
                  verdict(row), "changed nothing beyond the error")
-    figures = (f"({change(row['change']['survival'], scale=-1)} pools a visit, {percent(row['share'])} of the cost, threat "
-               f"{change(row['change']['threat'], 0)})")
-    return f"{found} {figures}"
+    return f"{found} {_figures(row)}"
 
 
 def _rest(row):
@@ -245,6 +248,9 @@ def advice(name, found, windows):
         others = [w for w in ways if w not in ("habit", "never", "fitted", "route known", "hindsight") and ways[w]["better"]]
         named = ", ".join(f'"{w}"' for w in others)
         fitted = ways["fitted"]
+        if fitted["change"]["survival"][1] is None:
+            return (f"{name}: keep the habit. Only one visit had an earlier one to learn from, so the fitted rule has no error "
+                    f"{_figures(fitted)}.{note}")
         behind = (f" The build's margins put it behind the habit on {dict(dealt='damage').get(fitted['decides'], 'threat')}."
                   if fitted["better"] and fitted["build"] == "worse" else "")
         return (f"{name}: keep the habit. The fitted rule {_result(fitted)}.{behind}"
