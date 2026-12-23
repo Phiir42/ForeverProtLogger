@@ -708,7 +708,8 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         restart = outcome == KEPT and bool(SERVICE_CODE & set(changed))
     end_waiting(state)
     release_builds(WORK)
-    deploy_if_needed(dest, state, report)
+    with table_install.changing_addon():
+        deploy_if_needed(dest, state, report)
     if report:
         write_report(report)
     save_state(state)
@@ -719,8 +720,15 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
 def deploy_if_needed(dest: Path, state: UpdateState, report: list[str]) -> None:
     """Run deploy.ps1 when the installed addon differs from the checkout's, and say so in report, service.log and
     the game's health table."""
+    if table_install.hold_file().exists():
+        return
     differ = addon_differs(dest)
     if differ:
+        try:
+            if "deploy_failed" not in state:        # a failed deploy can leave a mixture of two builds
+                table_install.keep_addon(dest)
+        except OSError as exc:
+            note(f"Cannot keep a copy of the installed addon: {exc}")
         ok, tail = deploy(dest)
         still = addon_differs(dest) if ok else differ
         if ok and still:

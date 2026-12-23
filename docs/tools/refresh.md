@@ -70,6 +70,19 @@ Every minute the service fetches the checkout's upstream branch, which is `relea
 
 The game is told how the PC is doing through `ServiceHealthData.lua` (`FPLServiceHealth`, `pipeline/service_health.py`), which `deploy.ps1` lists in the installed `.toc` and the client reads at each `/reload`. The service records each kept or rejected update, each deploy, a checkout blocked for an hour by something that won't pass by itself (local changes, a failing fetch), and every 10 minutes a heartbeat with the time of a save the tables still haven't been built from after an hour. The watcher records each build that installs tables and each save whose retries ran out. When any of these is a failure, or the heartbeat at login is more than 30 minutes old, the minimap button turns red and its tooltip and `/fpl status` say what failed and when. Nothing prints in chat, and the addon keeps using the tables it has.
 
+## Restoring a working addon (`restore_addon.py`)
+
+Before each addon update the service copies the installed addon with its tables to `inputs\auto\kept-addons`, one copy for
+each build, the newest five. When an update misbehaves, run this in the checkout and type `/reload`:
+
+```powershell
+.venv\Scripts\python tools\restore_addon.py
+```
+
+It puts back the newest copy of another build. `--list` shows the copies and `--copy NAME` picks one. The file
+`inputs\auto\addon-hold` then keeps the service and new builds from changing the installed addon. Saves and histories stay
+as they are, and builds go on. After the fix is released, `--resume` installs the current addon and tables and ends the hold.
+
 ## Running the reports
 
 Commands for the reports named above, with what to read in each.

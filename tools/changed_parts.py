@@ -33,7 +33,7 @@ WINDOWS_CALLS = re.compile(r"\b(subprocess|ctypes|msvcrt|winreg|child_process|sy
 # The tests of that code. The Windows job runs these and no others (.github/windows_tests.py).
 WINDOWS_TESTS = ("test_after_run_job", "test_child_process", "test_deploy", "test_fpl_refresh",
                  "test_fpl_service", "test_game_paths", "test_history_files", "test_paired_build",
-                 "test_protected_run", "test_refresh_task", "test_review_script", "test_score_pipeline",
+                 "test_protected_run", "test_refresh_task", "test_restore_addon", "test_review_script", "test_score_pipeline",
                  "test_scripts_start", "test_service_", "test_step_", "test_table_install")
 DOC_TESTS = "document_links docs_flags facts version owner_rules".split()
 ADDON_TESTS = """

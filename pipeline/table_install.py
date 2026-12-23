@@ -4,13 +4,16 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
+from pipeline import child_process, locations
 from pipeline.generated import remove, replace
 
 
 FileVersion = tuple[int, int, int]
+KEPT = 5            # copies of the installed addon (keep_addon); a judgement
 
 
 def file_version(path: str | Path) -> FileVersion | None:
@@ -123,6 +126,46 @@ def publish(files: Iterable[Path], dest: Path, verify: Callable[[], None],
         rollback.pop_all()
 
 
+def hold_file() -> Path:
+    """While this file exists (tools/restore_addon.py), neither the service nor a table build changes the installed addon."""
+    return locations.WORK / "addon-hold"
+
+
+@contextmanager
+def changing_addon() -> Iterator[None]:
+    """Held by the service while it deploys and by tools/restore_addon.py, so that neither works on the other's files."""
+    with child_process.only_one(locations.WORK / "addon.lock", 60):     # seconds; deploy.ps1 takes a few
+        yield
+
+
+def kept_addons() -> list[Path]:
+    """The kept copies of the installed addon, newest first."""
+    return sorted((locations.WORK / "kept-addons").glob("[!.]*"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+
+
+def keep_addon(dest: Path) -> None:
+    """Copy the installed addon with its tables before an update replaces it: one copy for each build, the newest KEPT of
+    them. OSError when it can't be copied."""
+    toc = dest / "ForeverProtLogger.toc"
+    if not toc.is_file():
+        return
+    text = toc.read_text(encoding="utf-8-sig")
+    build = re.search(r"(?m)^## X-Build: *([0-9a-z-]+)", text)
+    kept = locations.WORK / "kept-addons" / (build[1] if build else "unknown")
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=kept.parent, prefix=".") as folder:
+        copy = Path(folder) / "addon"
+        copy.mkdir()
+        for name in (*toc_files(text), "Bindings.xml", toc.name):
+            if (dest / name).is_file():
+                shutil.copyfile(dest / name, copy / name)
+        if kept.exists():
+            shutil.rmtree(kept)
+        os.replace(copy, kept)
+    for old in kept_addons()[KEPT:]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
 def installed(sv: str | Path, tables: Iterable[Path]) -> bool:
     listed = toc_entries(sv) or set()
     return all(t.name in listed and same(t, addon_dir(sv) / t.name) for t in tables)
@@ -133,6 +176,8 @@ def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None
     """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
     code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a /reload."""
     dest = addon_dir(sv)
+    if hold_file().exists():
+        return True, "The restored addon stays as it is, so the new tables are not installed (tools/restore_addon.py)."
     listed = toc_entries(sv)
     if listed is None:
         return False, f"No installed addon at {dest}: run tools/deploy.ps1."
@@ -144,6 +189,8 @@ def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None
     def check_manifest() -> None:
         if verify:
             verify()
+        if hold_file().exists():
+            raise OSError("The addon was restored during the installation.")
         if not {t.name for t in tables}.issubset(toc_entries(sv) or set()):
             raise OSError("The addon manifest changed during installation.")
 

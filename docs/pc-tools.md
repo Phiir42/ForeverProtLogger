@@ -95,4 +95,5 @@ The background refresh, the hands-off service and the commands that run each rep
 
 - [Background refresh (`fpl_refresh.py`)](tools/refresh.md#background-refresh-fpl_refreshpy)
 - [The PC service (`fpl_service.py`)](tools/refresh.md#the-pc-service-fpl_servicepy)
+- [Restoring a working addon (`restore_addon.py`)](tools/refresh.md#restoring-a-working-addon-restore_addonpy)
 - [Running the reports](tools/refresh.md#running-the-reports)
