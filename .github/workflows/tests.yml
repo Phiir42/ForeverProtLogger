@@ -82,7 +82,7 @@ jobs:
           luacheck addon
       - run: python tools/changed_parts.py --test "${{ needs.changes.outputs.suite }}"
       - if: needs.changes.outputs.research == 'true'
-        run: python -m unittest discover -s research/tests -t .
+        run: python -m unittest discover -s research/tests
       - if: needs.changes.outputs.lua == 'true'
         run: python tests/measure_scenarios.py
       - name: no files left in the checkout
