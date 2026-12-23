@@ -12,7 +12,7 @@ report under the ignored inputs folder on the PC. It changes no scores, advice o
 
 The report uses the configured character. Use `--guid` for another protection paladin.
 With `--details` it lists each member's lowest health, damage taken, effective healing received, damage
-dealt and death in each pull. It also shows healer spending and visible mana gains. Pull numbers follow
+dealt and death in each pull. It also shows healer spending and estimated mana gains. Pull numbers follow
 input order. A member number identifies a player within one pull only.
 Use the [validation report](party-validation.md) to include every configured log and check for missing runs.
 
@@ -20,8 +20,9 @@ Use the [validation report](party-validation.md) to include every configured log
 
 The log column counts what happened. Both estimates use the same opening health, actors and recorded
 opportunities. Health, threat, healing and enemy survival evolve together until each plan ends. The
-model keeps the recorded melee targets while they live. In the alternative, you spend a melee swing on an
-enemy whose last swing was at a surviving teammate and whose highest estimated threat is still on that
+model follows the recorded melee targets except when a kill happens earlier or later. In the alternative,
+you spend a melee swing on an enemy whose last swing was at a surviving teammate
+and whose highest estimated threat is still on that
 teammate. If several qualify, you try the smallest threat gap first. You do not change your spell targets.
 
 A negative change means the rest of the party took less damage. Check your own health, deaths, enemies
@@ -62,9 +63,16 @@ player death on a killing blow or when a death marker and a zero-health reading 
 An unconfirmed player death marker leaves the minimum unchanged and produces a warning. Enemy kills use
 either the killing blow or the death marker. Each actor counts at most once per pull.
 
+Self-damage and environmental hits count against participating players inside the same window.
+They do not identify a new attacker or earn threat. The environmental overkill field was zero
+on both lethal and nonlethal hits in the [validation](../parser-validation.md), so the log needs
+both a death marker and zero health to confirm such a death. The simulation applies the gross hit
+to the health still available in that trial.
+
 For each actor, the first health reading plus effective damage and minus effective healing through that
-reading estimates opening health. The estimate uses the first maximum throughout. It can miss an effect
-that changed maximum health. If the opening exceeds that maximum the report caps it and says so. Missing
+reading estimates opening health. A change in a living player's maximum health preserves that player's
+health percentage before hits at the same time. The replay keeps the first maximum for each enemy.
+If the opening exceeds that maximum the report caps it and says so. Missing
 opening health or unreadable healing leaves the observations in the report and excludes that pull from
 the paired totals. The study counts the supplied windows equally. It does not project a typical fight
 for a new level.
@@ -72,7 +80,8 @@ for a new level.
 ### How the estimates work
 
 Each player and enemy has its own health. Death stops its attacks and heals. A melee attacker whose
-target died switches to the engaged enemy with least health. Damage from other sources against these
+target died switches to the engaged enemy with least health. [Enemies that outlive their recorded
+kill](party-battle.md) have priority. Damage from other sources against these
 enemies stays on its original target and earns no modeled threat for the group. Enemy spells stay on
 their recorded targets. Each reassigned swing retains its logged damage or miss. A different target
 could have different armor, avoidance, distance or absorbs.
@@ -93,7 +102,7 @@ the opening budget. On a paid cast that reading precedes the debit in the isolat
 had already happened. A final mana reading must coincide with the end of the fight.
 
 The [healer schedule](party-healer.md) gives each attack, utility spell and heal one caster and one mana pool.
-Rejected casts cannot deal damage later. Only visible mana increases count. The model omits shield effects and
+Rejected casts cannot deal damage later. The model omits shield effects and
 Prayer of Mending. A logged effect can land during another cast when the earlier spell has already succeeded.
 
 One healer chooses among all injured survivors, including itself. It projects recent damage over a cast
@@ -103,7 +112,8 @@ order, you first. The patient stays fixed during the cast. Death of either playe
 A direct heal costs mana when it lands. Otherwise the healer can use Renew on the highest-risk eligible
 player when the measured cast chance reaches half and the current deficit meets the threshold. Renew
 costs mana immediately, takes the global cooldown and ticks separately. Casts require enough mana.
-Sizes use the fit's reference health when available and your maximum health otherwise. The model
-uses the fitted median direct heal or fitted Renew amount for every recipient. Healing stops at
+Sizes use the fit's reference health when available and your opening maximum health otherwise. The model
+uses the fitted median direct heal or fitted Renew amount unless a shortage forces a cheaper direct heal.
+That heal uses the time, cost and size of an earlier cast. Healing stops at
 the recipient's maximum. The fit measured healing on you. Extending it to
 everyone and choosing patients this way are unmeasured assumptions.

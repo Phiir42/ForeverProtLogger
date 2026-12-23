@@ -47,18 +47,39 @@ do not establish this spell's cost.
 The recorded total includes all successful casts. An unreadable cost makes that total unknown.
 The modeled total includes successful attacks, utility and generated heals. A retained cast with
 unknown cost takes time and raises the unknown-cost count. Its debit is absent from the estimate.
-Direct heals and Renew cost their fitted shares of the opening mana pool, rounded to mana points.
+The usual direct heal and Renew cost their fitted shares of the opening mana pool, rounded to mana points.
 A cast must have enough mana to start. The healer pays once at success. Death of the healer or
 its target before completion cancels payment.
 
+## When can the healer afford a smaller heal?
+
+When the usual direct heal costs too much, the healer can repeat a [cheaper direct
+heal](../../tools/party_ranks.py) already completed in this pull. It takes the cost, time to cast and
+healing before overheal from the same example. It uses the highest affordable listed price and the
+latest example at that price. This is an estimate of how the healer chooses a rank when low on mana.
+
+The cast needs a start, a success with readable cost and mana, and one matching noncritical direct heal.
+The caster, spell and target must agree. Only Lesser Heal, Heal, Greater Heal and Flash Heal qualify.
+The mana cap must equal the opening cap. Without a qualifying earlier cast the healer can still use Renew
+if eligible. An earlier cast does not grant another opportunity to heal or reset the global cooldown.
+
 ## How much mana comes back?
 
-Both trials receive the positive differences between consecutive healer mana readings at the later
-reading. Both readings must have the opening mana cap. The simulation caps each increase at the space
+Both trials use the same estimated gains. A successful cast shows mana before it is paid.
+If that reading was 900, the spell cost 100 and the next reading was 850, the healer recovered 50.
+The balance alone shows a loss of 50.
+
+To estimate the debit the replay uses the largest drop after that healer cast the same spell ID
+at the same listed price in this pull. The drop cannot exceed the listed cost. This assumes the
+price stayed constant and gives a lower bound on that assumption. A discount can otherwise look
+like regeneration. The model credits a gain only at the later reading. It requires the same opening
+mana cap on both readings and uses only the visible increase if a drain, another payment or tied
+readings leave the debit uncertain. A repeated balance supplies no evidence of a gain.
+
+The simulation caps each increase at the space
 left in that trial's mana pool. A gain visible on a success can pay for that spell. A later reading
 at that timestamp cannot fund it. Recovery stops at death, the last kill or the end of the recorded
 window, whichever comes first.
 
-This estimates a lower bound on gains in the log. Spending between readings can hide recovery.
 The simulation never resets its balance to a later reading. It assumes the same gains are available
 with different casts and does not estimate regeneration during extra time.

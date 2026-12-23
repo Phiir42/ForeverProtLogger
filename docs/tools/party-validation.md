@@ -67,10 +67,10 @@ spending less mana can mean a fight ended unfinished.
 the pull start, including individual kills in unfinished fights. `member_low_pct` counts one minimum
 per participating player per pull, matched by the anonymous label within that pull. `group_low_pct`
 is the lowest percentage among teammates and requires all their minima. Health errors are in percentage
-points. Damage and healing use HP. Healer spending, [visible recovery](party-healer.md) and
+points. Damage and healing use HP. Healer spending, [estimated recovery](party-healer.md) and
 remaining mana use mana points.
 
-`death_outcomes` compares the log with the model that kept the recorded targets. It counts each player
+`death_outcomes` compares the log with the model without the tank's extra target switches. It counts each player
 once per paired pull when both death flags are known. The anonymous label applies only within that pull.
 Each run, the dungeon summary and the overall summary give these counts for all players, you (`tank`),
 the likely healer and everyone else. The four outcomes sum to the number of comparisons (`n`).

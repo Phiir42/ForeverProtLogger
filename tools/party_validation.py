@@ -44,7 +44,7 @@ def _measurements(case):
 
 
 def _statistics(samples, keys):
-    """Sum matched values. Only the model keeping the logged targets has an observed outcome to score."""
+    """Sum matched values. Only the plan without extra tank switches has a logged outcome to score."""
     n = len(samples)
     totals = {key: sum(values[i] for values in samples) if n else None for i, key in enumerate(keys)}
     model, alternative = totals["model"], totals.get("alternative")

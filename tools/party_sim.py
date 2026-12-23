@@ -401,8 +401,8 @@ def report(rows, details=False):
     lines += ["", "The log counts a player death on a killing hit or a death marker with zero health. "
               "Highest estimated threat takes each swing. A changed target keeps the original damage or miss. "
               "Healer attacks and utility compete with generated heals for cast time and mana. "
-              "No regeneration, range, "
-              "taunts or other players' threat modifiers are modeled. These estimates do not determine advice.", ""]
+              "Both plans use estimated mana gains. The model omits range, taunts and other players' "
+              "threat modifiers. These estimates do not determine advice.", ""]
     for warning, n in Counter(w for row in rows for w in row["warnings"]).items():
         lines.append(f"- {warning} ({n} of {len(rows)})")
     if details:
@@ -421,8 +421,8 @@ def report(rows, details=False):
             for key, title in cases:
                 if r[key]:
                     side = r[key]
-                    lines.append(f"- {title} spent {_amount(side['healer_spent'])} and recovered "
-                                 f"{_amount(side.get('healer_recovered'))} visible mana.")
+                    lines.append(f"- {title} spent {_amount(side['healer_spent'])} mana. Estimated recovery "
+                                 f"was {_amount(side.get('healer_recovered'))} mana.")
     return "\n".join(lines)
 
 

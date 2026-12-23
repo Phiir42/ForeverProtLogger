@@ -8,7 +8,7 @@ Only damage that reduces an enemy's health to zero kills it in the simulation.
 
 At a shared timestamp, a tank trying to recover threat chooses an enemy from the preceding swings and
 threat. Incoming hits resolve first. A dead player loses pending attacks and heals. The healer receives
-any [visible mana gain](party-healer.md) available at that time, settles
+any [estimated mana gain](party-healer.md) available at that time, settles
 any completed direct heal's mana cost and tries any recorded casts due at that time. Party attacks
 resolve next, then healing, then the healer chooses a patient if free. An enemy killed on this timestamp
 can swing on it. Neither its next swing nor its later spells can land. These tie rules are judgements.
@@ -20,8 +20,15 @@ enemy, both estimates stay inside the recorded window and report no duration.
 
 ## A fight that runs longer
 
-An enemy that survives its logged kill can keep swinging. A party member can keep swinging beyond the
-last logged kill of the pack. The first extra attempt comes one estimated swing interval later. The
+An enemy that survives its logged kill can keep swinging. Both plans use the next available melee
+attack on such an enemy after its recorded killing blow. The party chooses the one with least health
+among those still fighting after their recorded deaths, breaking ties in order of engagement.
+The tank's attempt to regain threat in the alternative takes priority. The change gives the party
+no extra attacks. Spell targets stay fixed. This rule estimates how players finish a target
+that survived an attack the log showed as lethal.
+
+A party member can keep swinging beyond the last logged kill of the pack.
+The first extra attempt comes one estimated swing interval later. The
 interval is the median gap between that source's consecutive attempts in the pull, accepting gaps of
 0.3 to 6 seconds as in [enemy observations](../../pipeline/enemy_observations.py). Without a valid gap
 that source gets no extra attempts. Extra swings deal the source's mean effective damage per attempt,
