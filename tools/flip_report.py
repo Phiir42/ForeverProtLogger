@@ -13,7 +13,7 @@ from pipeline.generated import write_atomic
 # Column titles of the summary, by assumption.
 SHORT = {"enemies": "Enemies", "swings": "Swing timing", "damage": "Enemy damage", "seconds": "Kill time",
          "heal start": "Healer starts", "heal size": "Heal size", "healer": "Healer", "procs": "Procs"}
-# Why the new option wins at a flip, by what the old one loses on there (flip_points).
+# Why another option wins, by what today's pick loses on there (flip_points).
 WHY = {"survival": "it costs the healer less", "threat": "survival ties and it makes more threat",
        "damage": "survival and threat tie and it deals more damage",
        "replay error": "the other order is ahead on survival alone, by less than the replay error",
@@ -40,7 +40,7 @@ def measured(value, a):
 
 
 def percent(share, digits=1, signed=False):
-    return f"{100 * share:{'+' if signed else ''}.{digits}f}%"
+    return f"{100 * share:{'+' if signed else ''}z.{digits}f}%"
 
 
 def named(option):
@@ -58,10 +58,19 @@ def capital(text):
     return text[:1].upper() + text[1:]
 
 
-def _tie_rule(choice):
-    if choice["kind"] == "seal":
-        return "the gain in threat is no longer above two standard errors"
-    return f"all three tie and ties go to {named(choice['options'][0])}"
+def _why(choice, reason, lead=None):
+    """Why another option wins, by what today's pick loses on and its lead there. Without a healer the rule compares
+    your lowest health and, where that ties within two standard errors, the damage you take (survival_cost.safe_rows).
+    For a seal it compares the damage alone."""
+    if reason == "survival" and lead and "survival" not in lead:
+        if "lowest" not in lead:
+            return "you take less damage"
+        return ("your lowest health is higher" if lead["lowest"] < -2 * lead["lowest_se"] else
+                "your lowest health ties and you take less damage")
+    if choice["kind"] == "seal" and reason in ("threat", "tie"):
+        return ("it makes more threat" if reason == "threat" else
+                "the gain in threat is no longer above two standard errors")
+    return WHY.get(reason) or f"all three tie and ties go to {named(choice['options'][0])}"
 
 
 # Flips
@@ -88,11 +97,8 @@ def flip_text(flip, choice, a, m):
     low, high = ends(m, a)
     near = number(flip["near"], a)
     far = number(flip["far"], a) if flip["far"] is not None else f"over {high}" if flip["up"] else f"under {low}"
-    why = WHY.get(flip["why"]) or _tie_rule(choice)
-    if choice["kind"] == "seal" and flip["why"] == "threat":
-        why = "it makes more threat"
     return (f"{side(flip, a, m['today'])} (95% interval {' to '.join((near, far) if flip['up'] else (far, near))}) "
-            f"{named(choice['options'][flip['to']])} wins: {why}")
+            f"{named(choice['options'][flip['to']])} wins: {_why(choice, flip['why'])}")
 
 
 def flips_text(choice, a, m):
@@ -160,7 +166,8 @@ def survival_lead(lead):
         error = 2 * math.hypot(lead["survival_se"], lead["effect_se"])
         return f"{percent(lead['survival'], signed=True)} ± {percent(error)}"
     if "lowest" in lead:
-        return f"{100 * lead['lowest']:+.1f} ± {200 * lead['lowest_se']:.1f} points of lowest health"
+        return (f"{100 * lead['lowest']:+z.1f} ± {200 * lead['lowest_se']:.1f} points of lowest health, "
+                f"{percent(lead['taken'], signed=True)} in damage taken")
     return f"{percent(lead['taken'], signed=True)} ± {percent(2 * lead['taken_se'])} in damage taken"
 
 
@@ -178,6 +185,10 @@ def threat_lead(lead):
 def worth_lead(lead):
     """An item's lead in value with its 95% interval, in points of Stamina."""
     return f"{lead['worth']:+.1f} ({lead['worth_low']:.1f} to {lead['worth_high']:.1f})"
+
+
+def damage_lead(lead):
+    return percent(lead["damage"], signed=True)
 
 
 def lead_columns(choice):
@@ -220,7 +231,7 @@ def gear_headline(choice):
     picked, (worn, new), swap = choice["picked"], choice["options"], choice["swap"]
     lead = choice["leads"][1 - picked]
     candidate = f"{new} ({swap['place']})" if swap["place"] else new
-    wins = f"{candidate} wins today, as installed," if picked else f"{worn} wins today"
+    wins = f"{candidate} wins today, as in the installed scores," if picked else f"{worn} wins today"
     text = (f"{wins} by {lead['worth']:.1f} points of Stamina over {choice['options'][1 - picked]} "
             f"(95% interval {lead['worth_low']:.1f} to {lead['worth_high']:.1f}).")
     if not picked:
@@ -304,14 +315,17 @@ def options_table(choice):
                   f"{row['value']:,.0f}", f"{row['dps']:,.0f}", RESULT[choice["reasons"][i]]]
                  for i, (name, row) in enumerate(zip(choice["options"], choice["rows"], strict=True))])
     healed = choice["rows"][0]["survival"] is not None
-    head = ["Option", "Survival cost", "Your lowest health", "Damage you take", "Net threat per s", "Damage per s",
-            "Result"]
+    # The seals' rule compares the threat of whole pulls, and one seal ends them sooner than the other.
+    seal = choice["kind"] == "seal"
+    head = ["Option", "Survival cost", "Your lowest health", "Damage you take",
+            f"Net threat per {'pull' if seal else 's'}", "Damage per s", "Result"]
     if choice["kind"] == "aura":
         head.insert(4, "Damage kept off the group")
     rows = []
     for option, row, reason in zip(choice["options"], choice["rows"], choice["reasons"], strict=True):
         cells = [capital(option), percent(row["survival"]) if healed else "no healer", percent(row["lowest"]),
-                 f"{row['taken']:,.0f}", f"{row['value']:,.0f}", f"{row['dps']:,.0f}", RESULT[reason]]
+                 f"{row['taken']:,.0f}", f"{row['value'] * (row['seconds'] if seal else 1):,.0f}",
+                 f"{row['dps']:,.0f}", RESULT[reason]]
         if choice["kind"] == "aura":
             cells.insert(4, f"{row['saved']:,.0f}")
         rows.append(cells)
@@ -319,13 +333,16 @@ def options_table(choice):
 
 
 def situation_table(choice, a, m):
-    """(head, rows) of an assumption without a scale: the pick at each setting and its lead over each other option."""
-    columns = lead_columns(choice)
+    """(head, rows) of an assumption without a scale: the pick at each setting and the lead of today's pick over each
+    other option, in everything the rule compares."""
+    columns = lead_columns(choice) + ([("damage dealt", damage_lead)] if choice["kind"] in TIED else [])
     head = [a["title"], "Wins", "Today's pick against", *(f"Its lead in {what}" for what, _ in columns)]
     rows = []
     for s in m["settings"]:
         share = f" ({percent(m['share'])} of pulls)" if s["name"] == "recorded" else ""
         first = [capital(a["names"][s["name"]]) + share, capital(named(choice["options"][s["picked"]]))]
+        if s["picked"] != choice["picked"]:
+            first[1] += f": {_why(choice, s['reasons'][choice['picked']], s['leads'][s['picked']])}"
         for i, lead in enumerate(s["leads"]):
             if lead:
                 rows.append([*first, named(choice["options"][i]), *(text(lead) for _, text in columns)])

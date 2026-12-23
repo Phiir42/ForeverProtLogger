@@ -210,19 +210,48 @@ class Words(unittest.TestCase):
                                                     options=("Seal of Fury", "Seal of the Crusader"))))
 
     def test_leads_without_a_healer_say_what_they_compare(self):
+        """Where lowest health ties, the damage taken decides."""
         lead = dict(threat=.121, threat_se=.004, damage=.1)
         self.assertEqual(fr.survival_lead(dict(lead, lowest=.02, lowest_se=.016, taken=.03)),
-                         "+2.0 ± 3.2 points of lowest health")
+                         "+2.0 ± 3.2 points of lowest health, +3.0% in damage taken")
         self.assertEqual(fr.survival_lead(dict(lead, taken=.162, taken_se=.006)), "+16.2% ± 1.2% in damage taken")
         self.assertEqual(fr.threat_lead(lead), "+12.1% ± 0.8%")
         self.assertEqual(fr.threat_lead(dict(lead, threat=.0037, threat_se=.0004)), "+0.37% ± 0.08%")
 
+    HEALER = dict(title="The healer's situation",
+                  names={"recorded": "attacked as often as recorded", "none": "no healer"})
+
     def test_how_often_the_healer_is_attacked_stands_beside_its_setting(self):
-        a = dict(title="The healer's situation",
-                 names={"recorded": "attacked as often as recorded", "none": "no healer"})
-        m = dict(share=.0062, settings=[dict(name=n, picked=1, leads=[LEAD, None]) for n in a["names"]])
-        _, rows = fr.situation_table(choice(), a, m)
+        m = dict(share=.0062, settings=[dict(name=n, picked=1, leads=[LEAD, None], reasons=["survival", None])
+                                        for n in self.HEALER["names"]])
+        _, rows = fr.situation_table(choice(), self.HEALER, m)
         self.assertEqual([r[0] for r in rows], ["Attacked as often as recorded (0.6% of pulls)", "No healer"])
+
+    def test_a_situation_that_changes_the_pick_shows_why(self):
+        """Today's pick can lead in threat and tie on survival and still lose, on damage."""
+        made = choice("order", "replay error", 0, 0, options=("installed order", "with Consecration last"))
+        bare = dict(threat=.031, threat_se=.0045, damage=-.084, lowest=-.001, lowest_se=.0025, taken=.004)
+        wins = "The order with Consecration last: "
+        for reason, lead, words in (
+                ("damage", bare, "survival and threat tie and it deals more damage"),
+                ("survival", dict(bare, taken=-.03), "your lowest health ties and you take less damage"),
+                ("survival", dict(bare, lowest=-.02), "your lowest health is higher"),
+                ("survival", dict(LEAD, survival=-.09), "it costs the healer less")):
+            m = dict(share=.0062, settings=[dict(name="none", picked=1, leads=[None, lead], reasons=[reason, None])])
+            head, (row,) = fr.situation_table(made, self.HEALER, m)
+            self.assertEqual(row[:3], ["No healer", wins + words, "the order with Consecration last"])
+            self.assertEqual((head[-1], row[-1]), ("Its lead in damage dealt", fr.damage_lead(lead)))
+        seal = dict(threat=-.02, threat_se=.004, damage=-.01, taken=-.03, taken_se=.001)
+        m = dict(share=.0062, settings=[dict(name="none", picked=0, leads=[seal, None], reasons=[None, "survival"])])
+        head, (row,) = fr.situation_table(choice("seal", "threat", options=SEALS), self.HEALER, m)
+        self.assertEqual(row[1], "Seal of Fury: you take less damage")
+        self.assertNotIn("Its lead in damage dealt", head)
+
+    def test_a_lead_that_rounds_to_nothing_has_no_minus_sign(self):
+        lead = dict(LEAD, survival=-.0002, survival_se=.002, effect_se=0., damage=-.0004)
+        self.assertEqual((fr.survival_lead(lead), fr.damage_lead(lead)), ("+0.0% ± 0.4%", "+0.0%"))
+        bare = dict(lowest=-.0004, lowest_se=.0045, taken=-.0001)
+        self.assertEqual(fr.survival_lead(bare), "+0.0 ± 0.9 points of lowest health, +0.0% in damage taken")
 
 
 class Summary(unittest.TestCase):
@@ -280,6 +309,15 @@ class Markdown(unittest.TestCase):
         for name in ("aura_pick", "select", "prepull_pick", "TOLERANCE"):
             self.assertIn(f"live_encounters.{name}", " ".join(fr.notes(MADE)))
             self.assertTrue(hasattr(le, name), name)
+
+    def test_a_seal_table_shows_the_threat_that_its_rule_compares(self):
+        """The rule compares threat per pull. A seal that ends the pulls sooner gains less there than per second."""
+        for seal in (c for c in MADE["choices"] if c["kind"] == "seal"):
+            head, rows = fr.options_table(seal)
+            ours, other = (float(rows[k][head.index("Net threat per pull")].replace(",", ""))
+                           for k in (seal["picked"], 1 - seal["picked"]))
+            self.assertAlmostEqual(ours / other - 1, seal["leads"][1 - seal["picked"]]["threat"], places=3)
+            self.assertNotIn("Net threat per s", head)
 
     def test_the_tables_are_even(self):
         for block in re.findall(r"(?:^\|.*\n)+", fr.markdown(MADE), re.M):

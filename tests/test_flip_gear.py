@@ -450,8 +450,9 @@ class Words(unittest.TestCase):
 
     def test_the_headline_compares_the_trials_with_the_installed_score(self):
         self.assertEqual(flip_report.headline(self.choice()),
-                         "New Boots (Scholomance) wins today, as installed, by 19.3 points of Stamina over Old Boots "
-                         "(95% interval 15.0 to 33.2). The installed score of New Boots is 18.2 with a margin of 8.3.")
+                         "New Boots (Scholomance) wins today, as in the installed scores, by 19.3 points of Stamina "
+                         "over Old Boots (95% interval 15.0 to 33.2). The installed score of New Boots is 18.2 with a "
+                         "margin of 8.3.")
 
     def test_a_worn_item_that_wins_is_not_the_installed_advice(self):
         text = flip_report.headline(self.choice(0))

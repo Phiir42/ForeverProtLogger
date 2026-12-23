@@ -356,10 +356,10 @@ def _table(head, rows, numbers=(), name=""):
 def settings_table(report, choice):
     """Every tested value of every assumption with the lead over every rival."""
     rivals = [i for i, lead in enumerate(choice["leads"]) if lead]
-    head, columns = ["Assumption", "Value", "Wins"], fr.lead_columns(choice)
+    head, columns = ["Assumption", "Value", "Wins"], [*fr.lead_columns(choice), ("damage dealt", fr.damage_lead)]
     for i in rivals:
         over = "" if len(rivals) == 1 else f" over {fr.named(choice['options'][i])}"
-        head += [f"{fr.capital(what)}{over}" for what, _ in (*columns, ("damage", None))]
+        head += [f"{fr.capital(what)}{over}" for what, _ in columns]
     rows = []
     for m in choice["maps"]:
         a = report["assumptions"][m["assumption"]]
@@ -368,7 +368,7 @@ def settings_table(report, choice):
                    fr.capital(fr.named(choice["options"][s["picked"]]))]
             for i in rivals:
                 lead = s["leads"][i]
-                row += [*(text(lead) for _, text in columns), fr.percent(lead["damage"], signed=True)]
+                row += [text(lead) for _, text in columns]
             rows.append([*row, s["runs"], "" if s["sure"] is None else fr.percent(s["sure"], 0)])
     head += ["Runs a pull", "Redraws with this winner"]
     return _table(head, rows, (1, *range(3, len(head))))
