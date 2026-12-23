@@ -32,6 +32,7 @@
 - The party replay matches deaths by player in each pull. It accounts for changing maximum health,
   environmental hits, self-damage, passive heals, Dark Sacrifice costs, mana recovery and cheaper heals.
   Players can finish enemies that outlive their recorded killing blows.
+- The watcher uses the game folder in config/local.yaml. Service tests use a temporary game and data folder.
 - Party replays let the last kill end the fight when recorded damage and healing reproduce every enemy death.
   Healing, utility and attacks share the healer's time and mana, including visible gains. A report
   compares the estimates with each recorded run and identifies pulls without enough evidence.

@@ -3,6 +3,7 @@ account, and config/local.yaml over the tracked settings."""
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
@@ -50,6 +51,20 @@ class GamePaths(unittest.TestCase):
         self.assertEqual(out["paths"]["combat_logs_dir"], "D:/logs")
         self.assertEqual(out["paths"]["saved_variables"], "D:/sv.lua")
         self.assertEqual(out["character"], {"name": "B", "guid": "g"})
+
+    def test_watcher_and_service_follow_the_same_local_settings(self):
+        from pipeline import fpl_common, fpl_service
+
+        save = self.save("test", 1000)
+        local = {"paths": {"forever_root": self.tmp.as_posix()}}
+        with mock.patch.object(game_paths, "local_settings", return_value=local):
+            self.assertEqual(Path(fpl_service.saved_variables()), save)
+            paths = fpl_common.load_constants()["paths"]
+            self.assertEqual(Path(paths["saved_variables"]), save)
+            self.assertEqual(Path(paths["addons_dir"]), self.tmp / "Interface" / "AddOns")
+            explicit = self.tmp / "constants.yaml"
+            explicit.write_text("paths: {saved_variables: fixture.lua}", encoding="utf-8")
+            self.assertEqual(fpl_common.load_constants(str(explicit))["paths"]["saved_variables"], "fixture.lua")
 
     def test_local_file(self):
         self.assertEqual(game_paths.local_settings(self.tmp / "none.yaml"), {})

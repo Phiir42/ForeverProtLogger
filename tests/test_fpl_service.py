@@ -18,6 +18,16 @@ PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n
 FAIL = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.fail('broken')\n"
 
 
+def setUpModule():
+    # Service health also writes to the game when its installed TOC lists the status table.
+    home = Path(unittest.enterModuleContext(tempfile.TemporaryDirectory()))
+    work = home / "inputs" / "auto"
+    work.mkdir(parents=True)
+    save = home / "game" / "WTF" / "Account" / "test" / "SavedVariables" / "ForeverProtLogger.lua"
+    unittest.enterModuleContext(mock.patch.object(fs, "WORK", work))
+    unittest.enterModuleContext(mock.patch.object(fs, "saved_variables", return_value=str(save)))
+
+
 def run(cwd, *args):
     return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -611,6 +621,14 @@ class UsageReadings(unittest.TestCase):
 
 
 class ServiceLoop(unittest.TestCase):
+    def test_health_writes_stay_in_the_test_folder(self):
+        # Inspect the destinations without writing anything if a test ever inherits the PC's settings.
+        with mock.patch.object(fs.service_health, "record") as record:
+            fs.health("update", False, "test")
+        work, save = record.call_args.args[:2]
+        self.assertNotEqual(work, fs.ROOT / "inputs" / "auto")
+        self.assertTrue(Path(save).is_relative_to(work.parents[1] / "game"))
+
     def serve_once(self, update):
         """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
         notes, kept = [], []
