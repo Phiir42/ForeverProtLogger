@@ -95,10 +95,21 @@ $service = "$env:USERPROFILE\CharacterExport-files\service"
 $version = Join-Path $service "versions\$(Get-Content C:\CharacterExport\inputs\auto\publisher)"
 $python = Join-Path $service "env\$(Get-Content $version\marks\ready)\Scripts\python.exe"
 & $python "$version\code\pipeline\history_recover.py"
-& $python "$version\code\pipeline\history_recover.py" --add <copy>
+& $python "$version\code\pipeline\history_recover.py" --add COPY
 ```
 
-The first call lists what each history holds and how many entries each kept copy could add, and changes nothing. The second takes a copy's name from that list and puts the entries that only this copy holds into the history. The history's own entries stay as they are. Entries that the scripts reading the history can't use (`history_readers.py`) are named and stay in the copy. The history as it was before is saved as a copy too, so the addition can be undone by copying that one over the file. The command changes nothing while a table build runs, when the copy no longer has the contents it was saved with, or when it belongs to another character or format, and says why. When the PC takes part in [paired builds](../paired-builds.md), run it on the PC that plays, while no build is under way. On a PC whose task runs the checkout's service, use `.venv\Scripts\python pipeline\history_recover.py` in the checkout.
+For [paired builds](../paired-builds.md), run these commands on the PC you play on.
+If the task still runs the checkout's service, use `.venv\Scripts\python pipeline\history_recover.py` in the checkout.
+The first call lists the entries each copy can add. In the second call, replace `COPY` with a name from that list.
+Recovery saves the current file first and keeps its entries when two values disagree. It lists entries the
+readers cannot use and leaves them in the copy. It refuses a changed copy, another character or format, a
+running local build or a checkout that no longer publishes. When a paired builder is still working, the
+player requests a new build after recovery and ignores any reply based on the earlier history. The player
+keeps its own copy before accepting a shorter history. Each PC records its latest copy of each history in
+`inputs\auto\history-notices` before replacement. Its refresh report reads those notices again after a
+restart or a failed installation. The builder and player keep separate copies. A returned history that
+matches the player's file needs no replacement. If a returned history has an unsupported format or the
+player already has a newer format, the player reports the skipped file and still installs the tables.
 
 A damaged snapshot or text archive (`snapshot-archive.json.xz` and `text-archive.json.xz` in `inputs\auto\save-copy`) stops the refresh, because a new one would hold only what the save still has. Rename the damaged file; the next refresh begins a new archive from the save, and `--add` puts the entries of a kept copy back when there is one.
 

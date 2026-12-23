@@ -211,6 +211,29 @@ def quietly(action, *args):
 REVIEW = "RunReviewData.lua"
 
 
+def returned_histories(work, folder, paths):
+    """Keep unreadable or unsupported data out of an otherwise usable reply. Retry local I/O failures."""
+    skipped = []
+    for path in paths[:]:
+        store = history_files.STORES.get(path.name)
+        if not store:
+            continue
+        target = work / path.name
+        if table_install.same(path, target):
+            paths.remove(path)
+            continue
+        try:
+            data = history_files.load(path)
+            if history_files.format_of(data, store) != store.format:
+                raise ValueError("unexpected format")
+            history_files.guard(target, data)
+        except (ValueError, history_files.HistoryError) as exc:
+            paths.remove(path)
+            skipped.append(f"Left {path.name} unchanged. {exc}")
+    if history_files.report_kept(work, folder, tuple(skipped)) and folder / "last-refresh.md" not in paths:
+        paths.append(folder / "last-refresh.md")
+
+
 def accept(box, request, reply, work, sv, verify):
     if not matches(request, reply) or reply.get("phase") not in ("tables", "reports"):
         raise ValueError("Reply belongs to another build")
@@ -237,11 +260,8 @@ def accept(box, request, reply, work, sv, verify):
         tables = [p for p in groups.get(work, []) if p.suffix == ".lua"]
         errors: list[str] = []
         verify()
-        # The builder's own guard() kept its copies on the builder.
-        for name in files.keys() & history_files.STORES.keys():
-            history_files.guard(work / name, history_files.load(Path(folder) / name))
-        for line in history_files.notices():
-            print(line, flush=True)
+        if not reports:
+            returned_histories(work, Path(folder), groups[work])
         with ExitStack() as stack:
             for dest, paths in groups.items():
                 dest.mkdir(parents=True, exist_ok=True)
@@ -318,7 +338,9 @@ def absorb_recovery(root, work):
     character if this PC becomes the one played on. A failure changes nothing here."""
     from pipeline import recovery_archive
     try:
-        recovery_archive.absorb(root / "inputs" / "auto" / "save-copy" / SAVE, work / "save-copy" / RECOVERY)
+        builder = root / "inputs" / "auto"
+        recovery_archive.absorb(builder / "save-copy" / SAVE, work / "save-copy" / RECOVERY)
+        history_files.report_kept(builder)
     except Exception:
         pass
 
@@ -483,11 +505,19 @@ def paths_for_player():
     return combatlog_lines.read_constants()["paths"]
 
 
+def recovery_key(work: Path) -> list[str]:
+    """An earlier reply and its table receipt cease to apply after an explicit recovery."""
+    try:
+        return [digest(work / history_files.RECOVERED)]
+    except FileNotFoundError:
+        return []
+
+
 def table_key(box, identity, version, sv, work, names):
     # Same trigger as the watcher. Growing combat logs are picked up with the next save.
     files = {name: digest(work / name) for name in names}
     return box.sign("installed", [identity["player"], identity["builder"], identity["code"].partition(":")[0],
-                                  version, digest(Path(sv)), files])
+                                  version, digest(Path(sv)), files, *recovery_key(work)])
 
 
 def reusable(box, identity, version, sv, work):
@@ -507,7 +537,7 @@ def player_tick(box, identity, paths, work, previous, verify):
     sources, version = inventory(paths)
     # The live combat log grows every pull. Like the local watcher, request one build per saved character.
     save_version = version
-    job = hashlib.sha256(canonical([identity, save_version])).hexdigest()
+    job = hashlib.sha256(canonical([identity, save_version, *recovery_key(work)])).hexdigest()
     request = dict(identity, job=job)
     sv = paths["saved_variables"]
 

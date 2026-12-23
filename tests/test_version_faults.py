@@ -141,6 +141,7 @@ class Faults(unittest.TestCase):
         self.logless = 1
         self.base.mkdir()
         destinations.record_path(self.home).write_text(json.dumps({"addon": str(self.dest), "service": str(self.base),
+                                                                   "paths": {"forever_root": str(self.dest)},
                                                                    "within": [str(self.root)]}), encoding="utf-8")
         (self.base / versions.SETTINGS).write_text(json.dumps({"home": str(self.home), "url": str(self.origin),
                                                                "branch": "main"}), encoding="utf-8")
