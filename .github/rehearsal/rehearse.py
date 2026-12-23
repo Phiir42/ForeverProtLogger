@@ -1187,7 +1187,9 @@ def checkout_negative():
     def failed(case, expected):
         result = subprocess.run([sys.executable, "-B", "-m", "unittest", "tests." + case], cwd=UNDER, capture_output=True, text=True)
         print(result.stderr[-1100:], flush=True)
-        check(case, result.returncode == 1 and "FAIL:" in result.stderr and expected in result.stderr)
+        check(case, result.returncode == 1 and expected in result.stderr and
+              (("subprocess.TimeoutExpired:" in result.stderr and "--child" in result.stderr) if expected == "child"
+               else "AssertionError: True is not false" in result.stderr))
     failed("test_service_processes.Processes.test_a_leftover_checkout_child_and_an_unrelated_python", "child")
     for name in ["pipeline/pc_service.py", "pipeline/checkout_lock.py"]:
         (UNDER / name).write_bytes(subprocess.check_output(["git", "show", "72c71b6c:" + name], cwd=UNDER))
