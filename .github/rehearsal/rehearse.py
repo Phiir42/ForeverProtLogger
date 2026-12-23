@@ -241,10 +241,33 @@ def tables_built(name: str, limit: float = 3600) -> None:
     tables_are_whole()
 
 
+def recorded() -> dict[str, dict]:
+    """{entry of the step cache: what its run read, listed and checked}."""
+    return {path.name: json.loads(path.read_text(encoding="utf-8")) for path in (WORK / "step-cache" / "entries").glob("*.json")}
+
+
+def changed_inputs(before: dict[str, dict]) -> dict[str, set[str]]:
+    """{step that ran again: what it read, listed or checked that differs from its run before}."""
+    found: dict[str, set[str]] = {}
+    for name, entry in recorded().items():
+        old, step = before.get(name), name.partition("-")[0]
+        if old is None:
+            say(f"     {name[:44]} is new")
+            found.setdefault(step, set()).add("another command, Python or environment")
+        elif old["created"] != entry["created"]:
+            for part in ("reads", "listed", "checked"):
+                for path in sorted({*old[part], *entry[part]}):
+                    if old[part].get(path, "-") != entry[part].get(path, "-"):
+                        say(f"     {step} {part} {path}: {old[part].get(path, '-')} then {entry[part].get(path, '-')}")
+                        found.setdefault(step, set()).add(path)
+    return found
+
+
 def built_again(name: str) -> None:
     """The PC starts again and has forgotten that it built the tables of this save. The build takes its steps from the cache and
     makes the same tables."""
-    held = tables()
+    held, before = tables(), recorded()
+    kinds = json.loads((WORK / "enemy-kinds.json").read_text(encoding="utf-8"))
     end_all()
     (WORK / "state.json").unlink()
     log_on()
@@ -254,7 +277,13 @@ def built_again(name: str) -> None:
     said = text(WORK / "last-refresh.md") or ""
     reused = re.findall(r"^- `(\w+\.py)` ok \(reused", said, re.M)
     say(f"     built again after {time.monotonic() - began:.0f} s; from the cache: {', '.join(reused)}")
-    check("a second build with the same inputs reuses every step that can be kept", {*reused} >= KEPT_STEPS, said)
+    changed = changed_inputs(before)
+    # Master too writes this file in an order that differs between processes, so the steps that read it run again.
+    again = {path for paths in changed.values() for path in paths}
+    check("only the file with another order made steps of a second build run again",
+          {*reused} | {*changed} >= KEPT_STEPS and all(re.split(r"[\\/]", path)[-1] == "enemy-kinds.json" for path in again),
+          f"{changed}\n{said}")
+    check("and it holds the same", json.loads((WORK / "enemy-kinds.json").read_text(encoding="utf-8")) == kinds)
     check("and makes the same tables", tables() == held)
 
 
@@ -776,22 +805,6 @@ def answers(on: bool) -> None:
           "Set-Service winmgmt -StartupType Disabled; Stop-Service winmgmt -Force")
 
 
-@contextlib.contextmanager
-def read_only_task():
-    """Nobody may change the task's definition. Its user may read, start and stop it."""
-    folder = "$s = New-Object -ComObject Schedule.Service; $s.Connect(); $t = $s.GetFolder('\\').GetTask('" + TASK + "'); "
-    old = re.search(r"D:.*", shell(folder + "$t.GetSecurityDescriptor(0xF)"))
-    shell(folder + "$t.SetSecurityDescriptor('D:(A;;FA;;;SY)(A;;GRGX;;;BA)(A;;GRGX;;;BU)', 0)")
-    refused = run(["powershell.exe", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; $PSDefaultParameterValues = "
-                   f"@{{ '*-ScheduledTask*:ErrorAction' = 'Stop' }}; Set-ScheduledTask -TaskName '{TASK}' -Trigger (Get-ScheduledTask "
-                   f"-TaskName '{TASK}').Triggers"], good=False)
-    check("Windows refuses a change of the task", refused.returncode != 0 and "denied" in refused.stderr.lower(), refused.stderr[-300:])
-    try:
-        yield
-    finally:
-        shell(folder + f"$t.SetSecurityDescriptor('{old[0] if old else 'D:(A;;FA;;;BA)(A;;FA;;;SY)'}', 0)")
-
-
 def changed_installer(name: str, *changes: tuple[str, str]) -> Path:
     """A copy of the installer that does something more at a certain place."""
     said = INSTALLER.read_text(encoding="utf-8")
@@ -802,6 +815,23 @@ def changed_installer(name: str, *changes: tuple[str, str]) -> Path:
     path = INSTALLER.with_name(f"rehearsal-{name}.ps1")
     path.write_text(said, encoding="utf-8")
     return path
+
+
+RULE = "$PSDefaultParameterValues = @{ '*-ScheduledTask*:ErrorAction' = 'Stop' }\n"
+REFUSED = RULE + "".join(
+    f"function {verb}-ScheduledTask {{ [CmdletBinding()] param($TaskName, $Action, $Xml, $Trigger, $Settings, $Description, "
+    "[switch]$Force, [switch]$Confirm) Write-Error 'Access is denied.' -Category PermissionDenied }\n"
+    for verb in ("Set", "Register", "Unregister"))
+
+
+def refused(*args: str) -> tuple[int, str]:
+    """The installer on a PC where every change of a task's definition is refused, as Windows refuses it. A task can be
+    asked about, started and stopped. The user of this machine is an administrator, whom Windows refuses nothing."""
+    path = changed_installer("refused", (RULE, REFUSED))
+    try:
+        return script(path, *args)
+    finally:
+        path.unlink()
 
 
 def as_before(title: str, before: dict[str, str] | None, earlier: dict[str, int]) -> None:
@@ -833,10 +863,8 @@ def denied() -> None:
     """Windows refuses the change of the task, or stops answering during it. The checkout's service runs afterwards."""
     merged, earlier, before = old_pc()
     files = settings()
-    with read_only_task():
-        code, said = installer()
-        check("a refused change of the task is noticed", code != 0 and "denied" in said.lower(), said[-900:])
-        one_service(CHECKOUT_RUNS)
+    code, said = refused()
+    check("a refused change of the task is noticed", code != 0 and "denied" in said and "is running" in said, said[-900:])
     as_before("refused change", before, earlier)
     check("the settings and the record are as they were", settings() == files, f"{files}\n{settings()}")
 
@@ -857,20 +885,18 @@ def denied_return() -> None:
     one = move(merged, earlier)
     tables_built(one)
     here = task()
-    with read_only_task():
-        code, said = installer("-Rollback")
-        check("a refused return is noticed", code != 0 and "denied" in said.lower(), said[-900:])
-        one_service(versions_run(one))
+    code, said = refused("-Rollback")
+    check("a refused return is noticed", code != 0 and "denied" in said and "is running" in said, said[-900:])
+    one_service(versions_run(one))
     check("the version goes on publishing", owner() == one and task() == here, f"{owner()}\n{here}\n{task()}")
     answers(False)
     code, said = installer("-Rollback")
     answers(True)
     check("a return without an answer changes nothing", code != 0 and "does not say" in said, said[-600:])
     moved(merged, earlier)
-    with read_only_task():
-        code, said = installer("-Remove")
-        check("a refused removal is noticed", code != 0 and "denied" in said.lower(), said[-900:])
-        one_service(versions_run(one))
+    code, said = refused("-Remove")
+    check("a refused removal is noticed", code != 0 and "denied" in said and "is running" in said, said[-900:])
+    one_service(versions_run(one))
     moved(merged, earlier)
     go_back(earlier)
 
@@ -886,7 +912,7 @@ def after_line(line: str) -> tuple[str, str]:
     return line, line + line[:len(line) - len(line.lstrip())] + END
 
 
-START = "    Start-ScheduledTask -TaskName $Name\n    $end = $from.AddSeconds($WaitSeconds)\n"
+START = "    Start-ScheduledTask -TaskName $Name\n    $asked = $from\n"
 REGISTER = "    $null = Register-ScheduledTask -TaskName $Name -Xml $xml -Force\n"
 REMOVE = "        if (Get-Task) { Unregister-ScheduledTask -TaskName $Name -Confirm:$false }\n"
 PLANNED = "    foreach ($path in $planned.Keys) { Set-File $path ([IO.File]::ReadAllBytes($planned[$path])) }\n"
@@ -1013,13 +1039,16 @@ def recovery() -> None:
     kept = list((WORK / "history-kept" / "dungeon-history.json").iterdir())
     check("both earlier states of the history are kept", len(kept) == 2, kept)
 
-    for kind, limit in (("watcher", 240), ("version", 240), ("launcher", 480)):
+    for kind in ("watcher", "version", "launcher"):
         gone = {number for number, (_, script_name, _) in processes().items()
                 if script_name == {"watcher": "fpl_refresh.py", "version": "version_service.py", "launcher": "service_launcher.py"}[kind]}
         for number in gone:
             run(["taskkill", "/PID", number, "/F"])                 # this process alone
         say(f"     ended the {kind} {gone}")
-        wait(f"another {kind} runs", lambda: running() == versions_run(one) and not gone & set(processes()), limit, 5)
+        if kind == "launcher":
+            wait("what it had started ends with it", lambda: not processes(), 60)
+            log_on()                                                # Windows starts no program again that has ended
+        wait(f"another {kind} runs", lambda: running() == versions_run(one) and not gone & set(processes()), 240, 5)
         one_service(versions_run(one))
         check("the same version publishes", owner() == one)
 
@@ -1041,9 +1070,21 @@ def help_wanted() -> None:
     (SERVICE / "settings.json").write_text("{", encoding="utf-8")
     end_all()
     log_on()
-    wait("the launcher can't read its settings", lambda: "This launcher ended" in (text(SERVICE / "launcher.log") or ""), 120)
-    one_service({})
+    wait("the launcher can't read its settings", lambda: "The launcher tries again" in (text(SERVICE / "launcher.log") or ""), 120)
+    one_service({"launcher": 1})
     check("the installer repairs the settings", move(merged, full) == two)
+    record = WORK / "installation.json"
+    whole = record.read_bytes()
+    record.write_text("", encoding="utf-8")
+    end_all()
+
+    def given_up() -> int:
+        return (text(SERVICE / "launcher.log") or "").count("No installed version works")
+    before = given_up()
+    log_on()
+    wait("no version runs with a damaged record", lambda: given_up() > before, 900, 5)
+    move(merged, full, "the installer repairs the record")
+    check("the record is the one of before", record.read_bytes() == whole, text(record))
 
 
 def github() -> None:

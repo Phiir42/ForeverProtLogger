@@ -27,6 +27,7 @@ jobs:
     name: ${{ matrix.group }}
     strategy:
       fail-fast: false
+      max-parallel: 12           # the account runs 20 jobs at once, and the pull request's tests need some
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     runs-on: windows-latest
