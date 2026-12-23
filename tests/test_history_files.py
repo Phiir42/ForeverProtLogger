@@ -221,6 +221,17 @@ class Scripts(Case):
             shutil.rmtree(self.work / hf.KEPT, ignore_errors=True)
             path.unlink()
 
+    def test_an_old_wisdom_file_with_impossible_counts_is_kept_and_begun_again(self):
+        """Files from before `prior_matched` have their counts checked as they are read. A count that can't be right must not
+        stop the rotation build, which reads the file too."""
+        path = self.work / "wisdom.json"
+        dump(path, dict(version=1, guid="me", checks=[{}], sessions={"gone": dict(fingerprint=[1], rows=[{**TRIAL, "hits": 21}])}))
+        before = path.read_bytes()
+        self.assertEqual(wisdom_observations.load("me", self.work), {})
+        with mock.patch.object(wisdom_observations.fpl_logs, "find_logs", return_value=[]):
+            wisdom_observations.refresh(dict(character=dict(guid="me")), [], self.work)
+        self.assertEqual((hf.load(path)["sessions"], self.kept()), ({}, {"format-1.wisdom.json": before}))
+
     def test_snapshots_from_before_the_format_number_stay_in_use(self):
         path = self.work / SNAPSHOTS
         dump(path, [{"id": 1, "complete": True}])

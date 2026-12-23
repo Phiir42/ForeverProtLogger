@@ -412,7 +412,10 @@ def load(guid, root=ROOT):
     if state.get("version") == VERSION and state.get("guid") == guid:
         # Preserve counts for archived sessions even if their logs have since been removed.
         if any("prior_matched" not in r for r in state.get("checks", [])):
-            state["history"], state["checks"] = validate(state["sessions"], state.get("speeds", {}))
+            try:
+                state["history"], state["checks"] = validate(state["sessions"], state.get("speeds", {}))
+            except ValueError:      # counts that can't be right: refresh() begins again and history_files keeps this file
+                return {}
         return state
     return {}
 

@@ -56,8 +56,8 @@ def saved_variables_file(root: Path, character: dict | None = None) -> Path:
 
 def configured(local: Path | None = None) -> dict:
     """config/constants.yaml with local.yaml (this PC's unless given) over it and the game paths filled in: what every process
-    uses. The paths of this PC's installation are the ones in its record (destinations.py), so an edit of local.yaml can't
-    lead a running installation elsewhere or stop it."""
+    uses. The paths of this PC's installation are the ones in its record (destinations.py), so an edit of the paths in
+    local.yaml can't lead a running installation elsewhere or stop it."""
     settings = local_settings(local or LOCAL)
     if local is None:
         record = locations.record_path(locations.HOME)
