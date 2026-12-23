@@ -58,6 +58,22 @@ class Case(unittest.TestCase):
 
 
 class Replacing(Case):
+    def test_both_active_and_idle_refreshes_name_the_copy(self):
+        from pipeline import fpl_refresh as refresh
+
+        with (mock.patch.object(refresh, "WORK", self.work), mock.patch.object(refresh.fpl_logs, "find_logs", return_value=[]),
+              mock.patch.object(wisdom_observations, "refresh")):
+            for idle in (False, True):
+                (self.work / NAME).write_bytes(b"{")
+                hf.guard(self.work / NAME, {})
+                if idle:
+                    refresh.check_wisdom({}, [], None)
+                else:
+                    refresh.write_status(["done"])
+                report = (self.work / "last-refresh.md").read_text(encoding="utf-8")
+                self.assertEqual(report.count("was damaged"), 1 + idle)
+                self.assertIn("done", report)
+
     def test_a_file_of_a_newer_version_is_never_replaced(self):
         self.write(4, ["a"])
         before = self.path.read_bytes()
@@ -362,6 +378,7 @@ class Recovering(Case):
         code, said = self.run_script("--add", copy.name)
         self.assertEqual(code, 0)
         self.assertIn("added 1 entries", said)
+        self.assertTrue((self.work / hf.RECOVERED).read_bytes())
         self.assertEqual(hf.load(self.work / name)["sessions"], {"both": newer, "mine": good, "gone": good})
         self.assertEqual(before.items() - {(self.work / name, before[self.work / name])} - self.everything().items(), set())
         [earlier] = [p for p, data in self.everything().items() if data == before[self.work / name]]

@@ -237,11 +237,11 @@ def accept(box, request, reply, work, sv, verify):
         tables = [p for p in groups.get(work, []) if p.suffix == ".lua"]
         errors: list[str] = []
         verify()
-        # The builder's own guard() kept its copies on the builder.
-        for name in files.keys() & history_files.STORES.keys():
-            history_files.guard(work / name, history_files.load(Path(folder) / name))
-        for line in history_files.notices():
-            print(line, flush=True)
+        if not reports:
+            for name in files.keys() & history_files.STORES.keys():
+                history_files.guard(work / name, history_files.load(Path(folder) / name))
+            if history_files.report_kept(Path(folder)) and "last-refresh.md" not in files:
+                groups.setdefault(work, []).append(Path(folder) / "last-refresh.md")
         with ExitStack() as stack:
             for dest, paths in groups.items():
                 dest.mkdir(parents=True, exist_ok=True)
@@ -483,11 +483,19 @@ def paths_for_player():
     return combatlog_lines.read_constants()["paths"]
 
 
+def recovery_key(work: Path) -> list[str]:
+    """An earlier reply and its table receipt cease to apply after an explicit recovery."""
+    try:
+        return [digest(work / history_files.RECOVERED)]
+    except FileNotFoundError:
+        return []
+
+
 def table_key(box, identity, version, sv, work, names):
     # Same trigger as the watcher. Growing combat logs are picked up with the next save.
     files = {name: digest(work / name) for name in names}
     return box.sign("installed", [identity["player"], identity["builder"], identity["code"].partition(":")[0],
-                                  version, digest(Path(sv)), files])
+                                  version, digest(Path(sv)), files, *recovery_key(work)])
 
 
 def reusable(box, identity, version, sv, work):
@@ -507,7 +515,7 @@ def player_tick(box, identity, paths, work, previous, verify):
     sources, version = inventory(paths)
     # The live combat log grows every pull. Like the local watcher, request one build per saved character.
     save_version = version
-    job = hashlib.sha256(canonical([identity, save_version])).hexdigest()
+    job = hashlib.sha256(canonical([identity, save_version, *recovery_key(work)])).hexdigest()
     request = dict(identity, job=job)
     sv = paths["saved_variables"]
 

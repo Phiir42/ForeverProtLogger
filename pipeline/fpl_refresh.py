@@ -895,6 +895,7 @@ def check_wisdom(cfg: dict, pending: LogSignature | None, handled: LogSignature 
                 from pipeline import history_store
                 saved = cfg["paths"]["saved_variables"]
                 history_store.refresh(cfg, fpl_sv.load_sv(saved), saved, WORK)
+        history_files.report_kept(WORK)
         handled = signature
     return signature, handled
 

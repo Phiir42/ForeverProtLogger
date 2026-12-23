@@ -95,6 +95,9 @@ class ExchangeTests(unittest.TestCase):
     def test_after_run_rows_and_weights_round_trip(self):
         self.transfer(case="rows")
 
+    def test_recovery_invalidates_a_reply_in_flight(self):
+        self.transfer(case="restored")
+
     def test_a_reply_without_the_players_own_sessions_replaces_a_file_that_is_kept(self):
         self.transfer(case="history")
 
@@ -351,6 +354,15 @@ class ExchangeTests(unittest.TestCase):
         with patch.object(pair, "checkout", fake_checkout), patch.object(pair, "run_step", fake_run):
             pair.builder_tick(self.box, identity, builder, 16, lambda: None)
             pair.builder_tick(self.box, identity, builder, 16, lambda: None)
+        if case == "restored":
+            old = self.box.read("request")["job"]
+            (work / "history-recovered").write_text("new")
+            with patch("pipeline.snapshot_archive.load", return_value={}), patch("pipeline.client_checks.refresh"):
+                tick(job)
+            self.assertNotEqual(self.box.read("request")["job"], old)
+            self.assertFalse(self.box.read("request")["reports_only"])
+            self.assertFalse((work / "dungeon-history.json").exists())
+            return
         if case == "recovery-truncated":
             sent = self.box.path(self.box.read("tables")["files"]["recovery.md"])
             sent.write_bytes(sent.read_bytes()[:12])
@@ -378,6 +390,8 @@ class ExchangeTests(unittest.TestCase):
             self.box.write("reports", reply)
             tick(job)
             self.assertEqual((work / "after-run.md").read_bytes(), b"first")
+        if own:
+            self.assertIn("dungeon-history.json", (work / "last-refresh.md").read_text())
         self.assertEqual((work / "dungeon-history.json").read_bytes(), HISTORY)
         self.assertEqual([p.read_bytes() for p in (work / history_files.KEPT).rglob("*.json") if p.is_file()], [own] * bool(own))
         if case in ("recovery-unwritable", "recovery-stuck", "recovery-truncated", "recovery-denied"):
