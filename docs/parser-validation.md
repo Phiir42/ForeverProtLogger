@@ -10,7 +10,7 @@ The register holds the current values; the archived records are the history behi
 
 ## When to spend each long cooldown, 22 December 2026
 
-[`python -m tools.cooldown_planner`](tools/cooldown-planner.md) at 5607a17 on the desktop: 8 visits near level 54 with a
+[`python -m research.cooldown_planner`](../research/docs/cooldown-planner.md) at 5607a17 on the desktop: 8 visits near level 54 with a
 healer, 357 pulls, 49 of them on bosses, 16 trials of each rule on the same dice, snapshot #321, `TZ=America/New_York`,
 `PYTHONHASHSEED=0`, 2,013 s with 4 workers. The report's sentences come from d9070fc, which changes no number. Each rule
 is learned from the visits that ended before. Changes are against the habit, ± two standard errors over the visits.
@@ -48,7 +48,7 @@ one of those uses 4 other members died, which has no price, so an immunity keeps
 
 ## Plans for spending mana over whole runs, 22 December 2026
 
-[`python -m tools.run_planner`](tools/run-planner.md) at 37ed8fc on the desktop: 32 runs with 1,306 pulls, 894 of them
+[`python -m research.run_planner`](../research/docs/run-planner.md) at 37ed8fc on the desktop: 32 runs with 1,306 pulls, 894 of them
 with a modeled healer, 10 trials and 8 dice a table, snapshot #321, `TZ=America/New_York`, `PYTHONHASHSEED=0`, 1,159 s
 with 4 workers. Each run plays plans learned from the runs that ended before it. Changes are against what the rotation
 panel shows in a dungeon (781.5 healer pools over all runs), ± two standard errors over the trials.
@@ -91,7 +91,7 @@ rate. Compare no row of one table with a row of the other.
 Does a pull get safer when you hold threat better, because enemies stay off the healer? By too little to model. The
 simulator keeps drawing attacks on the healer from the number of enemies alone.
 
-`python -m tools.healer_attacks --workers 4` ([method](tools/healer-attacks.md)) at `f1404f9` read 49 logs of 7 November
+`python -m research.healer_attacks --workers 4` ([method](../research/docs/healer-attacks.md)) at `f1404f9` read 49 logs of 7 November
 to 22 December 2026: 1,309 dungeon pulls with the group's healer in 28 runs. Enemies that were not on the healer turned
 to the healer 408 times. Five logs helped to choose the rules; the other 44 are unseen. Intervals draw whole runs.
 
@@ -188,7 +188,7 @@ a margin of 30.7. None of the 2,772 and 1,985 scores changes sign beyond its mar
 ### Long cooldowns
 
 No installed cooldown decision reads a projected pull: `USE_POLICY` comes from 16 logged visits, and
-`tools/cooldown_timing.py` learns from earlier logged visits. The table shows the run's outcome if the thresholds of
+the timing study of that day learned from earlier logged visits. The table shows the run's outcome if the thresholds of
 `cooldown_runs.fit` had come from the forecast's three projected runs instead of the 13 logged visits before it. The
 pulls were converted from history rows with every enemy in reach, so only the two columns compare.
 
@@ -238,11 +238,11 @@ makes up 34 of the 1,156 enemies in the forecast of 22 December.
 
 ## Party replay rules against the log, 22 December 2026
 
-The [party simulation](tools/party-sim.md) at `82f7c5a` replaces several rules of `831f9c7`. They were chosen on the
+The [party simulation](../research/docs/party-sim.md) at `82f7c5a` replaces several rules of `831f9c7`. They were chosen on the
 development half of the logs, every other session in order of time and 25 of the 49 files. It holds 936 pulls that
 support a replay, in 14 sessions, with 10 recorded deaths. The held-out half holds 646 pulls in 11 sessions, with 12
 recorded deaths. Two parts were fitted on held-out logs too. The chance that an enemy turns to the healer comes from
-the [healer attack study](tools/healer-attacks.md) of all 49 files. The forecast's heal thresholds, sizes, cast time
+the [healer attack study](../research/docs/healer-attacks.md) of all 49 files. The forecast's heal thresholds, sizes, cast time
 and mana share come from a fit whose logs include 20 of the 24 held-out files, so the held-out half does not test the
 heals independently.
 
@@ -390,7 +390,7 @@ teammates to the tank on both halves. Part of its mana saving also appears with 
 
 ## Party deaths by player, 22 December 2026
 
-The [all-run comparison](tools/party-validation.md) checks the same player in the same pull. A false
+The [all-run comparison](../research/docs/party-validation.md) checks the same player in the same pull. A false
 death is a player who died only in the model. A missed death is a player who died only in the log.
 The comparison counts each player once per pull, even if several players die together.
 
@@ -398,8 +398,8 @@ The desktop ran the replay at `9179f8c` and the corrected replay on the same fro
 The 49 files contained 2,198 distinct pulls and matched all 1,358 dungeon history rows.
 
 ```powershell
-python -m tools.party_validation --root $root --workers 4 --out inputs\local-comparisons\party\validation.json
-python -m tools.party_report inputs\local-comparisons\party\validation.json --out inputs\local-comparisons\party\comparison.html
+python -m research.party_validation --root $root --workers 4 --out inputs\local-comparisons\party\validation.json
+python -m research.party_report inputs\local-comparisons\party\validation.json --out inputs\local-comparisons\party\comparison.html
 ```
 
 ### Where deaths diverged
@@ -417,7 +417,7 @@ but missed 14 of the 21 recorded deaths.
 
 The healer lacked the usual direct heal's mana at 26 of the 34 false deaths. A cast can hide
 a gain between mana readings. Of 342 isolated payments within 0.1 seconds, 53 differed from the
-listed price. A discount can resemble a gain. The [recovery estimate](tools/party-healer.md)
+listed price. A discount can resemble a gain. The [recovery estimate](../research/docs/party-healer.md)
 therefore uses evidence for the same spell ID and listed cost in that pull. All 24 direct heals
 cast below 10% mana cost less than the fitted direct heal. The model can repeat a cheaper
 cast already observed in the pull with its own size and duration.
@@ -450,7 +450,7 @@ healer the actual injuries to respond to. Omitting them understates the work.
 Each of 219 Dark Sacrifice ticks followed a successful cast by that player with the same spell ID.
 One tick shared its timestamp with a hit. The median loss on the other 218 ticks was 8.96% of prior health.
 The replay uses the measured losses where the health readings support them. Allowing mana from
-a rejected cast gave the healer a benefit it had not paid for. The [healer schedule](tools/party-healer.md)
+a rejected cast gave the healer a benefit it had not paid for. The [healer schedule](../research/docs/party-healer.md)
 links both effects to the cast.
 
 All 18 Touch of the Grave self-hits had an equal effective heal 7 to 17 milliseconds later.
@@ -508,7 +508,7 @@ hits and self-damage in the observed total for both replays. The original report
 
 ## Party healer mana and time to clear, 22 December 2026
 
-The [party replay](tools/party-sim.md) uses the healer's mana at a successful cast as the balance
+The [party replay](../research/docs/party-sim.md) uses the healer's mana at a successful cast as the balance
 before payment. In the original 1,358 dungeon history windows, 910 had one player other than the
 tank who led effective healing on the tank without a tie. The healer had 16,074 successful casts
 with readable mana and cost. Of these, 6,599 showed a positive cost.
@@ -522,11 +522,11 @@ The other 72 did not resolve the order. Requiring strictly earlier and later rea
 other than casts (`python -B strict2.py`) left 76 cases, 27 with payment after the reading and none
 with payment before. These scripts and their inputs stay on the PC.
 
-The [all-run comparison](tools/party-validation.md) used the same frozen logs and history for
+The [all-run comparison](../research/docs/party-validation.md) used the same frozen logs and history for
 both target choices. Run this on the desktop with the corresponding input root.
 
 ```powershell
-python -m tools.party_validation --root $root --workers 4 --out inputs\local-comparisons\party\validation.json
+python -m research.party_validation --root $root --workers 4 --out inputs\local-comparisons\party\validation.json
 ```
 
 The 49 files yielded 2,198 distinct pulls in 94 groups by session and zone. All 1,358 dungeon
@@ -575,7 +575,7 @@ alone produces a warning. The trailing flag was 1 on all eight events. This samp
 that flag means or how often the rule misses deaths with incomplete readings.
 
 To reproduce the pull counts, decompress `tests/fixtures/replay/WoWCombatLog-121426_214428.txt.gz` into
-`inputs/replay.txt` and run `python -m tools.party_sim --details --guid Player-0001-00000001 inputs/replay.txt`.
+`inputs/replay.txt` and run `python -m research.party_sim --details --guid Player-0001-00000001 inputs/replay.txt`.
 The event check used `pipeline.combatlog_lines.iter_events` on the same file and matched each marker to the
 player's advanced health readings and successful casts within the native pull window.
 
@@ -1179,7 +1179,7 @@ above; on 309, 33 minutes earlier, 4 active bonuses and 1 effect on each.
 
 ## Holy Wrath before and after the pull, 19 December 2026
 
-Run `python -m tools.holy_wrath_casts --guid <your GUID> <log>` on the log of the Sunken Temple run of 19 December
+Run `python -m research.holy_wrath_casts --guid <your GUID> <log>` on the log of the Sunken Temple run of 19 December
 (level 52 to 53, 9 completed casts, one more interrupted by movement). A cast counts as before the pull when nothing
 damaged you or took damage from you in the 6 s before it began.
 
@@ -1334,7 +1334,7 @@ Nightmare Scalebane and Jammal'an read 737 against 407 and 467 (odd generated sw
 
 ## Dragon's Call's whelp against EV-0021, 19 December 2026
 
-Run `python -m tools.whelp_check`. It plays 2,000 summons that each last their full 15 s against a level 57 enemy
+Run `python -m research.whelp_check`. It plays 2,000 summons that each last their full 15 s against a level 57 enemy
 with 3,000 armor that cannot die. The log column is wowsims/forever's EV-0021 (a level 57 warrior's log of
 12 November 2026, its 16 clean full summons). The last column plays the same summons with every spell slot cast,
 which is wowsims' timing (first spit uniform 0 to 1.8 s, waits uniform 0.2 to 3.5 s).
@@ -1355,7 +1355,7 @@ Its damage is 7% over the log here; the log's enemy armor is not recorded, so th
 
 ## Aura cast timing and damage over a pull, 18 December 2026
 
-Run `python -m tools.aura_timing --level 52` with the PC's dungeon history, native logs and save.
+Run `python -m research.aura_timing --level 52` with the PC's dungeon history, native logs and save.
 
 In 43 logs, 114 aura casts had a subsequent successful cast of a spell on the global cooldown in the same
 file. The gap includes player delay. For a haste estimate I matched the nearest of 300 saved pull starts within

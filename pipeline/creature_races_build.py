@@ -5,7 +5,7 @@ A creature's race is not in the cmangos world database. The client gives it thro
 CreatureDisplayInfo names a model (CreatureModelData) and, for player-race models, a CreatureDisplayInfoExtra row
 with a DisplayRaceID (ChrRaces 8 is Troll). A creature counts as a Troll here when every model of its
 creature_template is a troll model: a model file under Creature\\Troll, Creature\\TrollDire or Character\\Troll. That
-rule is a judgement checked on the Sunken Temple log of 19 December 2026 (tools/cloud_check.py): Jammal'an the Prophet
+rule is a judgement checked on the Sunken Temple log of 19 December 2026 (research/cloud_check.py): Jammal'an the Prophet
 (Character\\Troll) and Atal'alarion (Creature\\TrollDire) took the cloud's doubled tick, and Deep Lurker and Murk
 Worm took the plain one. No undead troll was in a cloud, so whether Forever doubles damage on undead trolls is
 unmeasured; they are listed by their model.
@@ -29,7 +29,7 @@ from pipeline.boss_spell_model import columns, sql_rows
 OUT = Path(__file__).resolve().parents[1] / "config" / "creature_races.txt"
 TROLL_RACE = 8                       # ChrRaces.dbc ID of Troll
 TROLL_MODEL_DIRS = ("creature\\troll\\", "creature\\trolldire\\", "character\\troll\\")
-# Creatures seen in a log taking the cloud's tick at twice its 140 base (tools/cloud_check.py).
+# Creatures seen in a log taking the cloud's tick at twice its 140 base (research/cloud_check.py).
 MEASURED = {5710: "Sunken Temple log of 19 December 2026: 1 tick of 279",
             8580: "Sunken Temple log of 19 December 2026: 2 ticks of 280"}
 

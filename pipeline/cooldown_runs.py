@@ -59,7 +59,7 @@ from pipeline import survival_cost
 REPO = Path(__file__).resolve().parent.parent
 NPCS = REPO / "config" / "dungeon_npcs.txt"
 BOSS_SPELLS = REPO / "config" / "boss_spells.json"
-# The cloud's use and its periodic damage (tools/cloud_check.py).
+# The cloud's use and its periodic damage (research/cloud_check.py).
 CLOUD_USE, CLOUD_TICK = 12766, 1300240
 # Map IDs of the two continents; any other map in a ZONE_CHANGE line is an instance.
 CONTINENTS = {0, 1}
