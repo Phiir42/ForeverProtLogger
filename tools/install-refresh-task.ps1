@@ -5,9 +5,7 @@
 #
 # pipeline\version_setup.py first makes and tests a version from this checkout's commit while the present service goes on.
 # An existing task keeps its triggers, settings and account; only its action changes. If the new service doesn't come up,
-# the previous task, settings and record of where the installation may write come back and the task is started. Run this
-# again after a change to pipeline\service_launcher.py or version_marks.py, after moving the game to another folder, and
-# when no installed version works any more (inputs\auto\service-problem.md).
+# the previous task, settings and record of where the installation may write come back and the task is started. Use this installer only for the first migration.
 #   -NoUpdate   keep the watcher but install no new commits
 #   -Rollback   put back the task from before the versions were first installed. The checkout's commit must have passed its
 #               GitHub checks
@@ -249,9 +247,12 @@ $existing = Get-Task
 # Run from another checkout, the script would move the task to that one's data.
 if ($existing) {
     if (Test-Launcher (Export-ScheduledTask -TaskName $Name)) {
+        if (-not $Rollback -and -not $Remove) {
+            throw "Only a first installation is supported. The versioned task was not changed."
+        }
         $text = Read-Text (Join-Path $ServiceDir 'settings.json')
         $served = try { ($text | ConvertFrom-Json).home } catch { }
-        # Missing or damaged settings name no checkout. This script repairs them (version_setup.py asks the versions first).
+        # Rollback checks the data folder again in version_setup.returnable.
         if ($served -isnot [string] -or -not $served) { $served = $Repo }
     } else {
         $served = "$(@($existing.Actions)[0].Arguments)" -replace '^.*?"?([^"]*)[\\/]pipeline[\\/]fpl_\w+\.py.*$', '$1'

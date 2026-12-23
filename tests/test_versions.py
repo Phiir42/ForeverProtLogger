@@ -377,7 +377,7 @@ class Choice(Folder):
                 one.once()
             self.assertEqual(ran, ["0001-aaaaaaaaaaaa"] * marks.MAX_STARTS)
             self.assertIn("No module named yaml", self.problem.read_text(encoding="utf-8"))
-            self.assertIn("install-refresh-task.ps1", self.problem.read_text(encoding="utf-8"))
+            self.assertIn("install-refresh-task.ps1' -Rollback", self.problem.read_text(encoding="utf-8"))
             with mock.patch.object(time, "time", return_value=time.time() + marks.REST_S + 60):
                 one.once()
             other.assert_not_called()
@@ -797,7 +797,7 @@ class InstallationTests(unittest.TestCase):
         self.assertIn("test_fpl_service", names)
         names[names.index("test_fpl_service")] = "test_fpl_service.ServiceLoop"
         names[names.index("test_version_service")] = (
-            "test_version_service.Checkout.test_the_repair_of_damaged_settings_can_test_its_version")
+            "test_version_service.Checkout.test_a_clean_checkout_follows_the_installed_version")
         names.append("test_fpl_service.Update.test_a_rejected_update_is_reported_to_the_game")
         for installed in (True, False):
             with self.subTest(installed=installed), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

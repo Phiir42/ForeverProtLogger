@@ -1,7 +1,6 @@
 """Prepare a version and its settings without changing the scheduled task.
-Replace unreadable settings and installation records after saving copies. Print the launch paths as JSON."""
+Only the first installation is supported. Print the launch paths as JSON."""
 import argparse
-import contextlib
 import hashlib
 import json
 import os
@@ -90,32 +89,6 @@ def record(home: Path, base: Path, within: Path | None) -> bytes:
                        "paths": game_paths.local_settings(local).get("paths") or {}}, indent=1).encode()
 
 
-def mend(home: Path, base: Path) -> None:
-    """Put the planned settings and record in place at once where the present ones are damaged, which no service can use. While
-    nobody can read where the real installation writes, no other copy of the code may write anywhere
-    (destinations.live_problem): not even the tests of the version that is to repair it."""
-    record, settings = destinations.record_path(home), base / versions.SETTINGS
-    if destinations.read(settings) is None:
-        return                                          # nothing is installed yet
-    held = destinations.read(record) or {}
-    # Other installations must be able to identify the live game folder while the setup tests run.
-    addon = held.get("addon")
-    # A trial can be confined to its folder without naming an addon. The live service must name the game.
-    bounds = held.get("within")
-    trial = bounds and destinations.valid_bounds(bounds) and destinations.real(base) != destinations.real(destinations.live_service())
-    usable = isinstance(held.get("paths"), dict) and (
-        (addon is None or destinations.absolute(addon)) if trial else destinations.live_addon(addon))
-    damaged = [] if usable else [record]
-    try:
-        versions.load_settings(base)
-    except versions.Failed:
-        damaged.append(settings)
-    for path in damaged:
-        with contextlib.suppress(FileNotFoundError):
-            write(path.with_name(f"{path.name}.damaged"), path.read_bytes())
-        write(path, (base / "next" / path.name).read_bytes())
-
-
 def verified(home: Path, repo: Path) -> tuple[str, str, str]:
     """followed() for a checkout whose commit passed the GitHub checks that it requires. Failed when it did not, or when
     GitHub can't be asked: no service starts on code that nobody checked."""
@@ -163,13 +136,20 @@ def can_run(base: Path, version: Path, staged: Path, home: Path) -> versions.Run
 
 def prepare(home: Path, base: Path, update: bool, report: list[str], within: Path | None = None) -> dict[str, str]:
     """Test a fresh version of the verified commit. Stage its settings and record in `next` for the installer."""
+    # A launcher watching this folder could start a ready version before its settings take effect.
+    refusal = "Only a first installation is supported. Preserve the existing service folder and installation record."
+    if locations.there(base) or locations.there(destinations.record_path(home)):
+        raise versions.Failed(refusal)
     planned = record(home, base, within)
-    base.mkdir(parents=True, exist_ok=True)
     url, branch, commit = verified(home, home)
-    destinations.record_path(home).parent.mkdir(parents=True, exist_ok=True)        # a new checkout has no folder for its data
+    try:
+        base.mkdir(parents=True)
+    except FileExistsError as exc:
+        raise versions.Failed(refusal) from exc
     settings = versions.Settings(home, url, branch, update)
-    versions.renew(base)            # a fetch doesn't notice a damaged file
-    versions.fetch(base, settings)
+    if versions.fetch(base, settings) != commit:
+        raise versions.Failed("The checkout differs from the fetched branch tip")
+    destinations.record_path(home).parent.mkdir(parents=True, exist_ok=True)
     files = {name: (CODE / name).read_bytes() for name in LAUNCHER}
     # Named by its content, so a new launcher is never written over one in use.
     folder = base / "launcher" / hashlib.sha256(b"\0".join(files.values())).hexdigest()[:12] / "pipeline"
@@ -179,8 +159,6 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     write(staged, planned)
     write(base / "next" / versions.SETTINGS,
           json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
-    mend(home, base)
-    # An older version can start yet have no way to update to the branch this checkout follows.
     version = versions.install(base, commit, None, settings, report, home / "config" / "local.yaml")
     versions.must(can_run(base, version, staged, home), f"{version.name} can't run here")
     base_python = versions.interpreter()

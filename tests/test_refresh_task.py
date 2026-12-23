@@ -319,8 +319,10 @@ class InstallRefreshTask(unittest.TestCase):
         expected = f'-E -s "{launcher.resolve()}" "{self.base.resolve()}" "trial"'
         self.assertEqual((new["argument"], new["keep"]), (expected, self.old["keep"]))
         self.assertEqual(self.owner(), "versions")
-        code, said = self.install()                     # again: the saved task stays the one before the versions
-        self.assertEqual(code, 0, said)
+        code, said = self.install()
+        self.assertNotEqual(code, 0, said)
+        self.assertIn(plain("first installation"), said)
+        self.assertEqual(self.running(), new)
         code, said = self.install("-Rollback")
         self.assertEqual(code, 0, said)
         self.assertEqual(self.running(), self.old)
@@ -338,30 +340,17 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertEqual(self.saved(), running)
         self.assertEqual(self.owner(), "versions")
 
-    def test_a_new_game_folder_is_used_only_once_its_service_runs(self):
-        """The version that worked in the old folder still can after each kind of failure, and after the settings are put back."""
-        files = [self.work / "installation.json", self.base / "settings.json"]
+    def test_an_existing_launcher_is_left_alone_even_if_its_settings_are_missing(self):
         self.start_old()
         self.assertEqual(self.install()[0], 0)
-        old = [f.read_bytes() for f in files]
-        self.assertIn(b"first game", old[0])
-        (self.repo / "game.txt").write_text("second game")
-        for failure in ("setup", "service", "register"):
-            with self.subTest(failure):
-                (self.repo / "broken-commit").write_text("") if failure == "setup" else None
-                (self.base / "unconfirmed").write_text("") if failure == "service" else None
-                Path(f"{self.task}.steps").unlink(missing_ok=True)
-                if failure == "service":        # the version that worked comes back when the new launcher is ended
-                    threading.Timer(12 if os.name == "nt" else 4, (self.base / "unconfirmed").unlink).start()
-                code, said = self.install("-NoUpdate", wait=8 if os.name == "nt" else 2,
-                                          fault="2:refused" if failure == "register" else "")
-                self.assertNotEqual(code, 0, said)
-                self.assertEqual([f.read_bytes() for f in files], old)
-                (self.repo / "broken-commit").unlink(missing_ok=True)
-                self.one_service(failure)
+        old = self.running()
+        for path in (self.work / "installation.json", self.base / "settings.json"):
+            path.unlink()
         code, said = self.install()
-        self.assertEqual(code, 0, said)
-        self.assertIn(b"second game", files[0].read_bytes())
+        self.assertNotEqual(code, 0, said)
+        self.assertIn(plain("first installation"), said)
+        self.assertEqual(self.running(), old)
+        self.assertFalse((self.base / "settings.json").exists())
 
     def test_a_process_that_began_after_the_file_was_written_is_left_alone(self):
         self.start_old()
@@ -536,8 +525,7 @@ class InstallRefreshTask(unittest.TestCase):
     def test_one_service_is_left_after_a_fault_at_every_step(self):
         """Each command of the task scheduler is refused once, and the installer is ended before and after it, during a move,
         a move whose service doesn't start, a return, a return to a service that doesn't start and a removal. When the
-        installer goes on, a service runs at its end. When it was ended, one runs after the next logon. Then another move
-        works, which is also the documented repair when nothing runs. Each case has its own folder, so that a process one case leaves can't take part in another."""
+        installer goes on, a service runs at its end. When it was ended, one runs after the next logon. After the fault clears, the registered task must work at logon. Each case has its own folder, so that a process one case leaves can't take part in another."""
         slow = 30 if os.name == "nt" else 8
         cases = {"move": 3, "failed move": 6, "return": 3, "failed return": 6, "removal": 2}
         every = [(case, step, kind) for case, steps in cases.items() for step in range(1, steps + 1)
@@ -576,7 +564,7 @@ class InstallRefreshTask(unittest.TestCase):
                 if code == 99:
                     test.logon()
                 # Ended between the two registrations of a return to a service that doesn't run, the installer leaves that
-                # service's task. Nothing publishes, and the next run of the installer mends it.
+                # service's task. It can start at logon once the fault clears.
                 # The same holds for a move to versions that don't start: the launcher stays, says so and goes on trying.
                 launcher = "service_launcher" in test.saved()["argument"]
                 if code == 99 and case == ("failed move" if launcher else "failed return"):
@@ -591,8 +579,8 @@ class InstallRefreshTask(unittest.TestCase):
                     test.one_service(f"{note}: {said}")
                 (test.base / "unconfirmed").unlink(missing_ok=True)
                 (test.work / "fails").unlink(missing_ok=True)
-                again = test.install()
-                test.assertEqual(again[0], 0, f"{note}: then {again[1]}")
+                if not test.alive():
+                    test.logon()
                 test.one_service(note)
             finally:
                 test.doCleanups()
@@ -689,7 +677,7 @@ class InstallRefreshTask(unittest.TestCase):
                 self.assertNotEqual(code, 0, said)
                 self.assertEqual(self.saved(), running)
 
-    def test_damaged_settings_do_not_hold_back_their_repair(self):
+    def test_an_existing_launcher_with_damaged_settings_is_not_replaced(self):
         for damaged in (None, "", "{", "[]"):
             with self.subTest(damaged):
                 self.setUp()
@@ -698,8 +686,9 @@ class InstallRefreshTask(unittest.TestCase):
                 settings = self.base / "settings.json"
                 settings.unlink() if damaged is None else settings.write_text(damaged)
                 code, said = self.install()
-                self.assertEqual(code, 0, said)
-                self.assertEqual(json.loads(settings.read_text())["home"], str(self.repo))
+                self.assertNotEqual(code, 0, said)
+                self.assertIn(plain("first installation"), said)
+                self.assertEqual(settings.read_text() if settings.exists() else None, damaged)
                 self.one_service("")
 
     def test_a_launcher_that_is_left_does_not_take_the_pc_back_after_a_return(self):
