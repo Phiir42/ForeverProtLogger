@@ -11,8 +11,7 @@ BOSS = ("  Boss", "+1.2")
 STALE = "Not scored yet: the scores are older than this item."
 UNSAVED = "Not scored yet."
 HINT = "Hold Shift for details"
-WITHIN = ("Grey values with \u00b1 are within the error measured on dungeon runs predicted in advance:"
-          " no real difference")
+UNCERTAIN = "Uncertain: the difference is no larger than the scores' error on dungeon runs predicted in advance"
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
 -- The client runs every registered post-call in registration order; FPLTestItemPostCall runs them all.
@@ -130,7 +129,8 @@ class ItemScoresTest(unittest.TestCase):
         self.cache.loadouts = self.game.to_lua({variant(self.link): dict(summary=summary, details=details)})
         lines = self.render()
         at = lines.index((HEADER, "vs Sacrificial Sword"))
-        self.assertEqual(lines[at + 1:], [("  Boss pulls (3)", "-35.8 to -16.3"), ("  Single target", "-10.3"),
+        self.assertEqual(lines[at + 1:], [("Downgrade", None),
+                                          ("  Boss pulls (3)", "-35.8 to -16.3"), ("  Single target", "-10.3"),
                                           ("  2-4 mobs", "-26.3"), ("  5+ mobs", "-32.4"),
                                           ("  Survival", "-37.3 to -22.8"),
                                           ("In saved gear sets for threat, damage.", None), (HINT, None)])
@@ -167,8 +167,9 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  2-4 mobs", "+1.2"), self.render())
         self.game.equip(16, None)
         lines = self.render()
-        self.assertEqual(lines[1:3], [(" ", None), (HEADER, "vs best slot")])
-        self.assertTrue(lines[3][0].startswith("Scored "))
+        self.assertEqual(lines[1:4], [(" ", None), (HEADER, "vs best slot"),
+                                      ("Upgrade (uncertain)", None)])         # a slot changed that nothing prices
+        self.assertTrue(lines[4][0].startswith("Scored "))
         self.assertIn(("  2-4 mobs", "+1.2"), lines)
 
     def test_known_variant_scores_and_caveats_survive_viewer_metadata(self):
@@ -209,29 +210,77 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("    Underwater", "-0.6"), lines)
         self.assertIn(("    vs beasts", "0.0"), lines)
 
-    def test_a_score_within_its_margin_shows_grey_with_the_margin(self):
+    def test_a_score_within_its_margin_is_marked_uncertain(self):
         rows = self.cache["items"][variant(self.link)]["scores"]
         rows[1]["margin"] = 2.0
         rows[2]["margin"] = 0.5
         self.shift(False)
         lines = self.render()
-        self.assertIn(("  Boss", "+1.2 \u00b12.0"), lines)
+        self.assertIn(("  Boss", "+1.2 (uncertain)"), lines)
         self.assertIn(("  Pack", "-0.8"), lines)               # outside its margin: unchanged
         self.shift(True)
-        self.assertIn((WITHIN, None), self.render())
+        self.assertIn((UNCERTAIN, None), self.render())
         rows[1]["margin"] = 1.0
         lines = self.render()
         self.assertIn(BOSS, lines)
-        self.assertNotIn((WITHIN, None), lines)
+        self.assertNotIn((UNCERTAIN, None), lines)
         rows[1]["margin"] = 2.0
-        self.assertIn(("  Boss", "+1.2 \u00b12.0 Candidate"), self.worn(16, shift=True))
+        self.assertIn(("  Boss", "+1.2 Candidate (uncertain)"), self.worn(16, shift=True))
+
+    def verdict(self, *rows, incomplete=False):
+        """The verdict line and its tone for (label, value, margin[, scenarios]) rows."""
+        entries = [dict(profile=dict(label=r[0]), value=r[1], margin=r[2],
+                        scenarios=[dict(label=k, value=v) for k, v in r[3].items()] if len(r) > 3 else [])
+                   for r in rows]
+        out = self.game.ns.itemCompare.verdict(self.game.to_lua(entries), incomplete)
+        return tuple(out)
+
+    def test_the_verdict_says_in_words_what_the_rows_add_up_to(self):
+        one, pack, big = "1 attacker", "2-4 attackers", "5+ attackers"
+        for rows, want in (
+                # every row agrees and at least one is beyond its margin
+                (((one, 5, 1), (pack, 3, 4), (big, 0.01, 1)), ("Upgrade", "up")),
+                (((one, -5, 1), (pack, -3, 4)), ("Downgrade", "down")),
+                (((one, 5, None),), ("Upgrade", "up")),                       # a table without margins
+                # no row beyond its margin, or one that leans the other way
+                (((one, 1, 2), (pack, 1, 2)), ("Upgrade (uncertain)", "open")),
+                (((one, 5, 1), (pack, -1, 2)), ("Upgrade (uncertain)", "open")),
+                (((one, 1, 2), (pack, -5, 1)), ("Downgrade (uncertain)", "open")),
+                (((one, 1, 2), (pack, -1, 2)), ("About the same (uncertain)", "open")),
+                (((one, 0.01, 1), (pack, -0.04, 1)), ("About the same", "open")),
+                (((one, 5, 1), (pack, 4, 1), (big, -5, 1)),
+                 ("Mixed: better on single target, 2-4 mobs; worse on 5+ mobs", "open")),
+                # the pull sizes decide and clear bosses are exceptions; an uncertain boss is not one
+                (((one, 5, 1), ("Noxxion", -3, 1), ("Landslide", -1, 2)),
+                 ("Upgrade, but worse on Noxxion", "open")),
+                (((one, -5, 1), ("Noxxion", 3, 1), ("Landslide", 3, 2), ("Rotgrip", -9, 1)),
+                 ("Downgrade, but better on 2 of 3 boss pulls", "open")),
+                (((one, 0, 1), ("Noxxion", 3, 1), ("Rotgrip", -9, 1)),
+                 ("About the same, but better on Noxxion and worse on Rotgrip", "open")),
+                (((one, 5, 1), ("Noxxion", 9, 1)), ("Upgrade", "up")),
+                # an item that wins somewhere is not a plain downgrade
+                (((one, -5, 1, {"underwater (swim speed +33%)": 9}),), ("Downgrade, but better underwater", "open")),
+                (((one, -5, 1, {"underwater": 5.5}),), ("Downgrade", "down"))):
+            with self.subTest(rows=rows):
+                self.assertEqual(self.verdict(*rows), want)
+        self.assertEqual(self.verdict((one, 5, 1), incomplete=True), ("Upgrade (uncertain)", "open"))
+
+    def test_a_boss_range_is_uncertain_when_no_boss_is_beyond_its_margin(self):
+        names = ["Boss A with adds", "Boss B with adds", "Boss C (other pulls)"]
+        self.cache.profiles = self.game.to_lua([dict(label=n, weights={"Stamina": 1}) for n in names])
+        rows = [dict(delta=d, slot=16, margin=5.0) for d in (1.0, 2.0, 3.0)]
+        self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua(rows)
+        self.assertIn(("  Boss pulls (3)", "+1.0 to +3.0 (uncertain)"), self.render())
+        rows[2]["delta"] = 8.0
+        self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua(rows)
+        self.assertIn(("  Boss pulls (3)", "+1.0 to +8.0"), self.render())
 
     def test_an_estimate_takes_its_margin_from_the_net_stat_change(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         for i in (1, 2):
             self.cache.profiles[i].weight_errors = self.game.to_lua({"Stamina": 1.5})
         lines = self.render("|Hitem:20111|h[Vendor belt]|h")
-        self.assertIn(("  Boss", "+9.0 \u00b113.5"), lines)    # 12 Stamina for 3 worn, 1.5 per point
+        self.assertIn(("  Boss", "+9.0 (uncertain)"), lines)    # 12 Stamina for 3 worn: 9.0, margin 13.5
         self.cache.profiles[1].weight_errors = None              # a table without errors shows the plain value
         self.assertIn(("  Boss", "+9.0"), self.render("|Hitem:20111|h[Vendor belt]|h"))
 
@@ -440,7 +489,7 @@ class ItemScoresTest(unittest.TestCase):
             end""" % sub)
             lines = [left for left, _ in self.render(belt)]
             if text:
-                self.assertEqual(lines[lines.index(HEADER) + 1], text)
+                self.assertEqual(lines[lines.index(HEADER) + 1:lines.index(HEADER) + 3], ["Upgrade", text])
             else:
                 self.assertFalse(any(": meant for" in left for left in lines))
         # Mail below level 40 is a paladin's own; a cloak is cloth for everyone; the setting turns it off.
@@ -1179,7 +1228,7 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render()
         at = lines.index((HEADER, "vs best slot"))
         # the rows compare the main hand (Boss) and the shield (Pack): each with the enchant worn there
-        self.assertEqual(lines[at + 3:at + 7], [("  Your enchant: Lesser Beastslayer", "0.5"),
+        self.assertEqual(lines[at + 4:at + 8], [("  Your enchant: Lesser Beastslayer", "0.5"),
                                                 ("  Your enchant: Mithril Shield Spike", "2.0"),
                                                 ("  Its enchant: Crusader", "+2.0 to +4.0"),
                                                 ("  As enchanted", "-0.8 to +4.8")])
