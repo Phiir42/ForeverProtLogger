@@ -198,6 +198,8 @@ def _worth(found):
              "the runs. ± is two standard errors from leaving out one run at a time. "
              + (f"The installed orders count {price:.2f} threat for every point." if price is not None else
                 "The installed price of mana is not in the work folder (rotation-comparison.md)."), ""]
+    if not found["worth"]:
+        return [*lines, f"No run near level {found['now']['level']} says what mana is worth.", ""]
     for part, title, places in ((0, "Threat a point", 1), (1, "Healer pools saved by 1,000 points", 2)):
         rows = []
         for kind, values in found["worth"].items():
@@ -246,7 +248,7 @@ def _policy(found, now):
             "The client hides your mana from the addon, which could only have a cue drawn above or below a share of "
             "it. Such a cue follows the mana you have at each cast, so the second row plays the same plans that way.",
             "",
-            f"What they would play in a run that starts now at level {found['level']}, by the mana the pull opens "
+            f"What they would play in a run that starts now at level {found['now']['level']}, by the mana the pull opens "
             "with:", "",
             *_table(["The coming pull", "Without drinking", f"Waiting to {pa.EXAMPLE:.0%}"],
                     [[kind, *(spans(ahead[arm]["plans"][kind]) if kind in ahead[arm]["plans"] else mp.BY_COUNT
@@ -320,7 +322,9 @@ def report(found):
              "runs, ± two standard errors over the trials. Survival cost is in healer pools, lower is better, and "
              f"covers the {healed:,} pulls with a modeled healer. The plans' tables use {found['dice']} dice a pull of "
              "their own. "
-             f"Runs with no earlier run to learn from: {first}. They play the {mp.BY_COUNT}.", "",
+             f"Runs with no earlier run to learn from: {first}. They play the {mp.BY_COUNT}. "
+             "Spells and tooltips are those of snapshot #{snapshot} of {date}, taken at level {level}."
+             .format(**found["now"]), "",
              f"The installed advice ({ms.BASE} below) is the one the earlier whole-run studies replayed. It follows "
              f"the number of enemies that ever join a pull. The {mp.BY_COUNT} follows those fighting you at the "
              "moment, as the addon does.", *left, "", "## In short", "", *_short(found, installed, now), "",

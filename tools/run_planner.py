@@ -4,10 +4,10 @@
 
 Replays every finished run of the dungeon history whole, with mana carried from pull to pull, under your casts, the
 installed advice, a plan learned from the runs that ended before it, and plans chosen with hindsight, all on the
-same dice (tools/planner_arms.py). Reads the combat logs and the save named in config/constants.yaml, and from
---work the dungeon history, the newest export and RotationData.lua. Prints Markdown or writes it to --out. The JSON
-file holds each run's totals per trial, and --from reads one back to print the report again. Both name runs by zone
-and date, so keep them on the PC. Nothing here feeds the installed advice.
+same dice (tools/planner_arms.py). Reads the combat logs, and from --work the save's copy, the dungeon history, the
+newest export and RotationData.lua. Prints Markdown or writes it to --out. The JSON file holds each run's totals per
+trial, and --from reads one back to print the report again. Both name runs by zone and date, so keep them on the PC.
+Nothing here feeds the installed advice.
 """
 import argparse
 import contextlib
@@ -69,11 +69,19 @@ def standing(gaps, since, until):
     return sum(b - a for a, b in spans if b - a >= SIT_S) if read else None
 
 
+def save_in(work, game):
+    """The copy of the save `game` in the work folder, which the build made with the exports beside it
+    (fpl_refresh), or `game` itself without one."""
+    copy = Path(work) / "save-copy" / Path(game).name
+    return copy if copy.is_file() else Path(game)
+
+
 @functools.lru_cache(maxsize=1)
 def _inputs(work, save):
     """(constants, replay template, installed orders, Sustain's rank limits, history sessions), once per process."""
     consts = fpl_common.load_constants()
-    template, _ = rp.template(consts, fpl_sv.load_sv(save or consts["paths"]["saved_variables"]), Path(work))
+    save = save or save_in(work, consts["paths"]["saved_variables"])
+    template, _ = rp.template(consts, fpl_sv.load_sv(save), Path(work))
     table = Path(work) / "RotationData.lua"
     sessions = json.loads((Path(work) / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
     limits = mp.rank_limits(lua_data.read_table(table, "FPLRotationData"))
@@ -163,7 +171,9 @@ def _mapper(workers):
 
 def study(runs, work, save, trials, dice, folder):
     """The report's data for run_predictions.finished_runs rows, oldest first. Each run's tables come before any
-    run is scored, since a later run learns from them."""
+    run is scored, since a later run learns from them. What you would play now follows the level of the snapshot."""
+    base = _inputs(work, save)[1].base
+    level = base.char["LEVEL"]
     # The longest runs go first, so that none of them is left alone at the end.
     order = sorted(range(len(runs)), key=lambda k: -runs[k]["pulls"])
     with _mapper(sim_pool.workers()) as spread:
@@ -173,17 +183,17 @@ def study(runs, work, save, trials, dice, folder):
             print(f"tables {len(reasons)}/{len(runs)}", file=sys.stderr, flush=True)
         ready = [k for k in order if reasons[k] is None]
         visits = {k: _visit(folder, k) for k in ready}
-        level = visits[max(ready)].level if ready else None
         rows = {}
         for k, row in spread(score, [(k, [o for o in ready if o != k], level, work, save, folder) for k in ready]):
             rows[k] = row
             print(f"runs {len(rows)}/{len(ready)}", file=sys.stderr, flush=True)
     past = [visits[k] for k in sorted(visits)]
-    return dict(trials=trials, dice=dice, level=level, price=installed_price(work),
+    return dict(trials=trials, dice=dice, price=installed_price(work),
+                now=dict(snapshot=base.snap["id"], date=base.snap["date"], level=level),
                 runs=[rows[k] for k in sorted(rows)],
                 left_out=[dict(zone=runs[k]["zone"], session=runs[k]["session"][:10], reason=reasons[k])
                           for k in sorted(reasons) if reasons[k]],
-                worth=pa.worth(past, level) if past else {}, next_run=pa.next_run(past, level) if past else {})
+                worth=pa.worth(past, level), next_run=pa.next_run(past, level))
 
 
 def chosen_runs(sessions, zones=None, last=None):
@@ -207,7 +217,8 @@ def main(argv=None):
     parser.add_argument("--trials", type=_count, default=TRIALS, help="trials per pull and way of playing")
     parser.add_argument("--dice", type=_count, default=pa.DICE, help="trials per pull, plan and level in the tables")
     parser.add_argument("--work", type=Path, default=rp.WORK, help="history, export and rotation folder")
-    parser.add_argument("--save", type=Path, help="SavedVariables file (default: the one in config/constants.yaml)")
+    parser.add_argument("--save", type=Path, help="SavedVariables file (default: the copy in the work folder's "
+                        "save-copy, else the game's own from config/constants.yaml)")
     parser.add_argument("--out", type=Path, help="write the Markdown report here instead of printing it")
     parser.add_argument("--json", type=Path, help="also write each run's totals per trial")
     parser.add_argument("--from", type=Path, dest="source", help="report a file that --json wrote; replays nothing")

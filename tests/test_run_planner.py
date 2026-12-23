@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import checkout_paths  # noqa: F401
@@ -21,8 +22,10 @@ import test_pull_sim as tps
 
 from pipeline import mana_strategies as ms
 from pipeline import recovery
+from pipeline import run_trials as rt
 from tools import mana_plans as mp
 from tools import mana_value as mv
+from tools import planner_arms as pa
 from tools import planner_report as report
 from tools import run_planner as rpl
 
@@ -91,10 +94,39 @@ class Chosen(unittest.TestCase):
             self.assertIsNone(rpl.installed_price(folder))
 
 
-def study(loads, trials=2, dice=2):
-    """run_planner.study of made-up runs: {position: Run or the reason it can't be replayed}, in this process."""
+class Inputs(unittest.TestCase):
+    """The save a study reads. An export's snapshot is whole only in the save that was copied with it."""
+
+    def read(self, folder, save=None):
+        """The path of the save that run_planner._inputs loads."""
+        (folder / "dungeon-history.json").write_text('{"sessions": {}}', encoding="utf-8")
+        paths = []
+        with mock.patch.object(rpl.fpl_sv, "load_sv", paths.append), \
+                mock.patch.object(rpl.rp, "template", lambda *args: (None, None)), \
+                mock.patch.object(rpl.rt, "installed", lambda path: {}), \
+                mock.patch.object(rpl.lua_data, "read_table", lambda *args: {}), \
+                mock.patch.object(rpl.fpl_common, "load_constants",
+                                  lambda: dict(paths=dict(saved_variables=str(folder / "game" / "Save.lua")))):
+            rpl._inputs.__wrapped__(str(folder), save)
+        return Path(paths[0])
+
+    def test_the_copy_in_the_work_folder_comes_before_the_games_own(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            self.assertEqual(self.read(folder), folder / "game" / "Save.lua")
+            copy = folder / "save-copy" / "Save.lua"
+            copy.parent.mkdir()
+            copy.write_text("", encoding="utf-8")
+            self.assertEqual(self.read(folder), copy)
+            self.assertEqual(self.read(folder, str(folder / "named.lua")), folder / "named.lua")
+
+
+def study(loads, trials=2, dice=2, level=50):
+    """run_planner.study of made-up runs: {position: Run or the reason it can't be replayed}, in this process. level:
+    the newest snapshot's."""
     rows = [dict(zone="Maraudon", session=f"2026-12-{10 + k}T19:40:00", pulls=9 - k, end=k) for k in range(len(loads))]
-    inputs = None, None, tmp.orders(), {}, {}
+    base = SimpleNamespace(char=dict(LEVEL=level), snap=dict(id=321, date="2026-12-22 04:58:58"))
+    inputs = None, SimpleNamespace(base=base), tmp.orders(), {}, {}
 
     def load(found, work, save, trials):
         return loads[found["end"]]
@@ -110,7 +142,8 @@ class Study(unittest.TestCase):
         near = tps.m.FIGHT["MOB_LVL"]       # a run far above its enemies teaches nothing (run_trials.near)
         first = tpa.run([tpa.MANY, tpa.FEW, tpa.MANY], day="2026-12-10", still=[None, 6.0, None], level=near)
         last = tpa.run([tpa.MANY, [0, 0, 0]], day="2026-12-12", still=[None, 0.0], level=near)
-        cls.found = study([first, "no combat log", last])
+        cls.runs = first, "no combat log", last
+        cls.found = study(cls.runs, level=near + 1)
 
     def test_each_run_learns_from_the_ones_before_it(self):
         self.assertEqual([(r["session"], r["pulls"], r["prior"]) for r in self.found["runs"]],
@@ -121,6 +154,20 @@ class Study(unittest.TestCase):
         # The value of mana with one run left out is that of the other run alone.
         kinds = [set(r["worth"]) for r in self.found["runs"]]
         self.assertEqual(kinds, [{mv.KINDS[1], mv.KINDS[2]}, {mv.KINDS[0], mv.KINDS[2]}])
+
+    def test_now_is_the_snapshots_level(self):
+        """You can have gained levels since the last run, and the runs further below you say less."""
+        near = tps.m.FIGHT["MOB_LVL"]
+        self.assertEqual(self.found["now"], dict(snapshot=321, date="2026-12-22 04:58:58", level=near + 1))
+        text = report.report(self.found)
+        self.assertIn("snapshot #321 of 2026-12-22 04:58:58", text)
+        self.assertIn(f"a run that starts now at level {near + 1}", text)
+        far = study(self.runs, level=near + rt.MAX_LEVELS_BELOW + 1)
+        self.assertEqual((far["worth"], [r["worth"] for r in far["runs"]]), ({}, [{}, {}]))
+        self.assertEqual(far["next_run"][pa.LEARNED]["plans"], {})
+        self.assertIn("No run near level", report.report(far))
+        # What the recorded runs learned from each other stays.
+        self.assertEqual([r["played"] for r in far["runs"]], [r["played"] for r in self.found["runs"]])
 
     def test_the_data_file_prints_the_same_report(self):
         text = report.report(self.found)

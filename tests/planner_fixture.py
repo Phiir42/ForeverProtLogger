@@ -37,8 +37,8 @@ def main(out):
     # The run itself and one a day later offer their tables, which must change nothing it plays.
     late = [own, replace(own, end=run.end + 86400)]
     again = run_planner.row_of(run, own, late, orders, limits, run.level)
-    doc = dict(trials=TRIALS, dice=DICE, level=run.level, price=None, runs=[row], left_out=[],
-               worth=pa.worth(late, run.level), next_run=pa.next_run(late, run.level))
+    doc = dict(trials=TRIALS, dice=DICE, price=None, now=dict(snapshot=1, date="2026-12-15", level=run.level),
+               runs=[row], left_out=[], worth=pa.worth(late, run.level), next_run=pa.next_run(late, run.level))
     played = row["played"]
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(dict(pulls=len(cases), installed=_same(played[ms.BASE], study[ms.BASE]),
