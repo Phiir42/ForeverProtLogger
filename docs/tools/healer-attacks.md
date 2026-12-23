@@ -2,9 +2,9 @@
 
 ## tools/healer_attacks.py
 
-This offline study reads Forever combat logs and asks two questions. When does an enemy start attacking the group's
-healer, and does the healer then heal you less? It prints Markdown with counts and fits. It changes no table, advice
-or score, and it prints no player, creature or log name.
+This offline study reads Forever combat logs and asks three questions. When does an enemy start attacking the group's
+healer? Does the healer then heal you less? What would more or less of your threat change? It prints Markdown with
+counts and fits. It changes no table, advice or score, and it prints no player, creature or log name.
 
 ```powershell
 C:\CharacterExport\.venv\Scripts\python.exe -m tools.healer_attacks --workers 4
@@ -56,7 +56,29 @@ healer, spells of enemies attacking someone else, spells before any swing and sp
 Better threat can prevent the first two. It can't prevent area damage. An enemy counts as on the healer for 3 s after a
 swing at the healer, or until its next swing or its death.
 
-The last tables take every half second in which the healer could start a cast and you missed 20% of your health or
+The next tables take every half second in which the healer could start a cast and you missed 20% of your health or
 more. They count the direct heals on you that started within a second and compare them with the same run's healer at
 the same missing health, unhurt and with no enemy on them. A ratio of 1 means no fewer heals. Moments follow each other
 within a pull, so read the interval rather than the number of moments.
+
+The table of constants repeats the counts behind the simulator's healer under attack
+([`healer.attacked`](../facts.md)) and says whether each constant lies inside the interval of these logs.
+
+### What is more threat worth?
+
+The last section decides every recorded swing again with your estimated threat multiplied by 0.75 to 1.5. The threat
+ratio rule gives each swing's chance to be at the healer. The random part of the recorded choice is kept, so the
+recorded threat gives the recorded swings back, and more threat never sends an enemy to the healer. An enemy that
+stays away from the healer in one swing starts its next swing from there.
+
+The change is priced in shares of the healer's mana, like the simulator's
+[survival cost](../../pipeline/survival_cost.py). Damage to the healer costs what the group's damage costs there. Lost
+heals count as if your lowest point fell by all of them, which overstates most. Your deaths, and the time without a
+living healer, count where enemies on the healer did half or more of the damage to the healer. They follow that
+damage. The last table gives the recorded survival cost for comparison.
+
+Everything else stays as recorded: when enemies join, swing and die, how long the pull lasts, everyone's damage and
+healing, your judgements, and the other members' threat and the enemies on them. A damage dealer who takes an enemy
+from you therefore doesn't appear here. The simulator charges that already. A fitted rule can't tell cause from
+coincidence, and errors in the estimated threat make its slope too flat, so a true effect can be larger than this one.
+The report compares the result with a condition set beforehand, 2% of a pull size's survival cost for 10% more threat.

@@ -5,9 +5,10 @@
     python -m tools.healer_attacks run.txt second.txt
 
 Prints Markdown with counts and fits only. It names no player, creature or log file and changes no table or model.
-tools/healer_attack_fits.py scores the rules and writes the report; this module reads the logs. It uses every pull in
-a dungeon in which the group's healer took part. An enemy's melee swings show whom it attacks. The log records no
-target for an enemy that casts from a distance, so its choice is unknown until it swings.
+This module reads the logs. tools/healer_attack_fits.py scores the rules, and tools/healer_threat_worth.py prices more
+or less of your threat. The study uses every pull in a dungeon in which the group's healer took part. An enemy's melee
+swings show whom it attacks. The log records no target for an enemy that casts from a distance, so its choice is unknown
+until it swings.
 """
 import argparse
 import math
@@ -26,7 +27,7 @@ from model import pull_rules
 from model.forever_prot_weights_model import ASSUMPTIONS, TALENTS
 from pipeline import combatlog_lines as log
 from pipeline import combatlog_pulls, debuff_lines, fpl_logs, healer_observations, recorded_encounters
-from pipeline import replay_validation, sim_pool
+from pipeline import replay_validation, sim_pool, survival_cost
 from pipeline.cooldown_runs import CONTINENTS, RUN_BREAK_S
 
 GROUP_FLAGS = sum(debuff_lines.GROUP)
@@ -59,6 +60,7 @@ CAST_S = healer_observations.CAST_MATCH_S + 1.0
 # a timestamp and 749 more come within it.
 AREA_S = 0.1
 DEATH_S = 0.5           # a death this long after the pull's last exchange belongs to it (a judgement)
+LOW_HEALTH = 0.4        # you miss at least this share in the moments that ATTACKED_SHARE was fitted on
 
 
 class Swing(NamedTuple):
@@ -82,6 +84,9 @@ class Swing(NamedTuple):
     yours: float            # your estimated threat
     current: float          # the previous target's estimated threat; the highest but the healer's when that is unknown
     share: float            # damage of this swing, of your maximum health
+    at: float               # seconds into the pull
+    holds: float            # seconds to the enemy's next swing or its death, at most HOLD_S
+    others: float           # the highest threat of a member other than you and the healer
 
 
 class Moment(NamedTuple):
@@ -106,6 +111,10 @@ class Fight:
     healer_first: bool      # the healer died before you did
     casts: list = field(default_factory=list)       # (hits taken during a direct heal's cast, its seconds)
     held: Counter = field(default_factory=Counter)  # seconds of the pull by the number of enemies on the healer
+    low: Counter = field(default_factory=Counter)   # half seconds at LOW_HEALTH: "all", and "answered" by a heal on you
+    healed: bool = False    # a member healed you
+    healing: float = 0.0    # the healer's direct heals on you, of your maximum health
+    cost: Counter = field(default_factory=Counter)  # the pull's survival cost by part, in the healer's mana pools
 
 
 @dataclass
@@ -170,12 +179,18 @@ class Enemy:
         return self.swings or [(t, who, amount) for t, who, amount, spell, periodic in self.spells
                                if not periodic and not self.area(t, who, spell)]
 
+    def until(self, choices, n):
+        """When a choice stops showing whom the enemy attacks."""
+        following = choices[n + 1][0] if n + 1 < len(choices) else math.inf
+        return min(choices[n][0] + HOLD_S, following, self.end)
+
     def threat(self, who, t):
         return self.dealt[who].before(t) + pull_rules.HEAL_THREAT * (self.healed[who].before(t)
                                                                      + self.early[who].before(t))
 
-    def highest(self, t, but):
-        return max((self.threat(who, t) for who in {*self.dealt, *self.healed, *self.early} if who != but), default=0.0)
+    def highest(self, t, *but):
+        return max((self.threat(who, t) for who in {*self.dealt, *self.healed, *self.early} if who not in but),
+                   default=0.0)
 
 
 class Reader:
@@ -192,6 +207,7 @@ class Reader:
         self.live, self.enemies = {}, []
         self.heals = []         # others' heals: (seconds, caster, target, effective amount, spell, direct)
         self.casts = defaultdict(list)      # caster to (seconds, spell, started or landed)
+        self.spent = defaultdict(list)      # caster to (seconds, share of the caster's mana pool) of casts on you
         self.health = defaultdict(lambda: ([], []))
         self.deaths = []
         self.zones = [(-math.inf, None, None)]
@@ -213,6 +229,7 @@ class Reader:
         elif e.ev in ("SPELL_CAST_START", "SPELL_CAST_SUCCESS"):
             if self.member(e.src, e.src_flags):
                 self.casts[e.src].append((e.t, e.spell_name, e.ev == "SPELL_CAST_START"))
+                self._spent(e)
         elif e.ev in ("UNIT_DIED", "PARTY_KILL"):
             self._death(e)
         elif e.dst == self.me and e.spell_name == "Righteous Fury" and e.ev.startswith("SPELL_AURA_"):
@@ -228,6 +245,14 @@ class Reader:
             shares.append(log.log_num(e.adv[log.A_HP]) / most)
         elif guid in self.live:
             self.live[guid].mana |= e.adv[log.A_PTYPE] == "0" and log.log_num(e.adv[log.A_POWMAX]) > 0
+
+    def _spent(self, e):
+        """The mana of a member's cast on you. The healer model leaves out Prayer of Mending, and so does this."""
+        if e.ev == "SPELL_CAST_SUCCESS" and e.dst == self.me != e.src and e.adv and e.adv[log.A_GUID] == e.src \
+                and e.adv[log.A_PTYPE] == "0" and e.spell_name not in healer_observations.MENDING:
+            most = log.log_num(e.adv[log.A_POWMAX])
+            if most:
+                self.spent[e.src].append((e.t, log.log_num(e.adv[log.A_COST]) / most))
 
     def _enemy(self, guid, t):
         enemy = self.live.get(guid)
@@ -342,7 +367,8 @@ def swing_rows(reader, enemies, healer, n, p):
         return "healer" if who == healer else "you" if who == reader.me else "other"
     for i, enemy in enemies:
         last = when = None
-        for t, target, amount in enemy.choices():
+        choices = enemy.choices()
+        for k, (t, target, amount) in enumerate(choices):
             if p["t_start"] <= t <= p["t_end"]:
                 unknown = last in (None, healer)
                 yield Swing(
@@ -352,7 +378,8 @@ def swing_rows(reader, enemies, healer, n, p):
                     enemy.healed_you[healer].before(t), enemy.early_you[healer].before(t),
                     enemy.dealt[healer].before(t), enemy.threat(reader.me, t),
                     enemy.highest(t, healer) if unknown else enemy.threat(last, t),
-                    amount / p["health"]["max"])
+                    amount / p["health"]["max"], t - p["t_start"], enemy.until(choices, k) - t,
+                    enemy.highest(t, healer, reader.me))
             last, when = target, t
 
 
@@ -397,36 +424,48 @@ def healer_casts(reader, healer, p):
 
 def moments(reader, enemies, healer, n, p):
     """A Moment for each STEP_S of the pull in which the healer was not casting, the hits and seconds of each direct
-    heal's cast, and the seconds of the pull by the number of enemies on the healer."""
+    heal's cast, the seconds of the pull by the number of enemies on the healer, and Fight.low."""
     casts = healer_casts(reader, healer, p)
     hits = sorted((t, amount) for _, enemy in enemies for t, who, amount, *_ in enemy.swings + enemy.spells
                   if who == healer and amount)
-    held = []
-    for _, enemy in enemies:
-        for i, (t, target, _) in enumerate(enemy.swings):
-            if target == healer:
-                following = enemy.swings[i + 1][0] if i + 1 < len(enemy.swings) else math.inf
-                held.append((t, min(t + HOLD_S, following, enemy.end)))
+    held = [(t, enemy.until(enemy.swings, k)) for _, enemy in enemies for k, (t, target, _) in enumerate(enemy.swings)
+            if target == healer]
     dead = []
     for t, who in reader.deaths:
         if who == healer and t <= p["t_end"]:
             own = reader.casts[healer]
             again = bisect_right(own, t, key=lambda c: c[0])
             dead.append((t, own[again][0] if again < len(own) else math.inf))
-    rows, seconds = [], Counter()
+    rows, seconds, low = [], Counter(), Counter()
     for k in range(int((p["t_end"] - p["t_start"]) / STEP_S)):
         t = p["t_start"] + k * STEP_S
         on = sum(a <= t < b for a, b in held)
         seconds[on] += STEP_S
+        missing = reader.missing(reader.me, t)
+        heal = next((who for start, _, who in casts if who and t <= start < t + START_S), None)
+        if missing >= LOW_HEALTH:
+            low["all"] += 1
+            low["answered"] += heal == "you"
         if any(start < t < end for start, end, _ in casts):
             continue
         rows.append(Moment(
-            n, reader.missing(reader.me, t), reader.missing(healer, t), any(a <= t < b for a, b in dead),
-            on,
-            sum(amount for at, amount in hits if t - RECENT_S <= at <= t) / p["health"]["max"],
-            next((who for start, _, who in casts if who and t <= start < t + START_S), None)))
+            n, missing, reader.missing(healer, t), any(a <= t < b for a, b in dead), on,
+            sum(amount for at, amount in hits if t - RECENT_S <= at <= t) / p["health"]["max"], heal))
     heals = [(sum(a < at <= b for at, _ in hits), b - a) for a, b, who in casts if who]
-    return rows, heals, seconds
+    return rows, heals, seconds, low
+
+
+def pull_cost(reader, enemies, healer, p, died, until):
+    """The pull's survival cost in the healer's mana pools, by part, as pipeline/survival_cost.py charges a simulated
+    pull: the healer's mana on you up to `until`, your lowest health, enemy melee on other players and your death."""
+    times, shares = reader.health[reader.me]
+    before = max(0, bisect_right(times, p["t_start"]) - 1)
+    lowest = 0.0 if died else min(shares[before:bisect_right(times, p["t_end"])], default=1.0)
+    melee = sum(amount for _, enemy in enemies for t, who, amount in enemy.swings
+                if who != reader.me and who.startswith("Player-") and p["t_start"] <= t <= p["t_end"])
+    return Counter(mana=sum(share for t, share in reader.spent[healer] if p["t_start"] <= t < until),
+                   lowest=survival_cost.LOWEST_RATE * (1 - lowest),
+                   group=survival_cost.TAKEN_RATE * melee / p["health"]["max"], death=survival_cost.DEATH_COST * died)
 
 
 def scan(path, consts, known=False):
@@ -452,8 +491,16 @@ def scan(path, consts, known=False):
         died = {who: t for t, who in reversed(reader.deaths) if p["t_start"] <= t <= p["t_end"] + DEATH_S}
         fight = Fight(run, p["n_attackers"], damage_sources(enemies, healer, p), reader.me in died, healer in died,
                       healer in died and died[healer] <= died.get(reader.me, math.inf))
+        until = min(p["t_end"] + healer_observations.AFTER_S,
+                    pulls[n + 1]["t_start"] if n + 1 < len(pulls) else math.inf)
+        fight.cost = pull_cost(reader, enemies, healer, p, fight.died, until)
+        on_you = [heal for heal in reader.heals if heal[2] == reader.me and p["t_start"] <= heal[0] < until]
+        fight.healed = bool(on_you)
+        fight.healing = sum(amount for t, src, _, amount, spell, direct in on_you
+                            if src == healer and direct and t <= p["t_end"] and spell not in NO_THREAT) \
+            / p["health"]["max"]
         out.swings.extend(swing_rows(reader, enemies, healer, n, p))
-        rows, fight.casts, fight.held = moments(reader, enemies, healer, n, p)
+        rows, fight.casts, fight.held, fight.low = moments(reader, enemies, healer, n, p)
         out.moments.extend(rows)
         out.fights[n] = fight
     return out
@@ -479,7 +526,7 @@ def scan_all(paths, known, workers):
 
 
 def main(argv=None):
-    from tools import healer_attack_fits
+    from tools import healer_attack_fits, healer_threat_worth
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("logs", nargs="*", help="advanced combat logs (default: every one in the two log folders)")
     parser.add_argument("--known", action="append", default=[], metavar="TEXT",
@@ -491,6 +538,7 @@ def main(argv=None):
     began = time.perf_counter()
     scans, refused = scan_all(paths, args.known, args.workers)
     print(healer_attack_fits.report(scans, refused))
+    print("\n" + healer_threat_worth.report(scans))
     print(f"{len(paths)} logs in {time.perf_counter() - began:.0f} s", file=sys.stderr)
 
 

@@ -29,8 +29,8 @@ def unit(who):
     return f'{who},"Hidden name",{FLAGS[who]},0x0'
 
 
-def advanced(who, hp=1000, power="1"):
-    return f"{who},0000000000000000,{hp},1000,50,0,800,0,0,0,{power},100,100,0,1.0,2.0,3,1.0,45"
+def advanced(who, hp=1000, power="1", cost=0):
+    return f"{who},0000000000000000,{hp},1000,50,0,800,0,0,0,{power},90,100,{cost},1.0,2.0,3,1.0,45"
 
 
 def event(t, name, src, dst, fields=""):
@@ -55,9 +55,9 @@ def heal(t, dst, amount, over=0, src=HEALER, name="Heal", hp=1000):
     return event(t, "SPELL_HEAL", src, dst, f'2,"{name}",0x2,{advanced(dst, hp)},{amount},0,{over},0,nil')
 
 
-def cast(t, name="Heal", start=False, src=HEALER):
-    return event(t, "SPELL_CAST_START" if start else "SPELL_CAST_SUCCESS", src, ME,
-                 f'2,"{name}",0x2' + ("" if start else "," + advanced(src)))
+def cast(t, name="Heal", start=False, src=HEALER, dst=ME, cost=0):
+    return event(t, "SPELL_CAST_START" if start else "SPELL_CAST_SUCCESS", src, dst,
+                 f'2,"{name}",0x2' + ("" if start else "," + advanced(src, power="0", cost=cost)))
 
 
 def died(t, who):
@@ -203,6 +203,46 @@ class ReadingLogs(unittest.TestCase):
                           swing(8, A, ME))
         self.assertEqual(alone.fights[0].held, Counter({1: ha.HOLD_S, 0: 7 - ha.HOLD_S}))
 
+    def test_a_swing_tells_its_time_how_long_it_holds_and_the_others_threat(self):
+        out = self.scan(spell(0, ME, A, 10), spell(1, OTHER, A, 500), swing(1, A, ME), heal(1, ME, 5), cast(1),
+                        swing(2, A, HEALER), swing(2.8, A, ME), swing(5, ME, B), swing(8, A, HEALER), died(9, A),
+                        swing(9, ME, B))
+        self.assertEqual([(row.at, round(row.holds, 3), row.others) for row in out.swings],
+                         [(1, 1, 0), (2, 0.8, 500), (2.8, ha.HOLD_S, 500), (8, 1, 500)])
+
+    def test_the_survival_cost_of_a_pull(self):
+        lines = [swing(1, A, ME), heal(1.5, ME, 10, hp=400), cast(2, cost=20), cast(2, "Prayer of Mending", cost=30),
+                 cast(2, dst=OTHER, cost=40), cast(2, src=OTHER, cost=5), swing(3, A, OTHER, 100),
+                 swing(4, A, HEALER, 50),
+                 heal(4, ME, 100, src=OTHER), heal(4, ME, 200, name="Prayer of Mending"), swing(5, ME, A),
+                 heal(9.5, ME, 300), swing(9, ME, A), cast(9 + ha.healer_observations.AFTER_S - 1, "Renew", cost=7)]
+        fight = self.scan(*lines).fights[0]
+        self.assertEqual({part: round(cost, 6) for part, cost in fight.cost.items()},
+                         {"mana": 0.27, "lowest": round(1.198 * 0.6, 6), "group": round(0.327 * 0.15, 6), "death": 0})
+        self.assertAlmostEqual(fight.healing, 0.01)
+        self.assertTrue(fight.healed)
+        fight = self.scan(*lines[:-3], died(5, ME)).fights[0]
+        self.assertEqual((round(fight.cost["lowest"], 6), fight.cost["death"]), (1.198, 2))
+        # The last health read before the pull is where it starts.
+        hurt = self.scan(heal(0.2, ME, 10, hp=100), heal(0.5, ME, 10, hp=700), swing(1, A, ME), cast(1),
+                         heal(2, ME, 10, hp=900), swing(3, ME, A)).fights[0]
+        self.assertAlmostEqual(hurt.cost["lowest"], 1.198 * 0.3)
+        # A later pull ends the time in which the healer's mana counts, and its casts count there.
+        out = self.scan(*lines[:-1], cast(15, cost=3), swing(16, A, ME), heal(16, ME, 5), cast(17, cost=4),
+                        swing(18, ME, A))
+        self.assertEqual([round(fight.cost["mana"], 6) for fight in out.fights.values()], [0.23, 0.04])
+        alone = self.scan(swing(1, A, ME), heal(1, ME, 5), cast(1), swing(20, A, ME), cast(20), swing(22, ME, A))
+        self.assertEqual([fight.healed for fight in alone.fights.values()], [True, False])
+
+    def test_half_seconds_at_low_health_count_while_the_healer_casts(self):
+        out = self.scan(swing(0, A, ME), swing(1, A, ME), heal(1, ME, 1, hp=600), cast(2, start=True), swing(3, A, ME),
+                        cast(4.4), heal(4.42, ME, 300, hp=900), swing(5, ME, A), swing(7, ME, A))
+        # The health read at 1 s holds until 4.42 s: six moments, of which 1.5 and 2 s come within a second of the cast.
+        self.assertEqual(out.fights[0].low, Counter(all=6, answered=2))
+        out = self.scan(swing(0, A, ME), heal(1, ME, 1, hp=600), cast(2, start=True), cast(4.4),
+                        heal(4.42, HEALER, 300), swing(4.5, ME, A), swing(5, ME, A))
+        self.assertEqual(out.fights[0].low, Counter(all=7, answered=0))
+
     def test_logs_without_advanced_lines_are_counted_and_known_logs_marked(self):
         good = self.write(zone(0, 349), swing(1, A, ME), heal(1, ME, 50), cast(1), swing(2, A, ME))
         bad = good.with_name("WoWCombatLog-121026_200000.txt")
@@ -238,7 +278,7 @@ def made_scans(turn, runs=6, seed=1):
                     ratio = math.log((heals / 2 + fits.OFFSET) / (yours + fits.OFFSET))
                     target = "healer" if turn(size, ratio, rng) else "you"
                     scan.swings.append(ha.Swing(n, enemy, size, 2.0 * k, last, target, k > 0, False, False, False,
-                                                heals, 0.0, heals, 0.0, 0.0, yours, yours, 0.02))
+                                                heals, 0.0, heals, 0.0, 0.0, yours, yours, 0.02, 2.0 * k, 2.0, 0.0))
                     last = target
             for missing in (0.1, 0.3, 0.5):
                 scan.moments.append(ha.Moment(n, missing, 0.0, False, 0, 0.0, "you" if rng.random() < 0.3 else None))
@@ -323,9 +363,29 @@ class Fits(unittest.TestCase):
         self.assertGreater(low, 0.8)        # every run's rate moves from 1/4 toward its own 1/2 or 0
         self.assertLess(high, 1.2)
 
+    def test_the_simulators_constants_beside_the_same_counts(self):
+        scans = made_scans(lambda size, ratio, rng: rng.random() < 0.05, runs=2)
+        for scan in scans:
+            scan.fights = {n: ha.Fight(0, 15 if n < 5 else 3, Counter(swing=0.6 if n in (0, 5, 6) else 0.59), False,
+                                       False, False, held=Counter({0: 10.0}), healed=n != 6,
+                                       low=Counter(all=10, answered=1 if n in (0, 5, 6) else 4)) for n in range(20)}
+        rows = [[cell.strip() for cell in line.split("|")[2:-1]] for line in fits.constants_section(scans)
+                if line.startswith(("| Attacked", "| Half"))]
+        # The seventh pull was attacked, but nobody healed you in it: only its half seconds count.
+        self.assertEqual([row[:2] + row[3:] for row in rows],
+                         [["2 of 28", "7.14%", "0.62%", "no"], ["2 of 10", "20.00%", "17.00%", "no"],
+                          ["6 of 60 against 136 of 340", "0.25", "0.51", "no"]])
+        self.assertEqual(rows[1][2], "20.00% to 20.00%")        # both runs are alike
+        for scan in scans:
+            scan.fights = {n: fight for n, fight in scan.fights.items() if fight.size < 13}
+        self.assertIn("| Attacked pulls from 13 attackers | 0 of 0 | n/a | n/a | 17.00% | n/a |",
+                      fits.constants_section(scans))
+
     def test_too_few_turns_say_so(self):
         self.assertIn("Too few swings", fits.report([]))
         self.assertIn("Too few swings", fits.report(made_scans(lambda *_: False)))
+        one_run = made_scans(lambda size, ratio, rng: rng.random() < 0.3, runs=1)
+        self.assertIn("Too few swings", fits.report(one_run))       # nothing is left to fit when it is left out
 
 
 if __name__ == "__main__":
