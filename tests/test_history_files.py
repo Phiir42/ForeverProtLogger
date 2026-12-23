@@ -16,7 +16,7 @@ import checkout_paths  # noqa: F401
 import replay_fixture
 from pipeline import defense_observations, enemy_observations, fpl_sv, history_files as hf, history_readers, history_recover
 from pipeline import boss_spell_logs, fpl_common, history_store, locations, recovery, recovery_archive, snapshot_archive
-from pipeline import checkout_lock, enemy_lifetimes, rotation_cumulative, wisdom_observations
+from pipeline import checkout_lock, child_process, enemy_lifetimes, rotation_cumulative, wisdom_observations
 
 NAME = "dungeon-history.json"
 SNAPSHOTS = "save-copy/snapshot-archive.json.xz"
@@ -101,6 +101,16 @@ class Replacing(Case):
         self.write(3, ["a"])
         self.replace(["a", "b"])
         self.assertEqual((self.sessions(), self.kept(), hf.notices(self.work)), (["a", "b"], {}, []))
+
+    def test_no_other_writer_comes_between_the_check_and_the_replacement(self):
+        def guard(path, _data, check=hf.guard):
+            check(path, _data)
+            with self.assertRaises(BlockingIOError), child_process.only_one(path.parent / hf.WRITER):
+                pass
+        self.write(3, ["a"])
+        with mock.patch.object(hf, "guard", guard):
+            self.replace(["a", "b"])
+        self.assertEqual(self.sessions(), ["a", "b"])
 
     def test_a_file_that_would_lose_entries_is_kept_once(self):
         self.write(3, ["gone", "a"])
@@ -245,7 +255,7 @@ class Scripts(Case):
                 path.rmdir()
             with self.subTest(name, file="damaged"):
                 path.write_bytes(b"{")
-                if name in (SNAPSHOTS, TEXTS):          # as before the installed versions: a person mends it
+                if name in (SNAPSHOTS, TEXTS):          # a person mends it
                     with self.assertRaises((ValueError, lzma.LZMAError)):
                         run()
                     self.assertEqual(path.read_bytes(), b"{")
@@ -545,10 +555,6 @@ class Recovering(Case):
         copy = self.save_copy(name, {**holding(name), "sessions": {"gone": good}})
         with self.subTest("a build is running"), checkout_lock.checkout_lock(self.work):
             self.refused(copy, "Another refresh is running")
-        with self.subTest("another version publishes"):
-            (self.work / locations.PUBLISHER).write_text("0002-abc")
-            self.refused(copy, "Another installed version publishes results now.*docs/tools/refresh.md")
-            (self.work / locations.PUBLISHER).unlink()
         with self.subTest("no such copy"):
             self.refused(Path("x.json"), "no kept copy has the name x.json")
         with self.subTest("another character"):

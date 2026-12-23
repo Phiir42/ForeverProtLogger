@@ -15,10 +15,11 @@ TESTS = ("tests.test_deploy", "tests.test_load_order", "tests.test_table_format"
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("changed", nargs="?", help="ignored: versions.py still names a file here; the same tests always run")
-    ap.parse_args()
-    sys.exit(subprocess.run([sys.executable, "-m", "unittest", *TESTS], cwd=ROOT).returncode)
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    command = [sys.executable, "-m", "unittest", *TESTS]
+    if sys.platform == "win32":     # Windows then refuses their writes to the game, the histories and this checkout
+        command = [sys.executable, str(ROOT / "tools" / "protected_run.py"), *command]
+    sys.exit(subprocess.run(command, cwd=ROOT).returncode)
 
 
 if __name__ == "__main__":

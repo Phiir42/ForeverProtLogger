@@ -58,6 +58,8 @@ class Update(unittest.TestCase):
         (dev / "t_fast.py").write_text(PASS, encoding="utf-8")
         (dev / "pipeline").mkdir()
         (dev / "pipeline" / "install_tests.py").write_text(running("t_fast"), encoding="utf-8")
+        (dev / "tools").mkdir()
+        shutil.copyfile(fs.ROOT / "tools" / "protected_run.py", dev / "tools" / "protected_run.py")
         run(dev, "git", "add", ".")
         run(dev, "git", "commit", "-q", "-m", "change t_fast.py")
         run(dev, "git", "push", "-q", "origin", "main")
@@ -658,32 +660,9 @@ class WatcherRestarts(unittest.TestCase):
                 self.assertIn(f"Watcher started (process {pid}).", (work / "service.log").read_text(encoding="utf-8"))
 
 
-class UsageReadings(unittest.TestCase):
-    def test_reads_every_usage_s_and_never_twice_at_once(self):
-        meter = fs.UsageMeter()
-        running = mock.Mock(poll=mock.Mock(return_value=None))
-        with mock.patch.object(fs.subprocess, "Popen", return_value=running) as popen:
-            meter.keep_reading(0)
-            meter.keep_reading(fs.USAGE_S - 1)              # not due yet
-            meter.keep_reading(fs.USAGE_S)                  # due, but the first reading still runs
-            self.assertEqual(popen.call_count, 1)
-            self.assertEqual(popen.call_args.args[0][1:], [str(fs.ROOT / "tools" / "usage_meter.py"), "record"])
-            running.poll.return_value = 0
-            meter.keep_reading(2 * fs.USAGE_S)
-            self.assertEqual(popen.call_count, 2)
-
-    def test_a_meter_that_cannot_start_is_logged(self):
-        notes = []
-        with mock.patch.object(fs.subprocess, "Popen", side_effect=OSError("no python")), \
-                mock.patch.object(fs, "note", notes.append):
-            fs.UsageMeter().keep_reading(0)
-        self.assertEqual(notes, ["Usage meter did not start: no python"])
-
-
 class ServiceLoop(unittest.TestCase):
     def setUp(self):
-        # The checkout that the tests run in can belong to an installed version, and to a service that runs.
-        self.enterContext(mock.patch.object(fs.locations, "publisher", return_value=True))
+        # The checkout that the tests run in can have a service that runs.
         self.enterContext(mock.patch.object(fs, "only_service", contextlib.nullcontext))
 
     def test_health_writes_stay_in_the_test_folder(self):
@@ -709,8 +688,7 @@ class ServiceLoop(unittest.TestCase):
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
                 mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
                 mock.patch.object(fs, "note", notes.append), mock.patch.object(fs.time, "sleep", sleep), \
-                mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)), \
-                mock.patch.object(fs.UsageMeter, "keep_reading"):
+                mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)):
             with self.assertRaises(Stop):
                 fs.serve(update_code=update_code)
         return notes, kept
@@ -728,12 +706,6 @@ class ServiceLoop(unittest.TestCase):
         self.assertIn("Update check failed (RuntimeError): network down", notes)
         self.assertEqual(len(kept), 1)
 
-    def test_it_goes_on_while_nobody_can_say_who_owns_the_pc(self):
-        with mock.patch.object(fs.locations, "publisher", side_effect=[True, PermissionError("publisher is in use")]):
-            notes, kept = self.serve_once(mock.Mock())
-        self.assertIn("Cannot read who publishes results: publisher is in use", notes)
-        self.assertEqual(len(kept), 1)
-
     def test_an_update_check_runs_before_the_watcher_starts(self):
         order = []
         update = mock.Mock(side_effect=lambda dest, state, stop: order.append(("update", dest)))
@@ -741,20 +713,6 @@ class ServiceLoop(unittest.TestCase):
         self.assertEqual(order, [("update", Path("g/Interface/AddOns/ForeverProtLogger").resolve())])
         self.assertEqual(notes, ["Service started."])
         self.assertEqual(len(kept), 1)
-
-    def test_it_neither_starts_nor_goes_on_when_an_installed_version_owns_the_pc(self):
-        """Only the installer returns the PC to the checkout. A supervisor left from before the move can still start this."""
-        with mock.patch.object(fs, "note"), mock.patch.object(fs, "only_service") as alone, \
-                mock.patch.object(fs.locations, "publisher", return_value=False):
-            self.assertEqual(fs.serve(), fs.NOT_OWNER)
-            alone.assert_not_called()
-        with mock.patch.object(fs, "note"), mock.patch.object(fs, "lower_priority"), \
-                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
-                mock.patch.object(fs, "update") as update, mock.patch.object(fs, "deploy_if_needed") as deploy, \
-                mock.patch.object(fs.locations, "publisher", side_effect=[True, False]):
-            self.assertEqual(fs.serve(), fs.NOT_OWNER)
-        update.assert_not_called()
-        deploy.assert_not_called()
 
     def test_an_update_to_the_service_code_returns_restart(self):
         stop = mock.Mock()
@@ -793,12 +751,6 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(len(calls), 4)
         self.assertEqual(calls[0][-2:], ["--child", "--no-update"])
         self.assertEqual(waits, [fs.CRASH_WAIT_S])
-
-    def test_ends_when_an_installed_version_owns_the_pc(self):
-        with mock.patch.object(fs.subprocess, "run", return_value=mock.Mock(returncode=fs.NOT_OWNER)) as run:
-            fs.supervise([], wait=self.fail)
-        run.assert_called_once()
-
 
 class Logs(unittest.TestCase):
     def test_a_long_log_keeps_its_newest_half_from_a_line_start(self):

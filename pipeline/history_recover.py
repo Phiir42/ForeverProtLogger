@@ -24,7 +24,7 @@ from typing import Any, NamedTuple
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import history_files as files, history_readers, locations, ownership
+from pipeline import history_files as files, history_readers, locations
 from pipeline.checkout_lock import RefreshBusy, checkout_lock
 
 
@@ -99,9 +99,9 @@ def plan(work: Path, name: str, copy: Path) -> Plan:
 
 
 def add(work: Path, name: str, copy: Path) -> Plan:
-    """Put the entries that only the copy holds into the file. OSError when this code may not or can't change it."""
+    """Put the entries that only the copy holds into the file. OSError when it can't be changed."""
     path = work / name
-    with checkout_lock(work), ownership.permit(path):       # no refresh reads or replaces the file meanwhile
+    with checkout_lock(work):       # no refresh reads or replaces the file meanwhile
         found = plan(work, name, copy)
         if found.new:
             if present(path) is not None:       # guard() keeps a damaged one
@@ -154,9 +154,6 @@ def main() -> int:
             raise Refused(f"no kept copy has the name {Path(wanted).name}")
         name, copy = found[0]
         done = add(work, name, copy)
-    except ownership.NotPublisher as exc:
-        print(f"Nothing was changed. {exc} Use that version's copy of this script (docs/tools/refresh.md).", file=sys.stderr)
-        return 1
     except (OSError, Refused, RefreshBusy) as exc:
         print(f"Nothing was changed: {exc}", file=sys.stderr)
         return 1

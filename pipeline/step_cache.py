@@ -9,9 +9,8 @@ file makes the step run again. The outputs are the ones the script wrote, so the
 of a deterministic script.
 
 The build folder's random name is stored as <BUILD>, so a later build's folder matches. The folder of the running code
-is stored as <CODE>: each installed version has its own (versions.py), so an entry always compares the files of the code
-that runs now, never those of the version that wrote it. A code file the script only checked is compared by its
-contents, because each version's copies have new times. Step outputs are written to
+is stored as <CODE>, so an entry compares the files of the code that runs now. A code file the script only checked is
+compared by its contents, because another checkout's copies have other times. Step outputs are written to
 <name>.<uuid>.part<ext> files (fpl_refresh.part_outputs); they are stored under their final names.
 """
 import functools

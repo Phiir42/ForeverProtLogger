@@ -191,18 +191,6 @@ class Watcher(unittest.TestCase):
             proc.terminate.assert_called_once()
             self.assertFalse(job.running())
 
-    def test_a_watcher_on_trial_starts_no_report(self):
-        """A version that isn't confirmed runs its watcher for a while without the right to write results. The first look
-        after it takes over isn't put off."""
-        with tempfile.TemporaryDirectory() as d:
-            job = after_run_job.AfterRunJob(Path(d))
-            with unittest.mock.patch.object(ar, "pending", return_value=[dict(zone="Alcaz Prison")]), \
-                    unittest.mock.patch.object(after_run_job.subprocess, "Popen") as popen:
-                with unittest.mock.patch.object(after_run_job.locations, "publisher", return_value=False):
-                    self.assertFalse(job.start_if_due(now=1000.0))
-                popen.assert_not_called()
-                self.assertTrue(job.start_if_due(now=1001.0))
-
     def test_starts_for_a_pending_disagreement_analysis_alone(self):
         # A save can stop the job after the after-run report and before the disagreement analysis; the watcher must
         # start it again although no after-run report is pending.

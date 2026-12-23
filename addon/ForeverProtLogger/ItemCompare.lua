@@ -273,6 +273,96 @@ local function verdictDoubt(cache, key)
     return why, true
 end
 
-ns.itemCompare = { PAIRED = PAIRED, SLOT_NAMES = SLOT_NAMES, finite = finite, sameAsBuilt = sameAsBuilt,
+-- Short names for the pull-size profiles; a boss profile keeps the boss's name.
+local SHORT = { ["1 attacker"] = "Single target", ["2-4 attackers"] = "2-4 mobs", ["5+ attackers"] = "5+ mobs" }
+
+-- Whether a score is no larger than its margin: the error of each stat's value measured on whole dungeon runs
+-- predicted before they were played (model/encounter_scores.py WEIGHT_ERROR).
+local function within(delta, margin)
+    margin = tonumber(margin)
+    return margin and margin >= 0.05 and math.abs(delta) <= margin or false
+end
+
+-- 1, -1 or 0 for a row that favours the item, the worn gear or neither, and whether the sign is beyond doubt.
+local function favours(entry)
+    if math.abs(entry.value) < 0.05 then return 0, false end
+    return entry.value > 0 and 1 or -1, not entry.unsure and not within(entry.value, entry.margin)
+end
+
+-- A profile's name inside a sentence.
+local function nameOf(entry)
+    local short = SHORT[entry.profile.label]
+    return short and short:lower() or tostring(entry.profile.label)
+end
+
+-- Which boss pulls clearly go against the verdict: the boss's name, or how many of them. nil for none.
+local function bossesWith(bosses, sign)
+    local count, first = 0, nil
+    for _, entry in ipairs(bosses) do
+        local way, sure = favours(entry)
+        if way == sign and sure then count, first = count + 1, first or nameOf(entry) end
+    end
+    if count == 1 then return first end
+    if count > 1 then return string.format("%d of %d boss pulls", count, #bosses) end
+end
+
+-- The first situation, such as underwater, in which an item that loses elsewhere clearly wins. nil for none.
+local function wonSituation(entries)
+    for _, entry in ipairs(entries) do
+        for _, sc in ipairs(type(entry.scenarios) == "table" and entry.scenarios or {}) do
+            local value = type(sc) == "table" and type(sc.label) == "string" and finite(sc.value)
+            local total = value and value > 0 and entry.value + value
+            if total and total >= 0.05 and not within(total, entry.margin) then
+                return (sc.label:gsub("%s*%(.*%)$", ""))
+            end
+        end
+    end
+end
+
+-- One plain line for a candidate's rows, and its tone: "up" or "down" only for a verdict with no doubt and no
+-- exception, else "open". The pull sizes decide, as they do for the PC's Wear (pipeline/inventory_verdicts.py), and
+-- the bosses are named as exceptions; a table with only named pulls uses those. "uncertain" means that no row beyond
+-- its margin supports the verdict, that a row leans the other way, or that something was left out of the comparison
+-- (incomplete, or a row marked unsure).
+local function verdict(entries, incomplete)
+    local sized, bosses = {}, {}
+    for _, entry in ipairs(entries) do
+        local list = SHORT[entry.profile.label] and sized or bosses
+        list[#list + 1] = entry
+    end
+    if not sized[1] then sized, bosses = bosses, {} end
+    if not sized[1] then return nil end
+    local names, clear, unsure = { [1] = {}, [-1] = {} }, {}, incomplete or false
+    for _, entry in ipairs(sized) do
+        local way, sure = favours(entry)
+        if way ~= 0 then
+            names[way][#names[way] + 1] = nameOf(entry)
+            clear[way] = clear[way] or sure
+        end
+        unsure = unsure or entry.unsure or false
+    end
+    local up, down = names[1][1] ~= nil, names[-1][1] ~= nil
+    local way = 0
+    if up and down and clear[1] and clear[-1] then
+        return "Mixed: better on " .. table.concat(names[1], ", ") .. "; worse on " .. table.concat(names[-1], ", ")
+            .. (unsure and " (uncertain)" or ""), "open"
+    elseif up and down then
+        way, unsure = clear[1] and 1 or clear[-1] and -1 or 0, true
+    elseif up or down then
+        way = up and 1 or -1
+        unsure = unsure or not clear[way]
+    end
+    local text = (way > 0 and "Upgrade" or way < 0 and "Downgrade" or "About the same")
+        .. (unsure and " (uncertain)" or "")
+    local better, worse = way <= 0 and bossesWith(bosses, 1), way >= 0 and bossesWith(bosses, -1)
+    local situation = way < 0 and wonSituation(sized)
+    if better then text = text .. ", but better on " .. better end
+    if worse then text = text .. (better and " and worse on " or ", but worse on ") .. worse end
+    if situation then text = text .. (better and " and " or ", but better ") .. situation end
+    local plainly = way ~= 0 and not (unsure or better or worse or situation)
+    return text, plainly and (way > 0 and "up" or "down") or "open"
+end
+
+ns.itemCompare = { SHORT = SHORT, within = within, verdict = verdict, PAIRED = PAIRED, SLOT_NAMES = SLOT_NAMES, finite = finite, sameAsBuilt = sameAsBuilt,
     stillWorn = stillWorn, takenOff = takenOff, catalogItem = catalogItem, comparisonRows = comparisonRows,
     verdictDoubt = verdictDoubt }

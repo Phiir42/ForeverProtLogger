@@ -7,7 +7,6 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from pipeline import destinations, ownership
 from pipeline.generated import remove, replace
 
 
@@ -63,17 +62,8 @@ def toc_entries(sv: str | Path) -> set[str] | None:
 @contextmanager
 def publish(files: Iterable[Path], dest: Path, verify: Callable[[], None],
             restore_errors: list[str] | None = None) -> Iterator[None]:
-    """Keep the old files until every destination has accepted the same build. The right to publish is held until the
-    caller's block ends, so another version can't take over between two files, or before a failed group is restored."""
+    """Keep the old files until every destination has accepted the same build."""
     files = list(files)
-    with ownership.permit(*(dest / src.name for src in files)):
-        with _publish(files, dest, verify, restore_errors):
-            yield
-
-
-@contextmanager
-def _publish(files: list[Path], dest: Path, verify: Callable[[], None],
-             restore_errors: list[str] | None) -> Iterator[None]:
     errors: list[str] = [] if restore_errors is None else restore_errors
     retained: set[Path] = set()
 
@@ -143,9 +133,6 @@ def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None
     """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
     code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a /reload."""
     dest = addon_dir(sv)
-    refused = destinations.problem(dest)
-    if refused:
-        return False, refused
     listed = toc_entries(sv)
     if listed is None:
         return False, f"No installed addon at {dest}: run tools/deploy.ps1."
@@ -155,7 +142,6 @@ def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None
                        "and /reload.")
 
     def check_manifest() -> None:
-        destinations.require(dest)
         if verify:
             verify()
         if not {t.name for t in tables}.issubset(toc_entries(sv) or set()):

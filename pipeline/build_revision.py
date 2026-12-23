@@ -7,8 +7,7 @@ REPORT_ONLY = frozenset("pipeline/" + name + ".py" for name in (
 ))
 # These install and run the service. No table build uses them.
 SERVICE_ONLY = frozenset("pipeline/" + name + ".py" for name in (
-    "fpl_service", "pc_service", "service_launcher", "version_marks", "versions", "version_service", "version_setup",
-    "install_tests",
+    "fpl_service", "pc_service", "install_tests",
 ))
 PACKAGES = ("requirements.lock", "pipeline/requirements.txt", "tests/requirements-test.txt")
 

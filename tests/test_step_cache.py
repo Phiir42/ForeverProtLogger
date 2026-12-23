@@ -190,7 +190,7 @@ class StepCache(unittest.TestCase):
         self.assertEqual(len(list((self.cache_dir / "blobs").iterdir())), 2 * step_cache.KEEP)
 
     def test_a_version_never_reuses_the_output_of_another_versions_code(self):
-        """Each installed version of the code has its own folder and the old ones stay on disk, unchanged."""
+        """The same code can run from another folder while the first one stays on disk, unchanged."""
         def version(name, word):
             folder = self.tmp / "versions" / name / "code"
             shutil.copytree(self.code, folder / "pipeline")

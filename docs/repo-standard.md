@@ -48,23 +48,23 @@ repository does not meet these rules yet.
   that suppress nothing (`RUF100`). Run `ruff check .` from the root. Five `B` rules that flag style in working
   code are ignored there, each named with its reason. Guides for new projects also enable `I` and `UP`
   ([KDnuggets, Python project setup 2026](https://www.kdnuggets.com/python-project-setup-2026-uv-ruff-ty-polars));
-  those are left off until the existing code is brought to them, because they would reformat most files. CI
-  reports lines longer than 120 characters as advice.
+  those are left off until the existing code is brought to them, because they would reformat most files.
 - Python dependencies carry a lower and an upper bound (`pipeline/requirements.txt`,
   `tests/requirements-test.txt`), so a new major release cannot change the refresh that runs unattended.
   `requirements.lock` pins those ranges to exact versions with hashes for every supported Python
   (`uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.lock`);
   CI and the PC install from it with `--require-hashes`. `requirements-dev.lock` pins ruff, coverage, radon and mypy the same way.
-- The [test workflow](../.github/workflows/tests.yml) runs Python 3.11 on Ubuntu. Markdown alone runs the
-  documentation, version, facts and owner-rule tests. Addon changes with only known tests and Markdown run
-  the addon suite and mock performance scenarios. Other changes run the full suite. Code runs Ruff, Python
-  changes run mypy for Linux and Windows, and addon changes run Luacheck.
-- Windows 3.11 runs for the PC service, pipeline modules outside the portable reports list, Windows integration
-  tests, tools, workflows and dependency changes. [Path rules](../tools/changed_parts.py) select the jobs.
-  The [Windows runner](../.github/windows_tests.py) runs the Git integration classes in a second process
-  alongside the rest of discovery. Both must pass and change neither the checkout's `inputs/` nor a stand-in game folder where the settings lead.
-  Changes under `.github/` require fresh checks on master.
-  Keep Windows coverage when a portable report starts managing processes or using platform-specific APIs.
+- The [test workflow](../.github/workflows/tests.yml) has one Ubuntu job (Python 3.11) that blocks a merge: Ruff, mypy
+  for both platforms when Python changed, Luacheck when Lua changed, then the tests, a few modules at a time on every
+  core. [Path rules](../tools/changed_parts.py) choose them. Markdown alone runs the documentation, version, facts and
+  owner-rule tests. Addon changes with only known tests and Markdown run the addon suite and the mock performance
+  scenarios. A change under `research/` runs that folder's own tests, and no other change does. Everything else runs
+  the full suite.
+- A Windows job blocks the merge as well when the change touches the PC service, code that starts or ends processes or
+  replaces files, PowerShell, the locked packages, a workflow, or a test of those. It runs only their tests
+  ([list](../tools/changed_parts.py), [runner](../.github/windows_tests.py)), the Git integration classes in a second
+  process beside the rest. They may change neither the checkout's `inputs/` nor a stand-in game folder where the
+  settings lead. Changes under `.github/` require fresh checks on master.
 - After merge the [gate](../tools/ci_gate.py) checks for a successful PR workflow from this repository with
   the same parents, tree and required jobs. Direct pushes, different bases, workflow or verification changes
   and missing evidence run fresh checks. The PC service still requires a successful master gate and local checks.

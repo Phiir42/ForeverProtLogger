@@ -39,10 +39,12 @@ outside the code, and must hold for old code that the run starts.
 - Before and after, record the hash of every file in the live folders and compare the full lists. If one changed for
   another reason, name the process that changed it. If you can't, stop and tell Chris.
 
-The PC service's own installation tests are part of the live service, and stay enabled on each PC.
+The PC service runs its few installation tests through the same tool.
 
 ## Installation, usage and reviews
 
+- Both PCs follow the `release` branch. Merging to master installs nothing; `git push origin <commit>:release` releases
+  a master commit whose `gate` passed. Undo with a revert commit, never by moving `release` back.
 - `inputs/auto/last-update.md` names the installed version.
 - The service samples usage every 15 minutes. `python tools/usage_meter.py report`, from the main checkout, shows
   account-wide usage, whether a reviewer of each provider may start, and the last day's review launches.

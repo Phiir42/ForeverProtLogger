@@ -158,7 +158,7 @@ class Choice(unittest.TestCase):
             self.assertEqual(ro.auto(Path(tmp), sv=Path(tmp) / "sv.lua"), "No near dungeon run in the history.")
 
     def test_the_code_of_two_folders_with_other_file_times_has_one_digest(self):
-        """Each installed version of the code is a new clone, so its files have new times."""
+        """A new clone of the code has files with new times."""
         found = []
         for n in range(2):
             with tempfile.TemporaryDirectory() as tmp:
