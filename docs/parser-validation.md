@@ -131,8 +131,8 @@ one set from the log.
 
 The goal was at most 1.5 times the recorded deaths on the held-out half. The forecast has 1.9 times as many, so the goal
 is not met. Neither version is a useful forecast of who dies, and the new one is no better. Over both halves the
-squared errors are 27.0 and 27.7, and saying that nobody dies scores 22. The change on each half is within its 95%
-range over resampled sessions, -7.6 to +3.5 on the development half and -2.3 to +7.5 on the held-out half.
+squared errors are 27.0 and 27.7, and saying that nobody dies scores 22. The change has a 95% range over resampled
+sessions of -7.6 to +3.5 on the development half and -2.3 to +7.5 on the held-out half.
 
 The time to clear, the kill times, the tank's lowest health, the damage to the tank and the healer's mana came closer to
 the log on both halves. The damage to others moved further from it on both, even when the eight sets are averaged.
