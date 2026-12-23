@@ -10,12 +10,15 @@ from pipeline import carried_runs, enemy_observations, fpl_common, fpl_sv, recor
 from pipeline import replay_validation, run_predictions, run_trials
 from pipeline.pull_bands import ABOVE
 from pipeline.rotation_cumulative import LEVEL_GAP
-from tools import cooldown_spends as cs, dynamic_fights
+from tools import cooldown_spends as cs, cooldown_windows, dynamic_fights
 
 ps = cs.ps
 # The shares of maximum health whose crossings accuracy() counts: the installed ladder's three and one half, where the
 # Auto objective turns to survival (advice_trials.LOW_HEALTH).
 CROSSED = (0.7, 0.5, 0.3, 0.2)
+# Seconds after a pull's last event in which a death still belongs to it. The log wrote each of your 11 deaths in a
+# recorded pull within a tenth of a second of that event (8 November to 16 December 2026). One second is a judgement.
+LATE = 1.0
 
 
 @functools.cache
@@ -35,9 +38,9 @@ def logs(work, sv):
 
 
 def read_log(job):
-    """The visits of one combat log, as run_trials.log_runs, with what the log shows for each pull (logged): damage
-    taken, lowest health and `fight`, the pull with enemies that die from damage (dynamic_fights), None where the
-    log doesn't show every death."""
+    """The visits of one combat log, as run_trials.log_runs, with your immunities (cooldown_windows) and what the log
+    shows for each pull (logged): damage taken, whether you died, the lowest health share (0 when you died) and `fight`,
+    the pull with enemies that die from damage (dynamic_fights), None where the log doesn't show every death."""
     work, sv, path = job
     consts, template, sessions = inputs(work, sv)
     rows = [r for s in sessions.values() for r in s["rows"]]
@@ -52,19 +55,28 @@ def read_log(job):
                                  out=io.StringIO(), row_for=row_for)
     if not keep:
         return []
-    logged = {}
+    logged, guid = {}, consts["character"]["guid"]
+    deaths, windows = cooldown_windows.read(path, guid)
     finite = dynamic_fights.with_tails(cases, enemy_observations.session_key(path.name), Path(work))
     for pull, (case, _) in zip(keep, finite, strict=True):
         seen = replay_validation.observed(case.trace, pull.setup)
-        logged[id(pull)] = dict(taken=seen["melee"] + seen["other"], low=case.low, bulwark=seen["bulwark"] or 0.0,
-                                fight=dynamic_fights.encounter(case)[0])
-    carried_runs.attach_between(keep, carried_runs.own_mana(path, consts["character"]["guid"]))
+        died = died_in(pull, deaths)
+        logged[id(pull)] = dict(taken=seen["melee"] + seen["other"], low=0.0 if died else case.low, died=died,
+                                bulwark=seen["bulwark"] or 0.0, fight=dynamic_fights.encounter(case)[0])
+    carried_runs.attach_between(keep, carried_runs.own_mana(path, guid))
     out = []
     for run in carried_runs.split_runs(keep):
         name = f"{run[0].zone}, {run[0].stamp[:10]}"
-        out.append(cs.Visit(name, run, carried_runs.fit_outside(run, carried_runs.gap_check(run)),
-                            [logged[id(p)] for p in run]))
+        visit = cs.Visit(name, run, carried_runs.fit_outside(run, carried_runs.gap_check(run)),
+                         [logged[id(p)] for p in run])
+        visit.windows = [w for w in windows if visit.start <= w["at"] <= visit.end]
+        out.append(visit)
     return out
+
+
+def died_in(pull, deaths):
+    """Whether one of your deaths (epoch seconds) falls into the pull."""
+    return any(pull.at <= t <= pull.at + pull.seconds + LATE for t in deaths)
 
 
 # A visit needs this many pulls for a cooldown to come back, as cooldown_runs.read_log (a judgement).
@@ -119,7 +131,7 @@ def accuracy(job):
         runs = [trial[i] for trial in played]
         out.update(taken_log=seen["taken"], taken=statistics.fmean(r[0] for r in runs),
                    bulwark_log=seen["bulwark"], bulwark=statistics.fmean(r[4] for r in runs),
-                   deaths=sum(r[2] for r in runs) / trials)
+                   deaths=sum(r[2] for r in runs) / trials, deaths_log=seen["died"])
         if pull.mana_start is not None:
             gap = statistics.fmean(r[3] for r in runs) - pull.mana_start
             out.update(openings=1, opening=gap, opening_off=abs(gap))
@@ -127,8 +139,7 @@ def accuracy(job):
             continue
         lows = [r[1] for r in runs]
         off = statistics.fmean(lows) - seen["low"]
-        out.update(lows=1, low_log=seen["low"], low=statistics.fmean(lows), low_off=abs(off), low_square=off * off,
-                   deaths_log=seen["low"] <= 0)
+        out.update(lows=1, low_log=seen["low"], low=statistics.fmean(lows), low_off=abs(off))
         for share in CROSSED:
             out[f"log<{share}"] += seen["low"] < share
             out[f"sim<{share}"] += sum(low < share for low in lows) / trials

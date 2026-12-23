@@ -7,7 +7,7 @@ A use can also move another cooldown, as when Forbearance after Divine Shield ke
 Then the pulls after it are played again too, until every other long cooldown stands within MOVED seconds of where it
 would have.
 The mana a use costs is not followed further. 99 mana less at the start of a pull changed a visit's survival cost by
-0.001 pools (six visits of 5 to 18 December 2026, 24 trials each, at most 0.02 either way) and its threat by -470.
+0.001 pools (six visits of 5 to 19 December 2026, 24 trials each, at most 0.02 either way) and its threat by -470.
 
 Two rules come from the tables of earlier visits. learn() finds the limits that earned the most. A use there starts the
 cooldown, so a limit pays only when a use now covers the later uses it blocks. priced() estimates the two sides apart
@@ -53,12 +53,15 @@ class Table:
     boss: np.ndarray
 
 
-def _moved(start, plain, pull, others, spends, name):
-    """Whether another long cooldown than `name` ends at another time in one opening of the pull than in the other, by
-    more than MOVED seconds. Forbearance counts where one of the other rules can cast a spell that it blocks."""
-    keys = {s.key or n for n, s in spends.items()} - {spends[name].key or name}
+def _moved(start, plain, pull, index, others, spends):
+    """Whether a cooldown that one of the other rules still needs ends at another time in one opening of the pull than in
+    the other, by more than MOVED seconds. Potions share theirs, so a potion can move the next one of the other kind.
+    Forbearance counts where one of the other rules can cast a spell that it blocks."""
+    keys = {spends[r.name].key or r.name for r in others if r.name in spends
+            and (not isinstance(r, cs.Planned) or any(i >= index for i, _ in r.uses))}
     one, two = ({k: t for k, t in s.cooldowns.items() if k in keys} for s in (start, plain))
-    if any(r.name in ps.FORBEARANCE_SPELLS and r.where in (None, "boss" if pull.boss else "trash") for r in others):
+    if any(isinstance(r, cs.Rule) and r.name in ps.FORBEARANCE_SPELLS
+           and r.where in (None, "boss" if pull.boss else "trash") for r in others):
         one["Forbearance"], two["Forbearance"] = start.forbearance_left, plain.forbearance_left
     return any(abs(one.get(k, 0.0) - two.get(k, 0.0)) > MOVED for k in one.keys() | two.keys())
 
@@ -87,11 +90,11 @@ def build(visit, orders, rules, spends, name, trials, seed=0):
             tried = {}
             for (band, j), t in first.items():
                 if t not in tried:
-                    used, carry, _ = play(k, i, start, [*others, cs.Planned(name, {i: (t,)})])
+                    used, carry, _ = play(k, i, start, [*others, cs.Planned(name, ((i, t),))])
                     gain = _change(without, used)
                     for q in range(i + 1, len(plain)):
                         later = cs.opening(visit, q, carry)
-                        if not _moved(later, plain[q][0], visit.pulls[q], others, spends, name):
+                        if not _moved(later, plain[q][0], visit.pulls[q], q, others, spends):
                             break
                         moved, carry, _ = play(k, q, later, others)
                         gain += _change(plain[q][1], moved)
@@ -210,13 +213,15 @@ def weight(level, trained):
     return math.exp(-max(0, level - trained) / LEVEL_SCALE)
 
 
-def learn(prior, level, spend, banding):
+def learn(prior, level, spend, banding, same=False):
     """The limits that earned the most on earlier visits, for a character at `level`. prior: (level, earned by
-    candidates()) of each. None without an earlier visit."""
+    candidates()) of each. same: one limit for every band. None without an earlier visit."""
     if not prior:
         return None
-    total = sum(weight(level, trained) * earned for trained, earned in prior)
-    return limits_of(spend, candidates(spend, banding)[choose(total)])
+    rows = candidates(spend, banding)
+    allowed = np.flatnonzero((rows == rows[:, :1]).all(axis=1)) if same else np.arange(len(rows))
+    total = sum(weight(level, trained) * earned[allowed] for trained, earned in prior)
+    return limits_of(spend, rows[allowed[choose(total)]])
 
 
 def _worth(prior, level, shape):
@@ -319,12 +324,11 @@ def best_uses(steps, cooldown, stock=None):
 
 
 def hindsight(table, trial):
-    """The plan of this trial's uses that saved the most survival cost in its own table."""
+    """(The uses of this trial that add up to the most survival cost saved in its own table, that sum). Several uses
+    together can earn less than the sum, because each was valued alone."""
     steps = {}
     for i, band, j in zip(*np.nonzero(table.times[trial] < NEVER)):
         t = int(table.times[trial, i, band, j])
         steps[int(table.at[i]) + t, float(table.gains[trial, i, band, j, 0])] = int(i), t / 1_000_000
-    plan = {}
-    for step in best_uses([(*k, *v) for k, v in sorted(steps.items())], _us(table.spend.cooldown), table.spend.stock):
-        plan[step[2]] = (*plan.get(step[2], ()), step[3])
-    return cs.Planned(table.spend.name, plan)
+    best = best_uses([(*k, *v) for k, v in sorted(steps.items())], _us(table.spend.cooldown), table.spend.stock)
+    return cs.Planned(table.spend.name, tuple((i, t) for _, _, i, t in best)), sum(gain for _, gain, *_ in best)

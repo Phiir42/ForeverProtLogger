@@ -73,15 +73,18 @@ class Plans(unittest.TestCase):
                               for i, b, j in np.argwhere(made.times[k] < cl.NEVER)})
             costs = {}
             for plan in legal(moments, 100_000_000, None):
-                rule = cs.Planned(ps.BULWARK, {i: (t,) for _, i, t in plan})
+                rule = cs.Planned(ps.BULWARK, tuple((i, t) for _, i, t in plan))
                 played = cs.play(v, ORDERS, [rule], spends, k)
                 self.assertEqual(sum(len(o.uses) for o in played), len(plan))
                 costs[tuple(i for _, i, _ in plan), tuple(t for *_, t in plan)] = sum(o.cost for o in played)
-            chosen = cl.hindsight(made, k)
+            chosen, added = cl.hindsight(made, k)
             got = sum(o.cost for o in cs.play(v, ORDERS, [chosen], spends, k))
+            self.assertAlmostEqual(added, sum(float(made.gains[k, i, b, j, 0]) for i, t in chosen.uses for b, j in
+                                              [np.argwhere(made.times[k, i] == round(t * 1e6))[0]]))
             self.assertAlmostEqual(got, min(costs.values()), places=5)
-            self.assertIn(1, chosen.seconds)
-            self.assertNotIn(0, chosen.seconds)
+            pulls = {i for i, _ in chosen.uses}
+            self.assertIn(1, pulls)
+            self.assertNotIn(0, pulls)
             self.assertLess(got, costs[(), ()])
 
 
@@ -111,13 +114,45 @@ class Tables(unittest.TestCase):
         cue = [cs.ladder()[ps.BULWARK]]
         made = cl.build(v, ORDERS, cue, spends, ps.DIVINE_SHIELD, 3)
         for k in range(3):
-            plan = cs.Planned(ps.DIVINE_SHIELD, {0: (made.times[k, 0, 1, 0] / 1e6,)})
+            plan = cs.Planned(ps.DIVINE_SHIELD, ((0, made.times[k, 0, 1, 0] / 1e6),))
             plain, used = (cs.play(v, ORDERS, rules, spends, k) for rules in (cue, [*cue, plan]))
             self.assertEqual([[u[1] for u in o.uses] for o in plain], [[ps.BULWARK], []])
             self.assertEqual([[u[1] for u in o.uses] for o in used], [[ps.DIVINE_SHIELD], [ps.BULWARK]])
             saved = [a.cost - b.cost for a, b in zip(plain, used)]
             self.assertAlmostEqual(made.gains[k, 0, 1, 0, 0], sum(saved), places=5)
             self.assertGreater(saved[1], 0.1)
+
+    def worth_in_play(self, v, name, others, made, k):
+        """What the first use noted in pull 0 changes over the whole visit, by playing it through with and without."""
+        plan = cs.Planned(name, ((0, made.times[k, 0, 1, 0] / 1e6),))
+        spends = {n: SPENDS[n] for n in {r.name for r in others} | {name}}
+        plain, used = (cs.play(v, ORDERS, rules, spends, k) for rules in (others, [*others, plan]))
+        return ([a.cost - b.cost for a, b in zip(plain, used)], [b.threat - a.threat for a, b in zip(plain, used)],
+                [[[u[1] for u in o.uses] for o in played] for played in (plain, used)])
+
+    def test_a_use_is_charged_for_the_spell_that_its_forbearance_blocks_in_a_later_pull(self):
+        # Templar's Bulwark is ready in the second pull either way. Only Forbearance from the first pull stops it.
+        v = visit(pull(0.0, swing=60.0, seconds=12.0), pull(14.0, swing=900.0, seconds=20.0))
+        cue = [cs.ladder()[ps.BULWARK]]
+        made = cl.build(v, ORDERS, cue, {n: SPENDS[n] for n in (ps.BULWARK, ps.DIVINE_SHIELD)}, ps.DIVINE_SHIELD, 3)
+        for k in range(3):
+            saved, threat, uses = self.worth_in_play(v, ps.DIVINE_SHIELD, cue, made, k)
+            self.assertEqual(uses, [[[], [ps.BULWARK]], [[ps.DIVINE_SHIELD], []]])
+            self.assertLess(saved[1], -0.1)
+            np.testing.assert_allclose(made.gains[k, 0, 1, 0, :2], (sum(saved), sum(threat)), rtol=1e-4, atol=1e-3)
+
+    def test_a_potion_is_charged_for_the_later_one_that_its_cooldown_blocks(self):
+        # The habit drinks a mana potion in the second pull, inside the two minutes that the potions share.
+        v = visit(pull(0.0, swing=500.0, seconds=12.0, mana=300.0), pull(40.0, swing=500.0, seconds=30.0),
+                  pull(200.0, swing=500.0, seconds=12.0))
+        habit = [cs.Planned(cs.MANA_POTION, ((1, 2.0),))]
+        made = cl.build(v, ORDERS, habit, {n: SPENDS[n] for n in (cs.HEALING_POTION, cs.MANA_POTION)}, cs.HEALING_POTION, 2)
+        for k in range(2):
+            saved, threat, uses = self.worth_in_play(v, cs.HEALING_POTION, habit, made, k)
+            self.assertEqual(uses, [[[], [cs.MANA_POTION], []], [[cs.HEALING_POTION], [], []]])
+            self.assertLess(threat[1], -100.0)
+            # The third pull starts with other mana, which the table leaves out (cooldown_learning's docstring).
+            np.testing.assert_allclose(made.gains[k, 0, 1, 0, :2], (sum(saved[:2]), sum(threat[:2])), rtol=1e-4, atol=1e-3)
 
     def test_a_use_that_cannot_go_out_is_no_moment(self):
         blocked = pull(0.0, swing=700.0, seconds=12.0)
@@ -212,6 +247,20 @@ class Learning(unittest.TestCase):
         self.assertEqual(limits[1:], (None, 2.0))
         # With time to recharge between them, both are worth a use.
         self.assertEqual(self.learn(mild, {}, bad, {}, mild)[1:], (2.0, 2.0))
+
+    def test_one_limit_for_every_pull_is_the_best_of_the_rules_with_equal_limits(self):
+        # Two to four attackers pay most at the second limit and five or more at the third or fourth. Against one
+        # attacker the first three limits cost survival, and no limit after them was passed.
+        pulls = [{(1, 0): (1, 1.0), (1, 1): (2, 5.0), (1, 3): (4, 4.0)}, {}, {(2, 1): (1, 1.0), (2, 3): (3, 9.0)}, {},
+                 {(0, 0): (1, -3.0), (0, 1): (2, -3.0), (0, 2): (3, -3.0)}, {}]
+        earned, _ = cl.earn(table(pulls, trials=2), self.rows, "attackers")
+        prior = [(50, earned)]
+        self.assertEqual(cl.learn(prior, 50, LONG, "attackers"), (cs.SHARES[3], cs.SHARES[1], cs.SHARES[2]))
+        self.assertEqual(cl.learn(prior, 50, LONG, "attackers", same=True), (cs.SHARES[3],) * 3)
+        self.assertIsNone(cl.learn([], 50, LONG, "attackers", same=True))
+        # Never spending is a rule with equal limits too.
+        costly, _ = cl.earn(table([{(1, 0): (1, -1.0), (1, 8): (2, -2.0)}]), self.rows, "attackers")
+        self.assertEqual(cl.learn([(50, costly)], 50, LONG, "attackers", same=True), (None,) * 3)
 
     def test_a_limit_waits_for_the_moment_that_is_worth_more(self):
         pulls = [{(1, j): (1 + j, gain) for j, gain in enumerate((1.0, 1.5, 6.0, 2.0, 1.0))}, {}] * 3

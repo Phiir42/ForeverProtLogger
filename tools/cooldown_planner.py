@@ -26,7 +26,8 @@ import numpy as np
 
 from pipeline import carried_runs, fpl_common, run_predictions, run_trials, sim_pool
 from pipeline.generated import write_atomic
-from tools import cooldown_learning as cl, cooldown_report, cooldown_spends as cs, cooldown_visits as cv
+from tools import cooldown_answers as ca, cooldown_learning as cl, cooldown_report, cooldown_spends as cs
+from tools import cooldown_visits as cv, cooldown_windows
 
 ps = cs.ps
 # Visits don't share dice: each starts its own seeds this far after the one before. Longer than any visit's pulls times
@@ -35,7 +36,14 @@ SEEDS = 1_000_000
 # "On cooldown" spends as soon as the use is not mostly wasted. A potion waits until all of its restore fits. Lay on
 # Hands heals to full, so half of maximum health stands for that here (a judgement).
 HALF = 0.5
-MEASURES = ("survival", "threat", "dealt", "taken", "healer", "turned", "deaths", "lowest", "seconds")
+CROWDS = ("1", "2-4", "5+")
+# The totals of one visit. turned is split by the number of enemies in the pull, because an error in the price of the
+# group's damage need not be the same for each.
+MEASURES = ("survival", "threat", "dealt", "taken", "healer", "turned", *(f"turned {n}" for n in CROWDS), "deaths",
+            "lowest", "seconds")
+# The shares of health at which the installed cues are tried with Lay on Hands. EVERY_CUE has it at the installed 20%.
+EVERY_CUE = "every cue"
+RAISED = {f"Lay on Hands at {share:.0%}": share for share in (0.3, 0.4, 0.5, 0.6)}
 
 
 @dataclass
@@ -66,15 +74,25 @@ class Study:
         return [u for u, visit in enumerate(self.visits) if (v is None or visit.end < self.visits[v].start)
                 and visit.level >= level - run_trials.MAX_LEVELS_BELOW and cv.at_level(visit)]
 
+    def habit(self, v):
+        """What Chris does in visit v: the rules of every visit and the potions he drank in this one."""
+        return cs.habit(self.visits[v])
+
+
+def crowd(pull):
+    """The pull's band by the number of its enemies (survival_cost.GROUP_SCALE)."""
+    n = len(pull.encounter.mobs)
+    return CROWDS[0 if n <= 1 else 1 if n <= 4 else 2]
+
 
 def kind(pull):
     """The pull's band in item_effects.USE_POLICY, as cooldown_runs.band: boss, or by the number of its enemies."""
-    n = len(pull.encounter.mobs)
-    return "boss" if pull.boss else "1" if n <= 1 else "2-4" if n <= 4 else "5+"
+    return "boss" if pull.boss else crowd(pull)
 
 
 def kit(name=None, rule=None, base=None):
-    """The rules of every cooldown in the order they are tried: `base` (the habit), with `rule` for `name`."""
+    """The rules of every cooldown in the order they are tried: `base` (the habit without potions), with `rule` for
+    `name`."""
     rules = dict(cs.habit() if base is None else base)
     if name:
         rules[name] = rule
@@ -92,10 +110,11 @@ def on_cooldown(name, spends, char):
     return cs.Rule(name, (limit,) * len(cs.bands(what.signal, "attackers")))
 
 
-def simple_ways(name, spends, char):
-    """{way: rule} that need no history. None never spends."""
+def simple_ways(name, spends, char, habit=None):
+    """{way: rule} that need no history. habit: the rules of the visit's habit. None never spends."""
     cues = {**cs.ladder(), ps.PROTECTION: cs.protection_cue()}
-    out = {"habit": cs.habit().get(name), "never": None, "on cooldown": on_cooldown(name, spends, char)}
+    out = {"habit": (cs.habit() if habit is None else habit).get(name), "never": None,
+           "on cooldown": on_cooldown(name, spends, char)}
     if name in cues:
         out["cue"] = cues[name]
     out["bosses only"] = replace(out.get("cue") or out["on cooldown"], where="boss")
@@ -113,23 +132,25 @@ def _adopt(study):
 
 
 def _table(job):
-    """One cooldown on one visit: (its Table, what each candidate earned by banding, plans for its own dice)."""
+    """One cooldown on one visit: (its Table, what each candidate earned by banding, plans for its own dice, what the
+    single uses of the plans in hindsight add up to)."""
     v, name, plans = job
     study = _study
     world = study.world(name)
-    made = cl.build(study.stage(v, world), study.orders, kit(), study.spends, name, study.trials,
+    made = cl.build(study.stage(v, world), study.orders, kit(base=study.habit(v)), study.spends, name, study.trials,
                     study.seed + SEEDS * v)
     earned = {banding: cl.earn(made, cl.candidates(made.spend, banding), banding)[0].astype(np.float32)
               for banding in ("attackers", "boss")}
     if not plans:
-        return made, earned, {}
-    planned = {"hindsight": [cl.hindsight(made, k) for k in range(study.trials)]}
+        return made, earned, {}, None
+    best = [cl.hindsight(made, k) for k in range(study.trials)]
+    planned = {"hindsight": [plan for plan, _ in best]}
     halves = [np.arange(study.trials) % 2 == half for half in (0, 1)]
     if study.trials > 1:
         # The route is planned on one half of the trials and played on the other, so it never knows the dice.
         routes = [cs.Route(name, cl.route(made, ~half)) for half in halves]
         planned["route known"] = [routes[k % 2] for k in range(study.trials)]
-    return made, earned, planned
+    return made, earned, planned, statistics.fmean(worth for _, worth in best)
 
 
 def summary(visit, played):
@@ -138,23 +159,34 @@ def summary(visit, played):
     sums = {k: sum(getattr(o, field) for o in played) for k, field in (
         ("survival", "cost"), ("threat", "threat"), ("dealt", "dealt"), ("taken", "taken"), ("healer", "healer"),
         ("turned", "turned"), ("deaths", "died"), ("seconds", "seconds"))}
+    sums.update({f"turned {n}": sum(o.turned for p, o in zip(visit.pulls, played) if crowd(p) == n) for n in CROWDS})
     return {**sums, "lowest": statistics.fmean(lows) if lows else 1.0}
 
 
+def cooling(visit, played, spends):
+    """{cooldown: the share of the visit in which it was cooling down}, from the first pull to the end of the last."""
+    out = Counter()
+    for pull, outcome in zip(visit.pulls, played, strict=True):
+        for t, name, _ in outcome.uses:
+            out[name] += min(spends[name].cooldown, visit.end - pull.at - t) / (visit.end - visit.start)
+    return out
+
+
 def _play(job):
-    """One way to play one visit: (mean totals, totals by trial, mean uses by (cooldown, kind of pull))."""
+    """One way to play one visit: (mean totals, totals by trial, mean uses by (cooldown, kind of pull), cooling())."""
     v, world, rules, planned = job
     study = _study
     visit = study.stage(v, world)
-    rows, uses = [], Counter()
+    rows, uses, waits = [], Counter(), Counter()
     for k in range(study.trials):
         mine = (*rules, planned[k]) if planned else rules
         played = cs.play(visit, study.orders, mine, study.spends, k, study.seed + SEEDS * v)
         rows.append(summary(visit, played))
         uses.update((name, kind(p)) for p, o in zip(visit.pulls, played) for _, name, _ in o.uses)
+        waits.update(cooling(visit, played, study.spends))
     return ({m: statistics.fmean(r[m] for r in rows) for m in MEASURES},
             {m: [r[m] for r in rows] for m in ("survival", "threat", "dealt")},
-            {key: n / study.trials for key, n in uses.items()})
+            {key: n / study.trials for key, n in uses.items()}, {name: s / study.trials for name, s in waits.items()})
 
 
 def _accuracy(v):
@@ -194,18 +226,25 @@ def fitted_ways(study, tables, name, v=None):
     level = study.char["LEVEL"] if v is None else study.visits[v].level
     out = {"now against later": cs.Rule(name, cl.priced(
         [(study.visits[u].level, tables[u, name][0]) for u in earlier], level, spend))}
-    for way, banding in (("fitted", "attackers"), ("fitted, boss known", "boss")):
+    for way, banding, same in (("one limit", "attackers", True), ("fitted", "attackers", False),
+                               ("fitted, boss known", "boss", False)):
+        if same and len(cs.bands(spend.signal, banding)) == 1:
+            continue
         prior = [(study.visits[u].level, tables[u, name][1][banding]) for u in earlier]
-        out[way] = cs.Rule(name, cl.learn(prior, level, spend, banding), banding=banding)
+        out[way] = cs.Rule(name, cl.learn(prior, level, spend, banding, same), banding=banding)
     return out
 
 
-def kits(fitted):
-    """Whole sets of rules. fitted: {cooldown: fitted_ways()}. A cooldown that is not compared keeps the habit."""
-    out = {"habit": kit(), "nothing": (), "every cue": kit(base=cs.ladder())}
+def kits(habit, fitted):
+    """Whole sets of rules. habit: the rules of the visit's habit, which every cooldown that a kit does not name keeps.
+    fitted: {cooldown: fitted_ways()}."""
+    cues = {**habit, **cs.ladder()}
+    out = {"habit": kit(base=habit), "nothing": (), EVERY_CUE: kit(base=cues)}
+    for way, share in RAISED.items():
+        out[way] = kit(ps.LAY_ON_HANDS, cs.Rule(ps.LAY_ON_HANDS, (share,) * 3), cues)
     if any(fitted.values()):
         for way in ("fitted", "fitted, boss known"):
-            out[f"all {way}"] = kit(base={**cs.habit(), **{name: ways[way] for name, ways in fitted.items()}})
+            out[f"all {way}"] = kit(base={**habit, **{name: ways[way] for name, ways in fitted.items()}})
         out["fitted, no immunity"] = tuple(r for r in out["all fitted"] if r.name not in ps.IMMUNITY)
     return out
 
@@ -226,13 +265,14 @@ def evaluate(study, names, workers=1, say=lambda text: None):
         # {(visit, world, rules, way with a plan of its own or None): number of the job}
         plays, wanted = {}, {}
         for v in study.scored:
+            habit = study.habit(v)
             for name in names:
                 world = study.world(name)
-                for way, rule in {**simple_ways(name, study.spends, study.char), **fitted[v][name]}.items():
-                    wanted[v, name, way] = plays.setdefault((v, world, kit(name, rule), None), len(plays))
+                for way, rule in {**simple_ways(name, study.spends, study.char, habit), **fitted[v][name]}.items():
+                    wanted[v, name, way] = plays.setdefault((v, world, kit(name, rule, habit), None), len(plays))
                 for way in tables[v, name][2]:
-                    wanted[v, name, way] = plays.setdefault((v, world, kit(name), (name, way)), len(plays))
-            for way, rules in kits(fitted[v]).items():
+                    wanted[v, name, way] = plays.setdefault((v, world, kit(name, None, habit), (name, way)), len(plays))
+            for way, rules in kits(habit, fitted[v]).items():
                 wanted[v, None, way] = plays.setdefault((v, study.world(), rules, None), len(plays))
         began = time.perf_counter()
         jobs = [(v, world, rules, plan and tables[v, plan[0]][2][plan[1]]) for v, world, rules, plan in plays]
@@ -246,7 +286,8 @@ def evaluate(study, names, workers=1, say=lambda text: None):
         level=study.char["LEVEL"], trials=study.trials, seed=study.seed, fights=study.fights,
         visits=[_visit(study, v) for v in study.scored], trained=[_visit(study, u) for u in needed],
         accuracy=[accuracy[i] for i in range(len(study.scored))], cooldowns=cooldowns,
-        kits=_compared(study, None, wanted, played), missing=[n for n in cs.ORDER if n not in study.spends])
+        kits=_compared(study, None, wanted, played), cues=_compared(study, None, wanted, played, EVERY_CUE, RAISED),
+        windows=cooldown_windows.check(study.visits), missing=[n for n in cs.ORDER if n not in study.spends])
 
 
 def _visit(study, v):
@@ -256,56 +297,55 @@ def _visit(study, v):
                 fights=sum(bool(seen.get("fight")) for seen in visit.logged),
                 earlier=len(study.earlier(v)), minutes=(visit.end - visit.start) / 60,
                 seconds=sum(p.seconds for p in visit.pulls),
-                logged_uses=[[name, kind(p)] for p in visit.pulls for _, name, *_ in p.recorded if name in cs.ORDER])
+                logged_uses=[*([name, kind(p)] for p in visit.pulls for _, name, *_ in p.recorded if name in cs.ORDER),
+                             *([plan.name, kind(visit.pulls[i])] for plan in visit.drinks for i, _ in plan.uses)],
+                satchel=sum(name == cs.SATCHEL for p in visit.pulls for _, name, *_ in p.recorded))
 
 
-def _compared(study, name, wanted, played):
-    """One cooldown, or the kits for None: for each way its means by visit, and against the habit the mean over visits
-    with its standard error (run_trials.paired, with visits in the place of trials). One visit has no error and decides
-    nothing."""
-    ways = list(dict.fromkeys(way for v in study.scored for (u, n, way) in wanted if (u, n) == (v, name)))
+def _compared(study, name, wanted, played, base="habit", ways=None):
+    """One cooldown, or the kits for None: for each way its means by visit, and against the way `base` the comparison
+    over visits (cooldown_answers.versus), also without the visit that helps it most. ways: compare only these."""
+    found = {way: None for v in study.scored for (u, n, way) in wanted if (u, n) == (v, name)
+             and (ways is None or way == base or way in ways)}
     found = {way: [played[wanted[v, name, way]] if (v, name, way) in wanted else None for v in study.scored]
-             for way in ways}
+             for way in found}
 
     def totals(result):
         """A visit's means with its uses of this cooldown, or of all for the kits."""
-        return {**result[0], "uses": sum(n for (used, _), n in result[2].items() if name in (None, used))}
+        return result and {**result[0], "uses": sum(n for (used, _), n in result[2].items() if name in (None, used))}
+    rows = {way: [totals(result) for result in results] for way, results in found.items()}
+    names = [study.visits[v].name for v in study.scored]
     out = {}
     for way, results in found.items():
-        # A visit without an earlier one has no fitted rule and leaves the comparison.
-        both = [i for i, result in enumerate(results) if result]
-        rows = [dict(played={k: [totals(found[k][i]) for i in both] for k in {way, "habit", "never"} & set(ways)})]
-        uses = Counter()
-        for i in both:
-            uses.update(results[i][2])
-
-        def change(measure):
-            mean, error = run_trials.paired(rows, [1.0], way, "habit", measure)
-            return mean, error if len(both) > 1 else None
-
-        def beats(one, other):
-            return way != "habit" and len(both) > 1 and run_trials.verdict(rows, [1.0], one, other)[0]
+        uses, waits = Counter(), Counter()
+        for result in results:
+            uses.update(result[2] if result else {})
+            waits.update(result[3] if result else {})
         out[way] = dict(
-            visits=len(both), by_visit=[result and totals(result) for result in results],
-            change={m: change(m) for m in (*MEASURES, "uses")}, better=beats(way, "habit"), worse=beats("habit", way),
+            ca.versus(rows[way], rows[base]), by_visit=rows[way], without=ca.without_best(rows[way], rows[base], names),
             uses=[[*key, n] for key, n in sorted(uses.items())],
-            dice=[_dice_error(result[1], found["habit"][i][1]) if result else None for i, result in enumerate(results)])
-        if "never" in ways:
-            out[way]["saved"] = -run_trials.paired(rows, [1.0], way, "never", "survival")[0]
-    return dict(ways=out)
+            cooling={n: share / sum(map(bool, results)) for n, share in sorted(waits.items())},
+            dice=[_dice_error(result[1], found[base][i][1]) if result else None for i, result in enumerate(results)])
+        if "never" in rows:
+            out[way]["saved"] = -ca.versus(rows[way], rows["never"])["change"]["survival"][0]
+    return dict(ways=out, **(dict(answer=ca.pick(rows)) if name else {}))
 
 
 def _learned(study, name, tables, fitted):
-    """The rules fitted for each scored visit and for the next one, and what the fitted limits save over not using the
-    cooldown when the single uses of the scored visit's own table are added up."""
+    """The rules fitted for each scored visit and for the next one, the simple ways' limits, and what the fitted limits
+    and the plans in hindsight save over not using the cooldown when the single uses of the scored visit's own table are
+    added up."""
     spend = study.spends[name]
 
     def limits(ways):
         return {way: dict(limits=rule.limits, bands=cs.bands(spend.signal, rule.banding)) for way, rule in ways.items()}
     added = [float(tables[v, name][1]["attackers"][cl.row_of(spend, fitted[v][name]["fitted"].limits, "attackers"), :, 0]
                    .mean()) if fitted[v][name] else None for v in study.scored]
-    return dict(signal=spend.signal, cooldown=spend.cooldown, stock=spend.stock, world=study.world(name), added=added,
-                limits=[limits(fitted[v][name]) for v in study.scored], next=limits(fitted[None][name]))
+    simple = {way: rule for way, rule in simple_ways(name, study.spends, study.char).items() if isinstance(rule, cs.Rule)}
+    return dict(signal=spend.signal, cooldown=spend.cooldown, stock=spend.stock, seconds=spend.seconds,
+                world=study.world(name), added=added, added_hindsight=[tables[v, name][3] for v in study.scored],
+                rules=limits(simple), limits=[limits(fitted[v][name]) for v in study.scored],
+                next=limits(fitted[None][name]))
 
 
 def _dice_error(mine, habit):
@@ -333,9 +373,10 @@ def read(work, sv, workers=1, logs=None):
 
 
 def study_of(visits, spends, orders, char, trials, *, last=None, seed=0, fights=False):
-    """The Study of these visits: those with a healer. The ones near the character's level score, or the `last` of them.
-    Raises fpl_common.Stop when none does."""
-    kept = [cs.with_cooldowns(v, spends) for v in visits if v.pulls and cv.grouped(v)]
+    """The Study of these visits: those with a healer, with today's cooldowns and with the potions of their logs as uses
+    of the habit. The ones near the character's level score, or the `last` of them. Raises fpl_common.Stop when none
+    does."""
+    kept = [cs.without_drinks(cs.with_cooldowns(v, spends), spends) for v in visits if v.pulls and cv.grouped(v)]
     scored = [i for i, v in enumerate(kept) if cv.near(v, char["LEVEL"])]
     if not scored:
         raise fpl_common.Stop(f"none of the {len(visits)} recorded visits has a healer, at least {cv.LEAST_PULLS} pulls "
