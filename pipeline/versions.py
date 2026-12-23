@@ -60,7 +60,7 @@ class Rejected(Exception):
 
 def load_settings(base: Path) -> Settings:
     raw = destinations.read(base / SETTINGS) or {}
-    if not all(isinstance(raw.get(name), str) for name in ("home", "url", "branch")):
+    if not destinations.absolute(raw.get("home")) or not all(isinstance(raw.get(k), str) for k in ("url", "branch")):
         raise Failed(f"{base / SETTINGS} is missing or damaged. Run tools/install-refresh-task.ps1 again")
     return Settings(Path(raw["home"]), raw["url"], raw["branch"], raw.get("update", True))
 
