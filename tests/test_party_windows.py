@@ -60,15 +60,15 @@ class Windows(unittest.TestCase):
                              attack(1, ME, A, 950), attack(1.3, A, B, 910, spell), attack(2, B, ME))
             self.assertEqual(row["model"]["kills"], 1)
             self.assertEqual(row["model"]["deaths"], 0)
-            self.assertEqual(row["model"]["group_damage"], 20)
+            self.assertEqual(row["model"]["group_damage"], 29)
 
     def test_paid_cast_without_an_impact_still_competes_for_the_healing_budget(self):
-        pull = fight(Action(0, "swing", "tank", "a", 9), Action(0, "spell", "b", "tank", 40),
-                     Action(2.1, "swing", "a", "tank", 20), Action(3, "swing", "tank", "b", 20),
-                     Action(4, "swing", "a", "tank", 20), mana=20)
+        pull = fight(Action(0, "swing", "tank", "a", 4), Action(0, "spell", "b", "tank", 40),
+                     Action(2.1, "swing", "a", "tank", 10), Action(3, "swing", "tank", "b", 20),
+                     Action(4, "swing", "a", "tank", 10), mana=20)
         main, _, spread = party_sim.compare(replace(pull, casts=(Cast(0, 0, "a", 20),)))
         self.assertEqual(main["healer_offense_spent"], 20)
-        self.assertEqual(spread, [-20, 0])
+        self.assertEqual(spread, [-28, 0])
 
     def test_gains_allow_a_later_heal_without_resetting_the_balance(self):
         pull = fight(Action(0, "swing", "a", "tank", 40), mana=0, end=4)

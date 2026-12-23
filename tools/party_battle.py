@@ -7,7 +7,7 @@ from math import isclose, isfinite
 from statistics import fmean, median
 
 from model.pull_healer import Healer, HEALER_GCD, HOT_EVERY, HOT_TICKS
-from model.pull_rules import Encounter, HEAL_THREAT
+from model.pull_rules import Encounter
 from pipeline.enemy_observations import GAP_RANGE
 from tools import party_ranks
 from tools.party_healer import Cast, Schedule
@@ -16,6 +16,19 @@ from tools.party_healer import Cast, Schedule
 # Match the microsecond resolution of combatlog_lines.parse_time. A duration must advance at least
 # one tick. Adding floats directly can move a completion ahead of an attack at the same instant.
 _PRECISION = 6
+
+# Fitted together on 32,793 enemy swings that followed another one in 14 development logs (party
+# validation). An enemy keeps its target until another player's threat passes HOLD times the target's.
+# Teammates make this much threat per damage and per HP healed. Enemies then leave the tank 753 times
+# (855 in the log), return by their next swing after 47.4% of the tank's melee hits (41.8% of 1,151)
+# and swing at teammates 0.95 times as often. The healer's rate of model.pull_rules, measured on the
+# tank's own heals, sent 1.73 times the logged swings at the healer. This one sends 1.22 times.
+HOLD = 1.2
+TEAMMATE_THREAT, TEAMMATE_HEAL_THREAT = .9, .25
+# Damage per melee attempt, misses included, against the same enemy kind's attempts at the tank. Over
+# resampled development logs the ranges are 2.1 to 3.5 at the healer (465 attempts, 101 kinds) and 1.5
+# to 2.4 at others (4,253 attempts, 272 kinds).
+HEALER_SWING, TEAMMATE_SWING = 2.8, 1.9
 
 
 def _later(t, seconds):
@@ -95,7 +108,7 @@ def _quantile(values, fraction):
     return values[round(fraction * (len(values) - 1))]
 
 
-def _continuation(events, ends):
+def _continuation(events, ends, size):
     """One melee clock per source. Estimates come from the same attempts in both trials."""
     swings = defaultdict(list)
     for event in events:
@@ -111,9 +124,9 @@ def _continuation(events, ends):
         if valid:
             # As in enemy_lifetimes.party_curve, excess damage can land on the original swing
             # but contributes nothing to the sustained rate. Include misses in the denominator.
-            amount = fmean(max(0, e.amount - max(0, e.overkill)) for e in attempts)
             interval = median(valid)
             last = attempts[-1]
+            amount = fmean(max(0, e.amount - max(0, e.overkill)) * size(src, last.dst, e.dst) for e in attempts)
             yield interval, Action(_later(ends[src], interval), "extra", src, last.dst, amount, last.rates)
 
 
@@ -154,7 +167,7 @@ class _Battle:
             ends = dict.fromkeys(self.party, end)
             self.recorded_end = dict(zip(self.threat, fight.kills, strict=True))
             ends.update(self.recorded_end)
-            for interval, event in _continuation(fight.events, ends):
+            for interval, event in _continuation(fight.events, ends, self.size):
                 if self.keep(event):
                     self.intervals[event.src] = interval
                     self.schedule(event)
@@ -186,13 +199,21 @@ class _Battle:
     def live_enemies(self):
         return [key for key in self.active if self.hp[key] > 0]
 
+    def size(self, src, dst, recorded):
+        """Scale a logged enemy swing at one player to the player who takes it in this trial."""
+        if src not in self.threat or dst == recorded:
+            return 1
+        sizes = {self.tank: 1, self.fight.healer: HEALER_SWING}
+        return sizes.get(dst, TEAMMATE_SWING) / sizes.get(recorded, TEAMMATE_SWING)
+
     def victim(self, enemy, opening=None):
-        # Unmeasured. Highest threat wins. Keep the last swing target on ties. Seed an unknown target
-        # from the observed first swing, and use roster order after a death.
+        # Seed an unknown target from the observed first swing. After a death the highest threat
+        # wins, with ties in roster order.
         prior = self.target.get(enemy, opening)
         living = [key for key in self.party if self.hp[key] > 0]
         values = self.threat[enemy]
-        return max(living, key=lambda key: (values[key], key == prior), default=None)
+        rival = max(living, key=values.__getitem__, default=None)
+        return prior if prior in living and values[rival] <= HOLD * values[prior] else rival
 
     def rescue_target(self):
         # Judgement. Among living enemies still targeting a teammate after swinging at them,
@@ -202,7 +223,7 @@ class _Battle:
             last = self.target.get(enemy)
             if last and last != self.tank and self.hp[last] and self.victim(enemy) == last:
                 values = self.threat[enemy]
-                gaps[enemy] = values[last] - values[self.tank]
+                gaps[enemy] = HOLD * values[last] - values[self.tank]
         return min(gaps, key=gaps.get) if gaps else None
 
     def swing_target(self, event, rescue):
@@ -247,7 +268,8 @@ class _Battle:
         enemy = src if src in self.threat else dst
         if enemy in self.threat:
             self.active[enemy] = None
-        damage = min(self.hp[dst], event.amount)
+        amount = event.amount if event.kind == "spell" else event.amount * self.size(src, dst, event.dst)
+        damage = min(self.hp[dst], amount)
         # Repeated fractional means can leave a few floating point units of HP at an exact kill.
         if event.kind == "extra" and isclose(damage, self.hp[dst]):
             damage = self.hp[dst]
@@ -267,8 +289,7 @@ class _Battle:
                 self.healer_attacks += 1
                 if event.kind == "spell":
                     self.unlinked += event.cast is None
-            # As in party_threat, one threat per damage is an unmeasured party default.
-            rate = event.rates[self.policy.fury] if event.rates else 1
+            rate = event.rates[self.policy.fury] if event.rates else 1 if src == self.tank else TEAMMATE_THREAT
             self.threat[dst][src] += damage * rate
 
     def heal(self, event):
@@ -285,7 +306,7 @@ class _Battle:
             self.healed[dst] += restored
             if src in self.party:
                 active = self.live_enemies()
-                rate = event.rates[self.policy.fury] if event.rates else HEAL_THREAT
+                rate = event.rates[self.policy.fury] if event.rates else TEAMMATE_HEAL_THREAT
                 for key in active:
                     self.threat[key][src] += rate * restored / len(active)
 

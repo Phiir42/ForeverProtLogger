@@ -70,9 +70,10 @@ class KillTimes(unittest.TestCase):
         fight = delayed()
         events = tuple(replace(e, amount=40) if e.src == "a" else e for e in fight.events)
         alt = simulate(replace(fight, events=events, profile=None), RECOVER)
-        self.assertEqual((alt["deaths"], alt["kills"], alt["status"], alt["seconds"]), (3, 1, "wipe", 9))
+        self.assertEqual((alt["deaths"], alt["kills"], alt["status"], alt["seconds"]), (3, 1, "wipe", 6))
         self.assertEqual(alt["members"][0]["dealt"], 70)
-        self.assertEqual(alt["off_tank_swings"], 7)
+        # One by the second enemy at 1 s, then three at the teammates once the tank dies at 3 s.
+        self.assertEqual(alt["off_tank_swings"], 4)
 
     def test_continuation_uses_effective_damage_per_attempt_including_misses(self):
         fight = delayed()

@@ -26,7 +26,7 @@ class PartyBattle(unittest.TestCase):
         pull = fight(Action(0, "swing", "tank", "a", 10), Action(1, "spell", "mage", "a", 20),
                      Action(1, "swing", "a", "tank", 5), Action(2, "swing", "a", "tank", 10))
         base = simulate(pull)
-        self.assertEqual([p["taken"] for p in base["members"]], [5, 0, 10])
+        self.assertEqual([p["taken"] for p in base["members"]], [5, 0, 19])
         self.assertEqual(simulate(pull, Policy(rescue=True)), base)
         wakes = (Action(.5, "spell", "mage", "a", 0), Action(11, "swing", "b", "priest", 100))
         self.assertEqual(simulate(replace(pull, events=pull.events + wakes)), base)
@@ -39,8 +39,8 @@ class PartyBattle(unittest.TestCase):
         base = simulate(pull)
         alt = simulate(pull, Policy(rescue=True))
         self.assertEqual((base["deaths"], base["group_damage"], base["redirects"], base["kills"]), (1, 50, 0, 0))
-        self.assertEqual((alt["deaths"], alt["group_damage"], alt["redirects"], alt["kills"]), (0, 5, 1, 1))
-        self.assertEqual(alt["members"][0]["taken"], 50)
+        self.assertEqual((alt["deaths"], alt["group_damage"], alt["redirects"], alt["kills"]), (0, 9.5, 1, 1))
+        self.assertAlmostEqual(alt["members"][0]["taken"], 50 / 1.9)
         self.assertEqual(base["members"][2]["dealt"], 10)
         self.assertEqual(alt["members"][2]["dealt"], 60)
         self.assertEqual(base, simulate(pull))
@@ -76,7 +76,7 @@ class PartyBattle(unittest.TestCase):
         for row in party_sim.compare(pull)[:2]:
             tank, priest, _ = row["members"]
             self.assertEqual((tank["taken"], tank["healed"]), (60, 40))
-            self.assertEqual((priest["dealt"], priest["taken"], row["kills"]), (100, 5, 1))
+            self.assertEqual((priest["dealt"], priest["taken"], row["kills"]), (100, 14, 1))
             self.assertEqual((row["healer_spent"], row["healer_left"]), (20, 0))
             self.assertEqual((row["healer_unlinked"], row["healer_swings_blocked"]), (3, 1))
         recorded = simulate(replace(pull, mana=None))
@@ -85,7 +85,7 @@ class PartyBattle(unittest.TestCase):
         self.assertIsNone(recorded["healer_spent"])
 
     def test_healer_miss_engages_add_for_healing_threat(self):
-        pull = fight(Action(0, "swing", "tank", "a", 15), Action(.1, "spell", "a", "tank", 40),
+        pull = fight(Action(0, "swing", "tank", "a", 8), Action(.1, "spell", "a", "tank", 40),
                      Action(.2, "swing", "priest", "b", 0), Action(2.2, "swing", "a", "tank", 10))
         self.assertEqual(simulate(pull)["off_tank_swings"], 1)
         before = replace(pull.events[2], t=.05)
@@ -105,8 +105,8 @@ class PartyBattle(unittest.TestCase):
         pull = fight(Action(0, "spell", "priest", "a", 10), Action(1, "swing", "a", "tank", 5),
                      Action(2, "swing", "tank", "b", 20), Action(3, "swing", "a", "tank", 20), mana=0)
         model, alternative, limits = party_sim.compare(pull)
-        self.assertEqual((model["group_damage"], alternative["group_damage"]), (25, 5))
-        self.assertEqual(limits, [-20, 0])
+        self.assertEqual((model["group_damage"], alternative["group_damage"]), (70, 14))
+        self.assertEqual(limits, [-56, 0])
 
     def test_caster_or_patient_death_cancels_direct_heal_and_no_resurrection(self):
         for who in ("priest", "tank"):
@@ -127,9 +127,9 @@ class PartyBattle(unittest.TestCase):
 
     def test_five_players_and_two_matching_targets_keep_their_own_health_and_threat(self):
         pull = fight(Action(0, "spell", "mage", "a", 10), Action(0, "spell", "hunter", "b", 20),
-                     Action(1, "swing", "a", "tank", 5), Action(1, "swing", "b", "tank", 7),
-                     Action(2, "spell", "rogue", "a", 11), Action(3, "swing", "a", "tank", 40),
-                     Action(3, "swing", "b", "tank", 6))
+                     Action(1, "swing", "a", "mage", 5), Action(1, "swing", "b", "hunter", 7),
+                     Action(2, "spell", "rogue", "a", 13), Action(3, "swing", "a", "mage", 40),
+                     Action(3, "swing", "b", "hunter", 6))
         full = replace(pull, members=pull.members + (Unit("hunter", 50, 50), Unit("rogue", 80, 80)))
         row = simulate(full)
         self.assertEqual([p["taken"] for p in row["members"]], [0, 0, 5, 13, 40])
@@ -137,9 +137,9 @@ class PartyBattle(unittest.TestCase):
         self.assertEqual(row["group_damage"], 58)
 
     def test_only_effective_healing_splits_threat_and_late_enemy_gets_none(self):
-        pull = fight(Action(0, "swing", "tank", "a", 15), Action(.1, "spell", "a", "tank", 40),
+        pull = fight(Action(0, "swing", "tank", "a", 8), Action(.1, "spell", "a", "tank", 40),
                      Action(2.2, "swing", "a", "tank", 10), Action(3, "swing", "b", "tank", 10))
-        self.assertEqual([m["taken"] for m in simulate(pull)["members"]], [50, 10, 0])
+        self.assertEqual([m["taken"] for m in simulate(pull)["members"]], [50, 28, 0])
         for extra in (Action(.2, "swing", "tank", "b", 15), Action(.2, "heal", "mage", "tank", 15)):
             with self.subTest(extra=extra):
                 row = simulate(replace(pull, events=pull.events + (extra,)))
@@ -179,7 +179,7 @@ class PartyBattle(unittest.TestCase):
         self.assertEqual((row["deaths"], row["members"][0]["healed"], row["healer_spent"]), (1, 0, 10))
 
     def test_dead_player_cannot_engage_an_add_or_divert_heal_threat(self):
-        pull = fight(Action(0, "spell", "a", "mage", 100), Action(0, "swing", "tank", "a", 15),
+        pull = fight(Action(0, "spell", "a", "mage", 100), Action(0, "swing", "tank", "a", 8),
                      Action(.1, "spell", "a", "tank", 40), Action(2.2, "swing", "a", "tank", 10))
         self.assertEqual(simulate(pull)["off_tank_swings"], 1)
         ghost = Action(1, "swing", "mage", "b", 10)
@@ -198,7 +198,7 @@ class PartyBattle(unittest.TestCase):
                         Action(2, "swing", "b", "tank", 0)):
             with self.subTest(contact=contact):
                 active = simulate(replace(pull, events=pull.events + (contact,)), policy)
-                self.assertEqual(active["group_damage"], 15)
+                self.assertEqual(active["group_damage"], 5 + 19)
 
     def test_recovery_swing_when_target_dies_on_the_same_timestamp(self):
         pull = fight(Action(0, "spell", "mage", "a", 10), Action(1, "swing", "a", "mage", 5),
@@ -209,13 +209,13 @@ class PartyBattle(unittest.TestCase):
         self.assertEqual(row["members"][0]["dealt"], 20)
 
     def test_uncertain_opening_mana_changes_only_sensitivity(self):
-        pull = fight(Action(0, "swing", "tank", "a", 9), Action(0, "spell", "b", "tank", 40),
-                     Action(2.1, "swing", "a", "tank", 20), Action(3, "swing", "tank", "b", 20),
-                     Action(4, "swing", "a", "tank", 20), mana=0)
+        pull = fight(Action(0, "swing", "tank", "a", 4), Action(0, "spell", "b", "tank", 40),
+                     Action(2.1, "swing", "a", "tank", 10), Action(3, "swing", "tank", "b", 20),
+                     Action(4, "swing", "a", "tank", 10), mana=0)
         fixed = party_sim.compare(pull)
         varied = party_sim.compare(replace(pull, mana_high=20))
         self.assertEqual(fixed[:2], varied[:2])
-        self.assertEqual((fixed[2], varied[2]), ([0, 0], [-20, 0]))
+        self.assertEqual((fixed[2], varied[2]), ([0, 0], [-28, 0]))
 
     def test_unknown_fury_is_a_separate_sensitivity(self):
         pull = fight(Action(0, "spell", "tank", "a", 10, rates=(1, 2)), Action(1, "swing", "mage", "a", 15),
@@ -249,7 +249,7 @@ class PartyLogs(unittest.TestCase):
         self.assertEqual((obs["members"][0]["taken"], obs["members"][0]["healed"], obs["healer_spent"]),
                          (300, 50, 20))
         self.assertEqual(row["model"]["members"][0]["taken"], 200)
-        self.assertEqual(row["model"]["members"][1]["taken"], 100)
+        self.assertEqual(row["model"]["members"][1]["taken"], 190)
         self.assertEqual(row["model"]["healer_left"] + row["model"]["healer_spent"], 80)
         self.assertIn("First healer mana", " ".join(row["warnings"]))
         self.assertEqual(len(row["group_delta_range"]), 2)
