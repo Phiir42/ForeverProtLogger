@@ -39,6 +39,10 @@ enemies' IDs from the addon. `tests/test_panel_rule.py` compares it with the add
 
 It leaves out Exorcism and Holy Wrath, which the panel adds against undead and demons. No plan here changes them.
 
+The baseline and the panel differ in one known state. While another player has your target and you can't pay for Seal of
+Fury, the panel shows no Judgement of another seal, and the baseline casts one that is ready. Played the panel's way on
+five runs, no run's survival cost changed beyond its error.
+
 Two older baselines stay as one row each. "Advice with switches the panel can't make" changes to Survival and Sustain
 as the addon does where it can read what they need, and casts the highest rank of Consecration or none. "Advice by every
 enemy that joins" is what the earlier whole-run studies replayed. It gives a pull the order of all the enemies that
