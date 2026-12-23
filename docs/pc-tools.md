@@ -66,18 +66,9 @@ The after-run reports, the rotation comparisons and the simulator studies.
 - [Simulator error by mechanic (sim_errors.py)](tools/reports.md#simulator-error-by-mechanic-sim_errorspy)
 - [Shield and mana evidence (shield_audit.py)](tools/reports.md#shield-and-mana-evidence-shield_auditpy)
 
-## Offline dungeon reviews
+## [Research tools](../research/README.md)
 
-- [Interactive replay and adaptive mana comparisons](tools/dungeon-replay.md)
-- [Planning mana over a whole run](tools/run-planner.md)
-- [Party simulation and threat recovery](tools/party-sim.md)
-- [Party outcomes across recorded runs](tools/party-validation.md)
-- [Simulated fight lengths](tools/dynamic-fights.md)
-- [Enemy swings and healer pressure](tools/party-threat.md)
-- [When enemies turn to the healer](tools/healer-attacks.md)
-- [Choosing a cooldown from earlier visits](tools/reports.md#choosing-a-cooldown-from-earlier-visits-cooldown_timingpy)
-- [What would change the installed advice](tools/flip-maps.md)
-- [When to spend each long cooldown, simulated](tools/cooldown-planner.md)
+Optional simulator studies that no refresh, service or addon file uses, with the answers they have given.
 
 ## [Talents and consumables](tools/talents.md)
 

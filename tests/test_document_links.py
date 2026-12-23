@@ -28,6 +28,7 @@ class DocumentLinks(unittest.TestCase):
         sources = [ROOT / name for name in ("AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "README.md", "REVIEW.md",
                                             "ROADMAP.md", "tests/README.md")]
         sources.extend((ROOT / "docs").rglob("*.md"))
+        sources.extend((ROOT / "research").rglob("*.md"))
         sources.extend((ROOT / "workflow").rglob("*.md"))
         documents = {p: p.read_text(encoding="utf-8") for p in sources}
         headings = {p: anchors(text) for p, text in documents.items()}

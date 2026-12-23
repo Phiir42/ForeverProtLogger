@@ -295,9 +295,9 @@ facts:
   checks:
     - {at: model/pull_rules.py, expr: HEAL_THREAT, equals: 0.5}
   refit_if: A threat comparison on pulls with self-heals.
-  recipe: tools/healer_attacks.py
+  recipe: research/healer_attacks.py
   notes: Two of your passive heals showed little or no threat in the client's readings (NO_THREAT in
-    tools/healer_attacks.py).
+    research/healer_attacks.py).
 
 - id: threat.taunt
   fact: Your Judgement of Fury makes an enemy that attacks another member swing at you next.
@@ -308,11 +308,9 @@ facts:
     98.8% from draws of whole runs), against 917 of 5,231 (17.5%) of those you had hit and not judged since their last
     swing, and 15 of 1,375 (1.1%) of those you had not hit. 1,309 dungeon pulls of 28 runs, 49 logs, 7 November to 22
     December 2026.
-  feeds: [tools/healer_attacks.py]
-  checks:
-    - {at: tools/healer_attacks.py, expr: TAUNT, equals: Judgement of Fury}
+  feeds: [research/healer_attacks.py]
   refit_if: Under 95% at you in 100 or more later next swings.
-  recipe: tools/healer_attacks.py
+  recipe: research/healer_attacks.py
   notes: The simulator counts the judgement's threat but not the taunt.
 
 # ---- Damage taken ----
@@ -868,7 +866,7 @@ facts:
   confidence: B
   evidence: Wowhead Forever spells 12766 (area trigger 43368 and a summon of Eranikus the Chained, range self) and
     1300240 (140 every 2 s, periodic can crit). A group member's 3 uses in the Sunken Temple log of 19 December 2026
-    (tools/cloud_check.py), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
+    (research/cloud_check.py), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
     times. Atal'alarion and Jammal'an the Prophet took 280. Enemies within 4.4 yd of the cast spot were hit every 2 s
     until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. The 4 targets is a judgement (E).
     Dungeon pulls carry no creature types, so the Troll share of a profile comes from the attackers' creature IDs in
@@ -884,7 +882,7 @@ facts:
          4, {Troll: 2.0}]]}
   refit_if: A use by Chris on a boss with adds that shows how many enemies stand within about 6 yd, an enemy hit
     between 4.4 and 7 yd away, or a cloud tick on an undead troll or on a listed creature that is not doubled.
-  recipe: tools/cloud_check.py
+  recipe: research/cloud_check.py
 
 - id: consumable.armor_scroll_with_elixir
   fact: Scroll of Protection does not stack with the armor elixirs; the stronger armor buff alone counts.
