@@ -80,25 +80,25 @@ CONTROLS = """
 <div class="row">
 <label>Runs<select id="scope"><option value="dungeon">Dungeons</option><option value="">All zones</option>
 <option value="other">Other or unknown zones</option></select></label>
-<label>Compare<select id="sample"><option value="model">Replay accuracy</option>
-<option value="switch">Melee target change</option></select></label>
+<label>Compare<select id="sample"><option value="model">Forecast accuracy</option>
+<option value="switch">Attacks on loose enemies</option></select></label>
 <label>Show<select id="subset"><option value="">All results</option>
 <option value="gap">Missing history matches</option><option value="none">No paired pulls</option>
 <option value="clear">Both cleared</option><option value="changed">Switched and cleared</option></select></label>
 <label>Find a run<input id="search" type="search" placeholder="Zone or date"></label>
 </div>
 <div id="runs">
-<p class="baseline">Time, damage and mana show the <b>log / model</b> means and the model's mean absolute error.
-Time uses verified packs the model cleared. Damage and mana use all paired pulls with readings.</p>
-<p class="alternative">Time, damage and mana show the <b>log / model / switch</b> means on verified packs both estimates
-cleared. Change is the switch mean minus the model mean. This sample includes pulls where the same tank
-target was chosen.</p>
-<p>History counts matched records out of saved pulls. Paired counts pulls with both estimates out of native pulls.
-Deaths always show <b>log / model</b> totals across all paired pulls in the run.
-Dynamic counts verified paired packs. Cleared counts packs both estimates cleared. Each measure has its own
-sample size (n). A blank dash means no comparison.</p>
+<p class="baseline">Time, damage and mana show the <b>log / forecast</b> means and the forecast's mean absolute error.
+Time uses verified packs the forecast cleared. Damage and mana use all paired pulls with readings.</p>
+<p class="alternative">Time, damage and mana show the <b>log / replay / switch</b> means on verified packs the replay
+and the switch both cleared. Change is the switch mean minus the replay mean. This sample includes pulls where the
+switch moved no attack.</p>
+<p>History counts matched records out of saved pulls. Paired counts simulated pulls out of native pulls.
+Deaths always show <b>log / forecast</b> totals across all paired pulls in the run.
+Dynamic counts verified paired packs. Cleared counts packs the replay and the switch both cleared. Each measure has
+its own sample size (n). A blank dash means no comparison.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Run results">
-<table><thead><tr><th>Zone and session</th><th>History</th><th>Paired</th><th>Deaths<span>Log / model</span></th>
+<table><thead><tr><th>Zone and session</th><th>History</th><th>Paired</th><th>Deaths<span>Log / forecast</span></th>
 <th>Dynamic</th><th>Cleared</th>
 <th>Time (s)</th><th>Group damage (HP)</th><th>Healer mana spent</th></tr></thead><tbody>
 """
@@ -109,15 +109,16 @@ def _text(value):
 
 
 def _metric(run, field, switch):
-    # Time on a wipe is not a kill time. A model clear still tests timing when the other plan fails.
+    # Time on a wipe is not a kill time.
     source = "complete_metrics" if switch else ("baseline_metrics" if field == "seconds" else "metrics")
     value = run.get(source, {}).get(field, {})
     n = value.get("n")
     style = "alternative" if switch else "baseline"
-    if not n or (switch and not run.get("complete")):
+    fields = ("observed", "replay", "alternative") if switch else ("observed", "model")
+    # Files saved before the replay was a trial of its own have nothing to compare the switch with.
+    if not n or (switch and not run.get("complete")) or not value.keys() >= set(fields):
         return f'<td class="{style}">—</td>'
     digits = 2 if field == "seconds" else 1
-    fields = ("observed", "model", "alternative") if switch else ("observed", "model")
     means = " / ".join(f"{value[key] / n:,.{digits}f}" for key in fields)
     error = f"Change {value['delta'] / n:+,.{digits}f}" if switch else f"Error {value['mae']:,.{digits}f}"
     return f'<td class="{style}">{means}<span><b>{error}</b> · n {_text(n)}</span></td>'
@@ -168,7 +169,7 @@ def _death_table(outcomes):
     for role, name in roles:
         cells = "".join(f"<td>{_text(outcomes[role][key])}</td>" for key in columns)
         rows.append(f'<tr><th scope="row">{name}</th>{cells}</tr>')
-    return f"""<p>Each comparison checks the same player in one pull. A false death appears only in the model.
+    return f"""<p>Each comparison checks the same player in one pull. A false death appears only in the forecast.
 A missed death appears only in the log.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Deaths by role">
 <table><thead><tr><th>Role</th><th>Matched deaths</th><th>False deaths</th><th>Missed deaths</th>
@@ -185,19 +186,19 @@ def _survival(overall):
     status = overall.get("status", {}).get("model", {})
     limits = ""
     if status:
-        limits = (f"<p>The model had {_count(status.get('wipe', 0), 'wipe')} (no players left alive), "
+        limits = (f"<p>The forecast had {_count(status.get('wipe', 0), 'wipe')} (no players left alive), "
                   f"{_count(status.get('unfinished', 0), 'unfinished fight')} (enemies still alive at the end) "
                   f"and {_count(status.get('window', 0), 'fixed window')} (no verified time to clear).</p>")
     conflicts = overall.get("diagnostics", {}).get("healer_cast_conflicts", {})
     if conflicts.get("n"):
-        limits += (f"<p>The model had {_count(conflicts['model'], 'cast conflict')} "
+        limits += (f"<p>The forecast had {_count(conflicts['model'], 'cast conflict')} "
                    f"across {_count(conflicts['n'], 'pull')} "
                    "with a simulated healer. It skipped a recorded attack or utility cast each time the healer "
                    "was already casting or waiting for the global cooldown.</p>")
     return f"""<section class="survival">
 <h2>Player survival across all zones · {_count(deaths['n'], 'paired pull')}</h2>
 <div class="stats"><div><strong>{_text(deaths['observed'])}</strong>Recorded deaths</div>
-<div><strong>{_text(deaths['model'])}</strong>Modeled deaths</div>
+<div><strong>{_text(deaths['model'])}</strong>Forecast deaths</div>
 <div><strong>{deaths['mae']:.3f}</strong>Mean absolute error in deaths per pull</div>{health}</div>
 {_death_table(overall.get("death_outcomes", {}))}{limits}</section>"""
 
@@ -229,10 +230,10 @@ Dungeon history ({_text(coverage.get("history", "unknown"))}) matched {history} 
 <details><summary>Coverage and limits</summary>
 <p>One run groups every pull in a zone during one log session. The filters affect the table only.
 Runs with missing logs have no estimates. A changed start time can make a copy count twice.</p>
-<p>Group damage excludes you. In the switch estimate you try to draw an enemy away from a teammate
-with a melee swing. The log supplies the attacks for both estimates, so it can only check agreement
-with recorded play. It cannot show what a different target would have caused. Leaving out unfinished
-fights can hide losses. Check how many dynamic fights both estimates cleared before interpreting a change.</p>
+<p>Group damage excludes you. The forecast chooses every enemy target and heal by rule. The replay follows the log.
+The switch follows it too, except that your attacks go to enemies in reach that are on a teammate. The log
+cannot show what a different target would have caused. Leaving out unfinished fights can hide losses. Check how
+many dynamic fights the replay and the switch cleared before interpreting a change.</p>
 {gaps}</details></main><script>{SCRIPT}</script></body></html>
 """
 
