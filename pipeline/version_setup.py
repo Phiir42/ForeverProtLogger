@@ -99,7 +99,9 @@ def mend(home: Path, base: Path) -> None:
     if destinations.read(settings) is None:
         return                                          # nothing is installed yet
     held = destinations.read(record) or {}
-    damaged = [] if held.get("addon") or held.get("within") else [record]
+    # test_home reads these paths before the installer can activate the planned record.
+    usable = isinstance(held.get("paths"), dict) and (held.get("addon") or held.get("within"))
+    damaged = [] if usable else [record]
     try:
         versions.load_settings(base)
     except versions.Failed:

@@ -270,7 +270,7 @@ class Checkout(Folder):
 
     def test_a_setup_that_fails_leaves_the_settings_and_the_record_alone(self):
         """At each of its steps, with a changed game folder and -NoUpdate."""
-        old = {destinations.record_path(self.home): b'{"addon": "old"}', self.base / versions.SETTINGS:
+        old = {destinations.record_path(self.home): b'{"addon": "old", "paths": {}}', self.base / versions.SETTINGS:
                json.dumps({"home": str(self.home), "url": "old", "branch": "main", "update": True}).encode()}
         for path, data in old.items():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -298,7 +298,7 @@ class Checkout(Folder):
         (self.home / "config" / "local.yaml").write_text(json.dumps({"paths": {"forever_root": str(self.tmp / "game")}}))
         repo = versions.repository(base)
         whole = {settings: json.dumps({"home": str(self.home), "url": "x", "branch": "main"}),
-                 record: json.dumps({"addon": str(game), "service": str(base)})}
+                 record: json.dumps({"addon": str(game), "service": str(base), "paths": {}, "within": None})}
         other = self.tmp / "other" / "Interface" / "AddOns" / "ForeverProtLogger"
 
         def install(*_args):
@@ -363,13 +363,35 @@ class Checkout(Folder):
 
 
 class Repair(Folder):
+    def test_partial_record_cannot_block_the_installation_tests_that_repair_it(self):
+        (self.base / "next").mkdir(parents=True)
+        (self.base / versions.SETTINGS).write_text(json.dumps(dict(home=str(self.home), url="origin", branch="main")))
+        record = destinations.record_path(self.home)
+        record.parent.mkdir(parents=True)
+        game = self.home / "game"
+        held = dict(addon=str(game / "Interface" / "AddOns" / "ForeverProtLogger"), service=str(self.base), within=None)
+        planned = json.dumps(dict(held, paths=dict(forever_root=str(game))))
+        (self.base / "next" / record.name).write_text(planned)
+        for n, bad in enumerate(({}, {"paths": []}, {"paths": None})):
+            before = json.dumps({**held, **bad})
+            record.write_text(before)
+            with self.subTest(bad=bad), mock.patch.multiple(locations, HOME=self.home, CODE=self.home):
+                version_setup.mend(self.home, self.base)
+                versions.test_home(self.tmp / f"version-{n}", self.home)
+                self.assertEqual(record.read_text(), planned)
+                self.assertEqual(record.with_name(record.name + ".damaged").read_text(), before)
+        valid = json.dumps(dict(held, paths={}))
+        record.write_text(valid)
+        version_setup.mend(self.home, self.base)
+        self.assertEqual(record.read_text(), valid)
+
     def test_settings_stay_in_place_if_replacement_fails(self):
         self.base.mkdir()
         settings = self.base / versions.SETTINGS
         settings.write_bytes(b"damaged")
         record = destinations.record_path(self.home)
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text('{"within": ["trial"]}')
+        record.write_text('{"within": ["trial"], "paths": {}}')
         (self.base / "next").mkdir()
         (self.base / "next" / versions.SETTINGS).write_bytes(b"new")
         write = version_setup.write
