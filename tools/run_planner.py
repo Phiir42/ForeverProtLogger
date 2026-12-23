@@ -212,6 +212,9 @@ def main(argv=None):
     parser.add_argument("--json", type=Path, help="also write each run's totals per trial")
     parser.add_argument("--from", type=Path, dest="source", help="report a file that --json wrote; replays nothing")
     args = parser.parse_args(argv)
+    for path in (args.out, args.json):
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
     if args.source:
         found = json.loads(args.source.read_text(encoding="utf-8"))
     else:

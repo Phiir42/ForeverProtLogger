@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401
+from pipeline import live_encounters as le
 from tools import mana_value as mv
 
 SAVE, SPEND = "save", "spend"
@@ -125,6 +126,28 @@ class Learned(unittest.TestCase):
         deadly = dict(tie, **{SPEND: lambda j: (1.5, 900, 50, None)})
         choice, _ = mv.Past([(1.0, [table(0, deadly)])], PLANS).learn()
         self.assertEqual(choice.plan(0, 1.0), SAVE)
+
+    def test_a_plan_can_cost_the_later_pulls_more_damage_than_it_deals(self):
+        """Every plan but the deadly incumbent leaves an empty bar, whose next pull deals 900 less damage. The amounts
+        of a plan count what follows less what follows the incumbent, so both of the others' damage is under zero."""
+        first = table(0, {SAVE: lambda j: (9.0, 100, 50, 1.0), SPEND: lambda j: (1.0, 100, 50, 0.0),
+                          "third": lambda j: (1.0, 100, 450, 0.0)})
+        last = table(1, {plan: (lambda j: (1.0, 100, 100 + 900 * mv.LEVELS[j], None)) for plan in (*PLANS, "third")})
+        choice, _ = mv.foresee([first, last], (*PLANS, "third"))
+        self.assertEqual(choice.plan(0, 1.0), "third")
+        choice, _ = mv.Past([(1.0, [first, last])], (*PLANS, "third")).learn()
+        self.assertEqual(choice.plan(0, 1.0), "third")
+
+    def test_the_builds_selection_decides_wherever_damage_is_positive(self):
+        rng = random.Random(11)
+        picked = set()
+        for _ in range(400):
+            rows = [dict(plan=k, survival=rng.choice((1.0, 1.02, 1.3)), value=rng.choice((90.0, 97.0, 100.0)),
+                         paired_costs=[(1.0, [rng.random() * 0.01 for _ in range(3)])],
+                         dps=rng.choice((40.0, 46.0, 50.0))) for k in range(4)]
+            self.assertIs(mv.select(rows), le.select(rows))
+            picked.add(mv.select(rows)["plan"])
+        self.assertEqual(picked, {0, 1, 2, 3})
 
     def test_weights_decide_between_runs_that_disagree(self):
         a = [table(0, {SAVE: lambda j: (0, 10, 0, None), SPEND: lambda j: (0, 30, 0, None)})]

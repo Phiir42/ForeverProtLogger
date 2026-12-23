@@ -133,6 +133,20 @@ class Study(unittest.TestCase):
             self.assertEqual(out.read_text(encoding="utf-8"), text)
             self.assertEqual(json.loads(copy.read_text(encoding="utf-8")), again)
 
+    def test_a_missing_output_folder_is_made_before_the_replay(self):
+        """A run over the whole history takes most of an hour, so it must not fail when it writes."""
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            out, data = Path(folder) / "new" / "out.md", Path(folder) / "other" / "deep" / "out.json"
+            (Path(folder) / "dungeon-history.json").write_text('{"sessions": {}}', encoding="utf-8")
+
+            def replay(*args):
+                self.assertTrue(out.parent.is_dir() and data.parent.is_dir())
+                return self.found
+            with mock.patch.object(rpl, "study", replay):
+                rpl.main(["--work", folder, "--out", str(out), "--json", str(data)])
+            self.assertEqual(out.read_text(encoding="utf-8"), report.report(self.found))
+            self.assertTrue(data.is_file())
+
     def test_the_report_names_every_arm_and_the_runs_left_out(self):
         text = report.report(self.found)
         for arm in self.found["runs"][0]["played"]:

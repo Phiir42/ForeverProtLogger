@@ -195,12 +195,23 @@ def paired(row, base, part):
     return mean, math.sqrt(sum((w * (g - mean)) ** 2 for w, g in zip(weights, gaps)) * n / (n - 1)) / total
 
 
+def select(rows):
+    """live_encounters.select where damage can be under zero, as options' is when a plan costs the later pulls more than
+    it deals now. The margin is then TOLERANCE of the damage's size, as select takes it for threat. A share of the
+    amount itself, right for damage over zero, would leave out even the most."""
+    tied = le.tied(rows)
+    if not tied:        # the incumbent stays
+        return rows[0]
+    most = max(r["dps"] for r in tied)
+    return next(r for r in tied if r["dps"] >= most - abs(most) * le.TOLERANCE)
+
+
 def owners_rule(rows):
     """The plan the owner's rules pick: live_encounters.select, then among the plans it leaves tied the rule of
     live_encounters.recorded_tiebreak for recorded pulls. A challenger replaces the pick when its survival cost is
     lower by more than two paired standard errors, or not higher by more than two and its threat is higher by more
     than two. Of several, the lowest survival cost wins, then the most threat."""
-    pick = le.select(rows)
+    pick = select(rows)
     winners = []
     for i, r in enumerate(le.tied(rows)):
         if r is pick:
