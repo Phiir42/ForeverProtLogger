@@ -247,11 +247,12 @@ def _choice(found, choice):
     out = dict(key=choice.key, kind=choice.kind, title=choice.title, bands=choice.bands, options=choice.options,
                installed=choice.installed, picked=picked, sure=result.sure(), runs=result.runs,
                pulls=sum(len(b.cases) for b in bands), recorded=sum(len(_recorded(b)) for b in bands),
-               held=choice.kind == "order" and bands[0].held,
-               rows=[{k: r.get(k) for k in ROW} for r in result.rows], leads=result.leads(picked),
+               held=False, rows=[{k: r.get(k) for k in ROW} for r in result.rows], leads=result.leads(picked),
                reasons=result.reasons(), maps=[_map(found, choice, a, picked) for a in found.assumptions])
     if choice.swap:
         out["swap"] = {k: getattr(choice.swap, k) for k in SWAP}
+    if choice.kind == "order" and (over_runs := bands[0].whole_runs):
+        out.update(whole_runs=over_runs, held=over_runs["pick"] == choice.options[choice.installed])
     if choice.kind == "seal" and len(choice.bands) > 1:
         out["by_band"] = {name: flip_points.Checks((check,)).pick()
                           for name, check in zip(choice.bands, result.checks, strict=True)}

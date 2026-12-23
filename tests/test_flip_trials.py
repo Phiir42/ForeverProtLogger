@@ -1,6 +1,7 @@
 """The inputs of tools/flip_maps.py and the trials of one setting (tools/flip_trials.py). With nothing changed they are
 the build's own trials, and every option and setting plays the same pulls on the same random rolls."""
 from dataclasses import replace
+import json
 import os
 from pathlib import Path
 import pickle
@@ -11,6 +12,7 @@ from unittest import mock
 import checkout_paths  # noqa: F401
 from model import pull_sim as ps
 from pipeline import aura_comparison as auras
+from pipeline import carried_runs
 from pipeline import live_encounters as le
 from pipeline import sampling_errors
 from tools import flip_assumptions as fa
@@ -266,6 +268,18 @@ class Inputs(unittest.TestCase):
         self.assertIn("no installed order", gaps["1 attacker"])
         self.assertIn("no complete recorded pull", gaps["5+ attackers"])
         self.assertIn("Single boss", gaps)
+
+    def test_the_whole_runs_pick_is_read_beside_the_rotation_table(self):
+        """The file can name another order than the installed one, which the next build then installs."""
+        order, reserve = KEY
+        with tempfile.TemporaryDirectory() as folder:
+            table = Path(folder) / "RotationData.lua"
+            self.assertEqual(ft.whole_runs(table, {PACK: KEY}), {})
+            for pick, name in ((KEY, "installed order"), ((order[:-1], reserve), f"without {order[-1]}")):
+                table.with_name(carried_runs.RUN_ORDERS).write_text(json.dumps(
+                    dict(bands={PACK: dict(base=KEY, pick=pick, runs=8, pulls=104)})))
+                self.assertEqual(ft.whole_runs(table, {PACK: KEY}), {PACK: dict(pick=name, runs=8, pulls=104)})
+            self.assertEqual(ft.whole_runs(table, {PACK: (order[::-1], reserve)}), {}, "another order is installed")
 
     def bands(self, weighted, projected=(), sample=None):
         """ft.bands on pulls that are cases already."""

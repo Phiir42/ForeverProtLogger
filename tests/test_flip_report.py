@@ -121,12 +121,35 @@ class Words(unittest.TestCase):
                                "survival, threat and damage, and ties go to the installed order.")
 
     def test_a_pick_that_is_not_installed_is_explained(self):
+        self.assertTrue(fr.headline(choice(installed=0)).endswith("The installed table has Retribution Aura."))
+        self.assertTrue(fr.headline(choice(installed=None)).endswith("The installed table names no aura."))
         lead = dict(LEAD, survival=.035, effect_se=0.)
-        made = choice("order", "survival", 1, 0, lead, ("installed order", "with Consecration last"), held=True)
-        self.assertIn("The order with Consecration last wins today, one pull at a time", fr.headline(made))
-        self.assertIn("The installed order stays because the comparison over whole dungeon runs keeps it",
-                      fr.headline(made))
-        self.assertIn("The installed table has the installed order", fr.headline(dict(made, held=False)))
+        found = dict(pick="installed order", runs=8, pulls=104)
+        made = choice("order", "survival", 1, 0, lead, ("installed order", "with Consecration last"), held=True,
+                      whole_runs=found)
+        text = fr.headline(made)
+        self.assertIn("The order with Consecration last wins today, one pull at a time. It costs the healer 3.5% less "
+                      "than the installed order", text)
+        self.assertTrue(text.endswith(
+            "The installed order stays, because the comparison over whole dungeon runs (run-orders.json: 8 runs with "
+            "104 pulls of this size) keeps it. There an order pays for its mana in the pulls after it."), text)
+
+    def test_whole_runs_that_picked_another_order_do_not_keep_the_installed_one(self):
+        orders = ("installed order", "with Consecration last")
+        found = dict(pick="without Holy Strike", runs=8, pulls=104)
+        for picked, reason in ((1, "survival"), (0, "tie")):
+            text = fr.headline(choice("order", reason, picked, 0, options=orders, held=False, whole_runs=found))
+            self.assertNotIn("stays, because", text)
+            self.assertTrue(text.endswith(
+                "The comparison over whole dungeon runs (run-orders.json: 8 runs with 104 pulls of this size) picked "
+                "the order without Holy Strike, which the next build installs."), text)
+
+    def test_an_order_without_a_comparison_over_whole_runs_says_so(self):
+        orders = ("installed order", "with Consecration last")
+        self.assertTrue(fr.headline(choice("order", "survival", 1, 0, options=orders)).endswith(
+            "The order with Consecration last isn't installed, and run-orders.json holds no comparison of the "
+            "installed order over whole dungeon runs."))
+        self.assertNotIn("run-orders", fr.headline(choice("order", "tie", 0, 0, options=orders)))
 
     def test_an_unsure_pick_says_how_often_the_error_changes_it(self):
         self.assertIn("In 10% of the redraws of the trials' error another option wins.",

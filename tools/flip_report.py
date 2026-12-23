@@ -232,25 +232,44 @@ def gear_headline(choice):
     return f"{text} {new} has {swap['left_out']}, which the trials don't play." if swap["left_out"] else text
 
 
+def _installed_order(choice):
+    """What the comparison over whole dungeon runs decided, where today's trials alone would mislead. The next build
+    follows it, whatever one pull at a time prefers (live_encounters.refine)."""
+    found, pick = choice.get("whole_runs") or {}, capital(named(choice["options"][choice["picked"]]))
+    count = f": {found['runs']} runs with {found['pulls']} pulls of this size" if found.get("runs") else ""
+    source = f"the comparison over whole dungeon runs (run-orders.json{count})"
+    if found and not choice["held"]:
+        return f"{capital(source)} picked {named(found['pick'])}, which the next build installs."
+    if choice["picked"] == choice["installed"]:
+        return ""
+    if choice["held"]:
+        return (f"The installed order stays, because {source} keeps it. There an order pays for its mana in the pulls "
+                "after it.")
+    return (f"{pick} isn't installed, and run-orders.json holds no comparison of the installed order over whole "
+            "dungeon runs.")
+
+
+def _installed(choice):
+    """What is installed, where that isn't clear from today's pick."""
+    if choice["kind"] == "order":
+        return _installed_order(choice)
+    if choice["installed"] is None:
+        return f"The installed table names no {choice['kind']}."
+    return ("" if choice["picked"] == choice["installed"] else
+            f"The installed table has {named(choice['options'][choice['installed']])}.")
+
+
 def headline(choice):
-    """Today's pick, whether it is the installed one, and its lead over the option that matters most."""
+    """Today's pick, its lead over the option that matters most, and whether it is the installed one."""
     if choice["kind"] == "gear":
         return gear_headline(choice)
-    picked, installed = choice["picked"], choice["installed"]
-    pick = capital(named(choice["options"][picked]))
-    if picked == installed:
-        text = f"{pick} wins today." if choice["kind"] == "order" else f"{pick} wins today, as installed."
-    elif choice["held"]:
-        text = (f"{pick} wins today, one pull at a time. The installed order stays because the comparison over whole "
-                "dungeon runs keeps it.")
-    elif installed is None:
-        text = f"{pick} wins today. The installed table names none."
-    else:
-        text = f"{pick} wins today. The installed table has {named(choice['options'][installed])}."
-    text = f"{text} {lead_text(choice, rival(choice))}"
-    if unsure(choice):
-        text += f" In {_lost(choice)} of the redraws of the trials' error another option wins."
-    return text
+    ours, order = choice["picked"] == choice["installed"], choice["kind"] == "order"
+    when = "" if ours == order else ", as installed" if ours else ", one pull at a time"
+    text = [f"{capital(named(choice['options'][choice['picked']]))} wins today{when}.",
+            lead_text(choice, rival(choice)),
+            f"In {_lost(choice)} of the redraws of the trials' error another option wins." if unsure(choice) else "",
+            _installed(choice)]
+    return " ".join(filter(None, text))
 
 
 def options_table(choice):

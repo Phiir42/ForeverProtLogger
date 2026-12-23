@@ -245,6 +245,15 @@ class Reports(unittest.TestCase):
         for private in ("Secret", "Creature-", "Player-", "guid"):
             self.assertNotIn(private, text)
 
+    def test_whole_runs_keep_the_installed_order_only_where_they_picked_it(self):
+        for pick, held in (("installed order", True), ("without Holy Strike", False)):
+            found = dict(pick=pick, runs=8, pulls=104)
+            w = world(recorded(1), whole_runs=found)
+            aura, order = (mapped(w, "damage", kinds=(kind,), steps=(.7, 1.5), rounds=0)[0]
+                           for kind in ("aura", "order"))
+            self.assertEqual((order["held"], order["whole_runs"]), (held, found))
+            self.assertEqual((aura["held"], aura.get("whole_runs")), (False, None))
+
     def test_each_option_shows_what_the_objective_weighs(self):
         choice, _ = mapped(world(), "damage")
         for row in choice["rows"]:

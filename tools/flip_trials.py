@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cached_property, partial
+import json
 import math
 from pathlib import Path
 import re
@@ -70,9 +71,9 @@ def find(folder):
 class Band:
     """A band's pulls as its checks play them, with what is installed for it. key is the installed (order, reserve)
     without ADDED_LATER. stride is the unit of the seeds, and armor and worn are what Devotion Aura adds and what a worn
-    one has to give back (live_encounters.refine). held says that whole runs keep the order
-    (carried_runs.whole_run_picks), whatever one pull at a time prefers. recorded holds the pulls from the log, None
-    when all are: the build also plays pulls projected for dungeons without a recording (upcoming_dungeons)."""
+    one has to give back (live_encounters.refine). whole_runs is the band's part of whole_runs(), or None. recorded
+    holds the pulls from the log, None when all are: the build also plays pulls projected for dungeons without a
+    recording (upcoming_dungeons)."""
     name: str
     cases: list
     key: tuple
@@ -80,7 +81,7 @@ class Band:
     armor: float | None = None
     worn: float | None = None
     aura: str | None = None
-    held: bool = False
+    whole_runs: dict | None = None
     recorded: list | None = None
 
 
@@ -172,9 +173,21 @@ def _from_the_log(weighted, projected, name, finite):
                                                   *finite)]
 
 
-def bands(ch, weighted, installed, auras_on, held, projected=(), sample=None):
-    """({band: Band}, {band: what is missing}) from the weighted history and the installed table. projected holds the
-    keys of the sessions made up for dungeons without a recording."""
+def whole_runs(rotation, installed):
+    """{band: dict(pick, runs, pulls)} of the comparison of orders over whole dungeon runs (run_orders), for the bands
+    where it started from the installed order. pick is what sets its order apart from that one (order_name), and the
+    next build installs it (live_encounters.refine)."""
+    picks = carried_runs.whole_run_picks(rotation, installed)
+    if not picks:
+        return {}
+    saved = json.loads(rotation.with_name(carried_runs.RUN_ORDERS).read_text(encoding="utf-8"))["bands"]
+    return {name: dict(pick=order_name(pick, installed[name]), runs=saved[name].get("runs"),
+                       pulls=saved[name].get("pulls")) for name, pick in picks.items()}
+
+
+def bands(ch, weighted, installed, auras_on, over_runs, projected=(), sample=None):
+    """({band: Band}, {band: what is missing}) from the weighted history, the installed table and whole_runs().
+    projected holds the keys of the sessions made up for dungeons without a recording."""
     out, gaps = {}, {}
     justice, armor = le.justice_spell(ch), le.devotion_armor(ch)
     for name in BANDS:
@@ -199,7 +212,7 @@ def bands(ch, weighted, installed, auras_on, held, projected=(), sample=None):
         if not own:
             gaps[name] = f"{name}: only projected pulls near your level, so the recorded ranges are theirs"
         out[name] = Band(name, sampled(cases, sample), (order, reserve), _stride(summary), armor,
-                         le.worn_devotion(ch, base), auras_on.get(name), name in (held or {}), own)
+                         le.worn_devotion(ch, base), auras_on.get(name), (over_runs or {}).get(name), own)
     return out, gaps
 
 
@@ -235,7 +248,7 @@ def load(files, mana_value=None, sample=None, gear=True):
             raise InputError(f"{files.history} holds no dungeon of this character")
         found, gaps = bands(ch, history.weigh(sessions, ch.char["LEVEL"]), installed,
                             {p.get("label"): p.get("aura") for p in table["profiles"]},
-                            carried_runs.whole_run_picks(files.rotation, installed),
+                            whole_runs(files.rotation, installed),
                             {key for key, s in sessions.items() if s.get("projected")}, sample)
         errors = flip_assumptions.proc_errors(ch)
         if not found:
