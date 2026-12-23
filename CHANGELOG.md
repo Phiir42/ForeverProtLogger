@@ -35,6 +35,7 @@
   compares the estimates with each recorded run and identifies pulls without enough evidence.
 - The offline party simulation compares damage, healing and deaths for each member when you change melee targets
   to recover threat. The fight length study lets the timing of enemy deaths change with your casts.
+- The PC service waits if Git cannot read the update details or either revision's required checks.
 - The dungeon replay can show both studies and compare the fight length after changing one decision.
 - The offline dungeon replay shows decisions, combat events and the estimated results of alternative casts.
 - A scan keeps a copy before replacing older history or dropping recorded sessions. Recovery from a copy is explicit.
