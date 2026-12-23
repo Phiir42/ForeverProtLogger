@@ -13,7 +13,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 import private_home
-from pipeline import pc_service as fs
+from pipeline import install_tests, pc_service as fs
 from pipeline.checkout_lock import builds_held
 
 PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
@@ -29,6 +29,13 @@ def setUpModule():
     save = home / "game" / "WTF" / "Account" / "test" / "SavedVariables" / "ForeverProtLogger.lua"
     unittest.enterModuleContext(mock.patch.object(fs, "WORK", work))
     unittest.enterModuleContext(mock.patch.object(fs, "saved_variables", return_value=str(save)))
+
+
+def running(test):
+    """The real install_tests.py with this one test in its list."""
+    text = Path(install_tests.__file__).read_text(encoding="utf-8")
+    start, end = text.index("TESTS = ("), text.index("def main()")
+    return f'{text[:start]}TESTS = ("{test}",)\n\n\n{text[end:]}'
 
 
 def run(cwd, *args):
@@ -49,7 +56,9 @@ class Update(unittest.TestCase):
         run(dev, "git", "config", "user.name", "t")
         run(dev, "git", "checkout", "-q", "-b", "main")
         (dev / "t_fast.py").write_text(PASS, encoding="utf-8")
-        run(dev, "git", "add", "t_fast.py")
+        (dev / "pipeline").mkdir()
+        (dev / "pipeline" / "install_tests.py").write_text(running("t_fast"), encoding="utf-8")
+        run(dev, "git", "add", ".")
         run(dev, "git", "commit", "-q", "-m", "change t_fast.py")
         run(dev, "git", "push", "-q", "origin", "main")
         run(root, "git", "clone", "-q", str(origin), str(pc))
@@ -67,8 +76,6 @@ class Update(unittest.TestCase):
         work = self.pc / "inputs" / "auto"
         work.mkdir(parents=True)
         for patch in (mock.patch.object(fs, "ROOT", self.pc), mock.patch.object(fs, "WORK", work),
-                      mock.patch.object(fs, "FAST_TESTS", ("t_fast",)),
-                      mock.patch.object(fs, "SERVICE_TESTS", ("t_fast",)),
                       mock.patch.object(fs, "PY", sys.executable)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -149,16 +156,23 @@ class Update(unittest.TestCase):
         self.assertIsNone(fs.pending())
         self.assertEqual(self.update({}), [])
 
+    def test_a_commit_may_rename_its_install_test(self):
+        """The running service must not hold an older list than the commit it installs."""
+        run(self.dev, "git", "mv", "t_fast.py", "t_renamed.py")
+        target = self.commit("pipeline/install_tests.py", running("t_renamed"))
+        self.update({})
+        self.assertEqual(self.head(), target)
+
     def test_fast_forward_with_passing_tests_is_kept(self):
         target = self.commit("other.txt", "x\n")
         state = {}
         self.assertEqual(self.update(state), [])                # no table code changed: the watcher keeps going
         self.assertEqual(self.head(), target)
         self.assertNotIn("rejected", state)
-        self.assertIn("Fast tests passed", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
+        self.assertIn("Install tests passed", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
 
     def test_a_table_code_change_restarts_the_watcher(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         target = self.commit("pipeline/x.py", "x = 1\n")
         self.assertEqual(self.update({}), [True])
         self.assertEqual(self.head(), target)
@@ -171,7 +185,7 @@ class Update(unittest.TestCase):
         self.assertEqual(self.head(), before)
         self.assertEqual(state["rejected"], target)
         report = (fs.WORK / "last-update.md").read_text(encoding="utf-8")
-        self.assertIn("Fast tests failed", report)
+        self.assertIn("Install tests failed", report)
         self.assertIn("Moved back", report)
         self.assertEqual(self.update(state), [])               # same commit: no second attempt
         fixed = self.commit("t_fast.py", PASS)
@@ -253,7 +267,7 @@ class Update(unittest.TestCase):
                      PermissionError("python")])
 
         def no_result(cmd, **kw):
-            if "unittest" in cmd:
+            if Path(cmd[-1]).name == "install_tests.py":
                 end = next(ends)
                 if isinstance(end, Exception):
                     raise end
@@ -329,7 +343,7 @@ class Update(unittest.TestCase):
         self.assertEqual(self.head(), before)
         report = (fs.WORK / "last-update.md").read_text(encoding="utf-8")
         self.assertIn("pip install failed", report)
-        self.assertNotIn("Fast tests", report)
+        self.assertNotIn("Install tests", report)
         self.assertIn("Restored the packages", report)
         self.assertNotIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
         self.assertEqual((state.get("retrying"), state.get("attempts")), (target, 1))   # the index may be down
@@ -421,7 +435,7 @@ class Update(unittest.TestCase):
         return mock.patch.object(fs, "checkout_lock", lock)
 
     def test_a_table_code_update_waits_for_the_running_build(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         before = self.head()
         target = self.commit("pipeline/x.py", "x = 1\n")
         stopped, state = [], {}
@@ -468,7 +482,7 @@ class Update(unittest.TestCase):
         self.assertEqual(stopped, [])
 
     def test_a_kept_update_to_the_service_code_asks_for_a_restart_after_deploying(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         target = self.commit("pipeline/fpl_service.py", "x = 1\n")
         state = {}
         with mock.patch.object(fs, "addon_differs", side_effect=[["A.lua"], []]), \
@@ -497,7 +511,7 @@ class Update(unittest.TestCase):
         self.assertEqual(state, {})
 
     def test_an_update_held_by_a_build_that_does_not_end_is_reported_once_and_cleared_when_it_goes_in(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         first = self.commit("pipeline/x.py", "x = 1\n")
         stopped, state = [], {}
         health = fs.WORK / "health-update.json"
@@ -558,29 +572,10 @@ class Update(unittest.TestCase):
         self.assertIn("FPLServiceHealth", (self.pc / "inputs" / "ServiceHealthData.lua").read_text(encoding="utf-8"))
 
 
-class FastTests(unittest.TestCase):
-    def test_an_addon_or_docs_change_runs_the_addon_tests(self):
-        checks = fs.tests_for(["addon/ForeverProtLogger/Rotation.lua", "CHANGELOG.md"])
-        self.assertTrue(set(fs.ADDON_TESTS) <= set(checks))
-
-    def test_only_known_paths_can_omit_the_private_score_test(self):
-        self.assertEqual(fs.tests_for(["addon/ForeverProtLogger/Rotation.lua", "pipeline/fpl_refresh.py"]),
-                         fs.FAST_TESTS)
-        for path in ("pipeline/unknown.py", "config/constants.yaml", "model/pull_sim.py", "requirements.lock"):
-            self.assertIn("tests.test_score_pipeline", fs.tests_for(["pipeline/run_mana.py", path]))
-        for path in (".github/workflows/tests.yml", "README.md", "tests/test_after_run.py",
-                     "pipeline/run_mana.py", "pipeline/paired_build.py"):
-            checks = fs.tests_for([path])
-            self.assertIn("tests.test_deploy", checks)
-            self.assertNotIn("tests.test_score_pipeline", checks)
-        self.assertIn("tests.test_paired_build", fs.tests_for(["pipeline/paired_build.py"]))
-        self.assertIn("tests.test_after_run", fs.tests_for(["pipeline/run_mana.py"]))
-        self.assertIn("tests.test_fpl_service.RequiredChecks", fs.tests_for([".github/workflows/tests.yml"]))
-        self.assertEqual(fs.tests_for([]), fs.FAST_TESTS)
-
-    def test_the_addon_tests_are_fast_tests_that_exist(self):
-        self.assertLess(set(fs.ADDON_TESTS), set(fs.FAST_TESTS))
-        for name in fs.FAST_TESTS:
+class InstallTests(unittest.TestCase):
+    def test_every_named_test_exists(self):
+        """The service would reject every commit that names a missing test."""
+        for name in install_tests.TESTS:
             self.assertTrue((Path(__file__).parent / f"{name.split('.')[1]}.py").is_file(), name)
 
 

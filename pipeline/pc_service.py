@@ -43,13 +43,6 @@ TEST_TIMEOUT_S = 900
 # Folders whose files build the tables; fpl_refresh.code_revision names the same three.
 TABLE_CODE = ("pipeline/", "model/", "config/")
 LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their newest half past this size
-INSTALL_TESTS = ("tests.test_deploy", "tests.test_load_order", "tests.test_table_format",
-                 "tests.test_fpl_service.RequiredChecks")
-SERVICE_TESTS = (*INSTALL_TESTS, "tests.test_fpl_service", "tests.test_paired_build")
-ADDON_TESTS = ("tests.test_deploy", "tests.test_load_order", "tests.test_addon", "tests.test_rotation_display",
-               "tests.test_workarounds", "tests.test_table_format")
-FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "tests.test_score_pipeline",
-              *ADDON_TESTS, "tests.test_fpl_service", "tests.test_run_orders", "tests.test_whole_runs")
 # requirements.lock pins every package with its hashes (compiled from the two range files); a change to any of the
 # three installs the lock.
 LOCK = "requirements.lock"
@@ -436,7 +429,7 @@ def install_requirements(report: list[str]) -> tuple[bool, list[str] | None]:
 
 
 def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> str:
-    """Fast-forward to target (changed: the files that differ) and run tests_for(changed). A failed pip install or
+    """Fast-forward to target (changed: the files that differ) and run its install_tests.py. A failed pip install or
     failed tests move HEAD back to head and restore the packages from before. Returns KEPT, REJECTED (the tests failed)
     or RETRY (the fast-forward, the pip install or the test run failed for a reason outside the tests)."""
     merged = git("merge", "--ff-only", "--quiet", target)
@@ -453,9 +446,9 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
         tail: list[str] = []
     else:
         started = time.monotonic()
-        tests = run([PY, "-m", "unittest", *tests_for(changed)], TEST_TIMEOUT_S)
+        tests = run([PY, str(ROOT / "pipeline" / "install_tests.py")], TEST_TIMEOUT_S)
         tail = (tests.stdout + tests.stderr).strip().splitlines()
-        report.append(f"Fast tests {'passed' if tests.returncode == 0 else 'failed'} "
+        report.append(f"Install tests {'passed' if tests.returncode == 0 else 'failed'} "
                       f"({time.monotonic() - started:.0f} s): {' / '.join(tail[-3:])}")
         if tests.returncode == 0:
             if SERVICE_CODE & set(changed):
@@ -543,30 +536,6 @@ def write_report(report: list[str]) -> None:
 
 class UpdateWaiting(RefreshBusy):
     """An update that changes the table code waits for the running build to finish."""
-
-
-def tests_for(changed: list[str]) -> tuple[str, ...]:
-    """Keep score generation for every unknown path and every possible score input."""
-    if not changed:
-        return FAST_TESTS
-    checks: list[str] = []
-    for name in changed:
-        if name in REQUIREMENTS:
-            return FAST_TESTS
-        if name.startswith("addon/"):
-            checks.extend(ADDON_TESTS)
-        elif name in build_revision.REPORT_ONLY:
-            checks.extend(INSTALL_TESTS)
-            checks.extend(("tests.test_after_run", "tests.test_play_disagreements", "tests.test_run_mana"))
-        elif name in {"pipeline/fpl_service.py", "pipeline/pc_service.py", "pipeline/paired_build.py",
-                      "pipeline/build_revision.py"}:
-            checks.extend(SERVICE_TESTS)
-        elif name.endswith(".md") or name.startswith((".github/", "tests/")) or name in {
-                "tools/changed_parts.py", "tools/ci_gate.py", "pyproject.toml", ".luacheckrc"}:
-            checks.extend(INSTALL_TESTS)
-        else:
-            return FAST_TESTS
-    return tuple(dict.fromkeys(checks))
 
 
 def touches_tables(changed: list[str]) -> bool:
