@@ -47,25 +47,28 @@ class FixedDamage(unittest.TestCase):
             self.assertEqual((result["deaths"], result["group_damage"], result["off_tank_swings"]), (0, 175, 0))
             self.assertEqual(result["members"][1]["low"], .825)
 
-    def test_overkill_needs_the_affected_players_zero_reading(self):
-        for hp, over, expected in ((900, 20, 100), (0, 20, 80)):
-            with self.subTest(hp=hp):
-                record = native(attack(0, A, ME), attack(.2, OTHER, A, None),
-                                fire(1, OTHER, hp, 100, over), attack(2, ME, A))
-                case = record.encounter()
-                self.assertEqual(case.members[1].hp, hp + expected)
-                self.assertEqual((record.observed()["deaths"], record.observed()["group_damage"]),
-                                 (int(hp == 0), expected))
-                hit, = [a for a in case.events if a.dst == OTHER]
-                self.assertEqual((hit.src, hit.kind, hit.amount, hit.overkill), (None, "spell", 100, 100 - expected))
+    def test_excess_needs_a_prior_reading_at_the_same_maximum_and_no_intervening_hit_or_heal(self):
+        prior = reading(.3, OTHER, 80, 1000)
+        heal_without_hp = heal(.4, OTHER, 10, src=ME).replace(advanced(OTHER), advanced(ME))
+        for before, expected in [((prior,), 80), ((reading(.3, OTHER, 80, 1100),), 100),
+                                 ((prior, attack(.4, A, OTHER, 10)), 110), ((prior, heal_without_hp), 100)]:
+            with self.subTest(before=before):
+                record = native(attack(0, A, ME), attack(.2, OTHER, A, None), *before,
+                                fire(1, OTHER, 0, 100), event(1, "UNIT_DIED", A, OTHER), attack(2, ME, A))
+                self.assertEqual((record.observed()["deaths"], record.observed()["group_damage"]), (1, expected))
+                hit, = [a for a in record.encounter().events if a.t == 1 and a.kind == "spell"]
+                self.assertEqual((hit.src, hit.dst, hit.amount), (None, OTHER, 100))
 
-    def test_marker_and_zero_health_confirm_death_even_without_excess_damage(self):
+    def test_zero_as_the_first_reading_keeps_the_observation_but_leaves_opening_unknown(self):
         for hp in (0, 500):
             with self.subTest(hp=hp):
                 record = native(attack(0, A, ME), attack(.2, OTHER, A, None), fire(1, OTHER, hp, 250),
-                                event(1, "UNIT_DIED", A, OTHER), attack(2, ME, A))
+                                event(1, "UNIT_DIED", A, OTHER), reading(1.5, OTHER, 700, 1000), attack(2, ME, A))
                 self.assertEqual(record.observed()["deaths"], int(hp == 0))
                 self.assertEqual(record.observed()["group_damage"], 250)
+                self.assertEqual(record.encounter() is None, hp == 0)
+        record = native(attack(0, A, ME), attack(.2, OTHER, A, None), fire(1, OTHER, 900, 100, 20), attack(2, ME, A))
+        self.assertEqual((record.observed()["deaths"], record.encounter().members[1].hp), (0, 1000))
 
     def test_self_damage_is_neither_healer_offense_nor_a_swing(self):
         recoil = attack(.5, HEALER, HEALER, 99, "Recoil").replace("99,99,-1", "99,99,0")
