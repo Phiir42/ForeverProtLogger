@@ -82,7 +82,7 @@ def watcher():
             return False
         r.wait("watcher has live simulation workers", building, 900, 1)
         r.say(f"watcher and descendants {len(seen)}")
-        os.kill(pid, 1)
+        r.run(["taskkill", "/F", "/PID", str(pid)])
         process.wait(timeout=30)
         r.wait("watcher and its workers all ended", lambda: seen.isdisjoint(processes()), 30)
 
