@@ -54,8 +54,8 @@ class Table:
 
 
 def _moved(start, plain, pull, index, others, spends):
-    """Whether a cooldown that one of the other rules still needs ends at another time in one opening of the pull than in
-    the other, by more than MOVED seconds. Potions share theirs, so a potion can move the next one of the other kind.
+    """Whether a cooldown that one of the other rules still needs ends at another time in one opening of the pull than
+    in the other, by more than MOVED seconds. Potions share theirs, so a potion can move the next one of the other kind.
     Forbearance counts where one of the other rules can cast a spell that it blocks."""
     keys = {spends[r.name].key or r.name for r in others if r.name in spends
             and (not isinstance(r, cs.Planned) or any(i >= index for i, _ in r.uses))}

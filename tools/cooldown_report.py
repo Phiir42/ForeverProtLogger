@@ -131,11 +131,13 @@ def _by_kind(ways, labels, kinds, name):
 def _judged(rules, visits):
     """How a comparison is judged and what chance does to it."""
     one, some = ca.by_chance(visits, rules)
-    chance = (f" If none of these {rules} fitted rules were worth anything, about one in {1 / one:.0f} would still pass it by "
+    chance = (f" If none of these {rules} fitted rules were worth anything, about one in {1 / one:.0f} would still "
+              "pass it by "
               f"chance, and about {some:.0%} of such reports would find at least one." if one else "")
-    return (f"Each way is judged twice. The paired error says whether a difference is real.{chance} The build calls two ways "
-            f"tied within {TAKEN_TOLERANCE:.0%} of the lower survival cost and then within {TOLERANCE:.0%} of the threat and "
-            "the damage. A real saving inside those margins is too small to change what the game shows.")
+    return (f"Each way is judged twice. The paired error says whether a difference is real.{chance} The build calls "
+            f"two ways tied within {TAKEN_TOLERANCE:.0%} of the lower survival cost and then within {TOLERANCE:.0%} of "
+            "the threat and the damage. A real saving inside those margins is too small to change what the game "
+            "shows.")
 
 
 def _answer(doc):
@@ -147,19 +149,19 @@ def _answer(doc):
         yield ""
         return
     if len(doc["visits"]) > 1:
-        yield ("What to do with each cooldown, against the habit. When the rule fitted on earlier visits beats the habit, "
-               "the answer is the simplest way that does so and that no richer way beats by the build's margins. The limits "
-               "are the ones for the next visit, learned from every earlier visit. The saving was earned with the limits "
-               "of each visit, learned from the visits before it.")
+        yield ("What to do with each cooldown, against the habit. When the rule fitted on earlier visits beats the "
+               "habit, the answer is the simplest way that does so and that no richer way beats by the build's "
+               "margins. The limits are the ones for the next visit, learned from every earlier visit. The saving was "
+               "earned with the limits of each visit, learned from the visits before it.")
         yield ""
         yield _judged(len(fitted), min(found["ways"]["fitted"]["visits"] for found in fitted.values()))
         yield ""
         yield from (f"- {ca.advice(name, found, doc['windows'])}" for name, found in fitted.items())
         yield ""
-    yield ("The table shows the way that the answer names, or the fitted rule where it names none. A limit of 70% means to "
-           "spend while the share it reads is under 70%. Three limits are for 1 / 2-4 / 5+ attackers. Of hindsight is the "
-           "share of what the plans in hindsight save over not using the cooldown. That column and the uses go from the "
-           "habit's to the rule's.")
+    yield ("The table shows the way that the answer names, or the fitted rule where it names none. A limit of 70% "
+           "means to spend while the share it reads is under 70%. Three limits are for 1 / 2-4 / 5+ attackers. Of "
+           "hindsight is the share of what the plans in hindsight save over not using the cooldown. That column and "
+           "the uses go from the habit's to the rule's.")
     yield ""
     rows = []
     for name, found in fitted.items():
@@ -181,9 +183,9 @@ def _cues(doc):
         return
     yield "## Lay on Hands at another share of health"
     yield ""
-    yield ("Every installed cue on every pull and the rest as the habit, with Lay on Hands at another share of health. All but "
-           "one column compare it with the same cues at the installed 20%. Cooling down is the share of the visit in which Lay "
-           f"on Hands was cooling down. {ca.HEALER}")
+    yield ("Every installed cue on every pull and the rest as the habit, with Lay on Hands at another share of "
+           "health. All but one column compare it with the same cues at the installed 20%. Cooling down is the share "
+           f"of the visit in which Lay on Hands was cooling down. {ca.HEALER}")
     yield ""
     rows = []
     for way, row in doc["cues"]["ways"].items():
@@ -209,18 +211,18 @@ def _immunities(doc):
     yield "## What an immunity costs the group"
     yield ""
     yield ("Under an immunity your enemies turn on the group. The survival cost here charges what the group takes: "
-           f"{cs.PER_SWING:.0%} of the damage before armor of each swing kept off you (config/facts.yaml, loose.moved) and "
-           f"{cs.TURNED_OTHER:.0%} of the other damage kept off you. Blessing of Protection stops swings only.")
+           f"{cs.PER_SWING:.0%} of the damage before armor of each swing kept off you (config/facts.yaml, loose.moved) "
+           f"and {cs.TURNED_OTHER:.0%} of the other damage kept off you. Blessing of Protection stops swings only.")
     if seen["uses"]:
-        yield (f"The logs of these visits and the ones before them show {seen['uses']} use{'s' if seen['uses'] != 1 else ''} "
-               f"in a fight, {seen['first']} to {seen['last']}, {seen['seconds']:.0f} seconds together. That price comes to "
-               f"{seen['charged']:,.0f} damage for them, and the enemies dealt the group {seen['logged']:,.0f} more than in "
-               "as many seconds before. "
+        yield (f"The logs of these visits and the ones before them show {seen['uses']} "
+               f"use{'s' if seen['uses'] != 1 else ''} in a fight, {seen['first']} to {seen['last']}, "
+               f"{seen['seconds']:.0f} seconds together. That price comes to {seen['charged']:,.0f} damage for them, "
+               f"and the enemies dealt the group {seen['logged']:,.0f} more than in as many seconds before. "
                f"{seen['deaths'] or 'No'} other member{'s' if seen['deaths'] != 1 else ''} died in "
                f"{seen['with_deaths'] or 'any'} of them.")
-    yield ("The price leaves out the death of another member and the heals that you lose while the enemies attack the healer. "
-           "The last two columns give how many times the price would cancel the saving, and in how many uses one death at "
-           f"{cs.survival_cost.DEATH_COST:g} pools would.")
+    yield ("The price leaves out the death of another member and the heals that you lose while the enemies attack the "
+           "healer. The last two columns give how many times the price would cancel the saving, and in how many uses "
+           f"one death at {cs.survival_cost.DEATH_COST:g} pools would.")
     yield ""
     rows = []
     for name, one in found.items():
@@ -239,9 +241,9 @@ def _sample(doc, kinds):
     n = len(doc["visits"])
     yield (f"{n} recorded visit{'s' if n > 1 else ''} near level {doc['level']} with a healer, {pulls} pulls, "
            f"{kinds['boss']} of them on bosses. Each is played {doc['trials']} times with each rule on the same dice. "
-           f"Rules learn from the visits that ended before (up to {run_trials.MAX_LEVELS_BELOW} levels lower), weighted by "
-           "level. Survival cost is in pools of the group healer's mana. Every ± is two standard errors over the visits, so "
-           "it leaves out the simulator's own error.")
+           f"Rules learn from the visits that ended before (up to {run_trials.MAX_LEVELS_BELOW} levels lower), "
+           "weighted by level. Survival cost is in pools of the group healer's mana. Every ± is two standard errors "
+           "over the visits, so it leaves out the simulator's own error.")
     yield ""
     if n == 1:
         yield "One visit gives no error over visits, so there is no verdict."
@@ -263,9 +265,9 @@ def _sample(doc, kinds):
 def _accuracy(doc):
     yield "## The replay against the logs"
     yield ""
-    yield ("The same carried replay with the casts you made, against what the logs show. Lowest health is the mean over the "
-           "pulls whose log gives it or shows your death, with the mean absolute error of a pull. The last columns count "
-           "pulls that fell under each share of maximum health and your deaths, simulated and logged.")
+    yield ("The same carried replay with the casts you made, against what the logs show. Lowest health is the mean "
+           "over the pulls whose log gives it or shows your death, with the mean absolute error of a pull. The last "
+           "columns count pulls that fell under each share of maximum health and your deaths, simulated and logged.")
     yield ""
     total = Counter()
     rows = []
@@ -276,8 +278,8 @@ def _accuracy(doc):
     yield from _table(["Visit", "Pulls", "Damage taken", "Lowest health, simulated", "Logged", "Error a pull",
                        *(f"Under {s:.0%}" for s in cv.CROSSED), "Deaths", "Opening mana", "Error"], rows)
     if total.get("bulwark_log"):
-        yield (f"Templar's Bulwark absorbed {total['bulwark']:,.0f} in the replay and {total['bulwark_log']:,.0f} in the "
-               "logs.")
+        yield (f"Templar's Bulwark absorbed {total['bulwark']:,.0f} in the replay and {total['bulwark_log']:,.0f} in "
+               "the logs.")
         yield ""
 
 
@@ -301,21 +303,22 @@ def _about(name, found, doc):
     if found["world"] == "fights":
         n, pulls = sum(v["fights"] for v in doc["visits"]), sum(v["pulls"] for v in doc["visits"])
         lasted = (sum(v["seconds"] for v in found["ways"]["habit"]["by_visit"]) / sum(v["seconds"] for v in doc["visits"]))
-        yield (f"Played with enemies that die from damage on the {n} of {pulls} pulls whose log shows every death. On the "
-               f"others extra damage ends nothing sooner. With the habit the pulls last {lasted:.0%} of their time in the "
-               "logs.")
+        yield (f"Played with enemies that die from damage on the {n} of {pulls} pulls whose log shows every death. On "
+               f"the others extra damage ends nothing sooner. With the habit the pulls last {lasted:.0%} of their time "
+               "in the logs.")
     logged = Counter(band for v in doc["visits"] for used, band in v["logged_uses"] if used == name)
     uses, visits = sum(logged.values()), len(doc["visits"])
     if name in (cs.HEALING_POTION, cs.MANA_POTION):
         yield (f"You drank {uses} potion{'s' if uses != 1 else ''} of this kind in the pulls of these visits, "
                f"{uses / visits:.1f} a visit and {logged['boss']} on bosses. The habit drinks one at the same seconds.")
         if satchel := sum(v["satchel"] for v in doc["visits"]):
-            yield (f"What you got from {satchel} uses of the Satchel of Potions stays in every way. That trinket has its own "
-                   "cooldown.")
+            yield (f"What you got from {satchel} uses of the Satchel of Potions stays in every way. That trinket has "
+                   "its own cooldown.")
     elif name != cs.CLOUD:
         yield f"The logs of these visits show {uses} use{'s' if uses != 1 else ''}, {logged['boss']} on bosses."
     if name == ps.PROTECTION:
-        yield ("On yourself it replaces your own Blessing of Kings (20 of 20 casts in the logs), which this leaves out.")
+        yield ("On yourself it replaces your own Blessing of Kings (20 of 20 casts in the logs), which this leaves "
+               "out.")
 
 
 def _cooldown(name, found, doc, kinds):
@@ -336,8 +339,9 @@ def _cooldown(name, found, doc, kinds):
                            *(w if w == "one limit" else f"{w} ({SHORT.get(tuple(named[w]), BOSSES)})" for w in learned)], rows)
     added = [a for a in found["added"] if a is not None]
     planned = found["added_hindsight"]
-    text = (f"Added up from single uses on the same dice, the plans in hindsight save {sum(planned) / len(planned):.2f} pools a "
-            f"visit over not using it. Played in full they save {ways['hindsight']['saved']:.2f}.")
+    text = ("Added up from single uses on the same dice, the plans in hindsight save "
+            f"{sum(planned) / len(planned):.2f} pools a visit over not using it. Played in full they save "
+            f"{ways['hindsight']['saved']:.2f}.")
     if added:
         text += (f" The fitted rules add up to {sum(added) / len(added):.2f} and save {ways['fitted']['saved']:.2f}.")
     yield text

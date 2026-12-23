@@ -1,7 +1,8 @@
 """What your enemies deal to the group while one of your immunities is on you, read from a combat log.
 
 The simulator leaves that damage out, and cooldown_spends.py puts a price on it. These windows show how close the price
-comes: check() prices the attacks on you in the seconds before a cast as the simulator prices those an immunity stops."""
+comes: check() prices the attacks on you in the seconds before a cast as the simulator prices those an immunity
+stops."""
 import bisect
 import datetime
 from collections import Counter, defaultdict
@@ -23,14 +24,15 @@ def _hit(e):
 
 
 def read(path, guid):
-    """(the epoch second of each of your deaths, your immunities) in one log. Each immunity is a dict: at (epoch second),
-    name, seconds, swings (the damage before armor of the swings at you in as many seconds before it), other (the other
-    damage you took then, 0 for one that stops swings only), group (what the enemies dealt to the rest of the group in
-    it less what they dealt there in as many seconds before) and deaths (other players of the group who died in it).
+    """(the epoch second of each of your deaths, your immunities) in one log. Each immunity is a dict: at (epoch
+    second), name, seconds, swings (the damage before armor of the swings at you in as many seconds before it), other
+    (the other damage you took then, 0 for one that stops swings only), group (what the enemies dealt to the rest of the
+    group in it less what they dealt there in as many seconds before) and deaths (other players of the group who died in
+    it).
 
-    A swing counts at its enemy's mean damage before armor in this log, because a miss gives none. Damage that an enemy's
-    shield returns to its attacker does not count. An immunity with no attack on you in the seconds before it is left
-    out, because nothing can turn."""
+    A swing counts at its enemy's mean damage before armor in this log, because a miss gives none. Damage that an
+    enemy's shield returns to its attacker does not count. An immunity with no attack on you in the seconds before it is
+    left out, because nothing can turn."""
     stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
     hits, deaths, spans, on = [], [], [], {}
     sizes = defaultdict(list)

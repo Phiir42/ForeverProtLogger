@@ -170,13 +170,14 @@ class Words(unittest.TestCase):
     def test_the_answer_says_when_what_it_saves_and_what_one_visit_carries(self):
         self.assertEqual(ca.advice("X", self.found("on cooldown", fitted=MORE, on_cooldown=MORE), WINDOWS),
                          'X: spend it when your health is under 50%. That rule ("on cooldown") saved survival cost against '
-                         "the habit (+0.49 ± 0.05 pools a visit, 4.9% of the cost, threat 0). Without Visit 3, which helps "
-                         "it most, it saves +0.47 ± 0.04.")
+                         "the habit (+0.49 ± 0.05 pools a visit, 4.9% of the cost, threat 0). Without Visit 3, which "
+                         "helps it most, it saves +0.47 ± 0.04.")
         said = ca.advice("X", self.found("one limit", fitted=MORE, one_limit=MORE), WINDOWS)
         self.assertIn("X: spend it when your health is under 60%.", said)
         self.assertIn("Each visit was played with the limit learned before it, from 40% to 80%.", said)
         said = ca.advice("X", self.found("fitted", fitted=MORE), WINDOWS)
-        self.assertIn("X: spend it by your health, under 60% with one attacker, not at all with 2-4, at once with 5 or more.",
+        self.assertIn("X: spend it by your health, under 60% with one attacker, not at all with 2-4, at once with 5 "
+                      "or more.",
                       said)
         self.assertIn("Each visit was played with the limits learned before it, which are listed below.", said)
         frail = played(*[0.0, 0.3, 0.0, 0.0, 0.3, 0.0, 0.9, 1.2])
@@ -197,12 +198,14 @@ class Words(unittest.TestCase):
         said = ca.advice("X", self.found("on cooldown", habit=habit, fitted=more, on_cooldown=more), WINDOWS)
         self.assertTrue(said.startswith(
             'X: spending it when your health is under 50% is a little better than the habit. That rule ("on cooldown") '
-            "saved survival cost against the habit (+0.49 ± 0.05 pools a visit, 1.6% of the cost, threat 0). That is real, "
-            "but the build calls two ways tied within 2% of the cost, so it is too small to change what the game shows."),
+            "saved survival cost against the habit (+0.49 ± 0.05 pools a visit, 1.6% of the cost, threat 0). That is "
+            "real, but the build calls two ways tied within 2% of the cost, so it is too small to change what the "
+            "game shows."),
             said)
         louder = [dict(row, threat=1000.0 + gain) for row, gain in zip(HABIT, (20, 25, 30, 22, 28, 24, 26, 25))]
         said = ca.advice("X", self.found("fitted", fitted=louder), WINDOWS)
-        self.assertIn("was as safe as the habit and made more threat (0 pools a visit, 0.0% of the cost, threat +25 ± 2)."
+        self.assertIn("was as safe as the habit and made more threat (0 pools a visit, 0.0% of the cost, threat +25 ± "
+                      "2)."
                       " That is real, but the build calls two ways tied within 8% of the threat, so", said)
         self.assertIn("Without Visit 2, which helps it most, it makes +24 ± 2 threat.", said)
 
@@ -223,8 +226,8 @@ class Words(unittest.TestCase):
         self.assertIn('On the same visits "on cooldown" beat the habit, but picked afterwards, so test that on new visits '
                       "first.", said)
         habit, quiet = played(*[0.0] * 8, cost=30.0), played(*MORE_SAVED, cost=30.0, threat=-100.0)
-        self.assertIn("The fitted rule saved survival cost against the habit (+0.49 ± 0.05 pools a visit, 1.6% of the cost, "
-                      "threat -100 ± 0). The build's margins put it behind the habit on threat.",
+        self.assertIn("The fitted rule saved survival cost against the habit (+0.49 ± 0.05 pools a visit, 1.6% of the "
+                      "cost, threat -100 ± 0). The build's margins put it behind the habit on threat.",
                       ca.advice("X", self.found(None, habit=habit, fitted=quiet), WINDOWS))
         worse = played(*[-s for s in MORE_SAVED])
         self.assertIn("The fitted rule cost survival against the habit (-0.49",
@@ -235,10 +238,10 @@ class Words(unittest.TestCase):
         found = self.found("fitted", fitted=mine)
         said = ca.advice(ps.DIVINE_SHIELD, found, dict(WINDOWS, deaths=4, with_deaths=1))
         self.assertEqual(said, 'Divine Shield: keep the habit. The best other rule ("fitted") saved survival cost against '
-                         "the habit (+0.49 ± 0.05 pools a visit, 4.9% of the cost, threat 0), but not clearly: no price "
-                         "covers another member's death, one in 21 uses would cancel the saving, and in the 8 uses in a "
-                         "group that the logs show 4 others died. The saving is gone at 3.0 times the price charged for the "
-                         "group's damage.")
+                         "the habit (+0.49 ± 0.05 pools a visit, 4.9% of the cost, threat 0), but not clearly: no "
+                         "price covers another member's death, one in 21 uses would cancel the saving, and in the 8 "
+                         "uses in a group that the logs show 4 others died. The saving is gone at 3.0 times the price "
+                         "charged for the group's damage.")
         said = ca.advice(ps.DIVINE_SHIELD, found, dict(WINDOWS, uses=30))
         self.assertTrue(said.startswith("Divine Shield: spend it by your health"), said)
         self.assertIn("The saving is gone at 3.0 times the price charged for the group's damage.", said)

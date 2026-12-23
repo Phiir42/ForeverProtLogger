@@ -379,8 +379,8 @@ def study_of(visits, spends, orders, char, trials, *, last=None, seed=0, fights=
     kept = [cs.without_drinks(cs.with_cooldowns(v, spends), spends) for v in visits if v.pulls and cv.grouped(v)]
     scored = [i for i, v in enumerate(kept) if cv.near(v, char["LEVEL"])]
     if not scored:
-        raise fpl_common.Stop(f"none of the {len(visits)} recorded visits has a healer, at least {cv.LEAST_PULLS} pulls "
-                              f"and enemies near level {char['LEVEL']}")
+        raise fpl_common.Stop(f"none of the {len(visits)} recorded visits has a healer, at least {cv.LEAST_PULLS} "
+                              f"pulls and enemies near level {char['LEVEL']}")
     return Study(kept, scored[-last:] if last else scored, orders, spends, char, trials, seed, fights)
 
 

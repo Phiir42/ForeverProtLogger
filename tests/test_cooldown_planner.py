@@ -274,7 +274,8 @@ class Evaluation(unittest.TestCase):
         # What the saving rests on stands beside the answers, and hindsight is not called a ceiling.
         answer = text.split("## Answer\n")[1].split("\n## ")[0]
         self.assertIn("The saving was earned with the limits of each visit, learned from the visits before it.", answer)
-        self.assertRegex(answer, r"about one in \d+ would still pass it by chance, and about \d+% of such reports would find")
+        self.assertRegex(answer, r"about one in \d+ would still pass it by chance, and about \d+% of such reports "
+                                  "would find")
         self.assertIn("tied within 2% of the lower survival cost and then within 8% of the threat", answer)
         self.assertNotIn("ceiling", text)
         cues = text.split("## Lay on Hands at another share of health\n")[1].split("\n## ")[0]
@@ -295,8 +296,9 @@ class Evaluation(unittest.TestCase):
         names = [ps.DIVINE_SHIELD, ps.PROTECTION]
         text = cr.report(json.loads(json.dumps(cp.evaluate(s, names))))
         price = text.split("## What an immunity costs the group\n")[1].split("\n## ")[0]
-        self.assertIn(f"show 1 use in a fight, 1970-01-02 to 1970-01-02, 12 seconds together. That price comes to "
-                      f"{cs.turned_on_group(1000.0, 100.0):,.0f} damage for them, and the enemies dealt the group 900 more "
+        self.assertIn("show 1 use in a fight, 1970-01-02 to 1970-01-02, 12 seconds together. That price comes to "
+                      f"{cs.turned_on_group(1000.0, 100.0):,.0f} damage for them, and the enemies dealt the group 900 "
+                      "more "
                       "than in as many seconds before. 2 other members died in 1 of them.", price)
         for name in names:
             self.assertRegex(price, rf"\| {name} \| \w+ \|")
@@ -312,8 +314,9 @@ class Evaluation(unittest.TestCase):
             v.pulls[i] = replace(v.pulls[i], recorded=[(4.0, "Healing Potion", None), (5.0, cs.SATCHEL, None)])
         s = cp.study_of([recorded(1, *HARD), v], SPENDS, ORDERS, CHAR, 1, last=1)
         text = cr.report(json.loads(json.dumps(cp.evaluate(s, [cs.HEALING_POTION]))))
-        self.assertIn("You drank 2 potions of this kind in the pulls of these visits, 2.0 a visit and 1 on bosses. The habit "
-                      "drinks one at the same seconds. What you got from 2 uses of the Satchel of Potions stays in every way.",
+        self.assertIn("You drank 2 potions of this kind in the pulls of these visits, 2.0 a visit and 1 on bosses. "
+                      "The habit drinks one at the same seconds. What you got from 2 uses of the Satchel of Potions "
+                      "stays in every way.",
                       text)
 
     def test_a_first_visit_says_that_there_is_nothing_to_learn_from(self):
@@ -334,7 +337,8 @@ class Evaluation(unittest.TestCase):
         s = study(recorded(1, *HARD[:3]), recorded(2, *HARD[:3]), scored=[0, 1], trials=1)
         text = cr.report(json.loads(json.dumps(cp.evaluate(s, NAMES[:1]))))
         answer = text.split("## Answer\n")[1].split("\n## ")[0]
-        self.assertIn("- Templar's Bulwark: keep the habit. Only one visit had an earlier one to learn from, so the fitted rule "
+        self.assertIn("- Templar's Bulwark: keep the habit. Only one visit had an earlier one to learn from, so the "
+                      "fitted rule "
                       "has no error (", answer)
         self.assertNotIn("by chance", answer)
         self.assertNotIn("beyond the error", answer)
@@ -410,8 +414,8 @@ class Command(unittest.TestCase):
 
     def test_the_replay_of_the_casts_made_stays_near_the_log(self):
         got, = self.result["numbers"]["accuracy"]
-        # Two trials of eight pulls: the simulated damage is within a sixth of the log's and the lowest health within ten
-        # points a pull (a judgement; 24 trials of the eight visits of December 2026 gave 2% and 6 points).
+        # Two trials of eight pulls: the simulated damage is within a sixth of the log's and the lowest health within
+        # ten points a pull (a judgement; 24 trials of the eight visits of December 2026 gave 2% and 6 points).
         self.assertLess(abs(got["taken"] / got["taken_log"] - 1), 0.17)
         self.assertLess(got["low_off"] / got["lows"], 0.10)
 

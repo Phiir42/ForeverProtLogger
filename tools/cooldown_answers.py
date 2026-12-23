@@ -13,12 +13,14 @@ from tools import cooldown_spends as cs
 
 ps = cs.ps
 # The ways that an answer can name, the simplest first: the cue as the addon has it, a cue with nothing learned, one
-# learned share for every pull, which is what a cue holds (E.RUNGS in Emergency.lua), and one for each number of attackers.
+# learned share for every pull, which is what a cue holds (E.RUNGS in Emergency.lua), and one for each number of
+# attackers.
 SIMPLEST = ("cue", "on cooldown", "one limit", "fitted")
 # Each measure's sign for "more is better" and the share of the better value within which the build calls two ways tied.
 MARGINS = (("survival", -1, TAKEN_TOLERANCE), ("threat", 1, TOLERANCE), ("dealt", 1, TOLERANCE))
-HEALER = ("The healer of this study never dies and never runs out of mana. The 20% cue was chosen for that case: without a "
-          "healer it prevented 25.0 deaths per 100 pulls and 40% prevented 20.7 (docs/archive/validation/2026-12-15.md, "
+HEALER = ("The healer of this study never dies and never runs out of mana. The 20% cue was chosen for that case: "
+          "without a healer it prevented 25.0 deaths per 100 pulls and 40% prevented 20.7 "
+          "(docs/archive/validation/2026-12-15.md, "
           '"Defensive cooldowns and self-heals"). A gain at a higher share with a healer does not settle the cue.')
 
 
@@ -101,7 +103,8 @@ def doubts(row, windows):
     """Why an immunity's saving is not clear, in words. Empty when it is.
 
     No price covers the death of another member, so the logs must show fewer deaths than would cancel the saving. That
-    takes at least as many logged uses as the saving allows for one death (a judgement). windows: cooldown_windows.check."""
+    takes at least as many logged uses as the saving allows for one death (a judgement). windows:
+    cooldown_windows.check."""
     out = []
     if row["build"] != "better":
         out.append(f"the build calls two ways tied within {TAKEN_TOLERANCE:.0%} of the cost")
@@ -113,8 +116,9 @@ def doubts(row, windows):
                    f"({change(rest['change']['survival'], scale=-1)})" if rest else "one visit gives no error")
     cancels = break_even(row)
     if cancels and windows["uses"] < cancels[1] * max(1, windows["deaths"]):
-        out.append(f"no price covers another member's death, one in {cancels[1]:.0f} uses would cancel the saving, and in "
-                   f"the {windows['uses']} uses in a group that the logs show {windows['deaths'] or 'no'} others died")
+        out.append(f"no price covers another member's death, one in {cancels[1]:.0f} uses would cancel the saving, and "
+                   f"in the {windows['uses']} uses in a group that the logs show {windows['deaths'] or 'no'} others "
+                   "died")
     return out
 
 
@@ -188,8 +192,8 @@ def spend_text(limits, signal):
 
 
 def _figures(row):
-    return (f"({change(row['change']['survival'], scale=-1)} pools a visit, {percent(row['share'])} of the cost, threat "
-            f"{change(row['change']['threat'], 0)})")
+    return (f"({change(row['change']['survival'], scale=-1)} pools a visit, {percent(row['share'])} of the cost, "
+            f"threat {change(row['change']['threat'], 0)})")
 
 
 def _result(row):
@@ -249,12 +253,14 @@ def advice(name, found, windows):
         named = ", ".join(f'"{w}"' for w in others)
         fitted = ways["fitted"]
         if fitted["change"]["survival"][1] is None:
-            return (f"{name}: keep the habit. Only one visit had an earlier one to learn from, so the fitted rule has no error "
-                    f"{_figures(fitted)}.{note}")
-        behind = (f" The build's margins put it behind the habit on {dict(dealt='damage').get(fitted['decides'], 'threat')}."
+            return (f"{name}: keep the habit. Only one visit had an earlier one to learn from, so the fitted rule has "
+                    f"no error {_figures(fitted)}.{note}")
+        behind = (" The build's margins put it behind the habit on "
+                  f"{dict(dealt='damage').get(fitted['decides'], 'threat')}."
                   if fitted["better"] and fitted["build"] == "worse" else "")
         return (f"{name}: keep the habit. The fitted rule {_result(fitted)}.{behind}"
-                + (f" On the same visits {named} beat the habit, but picked afterwards, so test that on new visits first."
+                + (f" On the same visits {named} beat the habit, but picked afterwards, so test that on new visits "
+                   "first."
                    if others else "") + note)
     row = ways[way]
     cancels = break_even(row) if name in ps.IMMUNITY else None
@@ -268,6 +274,6 @@ def advice(name, found, windows):
     text += f' That rule ("{way}") {_result(row)}.'
     if row["build"] != "better":
         margin = (f"{TAKEN_TOLERANCE:.0%} of the cost" if row["decides"] == "survival" else f"{TOLERANCE:.0%} of the threat")
-        text += (f" That is real, but the build calls two ways tied within {margin}, so it is too small to change what the "
-                 "game shows.")
+        text += (f" That is real, but the build calls two ways tied within {margin}, so it is too small to change what "
+                 "the game shows.")
     return text + _rest(row) + _learned(found, way) + _richer(ways, way) + price + note

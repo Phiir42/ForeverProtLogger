@@ -274,8 +274,8 @@ class Planner(ps.Priority):
                 sim._deal(i, amount * (2 if sim.mobs[i].creature_id in trolls() else 1), "item")
 
     def _window(self, sim, over=False):
-        """Price an immunity that has ended. Under it the enemies turn on the group, and the simulator leaves that damage
-        out (the note above pull_rules.IMMUNITY). Blessing of Protection stops physical swings only."""
+        """Price an immunity that has ended. Under it the enemies turn on the group, and the simulator leaves that
+        damage out (the note above pull_rules.IMMUNITY). Blessing of Protection stops physical swings only."""
         if self.window is None or not (over or sim.now + EPS >= self.window.ends):
             return
         window, self.window = self.window, None
@@ -373,10 +373,10 @@ def trolls():
 
 
 def tooltips(snapshot):
-    """({spell: seconds from use to use}, {immunity: seconds it lasts}) from the tooltips in a snapshot's spellbook, which
-    include your talents. The spellbook lists the highest rank last. The simulator's spells take the cooldown before
-    talents for Divine Shield, Divine Protection and Blessing of Protection (5 minutes where the tooltips of 22 December
-    2026 say 4)."""
+    """({spell: seconds from use to use}, {immunity: seconds it lasts}) from the tooltips in a snapshot's spellbook,
+    which include your talents. The spellbook lists the highest rank last. The simulator's spells take the cooldown
+    before talents for Divine Shield, Divine Protection and Blessing of Protection (5 minutes where the tooltips of 22
+    December 2026 say 4)."""
     cooldowns, lasts = {}, {}
     for spell in (snapshot.get("spellbook") or {}).get("spells") or ():
         for line in spell.get("tooltip") or ():
