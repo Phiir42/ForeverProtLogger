@@ -294,11 +294,16 @@ class Processes(Folder):
                                                          encoding="utf-8")
 
     def python(self, *args):
-        return subprocess.run([sys.executable, *map(str, args)], cwd=self.code, capture_output=True, text=True, timeout=60)
+        return subprocess.run([sys.executable, *map(str, args)], cwd=self.code, env=dict(os.environ),
+                              capture_output=True, text=True, timeout=60)
 
     def test_every_process_resolves_the_configured_game_folder(self):
         """With a game folder in local.yaml, load_constants() used the default one: the service copied the addon to the
         first and its watcher installed tables in the second."""
+        missing = self.python("-c", RESOLVE, self.code)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("installation.json", missing.stderr)
+        destinations.record_path(self.home).write_bytes(version_setup.record(self.home, self.base, self.trial))
         done = self.python("-c", RESOLVE, self.code)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(set(json.loads(done.stdout)), {str(self.game / ADDON)})
@@ -339,7 +344,7 @@ class Processes(Folder):
         def deploy(code, *args):
             done = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                                    str(code / "tools" / "deploy.ps1"), *map(str, args)], capture_output=True, text=True,
-                                  timeout=60)
+                                  env=dict(os.environ), timeout=60)
             return done.returncode
         good = self.game / ADDON
         self.assertNotEqual(deploy(self.code, "-Destination", good), 0)         # no record

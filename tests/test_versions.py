@@ -610,7 +610,8 @@ class InstallationTests(unittest.TestCase):
         these tests fail there, or when one of them takes the folder from the version and stops the tests after it. In a
         checkout on a PC with installed versions, the folder belongs to one of them."""
         names = [p.stem for p in sorted((ROOT / "tests").glob("test_*.py"))
-                 if "\nfrom private_home import setUpModule" in p.read_text(encoding="utf-8")]
+                 if any(marker in p.read_text(encoding="utf-8") for marker in
+                        ("\nfrom private_home import setUpModule", "\n    private_home.setUpModule()"))]
         self.assertIn("test_fpl_service", names)
         names[names.index("test_fpl_service")] = "test_fpl_service.ServiceLoop"
         names[names.index("test_version_service")] = (
