@@ -15,7 +15,7 @@ from model.forever_prot_weights_model import ASSUMPTIONS, TALENTS
 from pipeline import combatlog_lines as log
 from pipeline import healer_observations, recorded_encounters, replay_validation
 from pipeline.rotation_observations import SWING_EVENTS, mana_reading
-from tools import party_healer, party_threat, party_windows
+from tools import party_healer, party_ranks, party_threat, party_windows
 from tools.party_battle import Action, Fight, Policy, Unit, labels, simulate, summary
 
 
@@ -127,6 +127,7 @@ class _Record:
             self.events[i] = replace(self.events[i], amount=self.events[i].amount + delta)
         self.casts, self.costs = (), {}
         self.recovery: tuple[tuple[float, float], ...] = ()
+        self.ranks: tuple[party_ranks.Direct, ...] = ()
         if self.healer:
             self.schedule(events)
 
@@ -135,6 +136,7 @@ class _Record:
         if self.healer in self.mana:
             pool = self.mana[self.healer][1]
             self.recovery = party_healer.recovery(events, self.healer, self.pull["t_start"], pool)
+            self.ranks = party_ranks.options(events, self.healer, self.pull["t_start"], pool)
         self.casts, links = party_healer.recorded(events, self.healer, self.enemies,
                                                   self.pull["t_start"], costs=self.costs)
         passive = party_healer.passive_heals(events, self.healer, self.enemies)
@@ -294,7 +296,7 @@ class _Record:
         enemies = tuple(self.opening[k] for k in self.enemies)
         return Fight(members, enemies, tuple(self.events), max(self.kills, default=self.end),
                      self.healer, mana, pool, profile, high, kills=self.kills, casts=self.casts,
-                     recovery=self.recovery)
+                     recovery=self.recovery, ranks=self.ranks)
 
     def row(self):
         p = self.pull

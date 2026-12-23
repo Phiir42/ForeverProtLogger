@@ -9,6 +9,7 @@ from statistics import fmean, median
 from model.pull_healer import Healer, HEALER_GCD, HOT_EVERY, HOT_TICKS
 from model.pull_rules import Encounter, HEAL_THREAT
 from pipeline.enemy_observations import GAP_RANGE
+from tools import party_ranks
 from tools.party_healer import Cast, Schedule
 
 
@@ -59,6 +60,7 @@ class Fight:
     kills: tuple[float, ...] = ()  # Verified killing hits in enemy order. Empty keeps a fixed window.
     casts: tuple[Cast, ...] = ()
     recovery: tuple[tuple[float, float], ...] = ()  # Observed increases in healer mana, in pull seconds.
+    ranks: tuple[party_ranks.Direct, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -144,11 +146,13 @@ class _Battle:
                       if self.healer else None)
         self.limit = round(end, _PRECISION)
         self.intervals: dict[str, float] = {}
+        self.recorded_end: dict[str, float] = {}
         if fight.kills:
             # Safety limit from enemy_lifetimes.limit_for. Reaching it never implies a kill.
             self.limit = max(Encounter.max_seconds, 4 * end)
             ends = dict.fromkeys(self.party, end)
-            ends.update(zip(self.threat, fight.kills, strict=True))
+            self.recorded_end = dict(zip(self.threat, fight.kills, strict=True))
+            ends.update(self.recorded_end)
             for interval, event in _continuation(fight.events, ends):
                 if self.keep(event):
                     self.intervals[event.src] = interval
@@ -209,10 +213,18 @@ class _Battle:
             if src == self.healer and self.clock.casting(event.t):
                 self.blocked += 1
                 return None
-            if src == self.tank and rescue and self.hp[rescue] and dst != rescue:
-                self.redirects += 1
-                dst = rescue
-            elif not self.hp[dst] or (event.kind == "extra" and dst not in self.active):
+            if src == self.tank and rescue and self.hp[rescue]:
+                self.redirects += dst != rescue
+                return rescue
+            # A recorded switch assumes the previous kill succeeded. In 19 of 21 delayed kills
+            # linked to false deaths the surviving enemy received no more melee. Reuse the
+            # lowest-HP rule for those enemies, only after the recorded time has passed.
+            if self.recorded_end:
+                late = (k for k in self.live_enemies() if self.recorded_end[k] < event.t)
+                survivor = min(late, key=self.hp.get, default=None)
+                if survivor is not None:
+                    return survivor
+            if not self.hp[dst] or (event.kind == "extra" and dst not in self.active):
                 # Judgement. Switch to the lowest remaining HP, breaking ties by engagement order.
                 # A continued swing cannot open combat on an abandoned target.
                 dst = min(self.live_enemies(), key=self.hp.get, default=None)
@@ -272,7 +284,7 @@ class _Battle:
                 for key in active:
                     self.threat[key][src] += rate * restored / len(active)
 
-    def projected(self, key, t, missing):
+    def projected(self, key, t, missing, cast):
         # HealerState.expected's projection over a cast, applied to each player's own incoming damage.
         h = self.fight.profile
         hits = self.recent[key]
@@ -280,7 +292,7 @@ class _Battle:
             return missing
         while hits and hits[0][0] < round(t - h.lookback, _PRECISION):
             hits.popleft()
-        return missing + sum(amount for _, amount in hits) * h.cast / h.lookback / self.cap[key]
+        return missing + sum(amount for _, amount in hits) * cast / h.lookback / self.cap[key]
 
     def triage(self, t):
         h, src = self.fight.profile, self.healer
@@ -292,14 +304,21 @@ class _Battle:
         # One shared caster. Rank by projected missing fraction, then use roster order, tank first.
         # Keep heal sizes at the tank's reference HP even when a different player receives the cast.
         reference = h.reference_hp or self.fight.members[0].cap
-        risk = {key: self.projected(key, t, value) for key, value in missing.items()}
-        patient = max(risk, key=risk.get)
         cost = round(h.heal_mana * self.fight.pool)
+        cast, amount = h.cast, reference * _quantile(h.size, .5)
+        if cost > self.clock.mana and self.fight.ranks:
+            # All 24 direct heals below 10% mana in the all-run audit cost less than the fit.
+            # Use the size and time of the same earlier cast as the price.
+            cheaper = party_ranks.choose(self.fight.ranks, t, self.clock.mana)
+            if cheaper:
+                cost, cast, amount = cheaper.cost, cheaper.cast, cheaper.amount
+        risk = {key: self.projected(key, t, value, cast) for key, value in missing.items()}
+        patient = max(risk, key=risk.get)
         gcd = _later(t, HEALER_GCD)
         if risk[patient] >= _quantile(h.start_deficit, self.policy.timing) and cost <= self.clock.mana:
-            done = _later(t, h.cast)
+            done = _later(t, cast)
             self.clock.reserve(max(done, gcd), cost, completion=done)
-            self.schedule(Action(done, "direct", src, patient, reference * _quantile(h.size, .5)))
+            self.schedule(Action(done, "direct", src, patient, amount))
             if done < gcd:
                 self.schedule(Action(gcd, "free", src, patient, 0))
             return
