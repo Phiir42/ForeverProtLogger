@@ -76,6 +76,9 @@ class Words(unittest.TestCase):
                          "no flip down to 1.06 s, though one below 1.30 s is within the error")
         self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(down, up)),
                          "no flip from 1.06 s to 6.34 s, though one below 1.30 s or above 5.20 s is within the error")
+        # An interval that starts between the last tested value and its rounding.
+        self.assertEqual(fr.flips_text(choice(), SWINGS, mapped(dict(down, near=1.0602))),
+                         "no flip down to 1.06 s, though one at 1.06 s is within the error")
         self.assertIn("; no flip up to 6.34 s, though one above 5.20 s is within the error",
                       fr.flips_text(choice(), SWINGS, mapped(flip(value=1.5, near=1.9, far=1.2, up=False), up)))
 

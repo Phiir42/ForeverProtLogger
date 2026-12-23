@@ -1,7 +1,7 @@
 """Show how far each assumption behind the installed advice can move before the advice changes.
 
-    python -m tools.flip_maps --inputs C:\\CharacterExport\\inputs\\auto --html inputs/local-comparisons/flip-maps/maps.html
-        --out inputs/local-comparisons/flip-maps/maps.md --json inputs/local-comparisons/flip-maps/maps.json
+    python -m tools.flip_maps --inputs C:\\CharacterExport\\inputs\\auto --workers 8 --html maps.html --out maps.md
+        --json maps.json
 
 The choices are the aura and the ability order of each pull size and the seal before a pull. Each is played again on the
 recorded pulls with one assumption changed and everything else fixed. The reports give the option that wins today and its
@@ -117,8 +117,8 @@ class Sweep:
         known = sorted((self.value(choice, a, x), x) for x in steps)
         low, high = self.covered(choice, a)
         return [a.today + (target - today) * (x - a.today) / (value - today)
-                for target, (value, x), short in ((low, known[0], low < known[0][0]), (high, known[-1], high > known[-1][0]))
-                if short and x != a.today]
+                for target, (value, x), sign in ((low, known[0], -1), (high, known[-1], 1))
+                if sign * (target - value) > 0 and x != a.today]
 
     def plan(self, choice, a):
         """The first inputs of an assumption: its steps that change these pulls, each to a value of its own, and the ends
@@ -240,7 +240,8 @@ def _choice(found, choice):
     bands = [found.world.bands[name] for name in choice.bands]
     out = dict(key=choice.key, kind=choice.kind, title=choice.title, bands=choice.bands, options=choice.options,
                installed=choice.installed, picked=picked, sure=result.sure(), runs=result.runs,
-               pulls=sum(len(b.cases) for b in bands), recorded=sum(len(_recorded(b)) for b in bands), held=choice.kind == "order" and bands[0].held,
+               pulls=sum(len(b.cases) for b in bands), recorded=sum(len(_recorded(b)) for b in bands),
+               held=choice.kind == "order" and bands[0].held,
                rows=[{k: r.get(k) for k in ROW} for r in result.rows], leads=result.leads(picked),
                reasons=result.reasons(), maps=[_map(found, choice, a, picked) for a in found.assumptions])
     if choice.kind == "seal" and len(choice.bands) > 1:

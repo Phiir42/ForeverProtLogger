@@ -97,7 +97,9 @@ def flips_text(choice, a, m):
     if unsure:
         span = (f"from {low} to {high}" if len(unsure) == 2 else f"up to {high}" if unsure[0]["up"]
                 else f"down to {low}")
-        out.append(f"no flip {span}, though one {' or '.join(side(f, a, 'near') for f in unsure)} is within the error")
+        places = (f"at {end}" if number(f["near"], a) == end else side(f, a, "near")
+                  for f in unsure for end in ((low, high)[f["up"]],))
+        out.append(f"no flip {span}, though one {' or '.join(places)} is within the error")
     return "; ".join(out) or f"no flip from {low} to {high}"
 
 
@@ -222,7 +224,7 @@ def options_table(choice):
 
 def situation_table(choice, a, m):
     """(head, rows) of an assumption without a scale: the pick at each setting and its lead over each other option."""
-    head = [a["title"], "Wins", "Over", "Lead of today's pick in survival", "In net threat"]
+    head = [a["title"], "Wins", "Today's pick against", "Its lead in survival", "Its lead in net threat"]
     rows = []
     for s in m["settings"]:
         share = f" ({percent(m['share'])} of pulls)" if s["name"] == "recorded" else ""
