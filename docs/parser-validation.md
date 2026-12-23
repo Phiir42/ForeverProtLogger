@@ -113,13 +113,16 @@ uncertainty about health between readings. The controls use information from the
 They measure the effect of each assumption on these replays and cannot establish accuracy
 on future runs or the outcome of a different tank decision.
 
-The modeled enemies made 2,681 extra swings, down from 6,586. Mean absolute errors on the
-same pulls fell for all four measures.
+The modeled enemies made 2,681 extra swings, down from 6,586. Opening mana plus gains equaled
+spending plus remaining mana on all 979 pulls with a simulated healer under both plans.
+Mean absolute errors fell on the same pulls. The common damage comparison includes environmental
+hits and self-damage in the observed total for both replays. The original report excluded both.
 
 | Measure | Original | Corrected |
 |---|---:|---:|
 | Tank minimum health in percentage points | 5.965 | 5.784 |
-| Damage to other players in HP | 210.48 | 177.06 |
+| Damage to other players in HP against common observations | 250.60 | 177.06 |
+| Damage to other players in HP as reported by each version | 210.48 | 177.06 |
 | Healer spending in mana | 379.34 | 357.86 |
 | Duration in seconds on 1,182 common clears | 2.1655 | 2.0312 |
 
