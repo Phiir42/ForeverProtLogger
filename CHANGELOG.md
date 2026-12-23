@@ -17,6 +17,7 @@
 
 ## 2026-12-22
 
+- The watcher uses the game folder in config/local.yaml. Service tests use a temporary game and data folder.
 - The party replay matches deaths by player in each pull. It accounts for changing maximum health,
   environmental hits, self-damage, passive heals, Dark Sacrifice costs, mana recovery and cheaper heals.
   Players can finish enemies that outlive their recorded killing blows.
