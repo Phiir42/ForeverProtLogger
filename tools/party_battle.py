@@ -155,11 +155,13 @@ class _Battle:
         self.judged: set[str] = set()
         self.swung: tuple[str | None, str | None] = (None, None)  # Logged and actual target of the tank's last swing.
         # What a following trial records for its alternative. The roll of an enemy swing by enemy and time, the
-        # patient's need at the start of each recorded heal and every player's need after each time. The choices
-        # score the target rule, as the enemy's current target, its recorded one and the parts it chose from.
+        # patient's need at the start of each recorded heal and the needs left untreated after each time. The
+        # choices score the target rule, as the enemy's current target, its recorded one and the parts it chose from.
         self.choices: list[tuple[str, str, dict[str, tuple[float, float]]]] = []
         self.rolls: dict[tuple[str, float], float] = {}
         self.needs: dict[int, float] = {}
+        self.ready = False  # Whether the healer could have begun a direct heal at this time.
+        self.untreated: dict[str, float] = {}
         self.times: list[float] = []
         self.left: list[dict[str, float]] = []
         self.taken: Counter[str] = Counter()
@@ -400,6 +402,9 @@ class _Battle:
         Healing at a given need puts the healer's threshold at or below it. A patient who needs less than in the
         base trial still gets the heal at the same point of that remaining part of the thresholds.
         """
+        if cast.heal != "hot":
+            self.ready = False
+            self.untreated = {}
         if cast.heal == "other" or cast.target not in self.low:
             return True
         need = 1 - self.hp[cast.target] / self.cap[cast.target]
@@ -414,13 +419,22 @@ class _Battle:
         return not share or need >= min(seen, _quantile(values, self.policy.timing * share))
 
     def remember(self, t):
-        """Keep every player's need for the alternative trial."""
+        """Keep the largest need of each player that the healer left untreated since the last direct heal.
+
+        The fitted healer draws a new threshold after each one. A need seen while casting or dead says nothing.
+        """
+        if not self.hp[self.healer]:
+            self.untreated = {}
+        elif self.ready:
+            for key in self.party:
+                if self.hp[key] > 0:
+                    need = self.projected(key, t, 1 - self.hp[key] / self.cap[key], self.fight.profile.cast)
+                    self.untreated[key] = max(need, self.untreated.get(key, 0))
         self.times.append(t)
-        self.left.append({key: self.projected(key, t, 1 - self.hp[key] / self.cap[key], self.fight.profile.cast)
-                          for key in self.party if self.hp[key] > 0})
+        self.left.append(dict(self.untreated))
 
     def before(self, t):
-        """What this trial's healer left untreated at a time."""
+        """The needs this trial's healer had left untreated by a time."""
         index = bisect_right(self.times, t)
         return self.left[index - 1] if index else {}
 
@@ -449,7 +463,7 @@ class _Battle:
         timing = self.policy.timing
         if follow:
             # Leaving a player untreated puts the healer's threshold above that need. Only a player who
-            # needs more than in the base trial gets an extra heal. Judgement. It is always a direct heal.
+            # needs more than that gets an extra heal. Judgement. It is always a direct heal.
             seen = self.base.before(t)
             risk = {key: value for key, value in risk.items() if value > seen.get(key, 0)}
             if not risk:
@@ -482,6 +496,7 @@ class _Battle:
 
     def resolve(self, t, group):
         if self.clock:
+            self.ready = self.clock.free(t)
             group = [e for e in group if e.kind not in ("mana", "health_cost") or self.clock.allowed(e.cast)]
         # Preserving the tank's health fraction fit 321 Ogre Dominance increases and 32 larger
         # changes (pull_replay.replay_health and pull_incoming._set_max_health). Applying it to

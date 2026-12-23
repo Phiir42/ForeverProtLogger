@@ -46,14 +46,33 @@ class RecordedTargets(unittest.TestCase):
             base, alternative = plans(case, replace(FOLLOW, seed=seed))
             self.assertEqual(alternative, base)
 
-    def test_an_added_wake_changes_nothing(self):
-        events = [Action(0, "spell", "mage", "a", 500), Action(0, "swing", "a", "mage", 50)]
-        events += [Action(1 + i, "swing", "tank", "b", 80) for i in range(8)]
-        events += [Action(1.5 + i, "swing", "a", "mage", 50) for i in range(8)]
-        for seed in range(20):
+    def test_an_added_miss_or_reading_changes_nothing(self):
+        healer = replace(HEALS, lookback=3, heal_mana=.02)
+        moved = 0
+        for seed in range(120):
+            rng = random.Random(seed)
+
+            def times(n, rng=rng):
+                return [round(rng.uniform(.1, 20), 3) for _ in range(n)]
+
+            events = [Action(0, "spell", "mage", "a", 10), Action(0, "swing", "a", "mage", 2),
+                      Action(0, "swing", "b", "tank", 0)]
+            events += [Action(t, "swing", rng.choice("ab"), rng.choice(("tank", "mage", "priest")),
+                              rng.randrange(1, 16)) for t in times(30)]
+            events += [Action(t, "swing", "tank", rng.choice("ab"), rng.randrange(1, 60)) for t in times(12)]
+            casts = [Cast(t, t + 2, rng.choice(("tank", "mage")), 2, False, heal="direct") for t in range(2, 18, 4)]
+            events += [Action(cast.success, "heal", "priest", cast.target, 40, cast=i) for i, cast in enumerate(casts)]
+            case = replace(fight(*events, mana=100, end=20, profile=healer), casts=tuple(casts),
+                           enemies=party().enemies)
+            wakes = [Action(t, "spell", "mage", "a", 0) for t in times(10)]
+            wakes += [Action(t, "unlogged", None, "tank", 0) for t in times(10)]
             policy = replace(FOLLOW, seed=seed)
-            self.assertEqual(plans(party(*events, Action(4.2, "free", "mage", "a", 0)), policy),
-                             plans(party(*events), policy))
+            before, after = plans(case, policy), plans(replace(case, events=(*case.events, *wakes)), policy)
+            for trial in after:
+                trial["healer_attacks"] = before[0]["healer_attacks"]
+            self.assertEqual(after, before)
+            moved += before[1]["healer_spent"] != before[0]["healer_spent"]
+        self.assertGreater(moved, 30)
 
     def test_luck_is_shared_so_a_hit_only_ever_wins_an_enemy_back(self):
         # The log shows ten swings at the mage. The tank's hits move to that enemy, so each of them can
@@ -120,7 +139,7 @@ class Plan(CertainTargets):
 
 
 class RecordedHeals(CertainTargets):
-    """The healer's recorded choices bound her threshold for each heal."""
+    """The healer's recorded choices bound the threshold for each heal."""
 
     def case(self, *events, casts=(), end=10, mana=100):
         return replace(fight(*events, mana=mana, end=end, profile=HEALS), casts=casts)
@@ -162,7 +181,7 @@ class RecordedHeals(CertainTargets):
         self.assertEqual(alternative["members"][2]["healed"], 0)
 
     def test_a_heal_still_needed_is_cast(self):
-        # Half the thresholds at or below the need she healed lie at or below 30%.
+        # Half the thresholds at or below the need healed in the log lie at or below 30%.
         base, alternative = self.loose(10, 15)
         self.assertEqual((base["healer_spent"], alternative["healer_spent"]), (20, 20))
 
@@ -179,6 +198,34 @@ class RecordedHeals(CertainTargets):
         base, alternative = plans(self.case(*events), FOLLOW)
         self.assertEqual(base["healer_spent"], 0)
         self.assertEqual((alternative["healer_spent"], alternative["members"][0]["healed"]), (20, 40))
+
+    def test_a_need_left_untreated_counts_until_the_next_heal(self):
+        # In the log the tank's need with recent hits is 25% at 1 s and falls to 15% by 4.5 s. The healer lets
+        # it be, so the threshold is above 25%. With the enemy won back the need reaches 42% and then 32%.
+        healer = replace(HEALS, start_deficit=(.1, .2, .3, .9, .95), lookback=3)
+        events = [Action(0, "spell", "mage", "a", 10), Action(0, "swing", "a", "mage", 1),
+                  Action(0, "swing", "b", "tank", 0), Action(1, "spell", "b", "tank", 15),
+                  Action(1, "swing", "tank", "b", 60), Action(2, "swing", "a", "mage", 19)]
+        miss = Action(4.5, "spell", "mage", "a", 0)
+        for extra in ((), (miss,)):
+            _, alternative = plans(replace(self.case(*events, *extra), profile=healer), FOLLOW)
+            self.assertEqual((alternative["members"][0]["taken"], alternative["healer_spent"]), (25, 0))
+        # A direct heal ends that evidence, because the next threshold is a new draw. A Renew does not.
+        for kind, healed in (("other", 25), ("direct", 25), ("hot", 0)):
+            cast, effect = Cast(3, 4.2, "mage", 20, False, heal=kind), Action(4.2, "heal", "priest", "mage", 1, cast=0)
+            _, alternative = plans(replace(self.case(*events, effect, casts=(cast,)), profile=healer), FOLLOW)
+            self.assertEqual((kind, alternative["members"][0]["healed"]), (kind, healed))
+
+    def test_a_healer_who_survives_only_in_the_switch_heals_by_the_fitted_rule(self):
+        # In the log the enemy kills the priest at 2 s and nobody heals the tank, who misses 30%.
+        events = [Action(0, "spell", "b", "tank", 25), Action(0, "spell", "mage", "a", 50),
+                  Action(0, "swing", "b", "tank", 0), Action(0, "swing", "a", "priest", 1),
+                  Action(1, "swing", "tank", "b", 80), Action(2, "swing", "a", "priest", 99),
+                  Action(4, "spell", "b", "tank", 5)]
+        base, alternative = plans(self.case(*events), FOLLOW)
+        self.assertEqual([m["died"] for m in base["members"]], [False, True, False])
+        self.assertEqual([m["died"] for m in alternative["members"]], [False, False, False])
+        self.assertGreater(alternative["members"][0]["healed"], 0)
 
     def test_mana_stays_in_range_and_pays_for_every_heal(self):
         cast, effect = self.heal(2, "mage", 20, 0, cost=90)
