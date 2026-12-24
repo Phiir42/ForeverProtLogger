@@ -1,6 +1,6 @@
 """Ability orders over whole recorded dungeon runs in which damage can end a fight sooner.
 
-    python -m research.whole_kills --inputs C:\\CharacterExport\\inputs\\auto --out OUT.json [--runs 12] [--arms TEXT ...] LOG...
+    python -m research.whole_kills --inputs C:\\CharacterExport\\inputs\\auto --out OUT.json LOG... [--runs 12] [--arms TEXT ...]
     python -m research.whole_kills --report OUT.json [MORE.json ...]
 
 The build's comparison of orders over whole runs (pipeline/run_orders.py) and research/whole_openers.py replay pulls whose
@@ -232,12 +232,13 @@ def with_kills(run, fights, kills):
 
 
 def with_kit(run, kit):
-    """The run with the kit's stun and Exorcism learned and each enemy's logged type. Recorded stuns are not cast again:
-    their effect is already in the recorded swings."""
-    types, out = creature_targets.creature_types(), []
+    """The run with the kit's stun and Exorcism learned and each enemy's logged type. The stuns, Exorcisms and Hammers of
+    Wrath that he cast then are not cast again, so an order without one of them never casts it. The effect of his stuns
+    stays in the recorded swings, so these replays value a stun a little too low."""
+    types, out, own = creature_targets.creature_types(), [], {*kit, ps.HAMMER}
     for p in run:
         mobs = tuple(replace(m, creature_type=types.get(combatlog_lines.npc_id(m.guid or ""))) for m in p.encounter.mobs)
-        out.append(replace(p, encounter=replace(p.encounter, mobs=mobs), casts=[c for c in p.casts if c[1] not in kit],
+        out.append(replace(p, encounter=replace(p.encounter, mobs=mobs), casts=[c for c in p.casts if c[1] not in own],
                            setup=replace(p.setup, spells={**p.setup.spells, **kit})))
     return out
 

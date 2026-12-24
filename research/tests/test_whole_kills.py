@@ -39,6 +39,11 @@ class WholeKills(unittest.TestCase):
         self.assertGreater(play(run, ORDERS, f"{rt.KEYS[0]}: {ps.HAMMER} last")[ps.HAMMER], 0)
         self.assertEqual(play([pull()], ORDERS, f"Everywhere: {ps.HAMMER} last")[ps.HAMMER], 0)
 
+    def test_no_order_repeats_the_hammers_and_stuns_he_cast(self):
+        stun = {ps.JUSTICE: ps.Spell(cost=68, cooldown=60.0, stun_seconds=5.0)}
+        run = [replace(mortal(), casts=[(1.0, ps.HAMMER, 0), (2.0, ps.JUSTICE, 0), (3.0, ps.LAY_ON_HANDS, None)])]
+        self.assertEqual([c[1] for c in whole_kills.with_kit(run, stun)[0].casts], [ps.LAY_ON_HANDS])
+
     def test_the_recorded_pause_follows_a_fight_of_another_length(self):
         # The second pull is recorded 10 s after the first one's 20 s. A longer fight must not eat into that pause.
         run = [mortal(hp=5000.0, mana=0.0), mortal(at=30.0)]
