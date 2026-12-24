@@ -202,6 +202,17 @@ class ItemCues(unittest.TestCase):
         self.assertEqual(list(self.lua.eval("tint()").values())[3], 0)
         self.assertEqual(self.alpha(HEALING), 1)                    # the icon stays
 
+    def test_a_hidden_panel_and_no_button_is_not_recorded_as_shown(self):
+        self.run_lua("bags[%d] = 5; share.health = 0.1; pull(1)" % HEALING)
+        self.reload()
+        self.assertTrue(self.lua.eval("shown['armed Superior Healing Potion']"))
+        self.g.slash("/fpl rotation hide")
+        self.cues.refresh()
+        self.assertFalse(self.lua.eval("shown['armed Superior Healing Potion']"))
+        self.run_lua("R.itemBar = { [%d] = { button } }" % HEALING)
+        self.cues.refresh()
+        self.assertTrue(self.lua.eval("shown['armed Superior Healing Potion']"))
+
     def test_the_list_covers_the_use_effects_that_the_scores_count(self):
         """Every use effect of the candidate lists that has a value has a cue, with its cooldown and a rule that fits
         how the scores spend it. A new candidate with one fails here until it gets a cue."""
@@ -223,6 +234,27 @@ class ItemCues(unittest.TestCase):
                     # The first effect of an item decides its rule.
                     wanted.setdefault(rec["item_id"], (rec["name"], cooldown, rule))
         self.assertEqual(gear, wanted)
+
+
+class ItemCueRecord(unittest.TestCase):
+    def test_a_pulls_row_holds_the_time_the_essence_was_shown(self):
+        g = Game().login()
+        g.slash("/fpl rotation show")
+        g.lua.execute("""
+            local R = Mock.addon.rotation.R
+            function GetInventoryItemID(unit, slot) return slot == 13 and 10455 or nil end
+            function C_Item.GetItemCooldown() return 0, 0, true end
+            R.sample = function(now) R.pull.attackers = 5; R.itemCues.tick(now or GetTime()) end
+            R.itemCues.reload()
+        """)
+        g.enter_combat()
+        for _ in range(12):
+            g.advance(0.5)
+        g.leave_combat()
+        cues = g.G.FPLRotationDB.cues.world[1].cues
+        first, last = map(float, cues["button Chained Essence of Eranikus"].split(" "))
+        self.assertTrue(2 <= first <= 3 and last == 6, (first, last))
+        self.assertEqual(g.errors, [])
 
 
 class ItemButtons(unittest.TestCase):

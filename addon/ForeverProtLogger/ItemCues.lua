@@ -233,7 +233,7 @@ function I.refresh(now, over)
     local want, attackers = I.want, count(now)
     local any = false
     for _, cue in ipairs(cues) do
-        cue.on = R.pull ~= nil and not over and ready(cue, now) and worth(cue, now, attackers)
+        cue.on, cue.tinted = R.pull ~= nil and not over and ready(cue, now) and worth(cue, now, attackers), false
         any = any or cue.on
     end
     for button in pairs(want) do want[button] = nil end
@@ -242,7 +242,7 @@ function I.refresh(now, over)
         for _, cue in ipairs(cues) do
             for _, button in ipairs(cue.on and R.itemBar[cue.id] or {}) do
                 I.overlays[button] = I.overlays[button] or E.newOverlay(button)
-                want[button] = cue
+                want[button], cue.tinted = cue, true
             end
         end
     end
@@ -259,7 +259,8 @@ function I.refresh(now, over)
     end
     I.color()
     if R.cue then
-        for _, cue in pairs(ALL) do R.cue(cue.recordKey, cue.on == true) end
+        local panel = L.frame ~= nil and L.frame:IsShown()          -- the icons are on the panel
+        for _, cue in pairs(ALL) do R.cue(cue.recordKey, cue.on == true and (panel or cue.tinted)) end
     end
 end
 
