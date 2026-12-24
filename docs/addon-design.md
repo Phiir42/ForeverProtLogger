@@ -427,8 +427,7 @@ a bronze band with a symbol where the zone has none.
 The preparation page suggests a blessing for a party member who has none of yours from a fixed order for the class and role
 (`R.memberBlessing`, facts `blessing.healer` and `blessing.others`), and leaves out one that another paladin has cast.
 
-What the pages can't show, because the PC writes no such data: an order for a boss with adds, simulated opening
-sequences, solo gear, resistance gear to pack for a dungeon, and written dungeon notes.
+What the pages can't show, because the PC writes no such data: solo gear, resistance gear to pack for a dungeon, and written dungeon notes.
 
 ## Rotation display (`Rotation.lua`)
 
@@ -525,8 +524,9 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   hostile units in combat while solo. Hidden identity can leave a lower bound. The badge marks partial counts.
   The pull report keeps the peak. With no count, a hostile target in combat implies single trash unless a boss
   is detected. Without a target or count the panel previews the 2-4 order and says "Count unknown".
-  Encounter events, a boss unit, worldboss classification or a known boss identify a boss pull. Two or more
-  counted attackers select a pack even during a boss fight. A named order requires matching encounter or NPC
+  Encounter events, a boss unit, worldboss classification or a known boss identify a boss pull. The boss order stays
+  while up to four attackers are counted; five or more select the 5+ order (`BOSS_ORDER_MOST`). Until the boss is dead
+  the 2-4 order isn't used, because it leaves out Consecration. A named order requires matching encounter or NPC
   identity or a normalized name. Otherwise the panel uses Single boss. The generator fills gaps with modeled
   fights at full mana using 1 mob for 12 seconds, a boss for 45 seconds, 3 mobs for 20 seconds or 5 for 25
   seconds. Older tables use the built-in priorities for missing sizes.
@@ -584,7 +584,7 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   boss in `bossProfile` and reports the final profile separately. With no remaining attackers
   the previous boss recap is preserved. A new encounter starts its own classification.
 - During an active named boss fight with adds, automatic count selection can use the boss's
-  multi-attacker aura scores while keeping the pack priority. The count must be certain and
+  multi-attacker aura scores while keeping the shown order. The count must be certain and
   match a measured interval before the boss kill. The PC uses the swing rate for that count
   and the full group's damage mix. Each interval uses the pull's opening mana fraction as
   an estimate. A missing score, a manual profile, a different count or
