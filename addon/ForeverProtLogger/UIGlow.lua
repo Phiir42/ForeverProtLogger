@@ -222,18 +222,18 @@ function UI.step(share, r, g, b, above)
     return ok and curve or nil
 end
 
--- The curves of a cue under `share`, built once: `kind` ("red", or "blue") is opaque under it and the weaker colours
--- above it, each for both styles. Nil when the client has no colour curves.
+-- The curves of a cue under `share`, or above it with `over`, built once: `kind` is opaque on that side and the weaker
+-- colours on the other, each for both styles. Nil when the client has no colour curves.
 local sets = {}
-function UI.armed(share, kind)
+function UI.armed(share, kind, over)
     kind = kind or "red"
-    local key = kind .. share
+    local key = kind .. (over and ">" or "") .. share
     local set = sets[key]
     if set == nil then
         set = { share = share, kind = kind }
         for i = RANK[kind], #ORDER do
             local k = ORDER[i]
-            local c, above = UI.GLOW[k], k ~= kind
+            local c, above = UI.GLOW[k], (k ~= kind) ~= (over == true)
             set[k] = { proc = UI.step(share, c.art[1], c.art[2], c.art[3], above),
                        outline = UI.step(share, c[1], c[2], c[3], above) }
         end

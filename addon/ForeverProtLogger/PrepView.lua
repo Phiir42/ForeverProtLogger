@@ -547,8 +547,10 @@ function P.drawOpening()
     end
     if not P.tabs then
         local labels = {}
-        -- The rotation page's names, shortened to fit a column.
-        for i, s in ipairs(list) do labels[i] = s.label:gsub(" enemies$", ""):gsub(" with ", " + ") end
+        -- The rotation page's names, shortened to fit a column. The solo page comes last there and is left out here.
+        for i, s in ipairs(list) do
+            if s.key ~= "solo" then labels[i] = s.label:gsub(" enemies$", ""):gsub(" with ", " + ") end
+        end
         P.tabs = UI.tabs(b, labels, pickScenario)
         local width = COL / #labels
         for i, tab in ipairs(P.tabs.tabs) do

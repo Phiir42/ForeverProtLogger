@@ -46,7 +46,8 @@ class Reference(Views):
         self.start(change=self.TABLES)
         rows = self.g.ns.reference.scenarios()
         self.assertEqual([(rows[i].key, rows[i].available) for i in range(1, len(rows) + 1)],
-                         [("1", True), ("2-4", True), ("5+", True), ("boss", True), ("boss_adds", True)])
+                         [("1", True), ("2-4", True), ("5+", True), ("boss", True), ("boss_adds", True),
+                          ("solo", True)])
         for page in ("opening", "priority"):
             self.assertEqual(self.rows(page, "boss_adds"), self.rows(page, "boss"))
 
@@ -100,6 +101,14 @@ class Reference(Views):
         self.assertIn("five or more enemies on you", page.note.GetText(page.note))
         self.assertEqual(g.G.FPLRotationDB.settings.profile, "auto")
         self.assertEqual(g.errors, [])
+
+    def test_solo_page_opens_with_crusader_and_names_the_mana_each_costly_spell_needs(self):
+        self.start(change=self.TABLES + "UnitPowerMax = function() return 1000 end; d.spells.Consecration.cost = 100")
+        self.assertEqual(self.names("opening", "solo"),
+                         [CRUSADER, "Judgement", "Holy Shield", "Holy Strike", FURY, "Swift Judgement", "Consecration"])
+        order = dict(self.rows("priority", "solo"))
+        self.assertEqual(order["Consecration"], "AoE damage, mana above 50%")
+        self.assertNotIn("Hammer of Justice", order)
 
     def test_built_in_orders_without_a_pc_table(self):
         g = self.start(data=False)

@@ -319,7 +319,7 @@ function R.bestAura(profile, auras, boss, attackers)
     local mode = settings().objective or "auto"
     local picked = type(profile) == "table" and profile.aura
     if not R.pull and (mode == "auto" or mode == "sustain" or mode == "survival") then
-        picked = prePullAura(running, taken) or picked
+        picked = type(profile) == "table" and profile.solo and profile.aura or prePullAura(running, taken) or picked
     end
     if plainString(picked) and (mode == "auto" or mode == "sustain" or mode == "survival") and R.book
         and R.book[picked] and not taken[picked] then

@@ -47,8 +47,8 @@ local function named(kind)
         return key
     end })
 end
-local NEXT, PAIR = named("next"), named("pair")
-local nextKey, pairKey
+local NEXT, PAIR, ARMED = named("next"), named("pair"), named("armed")
+local nextKey, pairKey, costlyKey
 
 -- What the styled panel shows after a refresh; nil when it is hidden.
 function C.panel(st)
@@ -70,6 +70,12 @@ function C.panel(st)
     R.cue("note seal before a pull", view and st.seals)
     R.cue("note aura", view and st.aura and st.aura ~= st.aura_running)
     R.cue("armed Holy Shield cover", view and view.survivalShare)
+    local armed = view and view.costlyShare and ARMED[st.costly] or nil
+    if armed ~= costlyKey then
+        if costlyKey then R.cue(costlyKey, false) end
+        if armed then R.cue(armed, true) end
+        costlyKey = armed
+    end
     -- A worn item is gold only while the panel shows no other cast off the global cooldown.
     if R.itemCues then R.itemCues.companion(key ~= nil) end
     if R.targetMark then R.targetMark.update(view and st or nil) end

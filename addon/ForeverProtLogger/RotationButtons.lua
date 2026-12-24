@@ -380,6 +380,16 @@ function R.light(button, owner, kind)
     R.glow_style = ns.ui.glowStyle or R.glow_style
 end
 
+-- A gold highlight that the client shows only above a share of your hidden mana (RotationSolo.lua). `set` comes from
+-- UI.armed; nil takes it away.
+local function lightOnMana(button, set)
+    local g = R.glows[button] or set and R.glowOf(button)
+    if not g or g.mana == set then return end
+    g.mana = set
+    g:Arm(set)
+    if set and not g:Paint(R.soloPlay.mana) then note("solo_mana", "no colour") end
+end
+
 -- The words over a highlight: the key of a macro's Consecration rank, or the pull sizes of a seal.
 local function label(g, text)
     if type(text) == "string" then
@@ -419,8 +429,8 @@ local function verifyGlows(want, names)
     R.selfCheck.glowResult(checked, wrong, detail)
 end
 
--- Lights the buttons holding `names` and clears the rest. `kinds[name]` is "blue" for something to consider and "gold",
--- the default, for what to press now.
+-- Lights the buttons holding `names` and clears the rest. `kinds[name]` is "blue" for something to consider, "gold",
+-- the default, for what to press now, or a set of UI.armed for gold that depends on your mana.
 function R.glow(names, kinds)
     R.groundMatch, R.blockedKey, R.groundHelp = nil, nil, nil
     if type(names) ~= "table" then ONE[1] = names; names = ONE end
@@ -481,11 +491,15 @@ function R.glow(names, kinds)
     for button, g in pairs(R.glows) do
         if not want[button] then
             R.light(button, "advice", nil)
+            lightOnMana(button, nil)
             label(g, nil)
         end
     end
     for button, key in pairs(want) do
-        R.light(button, "advice", KIND[button])
+        local kind = KIND[button]
+        local set = type(kind) == "table" and kind or nil
+        R.light(button, "advice", not set and kind or nil)
+        lightOnMana(button, set)
         if R.glows[button] then label(R.glows[button], key) end
         local ranks = R.groundModifiers and R.groundModifiers[button]
         if ranks then

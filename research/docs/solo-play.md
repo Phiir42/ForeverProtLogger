@@ -2,7 +2,8 @@
 
 `research.solo_play` compares ways to play and the gear you own for fights without a group. It looks for the plan that
 wins the most fights an hour, with the time to recover mana and health counted, among plans that keep a reserve for
-unexpected enemies. Nothing in the game changes. You read the report and press the buttons yourself.
+unexpected enemies. The tool changes nothing in the game. The combat panel has one solo order, written by hand from these
+results into `RotationSolo.lua` (level 54), so a new report changes it only when someone edits that file.
 
 Run it on the desktop from the checkout root.
 
@@ -51,6 +52,29 @@ installed orders miss the reserve, the search restores it first.
 A change is advised when it saves at least 1% of the time spent fighting and sitting in two independent sets of random
 rolls and is more than two standard errors from zero. Everything else stays as installed. These limits and the
 route are judgements, written at the top of the module.
+
+## The order in the combat panel
+
+`RotationSolo.lua` shows one plan for any pause: Seal of the Crusader before the pull, Judgement, Swift Judgement, Holy
+Shield, Holy Strike, Seal of Fury, Consecration, and against one enemy Hammer of Wrath. The last two need 40% of maximum mana
+left after the cast. The aura is Retribution. These are the numbers behind it (24 December 2026, level 54, snapshot 324,
+simulated). Seconds are per fight with sitting and deaths, without the pause, against the installed orders. They were
+measured with 30% mana left. On one enemy 40% was 0.4 s faster at 20 s pauses and equal at 60 s.
+
+| Enemies stand | 20 s pauses | 60 s | 300 s |
+|---|---|---|---|
+| near your level | 25.7 against 28.1 | 21.3 against 27.4 | 18.7 against 24.7 |
+| 8 levels lower | 17.1 against 18.6 | 13.7 against 18.2 | 12.5 against 16.3 |
+
+- Opening with Seal of Fury costs 0.8 to 1.1 s on one enemy near your level and saves 0.3 s on enemies 20 levels lower.
+- In packs of 2, 3 and 4 the order is faster than the installed one, also when enemies hit 1.3 and 1.6 times as hard. It
+  dies as rarely or less often in 17 of 18 settings with 40% mana left. The exception is three enemies that hit 1.3 times as
+  hard, with 20 s pauses: 0.12 deaths in twelve fights against 0.06. Two enemies keep the reserve at each of these
+  strengths, three only as measured, and four never.
+- Against five, about one fight in twenty ends in death with this order and with the installed one, and they can't be told
+  apart. The panel keeps the installed order there.
+- Hammer of Justice first costs 1.5 s on one enemy and is not measurably safer. Devotion Aura costs 0.8 to 2 s in most
+  packs and is not measurably safer.
 
 ## What it can't tell
 
