@@ -83,7 +83,7 @@ O.CONTROLS = {
     { "check", "upcoming", "Upcoming actions", "Shows the two abilities that likely follow the next one.", true,
         function() return O.on("upcoming") end, function(v) O.set("upcoming", v) end },
     { "check", "prep", "Prep reminders",
-        "Show consumables in your bags whenever you are out of combat, even when alone.", true,
+        "Show the consumables you ticked in the checklist while you are out of combat, even when alone.", true,
         function() return rotationSettings().prep ~= false end,
         function(v) if (rotationSettings().prep ~= false) ~= v then rotation("prep") end end },
     { "button", "missing", "Missing consumables", "List useful consumables missing from your bags.", "Show list",
