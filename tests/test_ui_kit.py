@@ -98,6 +98,27 @@ class UiKit(unittest.TestCase):
         self.assertEqual(self.lua("return #List.rows, List.rows[1]:IsShown(), List.rows[2]:IsShown()"),
                          (3, True, False))
 
+    def test_forever_loading_screens_and_optional_journal_crops(self):
+        self.lua('W = UI.window("art", { title = "Art", width = 700 }); H = UI.hero(W, 100, "guard")')
+        zone = self.g.lua.eval("function(name) H:SetZone(name); return H.artShown and H.art:GetTexture() end")
+        for name, file_id in (("The Hall of Thanes", 7963781), ("Ruins of Lordaeron", 7963782),
+                              ("Excavation Site: Wetlands", 7963777), ("City of Dalaran", 7963775),
+                              ("Dalaran", 7963775)):
+            self.assertEqual(zone(name), file_id, name)
+        self.assertFalse(zone("Alcaz Prison"))
+        self.assertTrue(self.lua("return H.sigil:IsShown()"))
+        self.lua("""C_AddOns.IsAddOnLoaded = function(name) return name == 'Aegis_Forever_Instance_Journal' end
+            H.art.GetTextureFileID = function() return 0 end""")
+        for name, image in (("The Drowned City", "TheDrownedCity"), ("Krol'dok Stronghold", "KroldokStronghold"),
+                            ("Blackmaw Hold", "BlackmawHold"), ("The Shaper's Terrace", "ShapersTerrace"),
+                            ("Alcaz Prison", "AlcazPrison")):
+            self.assertEqual(zone(name), "Interface\\AddOns\\Aegis_Forever_Instance_Journal\\Media\\Dungeons\\" + image)
+        self.assertFalse(zone("Unknown dungeon"))
+        self.assertFalse(zone(None))
+        self.lua("H.art.SetTexture = function() return false end")
+        self.assertFalse(zone("Alcaz Prison"))
+        self.assertTrue(self.lua("return H.sigil:IsShown()"))
+
     def test_symbols_are_drawn_with_lines(self):
         for name in ("guard", "gear", "party", "cross", "notes", "check", "heal", "flask", "down", "right", "close",
                      "tune", "loot", "chart"):
