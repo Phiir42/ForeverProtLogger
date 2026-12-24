@@ -85,6 +85,27 @@ def level_of(inputs):
     return (inputs.get("CHAR") or {}).get("LEVEL")
 
 
+def errors_for(inputs, weights, channels, errors):
+    """The expected error of each line's value (values_for) in Stamina equivalents, as a list in the order of known_lines:
+    the errors of the weights it is priced with (encounter_scores.weight_errors) and of its proc rate
+    (item_effects.rate_sd), taken as independent. A line without a value has 0."""
+    r = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
+    out = []
+    for _, effects in known_lines(level_of(inputs)):
+        total = sum((errors.get(stat, 0.0) * v) ** 2 for stat, v in item_effects.stats_for(effects, r).items())
+        for e in effects:
+            worth = sum(v * (weights.get(stat, channels.get(stat)) or 0.0)
+                        for stat, v in item_effects.equivalents(e, r).items())
+            total += (worth * item_effects.rate_sd(e)) ** 2
+        out.append(round(total ** 0.5, 1))
+    return out
+
+
+def line_index(level=None):
+    """{line key: its place, from 1, in the lists of errors_for}, once for all encounters."""
+    return {key: i for i, (key, _) in enumerate(known_lines(level), start=1)}
+
+
 def values_for(inputs, weights, channels):
     """{line key: Stamina equivalents} for one encounter; a line with a stat or channel that has no weight here is
     left out (the addon then names it as not counted)."""

@@ -125,6 +125,25 @@ class EveryLineCounted(unittest.TestCase):
         self.assertGreater(values[energize], 0)
         self.assertEqual([key for key in values if key.endswith("s cooldown)")], [])
 
+    def test_each_saved_line_has_an_expected_error_for_the_addon(self):
+        """The addon showed a line's value with no error of its own, so its margin was too small for "Uncertain"."""
+        weights = {s: 2.0 for s in MODEL_STATS}
+        channels = {k: 2.0 for k in encounter_scores.EFFECT_UNITS}
+        inputs = {"CHAR": {"LEVEL": 54}, "ASSUMPTIONS": {"ITEM_RATES": rates("Maraudon")}}
+        got = line_values.errors_for(inputs, weights, channels, {"Attack power": 0.5})
+        place = line_values.line_index(54)
+        self.assertEqual(len(got), len(place))
+        self.assertEqual(sorted(place.values()), list(range(1, len(got) + 1)))      # Lua counts places from 1
+        values = line_values.values_for(inputs, weights, channels)
+        beasts = "Equip: +18 Attack Power against Beasts."
+        self.assertAlmostEqual(got[place[beasts] - 1], values[beasts] / 2 * 0.5, places=1)
+        # A proc whose rate is assumed carries the error of that rate, also where no weight has an error.
+        effects = dict(line_values.known_lines(54))
+        assumed = [k for k, e in effects.items() if len(e) == 1 and ie.rate_sd(e[0]) and values.get(k, 0) > 1]
+        self.assertTrue(assumed)
+        for key in assumed:
+            self.assertGreater(got[place[key] - 1], 0, key)
+
     def test_every_line_the_model_reads_has_a_value_for_the_addon(self):
         """line_values.values_for drops a line whose stats have no weight; with every model stat and item channel
         weighed, none may drop, so the in-game estimate never shows a read line as not counted."""
