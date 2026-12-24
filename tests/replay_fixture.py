@@ -56,6 +56,8 @@ def experiment_rows(data, db, consts, log):
         rows = [r for r in rows if r is not None]
         out[name] = (len(rows), sorted(rows[0]) if rows else [])
     out["collector"] = (len(kept), [])
+    # Whether each kept pull with a healer holds her heals at the recorded maximum health, for studies of other gear.
+    out["heals held"] = [p.encounter.healer.reference_hp == p.setup.char["HP"] for p in kept if p.encounter.healer]
     return out
 
 
