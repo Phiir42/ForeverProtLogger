@@ -19,6 +19,7 @@ BUTTON = """
 CONTAINER = """
     local create = CreateFrame
     containers = {}
+    plays = 0
     function CreateFrame(kind, name, parent, template, ...)
         if kind ~= "AuraContainer" then return create(kind, name, parent, template, ...) end
         local c = create("Frame", name, parent)
@@ -27,6 +28,17 @@ CONTAINER = """
         function c:SetUnit(unit) self.unit = unit end
         function c:AddAuraSlot(key, filter, options)
             local slot = create("Frame", nil, self)
+            local texture = slot.CreateTexture
+            function slot:CreateTexture(...)
+                local t = texture(self, ...)
+                local animate = t.CreateAnimationGroup
+                function t:CreateAnimationGroup(...)
+                    local group = animate(self, ...)
+                    function group:Play() plays = plays + 1 end
+                    return group
+                end
+                return t
+            end
             c.slots[#c.slots + 1] = { key = key, filter = filter, options = options, frame = slot }
             if options.initializeFrame then options.initializeFrame(slot) end
             return slot
@@ -50,9 +62,9 @@ CLOSE = """
 
 
 class CleanseOverlay(unittest.TestCase):
-    def start(self):
+    def start(self, extra=""):
         self.g = Game(prelude='Mock.allowEvents({"ACTIONBAR_PAGE_CHANGED", "UPDATE_MACROS"})').login()
-        self.g.lua.execute(BUTTON + CONTAINER)
+        self.g.lua.execute(BUTTON + CONTAINER + extra)
         self.c = self.g.ns.rotation.R.cleanseOverlay
         self.c.holder = None
         self.c.build()
@@ -81,8 +93,19 @@ class CleanseOverlay(unittest.TestCase):
         self.assertEqual(g.G.FPLRotationDB.workarounds.cleanse_overlay.dressed, 15)
         self.assertTrue(self.holder_on())
 
-    def test_a_slot_has_the_effects_colour_inside_a_blue_frame(self):
+    def test_blue_proc_starts_once_per_slot_and_preserves_the_poison_colour(self):
         g = self.start()
+        self.c.place()
+        self.assertEqual(g.G.plays, 15)
+        regions = g.lua.eval("Mock.F.state[containers[1].slots[2].frame].regions")
+        self.assertEqual(len(regions), 2)
+        self.assertEqual(list(g.G.Mock.F.state[regions[1]].texture.values()), [0, 0.706, 0.286, 0.5])
+        glow = g.G.Mock.F.state[regions[2]]
+        self.assertEqual(glow.atlas, "UI-HUD-ActionBar-Proc-Loop-Flipbook")
+        self.assertEqual(list(glow.vertex.values()), [0.36, 0.80, 1, 1])
+
+    def test_missing_atlas_keeps_the_effects_colour_inside_a_blue_frame(self):
+        g = self.start("C_Texture = { GetAtlasInfo = function() return nil end }")
         colours = g.lua.eval("""(function()
             local out = {}
             for _, t in ipairs({ Mock.F.state[containers[1].slots[2].frame].regions }) do

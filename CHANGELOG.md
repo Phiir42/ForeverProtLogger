@@ -2,6 +2,7 @@
 
 ## 0.5.160 (2026-12-24)
 
+- Cleanse and Purify now use the animated blue highlight around the dispel colour when the client allows it.
 - Dungeon headers show the loading screens for the Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands
   and City of Dalaran. With Aegis Forever Instance Journal loaded, they also show its pictures for Alcaz Prison,
   Blackmaw Hold, the Drowned City, Krol'dok Stronghold and the Shaper's Terrace.

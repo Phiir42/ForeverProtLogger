@@ -36,7 +36,7 @@ the game hides buffs and gear details, so an open page keeps what it showed and 
 something to consider, such as a potion, a trinket or a missing buff. Red is an emergency and covers the other two on
 the same button. The addon can't read your health in combat. It gives the client a colour that shows only under a set
 share, so a red cue names the share ("Health under 30%") and not your current health. The Cleanse button keeps the colour
-of the effect inside a blue frame.
+of the effect inside a blue glow. A still blue frame replaces the animation if the client cannot play it.
 
 **Preparation.** The page follows the dungeon you are in; the arrow beside its name picks another one or the general plan.
 "Ready for pull" means that no swap the tables are sure of and no buff that could be read is left to do. It names no
@@ -332,7 +332,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation healthpotion` | Turn the health potion cue on or off (on by default): your best healing potion shows on the panel, and its button turns red, while you are under 30% health in a pull and it is ready |
 | `/fpl rotation manapotion` | Turn the mana potion cue on or off (off by default): the same in blue under 20% mana. Both potions share one cooldown |
 | `/fpl rotation useitems` | Turn the cues for worn items with a use effect on or off (on by default). [When they show](#potions-and-worn-items) |
-| `/fpl rotation cleanse` | Turn the colour on your Cleanse button on or off: blue, green or brown inside a blue frame while you or a party member has a magic, poison or disease effect it removes |
+| `/fpl rotation cleanse` | Turn the colour on your Cleanse button on or off: blue, green or brown inside a blue glow while you or a party member has a magic, poison or disease effect it removes |
 | `/fpl rotation check` | What the action bar glow can see, saved for the PC |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
 | `/fpl rotation reads` | What the game let the panel read in the last pull |
