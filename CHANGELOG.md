@@ -17,6 +17,7 @@
   procs 6 times a minute at any weapon speed.
 - Items that deal Physical damage when you block, such as the Girdle of Extracted Answers, count for about twice as
   much as before. That damage ignores the enemy's armor.
+- Gear scores for 5 or more enemies change about half as much by chance from one update to the next.
 - Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
 
