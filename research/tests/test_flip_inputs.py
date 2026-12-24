@@ -130,13 +130,13 @@ class RealFiles(unittest.TestCase):
             self.assertLess(made["settings"][0]["value"], made["today"])
             self.assertLess(made["today"], made["settings"][-1]["value"])
 
-    def test_a_band_of_projected_pulls_alone_is_said_to_be_one(self):
-        """Near level 51 the fixture's own history holds large pulls only."""
+    def test_recorded_pulls_are_counted_apart_from_projected_ones(self):
+        """The fixture's recorded runs near level 51 include those exactly five levels below, so every band has some.
+        test_flip_trials covers a band that has none."""
         own = {c["bands"][0]: c["recorded"] for c in self.report["choices"] if c["kind"] == "aura"}
-        self.assertEqual(own, {"1 attacker": 0, "2-4 attackers": 0, "5+ attackers": 3, "Single boss": 0})
-        self.assertEqual([g.split(":")[0] for g in self.report["gaps"] if "projected" in g],
-                         [name for name, n in own.items() if not n])
-        self.assertIn("only projected pulls near your level", self.page)
+        self.assertEqual(own, {"1 attacker": 1, "2-4 attackers": 43, "5+ attackers": 50, "Single boss": 14})
+        self.assertEqual([g for g in self.report["gaps"] if "projected" in g], [])
+        self.assertNotIn("only projected pulls near your level", self.page)
 
     def test_nobody_is_named(self):
         for private in ("Player-", "Creature-", "Tank", "WoWCombatLog"):
