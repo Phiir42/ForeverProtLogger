@@ -94,7 +94,7 @@ class GearView(unittest.TestCase):
         both, one = self.swaps()
         self.assertEqual((both.slot, both["from"].name, both.to.name, both.to.where), (14, SEAL, LENS, "Bag 2"))
         self.assertEqual(list(both.pulls.values()), list(BANDS[1:]))
-        self.assertEqual((both.gain, both.gainHigh, both.uncertain, both.worn), (2.5, 8.91, False, False))
+        self.assertEqual((both.gain, both.gainHigh, both.uncertain), (2.5, 8.91, False))
         self.assertEqual(both.to.link, self.g.G.C_Container.GetContainerItemLink(2, 3))
         self.assertEqual(both["from"].link, self.g.G.GetInventoryItemLink("player", 14))
         self.assertEqual((one.slot, one["from"].name, one.gain), (13, IDOL, 4.0))
@@ -109,7 +109,7 @@ class GearView(unittest.TestCase):
         written = plan["objectives"]["balanced"]["lines"]
         self.load({"Pack": written})
         swap, = self.swaps()
-        self.assertEqual((swap.to.name, swap["from"].name), ("Stone (old)", "empty"))
+        self.assertEqual((swap.to.name, swap["from"].name), ("Stone (old)", None))
         self.assertEqual(swap.gain, 13.0)
         self.assertEqual((swap.to.bag, swap.to.place), (2, 3))
         self.assertEqual(list(self.g.ns.gear.notes("balanced").values()), [])     # totals are not notes
@@ -132,11 +132,20 @@ class GearView(unittest.TestCase):
             self.assertIsNone(swap.gain)
         self.assertEqual({s.to.name: s.to.where for s in self.swaps()}, {LENS: "Bag 2", "Test Crown": "Bank"})
 
-    def test_a_swap_already_made_is_marked_worn(self):
+    def test_a_swap_already_made_leaves_the_list(self):
         self.wear_lens()
-        both = self.swaps()[0]
-        self.assertTrue(both.worn)
-        self.assertEqual(both.to.where, "Worn")
+        self.assertEqual(self.swaps(), [])          # a trinket counts in either slot
+        self.g.ns.ui.open("prep")
+        self.assertNotIn("swap", self.g.ns.prepView.status(self.g.ns.gear.swaps())[0])
+
+    def test_the_preparation_page_reads_the_same_swaps(self):
+        self.load({BANDS[0]: lines("+9.00", f"trinket 13: {IDOL} -> {LENS} (bags 2, slot 3)"),
+                   BANDS[1]: lines("+9.00", "head 1: empty -> Test Crown (bank)")})
+        self.assertTrue(self.g.ns.ui.open("prep"))
+        rows = self.g.ns.prepView.gear.list.rows
+        seen = [(self.text(rows[i].name), self.text(rows[i].sub)) for i in (1, 2)]
+        self.assertEqual(seen, [("Test Crown", "Head  ·  Empty now\nOn 2-4 mobs"),
+                                (LENS, f"Trinket  ·  Replace {IDOL}\nOn single target")])
 
     def test_no_swaps_and_the_reasons_for_no_answer(self):
         self.assertEqual(self.swaps("threat"), [])

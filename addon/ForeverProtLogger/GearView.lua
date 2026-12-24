@@ -120,7 +120,8 @@ local function parse(cache, goal)
                             local worn = cache.equipped[slot]
                             local key = keyOf(cache, names, to)
                             local bag, place = where:match("(%d+), slot (%d+)$")
-                            swap = { slot = slot, from = { name = from, key = type(worn) == "table" and worn.key or nil },
+                            swap = { slot = slot, from = { name = from ~= "empty" and from or nil,
+                                    key = type(worn) == "table" and worn.key or nil },
                                 to = { name = to, key = key or nil, bag = tonumber(bag), place = tonumber(place),
                                     saved = where:find("^bank") and "Bank" or "Bags" }, pulls = {}, clear = false }
                             byKey[id] = swap
@@ -190,21 +191,28 @@ local function refresh(cache, swap)
     swap.uncertain = swap.changed or not swap.clear
 end
 
--- The swaps of the best owned sets for a goal (default balanced), those for the most pulls first; an empty list when the
--- gear worn at the build is best everywhere. Each: { slot, from = { name, link }, to = { name, link, where }, pulls =
--- { profile labels }, gain, gainHigh (Stamina equivalents over those pulls; nil when a set changes several slots at
--- once), uncertain, worn (you wear it already) }. nil and the reason when there is nothing to show. The tables are
--- reused by the next call.
-function G.swaps(goal)
+-- The swaps of the best owned sets for a goal, those for the most pulls first, including the ones you have made.
+local function allSwaps(goal)
     local cache, why = gearTable()
     if not cache then return nil, why end
     if read(InCombatLockdown) then return nil, IN_COMBAT end
-    goal = goal or "balanced"
     if not GOALS[goal] then return nil, "No such set." end
     local sets = parse(cache, goal)
     if sets.pulls == 0 then return nil, "The installed scores hold no " .. goal .. " set." end
     for _, swap in ipairs(sets.swaps) do refresh(cache, swap) end
     return sets.swaps
+end
+
+-- The swaps left to make for a goal (default balanced); an empty list when there are none. Each: { slot, from = { name,
+-- link } (no name for an empty slot), to = { name, link, where }, pulls = { profile labels }, gain, gainHigh (Stamina
+-- equivalents over those pulls; nil when a set changes several slots at once), uncertain }. nil and the reason when
+-- there is nothing to show. The swaps are the same tables on the next call.
+function G.swaps(goal)
+    local every, why = allSwaps(goal or "balanced")
+    if not every then return nil, why end
+    local left = {}
+    for _, swap in ipairs(every) do if not swap.worn then left[#left + 1] = swap end end
+    return left
 end
 
 -- "5+ mobs and bosses" for a list of profile labels, or nil when it is every pull in the table.
@@ -410,8 +418,8 @@ local function paintSwap(row, swap, i)
     row.word:SetText(swap.worn and "Worn" or swap.uncertain and "Uncertain" or "Swap")
     color(row.word, swap.worn and UI.C.ok or UI.C.todo)
     return paintRow(row, i, item, swap.to.name,
-        (swap.from.name == "empty" and "For the empty " .. (C.SLOT_NAMES[swap.slot] or "") .. " slot"
-            or "Replace " .. swap.from.name) .. "  ·  " .. swap.to.where, pulls, SWAP_ROW)
+        (swap.from.name and "Replace " .. swap.from.name
+            or "For the empty " .. (C.SLOT_NAMES[swap.slot] or "") .. " slot") .. "  ·  " .. swap.to.where, pulls, SWAP_ROW)
 end
 
 local function paintItem(row, item, i)
@@ -446,7 +454,7 @@ local function paint()
     local cache, why = gearTable()
     local swaps, items, goal = nil, nil, V.goal
     if cache then
-        swaps, why = G.swaps(goal)
+        swaps, why = allSwaps(goal)
         items = G.inventory()
     end
     -- in combat an open page keeps what it shows
