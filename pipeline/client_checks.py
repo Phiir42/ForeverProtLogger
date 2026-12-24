@@ -155,6 +155,29 @@ def seal_check(pulls):
             f"{used} opened with it" + (f"; latest: {told[-1].get('advice')}" if told else ""))
 
 
+def cue_checks(db):
+    """Checks over the record of what was on screen in each pull (RotationCues.lua). "no data" until a pull has one."""
+    cues = db.get("cues") if isinstance(db.get("cues"), dict) else {}
+    dungeon, world = ([r for r in fpl_sv.as_list(cues.get(kind)) if isinstance(r, dict)] for kind in ("dungeon", "world"))
+    if not dungeon and not world:
+        return [("Shown recommendations recorded", "no data", "no pull recorded yet (0.5.158 on)")]
+    out = [("Shown recommendations recorded", "pass", f"{len(dungeon)} dungeon and {len(world)} outdoor pulls")]
+    bare = [r for r in dungeon if r.get("seal") == "none"]
+    # Times are "from to;from to" in seconds from the start of the pull, so a leading minus means before it.
+    told = sum(1 for r in bare if isinstance(r.get("cues"), dict)
+               and any(k.startswith("next Seal of ") and str(v).startswith("-") for k, v in r["cues"].items() if isinstance(k, str)))
+    out.append(("Seal before dungeon pulls", "pass" if dungeon else "no data",
+                f"{len(bare)} of {len(dungeon)} dungeon pulls began without a seal; a seal icon had been up before "
+                f"{told} of them"))
+    asked = [r["victims"] for r in dungeon if isinstance(r.get("victims"), dict)]
+    plain, hidden, failed, party = (sum(v[key] for v in asked if isinstance(v.get(key), (int, float)))
+                                    for key in ("plain", "hidden", "failed", "party"))
+    out.append(("Enemy's target readable in dungeons",
+                "no data" if not plain + hidden + failed else "pass" if plain and not hidden + failed else "fail",
+                f"{plain:.0f} plain, {hidden:.0f} hidden, {failed:.0f} unanswered; {party:.0f} named a party member"))
+    return out
+
+
 def recovery_checks(recorder):
     """Checks over the newest pulls' between-pull records (Recovery.lua): whether the client showed the auras, the mana
     ladder, the moving events and the party's auras out of combat. "no data" until a gap is recorded."""
@@ -225,6 +248,7 @@ def checks(db, recorder, installed):
     out += _session_checks(sessions, recorder)
     out += worn_checks([s for s in sessions if isinstance(s, dict)])
     out += recovery_checks(recorder)
+    out += cue_checks(db)
     pulls = [p for p in fpl_sv.as_list(db.get("pulls"))[-PULLS:] if isinstance(p, dict) and p.get("check")]
     if not pulls:
         out.append(("Panel in pulls", "no data", "no pull since the self-check was installed"))

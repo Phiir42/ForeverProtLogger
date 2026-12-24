@@ -6,6 +6,9 @@
   dungeon it is the PC's seal for 2-4 enemies, with the seal for every pull size under it, and the seal buttons glow.
   Before, the icon usually showed Holy Shield. A missing Righteous Fury still comes first; other missing buffs move to a
   "Rebuff" note.
+- The addon records which recommendations were on screen, and when, for the last 160 dungeon pulls and 30 outdoor pulls,
+  so that later runs can show whether a cue is followed. It also records whether the game says which party member an
+  enemy attacks. Neither shows anything in game.
 - The panel can suggest recovering threat on your target when the game hides its ID. It pauses suggestions
   to switch enemies while it shows the recovery advice.
 - Between pulls in a dungeon the panel lists its mobs one per line, with what to do about each: Crusader and

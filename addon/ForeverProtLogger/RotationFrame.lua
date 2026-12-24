@@ -649,23 +649,27 @@ local function showAction(st, ui)
     ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
     ui.badge:Show()
     ui.icon:SetDesaturated(false)
+    V.action = nil                                          -- the ability the icon recommends, for RotationCues.lua
     if st.casting then
         ui.icon:SetTexture(iconOf(idOf(spells, st.casting)))
         setGlow(ui, false)
         ui.name:SetText(st.casting)
         ui.sub:SetText("Casting")
     elseif st.fury then
+        V.action = "Righteous Fury"
         ui.icon:SetTexture(iconOf("Righteous Fury"))
         setGlow(ui, true)
         ui.name:SetText("Righteous Fury")
         ui.sub:SetText((st.fury == "pull" and "Missing since the pull began" or "Before the pull")
             .. (st.pick and (", then " .. st.pick) or ""))
     elseif st.opening then
+        V.action = st.pick
         ui.icon:SetTexture(iconOf(st.pick and idOf(spells, st.pick) or ATTACK_ID))
         setGlow(ui, st.pick ~= nil)
         ui.name:SetText(st.pick or "Wait")
         ui.sub:SetText(st.opening)
     elseif st.buffs and #st.buffs > 0 then
+        V.action = st.buffs[1]
         ui.icon:SetTexture(iconOf(st.buffs[1]))
         setGlow(ui, false)
         -- One buff on the name line (two would not fit beside the icon); the rest on the line below.
@@ -679,6 +683,7 @@ local function showAction(st, ui)
         ui.name:SetText("Casts hidden in combat")
         ui.sub:SetText("Follow the list below")
     elseif st.pick then
+        V.action = st.pick
         ui.icon:SetTexture(iconOf(idOf(spells, st.pick)))
         setGlow(ui, true)
         ui.name:SetText(st.pick .. (st.pick == "Consecration" and st.groundRank and " (Rank " .. st.groundRank .. ")" or ""))
@@ -932,7 +937,7 @@ function V.render(st)
     ui.header:SetTextColor(rgb(gold))
     remember(st)
     V.drawn = (V.drawn or 0) + 1
-    V.survivalShare = nil
+    V.survivalShare, V.action = nil, nil
     if ui.bronze and ui.bronze.header then ui.seps[1]:Hide()
     else placeSeparator(ui.seps[1], f, -24) end
     ui.icon:ClearAllPoints()

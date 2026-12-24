@@ -764,6 +764,7 @@ function R.refresh()
     st.prep = not R.pull and s.prep ~= false and R.prep or nil
     st.talent = talent
     draw(st)
+    if R.cues then R.cues.panel(frame:IsShown() and st or nil) end
 end
 
 function R.show(on)
@@ -772,7 +773,14 @@ function R.show(on)
     if not on and R.pull then
         R.pull.groundHint, R.pull.pairHint, R.pull.pairPending, R.pull.holdHint = nil, nil, nil, nil
     end
-    if on then build():Show(); R.dirty = true elseif frame then frame:Hide(); pcall(R.glow, nil) end
+    if on then
+        build():Show()
+        R.dirty = true
+    elseif frame then
+        frame:Hide()
+        pcall(R.glow, nil)
+        if R.cues then R.cues.panel(nil) end
+    end
 end
 
 -- Pulls --------------------------------------------------------------------------------------------------
