@@ -6,7 +6,7 @@
   "dungeon: damage taken per second": 0.1274,
   "dungeon: lowest health": -0.06431,
   "dungeon: threat per second": 0.2231,
-  "level: damage dealt per second": 0.24825,
+  "level: damage dealt per second": 0.27852,
   "level: damage taken per second": 0.29779,
   "level: lowest health": -0.09791,
   "level: threat per second": 0.27249,
@@ -26,5 +26,8 @@
   "replay: melee damage taken bias": -0.06042,
   "replay: modeled threat bias": -0.00108,
   "replay: threat error per pull": 0.07642
+ },
+ "worse_because": {
+  "level: damage dealt per second": "The predicted fights play the advice, and the log holds the casts he made. Until 24 December 2026 the replay added Hammer of Wrath to every order, also to orders that leave it out. Without it the advised play deals more damage than he did, while the errors in damage taken and lowest health shrink. The replays of his own casts do not change."
  }
 }
