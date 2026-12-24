@@ -486,9 +486,9 @@ def trinket_previews(records, consts, data):
     return previews
 
 
-def _scored_items(data, records, consts, extra_bags, inventory):
+def _scored_items(data, records, consts, extra_bags, inventory, level):
     """(records, data) with the hypothetical extra_bags and trinket previews in the bags and the enchant
-    catalogue added. inventory, when given, gets the real bags and bank first."""
+    catalogue for the character's level added. inventory, when given, gets the real bags and bank first."""
     if inventory is not None:
         # Keep hypothetical items out of copy counts and the inventory report.
         inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
@@ -497,7 +497,7 @@ def _scored_items(data, records, consts, extra_bags, inventory):
         records = {**records, "bags": [*records["bags"], *hypothetical]}
     previews = trinket_previews(records, consts, data)
     data = {**data, "items": {**records, "bags": [*records["bags"], *previews]},
-            "enchant_catalog": enchants.catalog_records()}
+            "enchant_catalog": enchants.catalog_records(level)}
     return records, data
 
 
@@ -694,7 +694,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     check_resistances(data)
     errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
     snap, records, talents = saved_character(data, db, consts)
-    records, data = _scored_items(data, records, consts, extra_bags, inventory)
+    records, data = _scored_items(data, records, consts, extra_bags, inventory, fpl_sv.level_of(snap))
     zone, groups, mixed_labels, traces = _groups(data, consts, paths, recordings)
     resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
     if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
