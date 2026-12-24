@@ -251,10 +251,7 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
     initial = tuple(choice["priority"]), choice["reserve"]
     if choice.get("held"):
         return held_result(cases, initial, mana_value, runs)
-    options = variants(*initial, spells)
-    if choice.get("justice_place"):
-        options = ((with_justice(o, choice["justice_place"]), keep) for o, keep in options)
-    candidates = list(dict.fromkeys(options))
+    candidates = list(dict.fromkeys(variants(*initial, spells)))
     batches = [[score(*key, batch) for key in candidates] for batch in range(2)]
     winners = [select(rows) for rows in batches]
     keys = [(r["priority"], r["reserve"]) for r in winners]
@@ -721,56 +718,32 @@ def installed_orders(path):
     return out
 
 
+# Abilities that no group order has. One pull at a time, Hammer of Wrath last and Hammer of Justice first passed on one
+# enemy, because a pull's mana is priced at a flat rate there. Over 8 whole runs of 5 to 19 December 2026 with mana carried
+# and enemies that die from damage (357 pulls, 48 trials, two standard errors), leaving Hammer of Wrath out changes the
+# survival cost by -0.13 +/- 0.07% and threat by +0.20 +/- 0.06%, and leaving Hammer of Justice out by +0.14 +/- 0.19% and
+# +1.17 +/- 0.11% (research/whole_kills.py). Chris keeps the stun for situations, not the order (24 December 2026).
+LEFT_OUT = (ps.HAMMER, ps.JUSTICE)
+
+
 def incumbent(choice, installed, spells):
     """The order the comparison starts from and keeps unless a challenger wins both trial batches and the
     confirmation: the installed order where it is still a valid candidate (stability of the advice; the PC
-    rebuilds the tables at every save), otherwise the full event search's choice. The installed order loses
-    Hammer of Justice, which justice_check places again, and a Hammer of Wrath listed before 24 December 2026."""
+    rebuilds the tables at every save), otherwise the full event search's choice. The installed order loses the
+    abilities in LEFT_OUT, which it could hold until 24 December 2026."""
     if not installed or choice.get("crusader"):
         return choice
-    order = tuple(n for n in installed[0] if n not in (ps.HAMMER, ps.JUSTICE))
+    order = tuple(n for n in installed[0] if n not in LEFT_OUT)
     if not order or not set(order) <= spells.keys() or (ps.SHIELD in spells and ps.SHIELD not in order):
         return choice
     return dict(choice, priority=list(order), reserve=installed[1] and ps.GROUND in order and ps.SHIELD in order,
                 installed=True)
 
 
-def checked_order(cases, start, mana_value, qualifying, justice):
-    """Test the priority with the stun that will actually precede its spells."""
-    def run(sample, initial, recorded):
-        def confirm(first, selected):
-            return [measure(recorded(), key, mana_value, CONFIRM_RUNS, 2*len(sample)*TRIALS)
-                    for key in (first, selected)]
-
-        return compare(sample, initial, mana_value, confirm, recorded=recorded)
-
-    checked = run(cases, start, qualifying)
-    if not justice or checked["faults"]:
-        return checked
-    picked = checked["choice"]
-    seed = (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000
-    test = justice_check(qualifying(), (tuple(picked["priority"]), picked["reserve"]), mana_value, seed, justice)
-    place = test["place"]
-    if place in ("first", "early", "last"):
-        initial = dict(start, priority=with_justice(tuple(start["priority"]), place), justice_place=place)
-        full = stunning_cases(qualifying(), justice)
-        revised = run(stunning_cases(cases, justice), initial, lambda: full)
-        # Recheck the stun position if it changed which spells or reserve won.
-        chosen = revised["choice"]
-        order = tuple(n for n in chosen["priority"] if n != ps.JUSTICE)
-        retest = test
-        if (order, chosen["reserve"]) != (tuple(picked["priority"]), picked["reserve"]):
-            retest = justice_check(qualifying(), (order, chosen["reserve"]), mana_value, seed, justice)
-        if not revised["faults"] and retest["place"] == place:
-            checked, test = revised, retest
-    checked["justice"] = test
-    return checked
-
-
 def held_start(start, pick, spells):
     """The comparison's start with the whole-run pick held (compare), or start when the pick does not fit these
-    spells. As incumbent(), the order loses Hammer of Wrath and Hammer of Justice."""
-    order = tuple(n for n in pick[0] if n not in (ps.HAMMER, ps.JUSTICE))
+    spells. As incumbent(), the order loses the abilities in LEFT_OUT."""
+    order = tuple(n for n in pick[0] if n not in LEFT_OUT)
     if not order or not set(order) <= spells.keys() or (ps.SHIELD in spells and ps.SHIELD not in order):
         return start
     return dict(start, priority=list(order), reserve=pick[1] and ps.GROUND in order and ps.SHIELD in order,
@@ -788,7 +761,6 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
     exorcism = exorcism_spell(ch)
-    justice = justice_spell(ch)
     turn = turn_spell(ch)
     holy_wrath = holy_wrath_spell(ch)
     armor = devotion_armor(ch)
@@ -820,10 +792,12 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
                           (installed or {}).get(band), base.spells)
         if (held or {}).get(band):
             start = held_start(start, held[band], base.spells)
-        checked = checked_order(cases, start, cumulative["mana_value"], qualifying, justice)
-        if not checked["faults"] and ps.JUSTICE in checked["choice"]["priority"]:
-            # The other utility checks play this same order, including the stun.
-            memo[0] = stunning_cases(qualifying(), justice)
+
+        def confirm(first, selected, cases=cases, qualifying=qualifying):
+            return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
+                    for key in (first, selected)]
+
+        checked = compare(cases, start, cumulative["mana_value"], confirm, recorded=qualifying)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
                        installed=bool(start.get("installed")))
         if exorcism is not None and band not in EXORCISM_LEFT_OUT and not checked["faults"]:
@@ -960,9 +934,5 @@ def orders(ch, sessions, cumulative=None):
 def choice(row):
     event = row.get("event")
     if event and not event["faults"]:
-        # The gear and seal calculations build their own spell sets. band_order inserts the checked stun.
-        result = dict(event["choice"], crusader=False)
-        if ps.JUSTICE in result.get("priority", ()):
-            result["priority"] = tuple(n for n in result["priority"] if n != ps.JUSTICE)
-        return result
+        return dict(event["choice"], crusader=False)
     return row["choice"]
