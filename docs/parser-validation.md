@@ -25,7 +25,7 @@ compares the installed advice with the other aura, other orders, more of one sta
 
 With four attackers or fewer, only the last trouble kills more than 0.2 in 100 (1.4 with 2-4 attackers). No aura or order
 beats the installed one under any trouble with 5 or more attackers or a boss (with 2-4, "Consecration last" leads in all ten, as
-it does without trouble, and loses over whole runs). Per step tested, 30 Stamina and 30 block value
+it does without trouble, but whole runs keep the installed order). Per step tested, 30 Stamina and 30 block value
 lower the survival cost most under all ten. Enemies have to hit about twice as hard before deaths reach 2 in 100 (5+: 2.2,
 boss: 4.3), and from there Stamina helps most (at 2.5 times and 5+: -3.6 ± 2.4 deaths).
 
