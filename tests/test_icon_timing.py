@@ -89,6 +89,34 @@ class IconTiming(Base):
         g.lua.execute("for id, e in pairs(ENDS) do ENDS[id] = e + 5 end")        # the cooldown is longer than known
         g.advance(0.4)
         self.assertIsNone(self.pick("Judgement"))
+        self.assertEqual(self.R.pull.reads.cooldown_end, "late")                 # the saved pull says so
+
+    def test_a_wait_names_the_ability_that_is_ready_first(self):
+        g = self.begin()
+        g.advance(2)
+        order = ("Holy Shield", "Consecration", "Judgement", "Holy Strike")
+        for name, left in zip(order, (6, 5, 3, 4)):
+            self.cooling(name, left)
+        self.assertIsNone(self.pick(*order))
+        self.assertEqual(self.R.preview, "Judgement")
+        self.cooling("Judgement", 3.95)                      # nearly together: the higher ability
+        self.cooling("Holy Shield", 4)
+        self.pick(*order)
+        self.assertEqual(self.R.preview, "Holy Shield")
+        self.R.casts.seal = g.lua.eval("GetTime()") + 2       # Seal of Fury runs out before that
+        self.pick(*order, "Seal of Fury")
+        self.assertEqual(self.R.preview, "Seal of Fury")
+        self.R.casts.shield = g.lua.eval("GetTime()") + 9     # it still runs
+        self.R.casts.seal = None                             # and no Seal is up to judge
+        self.pick(*order)
+        self.assertEqual(self.R.preview, "Holy Strike")
+        g.lua.execute("C_Spell.IsSpellUsable = function(id) return id ~= %d, id == %d end"
+                      % (self.ids["Holy Strike"], self.ids["Holy Strike"]))
+        self.pick(*order)
+        self.assertEqual(self.R.preview, "Consecration")     # short of mana for Holy Strike
+        g.lua.execute("UnitIsDead = function() return true end")
+        self.pick(*order)
+        self.assertIsNone(self.R.preview)                    # no living target
 
 
 if __name__ == "__main__":
