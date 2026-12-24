@@ -7,6 +7,9 @@
   (was 56). No order changes at level 54; gear scores move as you near level 60.
 - In a group, no order lists Hammer of Wrath. It was last for one enemy. Over eight of your dungeon runs in the simulator,
   leaving it out saves 0.1% of the survival cost and adds 0.2% threat. The Solo order keeps it above 40% mana.
+- The order for one enemy no longer starts with Hammer of Justice, so the panel stops suggesting the stun whenever it is
+  ready. In the simulator, leaving it out made no clear difference to survival and added 1.2% threat. Use it on a cast or
+  a dangerous enemy as you see fit. A cue for those situations is being studied.
 - The PC no longer adds Exorcism to the order for 2 to 4 Undead or Demons. It was left out there already, and a near tie
   could have brought it in. It stays for one enemy.
 - Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost

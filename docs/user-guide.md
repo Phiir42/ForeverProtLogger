@@ -193,6 +193,7 @@ The generator fills missing pull sizes from your character export. See the
 
 No group order lists Hammer of Wrath. Over whole dungeon runs in the simulator its mana and the second without avoidance
 cost slightly more than its damage saves ([study](../research/README.md#orders-with-enemies-that-die-from-damage)).
+No order lists Hammer of Justice either: keep it for a cast that must not finish or an enemy that hits too hard.
 
 ## Before the pull
 

@@ -44,7 +44,7 @@ def limits(order, spells):
         yield order[:index] + names[i:] + order[index+1:]
 
 
-def keys_for(order, reserve, spells, place=None):
+def keys_for(order, reserve, spells):
     """Test variants at full rank, then each rank limit on the band's order with Consecration."""
     keys: dict[tuple[tuple[str, ...], bool], None] = {}
     limited = False
@@ -52,8 +52,6 @@ def keys_for(order, reserve, spells, place=None):
     for variant, _ in le.variants(order, reserve, spells):
         if not variant:
             continue
-        if ps.JUSTICE in variant and place in ("first", "early", "last"):
-            variant = le.with_justice(variant, place)
         choices = limits(variant, spells)
         if limited:
             choices = (next(choices),)
@@ -139,16 +137,12 @@ def event_band_plans(character, weighted, label, band, mana_value, reserve, mobs
         order = ((CRUSADER,) if label == le.BOSS_BAND else ()) + (JUDGE, SWIFT, SHIELD, STRIKE, FURY, GROUND)
         guard = True
     checks = (band or {}).get("event") or {}
-    place = (checks.get("justice") or {}).get("place")
-    if place in ("first", "early", "last") and (spell := le.justice_spell(character)):
-        cases = le.stunning_cases(cases, spell)
-        order = le.with_justice(order, place)
     spells = cases[0][1][0].spells
     order = tuple(n for n in order if n in spells)
     # A held band (the whole-run pick, live_encounters.refine) plays its own order in every objective, as the whole
     # runs played it; only the Consecration rank limits are compared.
     keys = ([(o, False) for o in limits(order, spells)] if checks.get("held")
-            else keys_for(order, guard, spells, place))
+            else keys_for(order, guard, spells))
     if not keys:
         return None
     result = trial_plans(cases, keys, mana_value, reserve, fixed=finite is None,

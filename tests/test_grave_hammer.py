@@ -190,7 +190,7 @@ class HammerOfWrath(unittest.TestCase):
 
 
 class LeftOutOfGroupOrders(unittest.TestCase):
-    """Hammer of Wrath costs more than it gives over whole runs (rotation_data.band_order), so nothing adds it."""
+    """No group order gets Hammer of Wrath or Hammer of Justice (live_encounters.LEFT_OUT)."""
 
     def test_the_tables_play_the_chosen_order_as_it_is(self):
         from pipeline import rotation_data
@@ -273,9 +273,9 @@ class ExorcismPlace(unittest.TestCase):
         checked = dict(choice=dict(priority=(ps.JUDGE, ps.SHIELD), reserve=False), faults=[])
         summary = dict(pulls=5, sessions=3, weight=2.0, shapes=[])
         with mock.patch.multiple(le, finite_setup=lambda *a: (summary, {}, setup()), late_checks=mock.DEFAULT,
-                                 qualifying_cases=mock.DEFAULT, checked_order=lambda *a: dict(checked),
+                                 qualifying_cases=mock.DEFAULT, compare=lambda *a, **k: dict(checked),
                                  exorcism_check=lambda *a: dict(place="early"), exorcism_spell=mock.DEFAULT,
-                                 justice_spell=lambda ch: None, turn_spell=mock.DEFAULT,
+                                 turn_spell=mock.DEFAULT,
                                  holy_wrath_spell=lambda ch: None, devotion_armor=lambda ch: None), \
                 mock.patch.object(le.history, "weigh", return_value=[]):
             le.refine(mock.Mock(char=dict(LEVEL=54)), {}, cumulative)
@@ -290,31 +290,28 @@ class BossOrder(unittest.TestCase):
         found = [o for o, _ in le.variants(order, False, {})]
         self.assertIn((ps.JUDGE, ps.FURY, ps.SHIELD), found)
 
-    def test_opening_stun_can_reverse_an_order_change(self):
+    def test_the_build_leaves_the_stun_out_of_every_order(self):
         from pipeline import live_encounters as le
-        sheet = setup()
-        cases = [(1., (sheet, None, None))]
-        start = dict(priority=[ps.JUDGE, ps.SHIELD], reserve=False)
-        selected = dict(start, priority=[*start["priority"], ps.GROUND])
-        stun = ps.Spell(cost=50, cooldown=60)
-        calls = []
-
-        def compare(sample, initial, value, confirm, recorded):
-            calls.append(initial["priority"])
-            if len(calls) == 1:
-                return dict(choice=selected, faults=[])
-            for group in (sample, recorded()):
-                self.assertIs(group[0][1][0].spells[ps.JUSTICE], stun)
-            return dict(choice=initial, faults=[])
-
-        with mock.patch.object(le, "compare", compare), mock.patch.object(
-                le, "justice_check", return_value=dict(place="first")) as placement:
-            result = le.checked_order(cases, start, 2., lambda: cases, stun)
-        self.assertEqual(calls, [start["priority"], (ps.JUSTICE, ps.JUDGE, ps.SHIELD)])
-        self.assertEqual(placement.call_count, 2)
-        self.assertEqual(result["choice"]["priority"], calls[-1])
-        self.assertEqual(le.choice(dict(event=result))["priority"], (ps.JUDGE, ps.SHIELD))
-        self.assertNotIn(ps.JUSTICE, sheet.spells)
+        from pipeline import rotation_data
+        choice = dict(priority=(ps.JUDGE, ps.SHIELD), reserve=False)
+        cumulative = dict(bands={band: dict(choice=dict(choice, crusader=False), faults=[], seconds=12.0, mobs=1)
+                                 for band in ("1 attacker", "5+ attackers", le.BOSS_BAND)}, mana_value=2.0)
+        summary = dict(pulls=5, sessions=3, weight=2.0, shapes=[])
+        stun = ps.Spell(cost=68, cooldown=60, stun_seconds=5)
+        with mock.patch.multiple(le, finite_setup=lambda *a: (summary, {}, setup()), late_checks=mock.DEFAULT,
+                                 qualifying_cases=lambda *a: [(1., (setup(), None, None))],
+                                 compare=lambda *a, **k: dict(choice=dict(choice), faults=[]),
+                                 justice_check=lambda *a: dict(place="first", rows=[]), justice_spell=lambda ch: stun,
+                                 exorcism_spell=lambda ch: None, turn_spell=mock.DEFAULT,
+                                 holy_wrath_spell=lambda ch: None, devotion_armor=lambda ch: None), \
+                mock.patch.object(le.history, "weigh", return_value=[]):
+            le.refine(mock.Mock(char=dict(LEVEL=54)), {}, cumulative)
+        profiles: dict = {"Boss": {}}
+        with mock.patch.object(rotation_data, "event_opening", return_value=dict(seal=ps.FURY)):
+            rotation_data._apply_band_orders(dict(zone="Test"), mock.Mock(spells={ps.JUSTICE: stun}), None, cumulative,
+                                             cumulative["bands"], profiles)
+        self.assertEqual({name: tuple(p["priority"]) for name, p in profiles.items()},
+                         dict.fromkeys(("Boss", "1 attacker", "5+ attackers"), (ps.JUDGE, ps.SHIELD)))
 
     def test_the_boss_band_is_compared_from_its_order_with_the_opener(self):
         from pipeline import live_encounters as le
