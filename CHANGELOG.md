@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preparation names the blessing for each party member who has none of yours: Wisdom for healers and priests, and Kings for
+  everyone else. If another paladin has already cast that one, it names the next best.
 - The enchants listed for a slot (Shift on a worn item) are ones a Paladin can get now. Zul'Gurub enchants for other
   classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
   +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.

@@ -852,5 +852,25 @@ function R.partyBlessing(unit)
     return false
 end
 
+-- What to cast on a party member who has no blessing of yours, best first (config/facts.yaml, blessing.healer and
+-- blessing.others). Priests get the healer's order without an assigned role too. Might adds melee attack power only.
+local KINGS, MIGHT, WISDOM = BLESSINGS[1], BLESSINGS[2], BLESSINGS[3]
+local HEALER, MELEE, OTHER = { WISDOM, KINGS }, { KINGS, MIGHT }, { KINGS, WISDOM }
+local ORDER = { PRIEST = HEALER, WARRIOR = MELEE, ROGUE = MELEE, DRUID = MELEE, SHAMAN = MELEE, PALADIN = MELEE }
+
+-- The blessing for a party member, out of combat: the first of the order that you know and no other paladin has put
+-- there. nil when none is left.
+function R.memberBlessing(unit, class, role)
+    local taken = {}
+    for i = 1, 40 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+        if not ok or secret(a) or type(a) ~= "table" then break end
+        if plainString(a.name) then taken[a.name:gsub("^Greater ", "")] = true end
+    end
+    for _, name in ipairs(role == "HEALER" and HEALER or ORDER[class] or OTHER) do
+        if R.book and R.book[name] and not taken[name] then return name end
+    end
+end
+
 R.REFRESH_S = REFRESH_S
 L.myAuras, L.ALL_AURAS, L.stanceAuras = myAuras, ALL_AURAS, stanceAuras

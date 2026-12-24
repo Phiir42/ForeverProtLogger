@@ -694,12 +694,40 @@ facts:
   confidence: E
   evidence: Chris's decision of 22 December 2026. The multiplier is read from the spellbook ("Increases all stats by
     10%"). 48 of 261 complete snapshots since 9 December were saved without Kings, and scores had then used about 9%
-    lower primary stats and about 340 less health at level 54. All 10 pulls of the replay fixture had Kings.
+    lower primary stats and about 340 less health at level 54. All 10 pulls of the replay fixture had Kings. Simulated on
+    24 December 2026, Might and Wisdom each cost more survival than Kings in every pull size and in 4 of 4 recorded runs.
   feeds: [pipeline/planned_sheet.py]
   checks:
     - {at: pipeline/planned_sheet.py, expr: "_points(256, 1.1)", equals: 233}
   refit_if: Chris uses another blessing in groups, or Kings' text changes.
   notes: Recorded sheets, replays and solo studies keep the blessing the snapshot had.
+
+- id: blessing.healer
+  fact: Blessing of Wisdom does more for the group's healer than Blessing of Kings.
+  value: Wisdom, then Kings (priests also as damage dealers)
+  source: logs
+  confidence: B
+  evidence: 8 grouped runs, 5 to 19 December 2026, 334 fights without the 3 wipes. The healer's logged mana replayed with
+    each blessing ran under 10% in 25 fights with Kings, 13 with Wisdom rank 4 (30 mana) and 8 with rank 5 (36) when saved
+    mana carries over, and in 22, 23 and 19 when every fight opens at the recorded share. The healer's health never came
+    within what Kings adds. A shadow priest's one run points the same way (4 against 0 of 32 fights).
+  feeds: [addon/ForeverProtLogger/RotationBuffs.lua]
+  refit_if: The healer nearly dies at a health that Kings would have changed, or a healer who is not a priest joins.
+  notes: Mostly one priest. The log shows no drinking, so how much of the saved mana is kept between fights is not known.
+    See docs/parser-validation.md, "Blessings for the party".
+
+- id: blessing.others
+  fact: Blessing of Kings is the default for damage dealers. Might on melee and Wisdom on hunters and casters come second.
+  value: Kings, then Might for melee, or Wisdom for hunters and casters
+  source: judgement
+  confidence: E
+  evidence: Might (112 attack power, melee only by its tooltip) gives a rogue an estimated 3% more of their own damage than
+    Kings, 0.7% of the group's, and the simulator turns 5% more group damage into 1 to 2.5% shorter pulls. Wisdom would
+    have kept hunters and a warlock from running dry more often, but Kings' health was all that kept the warlock alive in
+    2 of 56 fights. The differences are smaller than the simulator's error, so the choice stays the one Chris makes.
+  feeds: [addon/ForeverProtLogger/RotationBuffs.lua]
+  refit_if: A mage or warrior joins, or another warlock run shows no such close call.
+  notes: See docs/parser-validation.md, "Blessings for the party".
 
 - id: planned.fortitude
   fact: Scores and advice for groups include the priest's Fortitude once, at the rank most of the latest 20 pulls that
