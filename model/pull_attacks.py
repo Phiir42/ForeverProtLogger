@@ -146,12 +146,16 @@ class YourAttacks(PullState):
         stuns = self.mobs[i].stuns
         stunned = ((self.stunned_until and self.now < self.stunned_until[i])
                    or (stuns and any(begin <= self.now < end for begin, end in stuns)))
-        for outcome, key in (("miss", "own_miss"), ("dodge", "mob_dodge"), ("parry", "mob_parry")):
-            if stunned and outcome != "miss":
-                break
-            u -= tb[key]
+        u -= tb["own_miss"]
+        if u < 0:
+            return "miss"
+        if not stunned:
+            u -= tb["mob_dodge"]
             if u < 0:
-                return outcome
+                return "dodge"
+            u -= tb["mob_parry"]
+            if u < 0:
+                return "parry"
         if white:
             u -= tb["glance"]
             if u < 0:
@@ -174,7 +178,7 @@ class YourAttacks(PullState):
             weapon = (weapon + self.crusader_hit) / CRUSADER_HASTE
         amount = weapon * self.armor_out[i]
         if outcome == "glance":
-            amount *= self.a["GLANCE_DMG"]
+            amount *= self.tables[i]["glance_share"]
         elif outcome == "crit":
             amount *= 2
             self._own_crit()
@@ -416,7 +420,7 @@ class YourAttacks(PullState):
                 and self.mobs[i].creature_type in ("Undead", "Demon"))
 
     def _exorcism(self, i, spell):
-        # Judgement's miss rate is an assumption until there are rank 4 hits.
+        # Judgement's miss rate, the spell table, is an assumption until there are rank 4 hits.
         rng = self.rng_exorcism
         if rng.random() < self.tables[i]["judge_miss"]:
             return

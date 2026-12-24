@@ -95,6 +95,21 @@ class GearSets(unittest.TestCase):
         self.assertFalse(plan["exact"])
         self.assertEqual(plan["slots"], [15, 3])
 
+    def test_limited_search_reaches_a_set_that_loses_until_its_last_piece(self):
+        from unittest.mock import patch
+        self.items["slots"].update(INVTYPE_FEET=[8], INVTYPE_NECK=[2])
+        self.items["equipped"].append(item("Old boots", "INVTYPE_FEET", 8, item_id=15, Stamina=6))
+        boots = item("Boots", "INVTYPE_FEET", item_id=16, Stamina=5)
+        for candidate in (self.back, self.shoulders, boots):
+            candidate.update(set_id=77, set_name="Test", set_lines=[
+                dict(text="(3) Set: Stamina", stats={"Stamina": 20})])
+        self.items.update(bags=[item("Necklace", "INVTYPE_NECK", item_id=17, Stamina=3), self.back],
+                          bank=[self.shoulders, boots])
+        with patch("model.gear_sets.EXACT_LIMIT", 1), patch("model.gear_sets.BEAM_PER_GOAL", 1):
+            plan = self.score()
+        self.assertFalse(plan["exact"])
+        self.assertEqual(plan["slots"], [2, 15, 3, 8])
+
     def test_mana_fallback_respects_the_threat_floor(self):
         from unittest.mock import patch
 

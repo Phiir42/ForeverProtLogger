@@ -5,8 +5,8 @@ import json
 import re
 import statistics
 
-from model import ability_formulas as af
 from pipeline import seal_grid
+from pipeline.rotation_ranks import TRAINER_LEVELS
 from model.pull_rules import CRUSADER, EXORCISM, FURY, GROUND, HOLY_WRATH, JUDGE, SHIELD, SWIFT, WISDOM
 
 
@@ -148,7 +148,7 @@ def addon_data(result, consts, spells):
                 profiles=profiles, spells=rules,
                 known=sorted(spells), lifetimes=result.get("lifetimes", {}),
                 dungeon_tips=result.get("dungeon_tips", {}),
-                rank_levels={name: list(levels) for name, levels in af.RANK_LEVELS.items()},
+                rank_levels={name: list(levels) for name, levels in TRAINER_LEVELS.items()},
                 seal_grids=grids, plans=live_plans(result.get("plans", {})),
                 encounter_plans=live_plans(result.get("encounter_plans", {})),
                 opening_plans={name: live_plans(starts) for name, starts in result.get("opening_plans", {}).items()},

@@ -129,11 +129,14 @@ def load_catalog(path=CATALOGUE):
     return yaml.safe_load(path.read_text(encoding="utf-8")) or []
 
 
-def catalog_records(path=CATALOGUE):
+def catalog_records(level=None, path=CATALOGUE):
     """Item-like records of the catalogue for enchant_part: an "item:0:<id>" link, the enchant's stats, its proc
-    effects (item_effects), Mithril Spike and weapon damage, and the slots it goes on (catalog_slots)."""
+    effects (item_effects), Mithril Spike and weapon damage, and the slots it goes on (catalog_slots). With level,
+    without the enchants that need a higher character level."""
     out = []
     for e in load_catalog(path):
+        if level is not None and e.get("level", 0) > level:
+            continue
         text = f"Enchanted: {e['effect']}" if e.get("effect") else None
         out.append(dict(name=e["name"], link=f"item:0:{e['id']}", enchant_name=e["name"],
                         enchant=dict(e.get("stats") or {}), effects=item_effects.parse(text) if text else [],

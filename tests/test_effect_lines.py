@@ -103,7 +103,7 @@ class EveryLineCounted(unittest.TestCase):
         self.assertEqual(unread, [], "give item_effects or item_effect_rules a rule, or a reason")
 
     def test_catalog_lines_near_your_level_have_a_value_or_a_reason_for_the_addon(self):
-        weights = {s: 1.0 for s in MODEL_STATS}
+        weights = {s: 1.0 for s in (*MODEL_STATS, "Shield spike damage")}
         channels = {k: 1.0 for k in encounter_scores.EFFECT_UNITS}
         inputs = dict(ASSUMPTIONS=dict(ITEM_RATES=rates("Maraudon", max_health=4000)), CHAR=dict(LEVEL=51))
         values = line_values.values_for(inputs, weights, channels)
@@ -129,6 +129,15 @@ class EveryLineCounted(unittest.TestCase):
 
 
 class ControlAndSummons(unittest.TestCase):
+    def test_physical_damage_at_a_block_is_priced_as_a_shield_spike(self):
+        """It passes the enemy's armor (779 logged hits of 25.0 from a line of 20 to 30). Other schools keep their channel."""
+        r = ie.rates({"CHAR": {}, "FIGHT": {"N_MOBS": 3, "MOB_SPEED": 2.0}, "ASSUMPTIONS": {}})
+        line = "Equip: Deals 20 to 30 {} damage every time you block."
+        self.assertEqual({k: round(v, 9) for k, v in ie.stats_for(ie.parse(line.format("Physical")), r).items()},
+                         {"Shield spike damage": 25})
+        self.assertAlmostEqual(ie.stats_for(ie.parse(line.format("Holy")), r)["Item Holy damage per s"],
+                               25 * r["blocks"])
+
     def test_silence_stops_spell_damage_and_disarm_half_of_an_armed_enemys_swings(self):
         r = rates(n_mobs=2, boss=False, phys_dps=30.0, magic_dps=10.0)
         silence = ie.stats_for(ie.parse("Chance on hit: Silences an enemy, preventing it from casting spells for "
