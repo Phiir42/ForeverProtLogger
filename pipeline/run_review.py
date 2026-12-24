@@ -68,7 +68,11 @@ def _pct(share):
 
 
 def _attackers(n):
-    return "1 attacker" if n == 1 else f"{n} attackers"
+    return "1 enemy" if n == 1 else f"{n} enemies"
+
+
+def _list(parts):
+    return ", ".join(parts[:-1]) + ", and " + parts[-1] if len(parts) > 2 else " and ".join(parts)
 
 
 def _share(pulls, key):
@@ -88,10 +92,11 @@ def _causes(pull):
     if play.get("healer_attacked"):
         why.append("enemies attacked your healer")
     if play.get("swings"):
-        why.append(f"Holy Shield was up for {_pct(play['shield_swings'] / play['swings'])} of the swings at you")
+        why.append(f"Holy Shield coverage was {_pct(play['shield_swings'] / play['swings'])}")
     if play.get("mana_start") is not None and play.get("mana_max") and play["mana_start"] < LOW_MANA * play["mana_max"]:
-        why.append(f"you opened it at {_pct(play['mana_start'] / play['mana_max'])} mana")
-    return why
+        why.append(f"you started with only {_pct(play['mana_start'] / play['mana_max'])} mana")
+    text = _list(why)
+    return text[:1].upper() + text[1:] + "." if text else ""
 
 
 def lowest_line(pulls):
@@ -103,12 +108,13 @@ def lowest_line(pulls):
     i, p = min(read, key=lambda ip: ip[1]["log_values"]["lowest"])
     low = p["log_values"]["lowest"]
     if deaths:
-        text = (f"You died on pull {', '.join(map(str, deaths))} of {len(pulls)}"
-                if len(deaths) > 1 else f"You died on pull {deaths[0]} of {len(pulls)} ({_what(p)})")
+        if len(deaths) > 1:
+            return f"You died on pulls {_list([str(n) for n in deaths])} of {len(pulls)}."
+        text = f"You died on pull {deaths[0]} of {len(pulls)} ({_what(p)})"
     else:
-        text = f"Lowest health {_pct(low)} on pull {i} of {len(pulls)} ({_what(p)})"
+        text = f"Your health dropped to {_pct(low)} on pull {i} of {len(pulls)} ({_what(p)})"
     why = _causes(p)
-    return text + (": " + ", ".join(why) if why else "") + "."
+    return text + "." + (" " + why if why else "")
 
 
 def series(pulls):
@@ -122,9 +128,9 @@ def series(pulls):
             entry["low"] = round(100 * low)
             if low <= DIED:
                 entry["died"] = True
-        why = ", ".join(_causes(p))
+        why = _causes(p)
         if why:
-            entry["why"] = why[0].upper() + why[1:] + "."
+            entry["why"] = why
         out.append(entry)
     return out
 
@@ -151,8 +157,8 @@ def shield_line(pulls):
         return None
     packs = [p for p in pulls if p.get("band") == "5+ attackers"]
     pack = _share(packs, "shield_swings") if packs else None
-    return (f"Holy Shield was up for {_pct(share)} of the enemy swings at you"
-            + (f" ({_pct(pack)} on pulls of 5 or more)" if pack is not None and len(packs) < len(pulls) else "") + ".")
+    return (f"Holy Shield coverage was {_pct(share)} overall"
+            + (f" ({_pct(pack)} on pulls of 5 or more enemies)" if pack is not None and len(packs) < len(pulls) else "") + ".")
 
 
 def mana_line(pulls):
@@ -161,10 +167,13 @@ def mana_line(pulls):
         return None
     first, last = plays[0], plays[-1]
     low = [pl for pl in plays if pl["mana_start"] < LOW_MANA * pl["mana_max"]]
-    text = (f"Mana {_pct(first['mana_start'] / first['mana_max'])} at the first pull, "
+    if len(plays) == 1:
+        return (f"You started the pull with {_pct(first['mana_start'] / first['mana_max'])} mana "
+                f"and finished with {_pct(first['mana_end'] / first['mana_max'])}.")
+    text = (f"You had {_pct(first['mana_start'] / first['mana_max'])} mana before the first pull and "
             f"{_pct(last['mana_end'] / last['mana_max'])} after the last")
     if low:
-        text += f"; {len(low)} of {len(plays)} pulls opened under {_pct(LOW_MANA)}"
+        text += f". You started {len(low)} of {len(plays)} pulls below {_pct(LOW_MANA)} mana"
     return text + "."
 
 
@@ -207,10 +216,14 @@ def _effects(recorded, advice):
         r, a = recorded[key], advice[key]
         if r is None or a is None:
             continue
-        if key == "lowest" and round(100 * (a - r)):
-            out.append(f"lowest health {round(100 * (a - r)):+d} pts")
-        elif key != "lowest" and r and round(100 * (a / r - 1)):
-            out.append(f"{'damage taken' if key == 'taken' else 'threat'} {a / r - 1:+.0%}")
+        if key != "lowest" and not r:
+            continue
+        change = round(100 * (a - r if key == "lowest" else a / r - 1))
+        if not change:
+            continue
+        subject = {"lowest": "your lowest health", "taken": "damage taken", "threat": "threat"}[key]
+        unit = (" percentage point" if abs(change) == 1 else " percentage points") if key == "lowest" else "%"
+        out.append(f"{subject} {'rose' if change > 0 else 'fell'} by {abs(change)}{unit}")
     return out
 
 
@@ -227,8 +240,8 @@ def moves(pulls):
         decided = _verdict(recorded, advice)
         if not decided:
             continue
-        name = "boss pulls" if band == "Single boss" else f"{band[:-1]} pulls" if band.endswith("attackers") \
-            else "single enemies"
+        name = {"Single boss": "boss pulls", "1 attacker": "single-target pulls"}.get(
+            band, f"pulls with {band.split()[0]} enemies")
         order = (("lowest", "taken", "threat").index(decided[0]), -decided[1], band)
         found.append((order, dict(where=f"{name} ({len(group)})", casts=_cast_gaps(group)[:2],
                                   effects=_effects(recorded, advice))))
@@ -236,14 +249,17 @@ def moves(pulls):
 
 
 def _casts(gaps):
-    return " and ".join(f"{n} {abs(g):.1f} {'more' if g > 0 else 'fewer'}" for n, g in gaps)
+    return " and ".join(f"{spell} {'more' if gap > 0 else 'less'} often" for spell, gap in gaps)
+
+
+def _replay(move):
+    return "In the replay, " + _list(move["effects"]) + "." if move["effects"] else ""
 
 
 def tip(move):
     """The sentence of one change."""
-    do = f"cast {_casts(move['casts'])} per pull" if move["casts"] else "follow the panel's order"
-    effects = ": in the replay, " + ", ".join(move["effects"]) if move["effects"] else ""
-    return f"On {move['where']}, {do}{effects}."
+    do = f"cast {_casts(move['casts'])}" if move["casts"] else "follow the panel's order"
+    return f"On {move['where']}, {do}. {_replay(move)}".rstrip()
 
 
 def tips(pulls):
@@ -251,16 +267,14 @@ def tips(pulls):
 
 
 def step(move):
-    """One change in the parts the page shows: the spell for its icon, a heading, where it applies and the replay's
-    result."""
+    """The page uses the first change as its heading. Show any second change with the replay results."""
     where = move["where"][0].upper() + move["where"][1:]
-    if not move["casts"]:
-        out = dict(title="Follow the panel's order", where=where)
-    else:
-        spell, gap = move["casts"][0]
-        out = dict(spell=spell, title=f"Cast {spell} {'more' if gap > 0 else 'less'} often", where=where)
-    out["text"] = " ".join(([f"Per pull: {_casts(move['casts'])}."] if move["casts"] else [])
-                           + (["In the replay: " + ", ".join(move["effects"]) + "."] if move["effects"] else []))
+    casts = move["casts"]
+    out = dict(title="Follow the panel's order", where=where)
+    if casts:
+        out.update(spell=casts[0][0], title="Cast " + _casts(casts[:1]))
+    second = "Cast " + _casts(casts[1:]) + ". " if len(casts) > 1 else ""
+    out["text"] = (second + _replay(move)).rstrip()
     return out
 
 
