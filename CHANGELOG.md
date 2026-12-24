@@ -7,6 +7,9 @@
 - For such an item, the tooltip also counts how unsure the value of a proc, use or other effect line is. Its margin was
   more than 30% too small on about one in six such items, so Mindtap Talisman, for example, read as a clear upgrade
   where the PC is unsure.
+- Gear scores move less from one refresh to the next. With 5 or more enemies and on bosses the simulation's own error in a
+  score falls by about a third (from 2.7 to 1.7 and from 1.8 to 1.1 Stamina), with 2 to 4 enemies by a tenth. The value
+  of Defense gains most.
 - Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
   Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
   (was 56). No order changes at level 54; gear scores move as you near level 60.

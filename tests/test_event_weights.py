@@ -61,7 +61,7 @@ class Prices(unittest.TestCase):
         live = gear_trials.live_encounters
         with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
                 patch.object(live, "orders", return_value=({}, selected)), \
-                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(live, "finite_setup", return_value=({"start": 1.}, {}, {})), \
                 patch.object(gear_trials, "pack_blocks", return_value={}), \
                 patch.object(gear_trials, "stat_weights") as measure:
             measure.side_effect = ValueError("Unfinished encounter at 300s. Cannot rank partial damage.")
@@ -77,7 +77,7 @@ class Prices(unittest.TestCase):
         live = gear_trials.live_encounters
         with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
                 patch.object(live, "orders", return_value=({}, bands)), \
-                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(live, "finite_setup", return_value=({"start": 1.}, {}, {})), \
                 patch.object(gear_trials, "pack_blocks", return_value={}), \
                 patch.object(gear_trials, "stat_weights", return_value=None) as measure:
             gear_trials.pack_measurements(SimpleNamespace(char=dict(LEVEL=52)), {})
@@ -358,17 +358,20 @@ class WeaponCurves(unittest.TestCase):
         case = setup()
         trial = (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100))
         row = dict(survival=1, value=1, threat=1, dps=1, taken=1, seconds=1, spend=1)
-        every = [(2., trial), (1., trial), (1., trial)]
+        every = [(2., dict(seconds=10)), (1., dict(seconds=20)), (1., dict(seconds=30))]
         live = gear_trials.live_encounters
 
-        def measure(cases, key, mana_value, runs, seed):
+        def measure(cases, key, mana_value, runs, seed, paired=False):
             stamina = cases[0][1][0].char["HP"] > case.char["HP"]
-            if len(cases) == 3:
+            unit = seed == gear_trials.UNIT_SEED
+            if unit:
                 self.assertEqual((runs, [w for w, _ in cases]), (gear_trials.UNIT_FIGHTS / 3, [2., 1., 1.]))
-            # A point saves twice as much on the shapes as on every pull.
-            return dict(row, survival=math.exp(-.2 if len(cases) == 1 else -.1)) if stamina else dict(
-                row, value=1.1 if cases[0][1][0].char["ARMOR"] > case.char["ARMOR"] else 1.)
+            # A point saves twice as much on the pulls the stats are measured on as on every pull.
+            return dict(row, survival=math.exp(-.1 if unit else -.2)) if stamina else dict(
+                row, value=1.1 if cases[0][1][0].char["AP"] > case.char["AP"] else 1.,
+                paired_costs=[(w, [1., 1.]) for w, _ in cases])
         with (patch.object(gear_trials.enemy_lifetimes, "dynamic_case", return_value=trial),
+              patch.object(live, "healed", side_effect=lambda t: t),
               patch.object(live, "measure", side_effect=measure),
               patch.object(live, "worn_devotion", return_value=0),
               patch.object(gear_trials, "_damage_share", return_value=.5),
@@ -377,14 +380,60 @@ class WeaponCurves(unittest.TestCase):
               patch.object(gear_trials, "weapon_curves", return_value=None),
               patch.object(gear_trials, "bare_hands", return_value=None),
               patch.object(gear_trials, "item_rates", return_value={}),
-              patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10), "Armor": ({"ARMOR": 1}, 10)})):
+              patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10),
+                                                              "Attack power": ({"AP": 1}, 10)})):
             shapes, pulls = (gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{}], "pulls": 3}, {}, case,
                                                       dict(priority=["other"], reserve=0), 1, every=e)
                              for e in (None, every))
-        self.assertAlmostEqual(shapes["threat"]["Armor"], 1. / (.5 * 2))
-        self.assertAlmostEqual(pulls["threat"]["Armor"], 1. / (.5 * 1))
+        self.assertAlmostEqual(shapes["threat"]["Attack power"], 1. / (.5 * 2))
+        self.assertAlmostEqual(pulls["threat"]["Attack power"], 1. / (.5 * 1))
         self.assertEqual(pulls["survival"], shapes["survival"])
         self.assertEqual(pulls["stamina_log_cost"], shapes["stamina_log_cost"])
+
+    def test_costly_pulls_are_drawn_more_often_at_a_lower_weight(self):
+        """Drawn by level weight alone, a build held one costly pull more or fewer than the one before, and the values
+        of Defense and Block value moved with it."""
+        weights, costs = [2.] * 90 + [1.] * 10, [1.] * 90 + [30.] * 10
+        drawn = gear_trials.survival_draw(weights, costs, list(range(100)), 48)
+        self.assertEqual(len(drawn), 48)
+        self.assertGreater(sum(i >= 90 for i, _ in drawn), 25)             # 2.5 by level weight alone
+        # The draw stays a fair picture of every pull: the same mean cost and share of weight as all of them.
+        total = sum(w * c for w, c in zip(weights, costs)) / sum(weights)
+        self.assertAlmostEqual(sum(w * costs[i] for i, w in drawn), total, delta=.05 * total)
+        self.assertAlmostEqual(sum(w for i, w in drawn if i >= 90), 10 / 190, delta=.005)
+        self.assertAlmostEqual(sum(w for _, w in drawn), 1, delta=.05)
+        self.assertEqual([i for i, _ in drawn], sorted(i for i, _ in drawn))        # along the pulls' length
+
+    def test_stats_are_measured_on_the_drawn_pulls(self):
+        from types import SimpleNamespace
+        case = setup()
+        trial = (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100))
+        row = dict(survival=1, value=1, threat=1, dps=1, taken=1, seconds=1, spend=1)
+        live = gear_trials.live_encounters
+        every = [(1., dict(seconds=10, rest=20.)), (1., dict(seconds=20, rest=40.))]
+        costs = [(1., [1., 1.]), (1., [3., 3.])]
+        steps = {"Stamina": ({"HP": 10}, 10), "MP5": ({"MP5": 1}, 5), "Defense": ({"DEF": 1}, 5),
+                 "Armor": ({"ARMOR": 1}, 100)}
+        with (patch.object(gear_trials.enemy_lifetimes, "dynamic_case", return_value=trial),
+              patch.object(live, "healed", return_value=trial),
+              patch.object(live, "measure", side_effect=[
+                  dict(row, paired_costs=costs), dict(row, survival=.9, paired_costs=costs),
+                  row, dict(row, survival=.9), row, row, row, StopIteration]),
+              patch.object(gear_trials, "weapon_curves", side_effect=StopIteration),
+              patch.object(live, "worn_devotion", return_value=0),
+              patch.object(model, "stat_steps", return_value=steps)):
+            with self.assertRaises(StopIteration):
+                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{}] * 24, "pulls": 2}, {}, case,
+                                         dict(priority=["other"], reserve=0), 1, runs=40, every=every,
+                                         band="5+ attackers")
+            calls = [c.args for c in live.measure.call_args_list[2:]]
+        reference, _, mp5, defense, armor = [c[0] for c in calls[:5]]
+        self.assertEqual([(len(c[0]), c[3]) for c in calls[:5]], [(48, 20)] * 5)     # as many fights as 24 at 40 runs
+        # Drawn by cost, 1 to 3, and each pull's weights add up to its own half.
+        self.assertEqual([round(w * 48, 6) for w, _ in reference], [2.] * 12 + [round(2 / 3, 6)] * 36)
+        self.assertEqual([start.item_mana for _, (_, _, start) in mp5], [20.] * 12 + [40.] * 36)  # its own rest
+        self.assertAlmostEqual(defense[0][1][0].char["DEF"] - case.char["DEF"], 15)
+        self.assertAlmostEqual(armor[0][1][0].char["ARMOR"] - case.char["ARMOR"], 300)
 
     def test_bare_hands_uses_unarmed_speed(self):
         orders = []
