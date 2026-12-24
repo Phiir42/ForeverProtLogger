@@ -109,7 +109,7 @@ local menu, menuZones, menuHere
 local function choices()
     local here, listed = P.here(), false
     if menu and menuZones == P.zones() and menuHere == here then return menu end
-    menu, menuZones, menuHere = { { text = "General plan", value = GENERAL } }, P.zones(), here
+    menu, menuZones, menuHere = { { text = "Any dungeon", value = GENERAL } }, P.zones(), here
     for _, name in ipairs(P.zones()) do
         menu[#menu + 1] = { text = name, value = name }
         listed = listed or name == here
@@ -126,7 +126,7 @@ function P.swaps()
     if not swaps then return nil, "The gear comparison isn't available." end
     local ok, list, why = pcall(swaps, GOAL[R.savedSettings().objective] or "balanced")
     if not ok then return nil, "The gear tables couldn't be read." end
-    if type(list) ~= "table" then return nil, why or "No gear sets from your PC yet." end
+    if type(list) ~= "table" then return nil, why or "No gear recommendations yet." end
     return list
 end
 
@@ -224,8 +224,9 @@ local function swapRow(row, s, i)
     colour(row.name, UI.C.item)
     local names = ns.itemCompare and ns.itemCompare.SLOT_NAMES
     local slot = names and names[s.slot] or "slot"
-    row.sub:SetText(slot:gsub("^%l", string.upper) .. (from.name and "  ·  Replace " .. from.name or "  ·  Empty now")
-        .. (s.pulls and #s.pulls > 0 and "\nOn " .. (ns.gear.pullNames(s.pulls) or "every pull") or ""))
+    local change = from.name and "Replace " .. from.name or "Equip in the " .. slot .. " slot"
+    local pulls = s.pulls and #s.pulls > 0 and (ns.gear.pullNames(s.pulls) or "every pull")
+    row.sub:SetText(change .. (pulls and "\n" .. pulls:gsub("^%l", string.upper) or ""))
     local bank = plainString(to.where) and to.where:lower() == "bank"
     row.action:SetText(s.uncertain and "Uncertain" or bank and "In bank" or "Swap")
     colour(row.action, s.uncertain and UI.C.muted or UI.C.todo)
@@ -333,11 +334,11 @@ end
 
 -- The PC's lists for a dungeon (pipeline/dungeon_tips.py), in the words that fit what each list holds.
 local NOTES = {
-    { list = "long", spell = "Seal of the Crusader", title = "Enemies that live long",
+    { list = "long", spell = "Seal of the Crusader", title = "Crusader targets",
         text = "Open with Seal of the Crusader and Judgement on %s." },
     { list = "exorcism", spell = "Exorcism", title = "Undead and demons", text = "Exorcism hits %s." },
-    { list = "mana", spell = "Hammer of Justice", title = "Enemies with mana",
-        text = "Most of these cast or heal: %s." },
+    { list = "mana", spell = "Hammer of Justice", title = "Likely casters and healers",
+        text = "%s" },
 }
 function P.notes(zone)
     local tips = zone and R.d and type(R.d.dungeon_tips) == "table" and R.d.dungeon_tips[zone]
@@ -349,7 +350,7 @@ function P.notes(zone)
     for _, n in ipairs(NOTES) do
         local names = type(tips) == "table" and tips[n.list]
         if type(names) == "table" and #names > 0 then
-            local text = #names == 1 and names[1]
+            local text = n.list == "mana" and table.concat(names, ", ") or #names == 1 and names[1]
                 or table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
             out[#out + 1] = { spell = n.spell, title = n.title, text = n.text:format(text) }
         end
@@ -492,7 +493,7 @@ local function drawBuffs()
     if P.unread then
         b.count:SetText("")
         b.own:Fill(shown, buffRow)
-        return lay(b, 0, b.list:Fill(shown, paintMember), P.unread == "combat" and "Buffs are read after the fight."
+        return lay(b, 0, b.list:Fill(shown, paintMember), P.unread == "combat" and "Buffs will update after the fight."
             or "The game hides your buffs right now.")
     end
     for _, name in ipairs(P.need) do
@@ -527,7 +528,7 @@ local function drawGear(swaps, why)
     for i = #few, 1, -1 do few[i] = nil end
     for i = 1, math.min(SWAPS, swaps and #swaps or 0) do few[i] = swaps[i] end
     local line = why
-    if swaps and #swaps == 0 then line = "You wear the best set that the tables know."
+    if swaps and #swaps == 0 then line = "You're wearing the best set we've found."
     elseif swaps and #swaps > SWAPS then line = plural(#swaps - SWAPS, "more swap") .. " on the equipment page" end
     lay(P.gear, 0, P.gear.list:Fill(few, swapRow), line)
 end
@@ -538,7 +539,7 @@ function P.drawOpening()
     local list = ref and ref.scenarios and read(ref.scenarios)
     if type(list) ~= "table" or #list == 0 then
         if P.tabs then P.tabs:Hide() end
-        lay(b, 0, b.list:Fill({}, paintCast), "No opening from your PC yet.")
+        lay(b, 0, b.list:Fill({}, paintCast), "No opener available yet.")
         return
     end
     if not P.tabs then
@@ -563,13 +564,13 @@ function P.drawOpening()
     local casts = s.available ~= false and ref.opening and read(ref.opening, s.key)
     local some = type(casts) == "table" and #casts > 0
     lay(b, 34, b.list:Fill(some and casts or {}, paintCast),
-        not some and "The installed tables have no order for this kind of pull." or nil)
+        not some and "No opener available for this pull size yet." or nil)
 end
 
 local function drawNotes(zone)
     local notes = P.notes(zone)
     lay(P.dungeon, 0, P.dungeon.list:Fill(notes, paintNote), #notes == 0
-        and (zone and "Your PC has no notes on this dungeon." or "Choose a dungeon above for its enemies.") or nil)
+        and (zone and "No notes for this dungeon yet." or "Choose a dungeon to see which enemies to watch for.") or nil)
 end
 
 function P.fit()
@@ -578,7 +579,7 @@ function P.fit()
     P.win:SetBodyHeight(math.max(left, right) + 36)
 end
 
--- "2 swaps · 2 buffs", "Ready for pull", or that the buffs weren't read. A swap the tables call uncertain isn't counted.
+-- "2 swaps · 2 buffs", "Ready to pull", or that the buffs weren't read. A swap the tables call uncertain isn't counted.
 function P.status(swaps)
     local n = 0
     for _, s in ipairs(swaps or {}) do if not s.uncertain then n = n + 1 end end
@@ -587,7 +588,7 @@ function P.status(swaps)
     if P.missing > 0 then parts[#parts + 1] = plural(P.missing, "buff") end
     if #parts > 0 then return table.concat(parts, "  ·  "), UI.C.todo end
     if P.unread then return "Buffs not read", UI.C.muted end
-    return "Ready for pull", UI.C.ok
+    return "Ready to pull", UI.C.ok
 end
 
 function P.refresh()
@@ -616,25 +617,25 @@ end
 function P.reasons()
     local d, scores, out = R.d, FPLGearScores, {}
     if d and d.from_pc and d.snapshot_id then
-        out[1] = { title = "Where this comes from", text = "Your PC's simulator, from snapshot #" .. d.snapshot_id
-            .. (d.level and " at level " .. d.level or "") .. (d.zone and ". The latest run it used is from "
-            .. d.zone or "") .. "." }
+        out[1] = { title = "Your character", text = "The simulator used snapshot #" .. d.snapshot_id
+            .. (d.level and " at level " .. d.level or "") .. "."
+            .. (d.zone and " The latest run it used was in " .. d.zone .. "." or "") }
     else
-        out[1] = { title = "Where this comes from",
-            text = "The orders built into the addon. Your PC hasn't sent tables for this character." }
+        out[1] = { title = "Your character",
+            text = "Until your first simulation is ready, you'll see the rotation built into the addon." }
     end
     if type(scores) == "table" then
-        out[#out + 1] = { title = "Equipment", text = "Whole sets from your bags and bank are compared with what you wear, "
-            .. "with the enchants and set bonuses you would lose. An item that you activate counts only for the uses "
-            .. "the simulator expects." }
+        out[#out + 1] = { title = "Equipment", text = "The simulator compares your current gear with sets you can "
+            .. "make from your bags and bank. It accounts for lost enchants and set bonuses, and how often you can "
+            .. "use items like trinkets." }
     end
-    out[#out + 1] = { title = "Aura and blessings", text = "Your aura is the simulator's pick for the pull sizes, and your "
-        .. "blessing the one that is worth most to you. The tables rate no blessing for other players, so the page only "
-        .. "shows who has none of yours." }
-    out[#out + 1] = { title = "Opening", text = "The seal for each pull size, then the simulated order. Once a pull starts, "
-        .. "follow the highlight, which reacts to your cooldowns, mana and enemies." }
-    out[#out + 1] = { title = "Dungeon notes", text = "Enemies from your logs, or from the dungeon's creature list where "
-        .. "you haven't been. The game hides names inside a dungeon, so the addon can't mark them for you." }
+    out[#out + 1] = { title = "Aura and blessings", text = "The simulator picks an aura for your usual pulls and "
+        .. "a blessing for you. For party members, it shows who still needs a blessing from you. You choose which one." }
+    out[#out + 1] = { title = "Opening", text = "Pick a pull size to see how to start the fight. Once you're in combat, "
+        .. "follow the highlights. They adjust to your cooldowns, mana and enemies." }
+    out[#out + 1] = { title = "Dungeon notes", text = "These names come from your logs. For dungeons you haven't "
+        .. "visited, they come from the dungeon's enemy list. The game hides names in dungeons, so you'll need to "
+        .. "spot these enemies yourself." }
     return out
 end
 local WHY = 400

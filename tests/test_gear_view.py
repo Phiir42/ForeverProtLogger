@@ -144,12 +144,12 @@ class GearView(unittest.TestCase):
         self.assertTrue(self.g.ns.ui.open("prep"))
         rows = self.g.ns.prepView.gear.list.rows
         seen = [(self.text(rows[i].name), self.text(rows[i].sub)) for i in (1, 2)]
-        self.assertEqual(seen, [("Test Crown", "Head  ·  Empty now\nOn 2-4 mobs"),
-                                (LENS, f"Trinket  ·  Replace {IDOL}\nOn single target")])
+        self.assertEqual(seen, [("Test Crown", "Equip in the head slot\n2-4 mobs"),
+                                (LENS, f"Replace {IDOL}\nOne enemy")])
 
     def test_no_swaps_and_the_reasons_for_no_answer(self):
         self.assertEqual(self.swaps("threat"), [])
-        self.assertIn("no mana set", self.swaps("mana")[1])
+        self.assertIn("No set has been scored for mana", self.swaps("mana")[1])
         self.g.enter_combat()
         self.assertIn("out of combat", self.swaps()[1])
         self.g.leave_combat()
@@ -165,8 +165,9 @@ class GearView(unittest.TestCase):
         self.sets[BANDS[2]].append(note)
         self.load(self.sets)
         self.assertEqual(list(self.g.ns.gear.notes("balanced").values()),
-                         ["Counts on you using Test Idol in about 1 in 5 to 8 pulls. Without the use it is worth less.",
-                          note + ".", "Your worn gear stays best on single target."])
+                         ["This score assumes you use Test Idol about once every 5 to 8 pulls. "
+                          "If you use it less often, it's worth less.",
+                          note + ".", "Keep your current gear for one enemy."])
 
     def test_the_list_follows_the_bags_and_marks_what_has_no_verdict(self):
         gone, stored = "item:91020:0:0:0:0:0:0", "item:91021:0:0:0:0:0:0"

@@ -23,8 +23,8 @@ local function silent() end
 
 -- The cue's own settings (ItemCues.lua), switched through the same command as the settings page.
 local POTIONS = {
-    { potion = "health", title = "Healing potion", cue = "Emergency cue", setting = "health_potion", command = "healthpotion" },
-    { potion = "mana", title = "Mana potion", cue = "Low mana cue", setting = "mana_potion", command = "manapotion" },
+    { potion = "health", title = "Healing potion", setting = "health_potion", command = "healthpotion" },
+    { potion = "mana", title = "Mana potion", setting = "mana_potion", command = "manapotion" },
 }
 local function potionOn(p)
     local v = R.savedSettings()[p.setting]
@@ -73,13 +73,19 @@ local function tickRow(list)
     row.check:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     return row
 end
-local function bags(n) return n > 0 and n .. " in bags" or "None in bags" end
+local function bags(n) return n > 0 and n .. " in bags" or "Out of stock" end
 local function paintTick(row, e)
     row.entry = e
     row.icon:SetItem(e.item)
     row.check.text:SetText(e.name)
-    local sub = e.cue or e.kind == "kit" and "Reminder for " .. (e.slots or "armor") or "Refresh reminder"
-    row.check.sub:SetText(sub .. "  ·  " .. bags(e.count or 0) .. (e.up and "  ·  Active" or ""))
+    local sub = bags(e.count or 0)
+    if e.potion and R.itemCues then
+        local share = e.potion == "health" and R.itemCues.HEALTH_SHARE or R.itemCues.MANA_SHARE
+        sub = string.format("Below %d%% %s  ·  %s", share * 100, e.potion, sub)
+    elseif e.kind == "kit" then
+        sub = "For " .. (e.slots or "armor") .. "  ·  " .. sub
+    end
+    row.check.sub:SetText(e.up and "Active  ·  " .. sub or sub)
     row.check:Refresh()
     return 42
 end
@@ -97,7 +103,7 @@ end
 local function paintLack(row, e)
     row.icon:SetItem(e.item)
     row.name:SetText(e.name)
-    row.sub:SetText(e.budget and "Within your PC's buying budget" or "Optional")
+    row.sub:SetText(e.budget and "Within budget" or "Optional")
     return 34
 end
 
@@ -116,11 +122,11 @@ local function build()
     end
     C.intro = text("small", UI.C.muted)
     C.intro:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -12)
-    C.intro:SetText("Tick the reminders you want. Your scores and rotation assume that you use none of these routinely.")
-    C.cueHead = UI.section(body, "heal", "Combat cues")
+    C.intro:SetText("Choose which consumables to track. Potions light up in combat. Buff reminders appear between pulls.")
+    C.cueHead = UI.section(body, "bolt", "Potions in combat")
     C.cues = UI.list(body, tickRow)
-    C.keepHead = UI.section(body, "flask", "Maintain between pulls")
-    C.master = UI.check(body, "Reminders between pulls", "Off for every consumable below. Tick to turn them on.",
+    C.keepHead = UI.section(body, "flask", "Buffs between pulls")
+    C.master = UI.check(body, "Reminders between pulls", "Turn this on to resume the reminders below.",
         function() return R.savedSettings().prep ~= false end,
         function(on)
             if (R.savedSettings().prep ~= false) ~= (on == true) then R.command("prep", silent) end
@@ -128,7 +134,7 @@ local function build()
         end)
     C.keep = UI.list(body, tickRow)
     C.keepLine = text("small", UI.C.muted)
-    C.lackHead = UI.section(body, "loot", "Not in bags")
+    C.lackHead = UI.section(body, "loot", "Missing from your bags")
     C.lack = UI.list(body, lackRow)
     C.lackLine = text("small", UI.C.muted)
     win:SetFooter(40)
@@ -215,9 +221,9 @@ function C.refresh()
     C.master:Refresh()
     if not master then place(C.master, 42) end
     place(C.keep, C.keep:Fill(C.keepRows, paintTick))
-    local line = C.unread == "combat" and "Bags and buffs are read after the fight."
-        or C.unread and "Your bags or buffs couldn't be read. Try again in a moment."
-        or #C.keepRows == 0 and "None of the consumables that your PC rates is in your bags." or nil
+    local line = C.unread == "combat" and "Your bags and buffs will update after the fight."
+        or C.unread and "Can't check your bags or buffs yet. Try again shortly."
+        or #C.keepRows == 0 and "You don't have any of the suggested buffs in your bags." or nil
     C.keepLine:SetShown(line ~= nil)
     if line then
         C.keepLine:SetText(line)
@@ -233,7 +239,7 @@ function C.refresh()
     if #C.lackRows > LACKING then
         local names = {}
         for i = LACKING + 1, #C.lackRows do names[#names + 1] = C.lackRows[i].name end
-        C.lackLine:SetText("Also useful: " .. table.concat(names, ", ") .. ".")
+        C.lackLine:SetText("Other options include " .. table.concat(names, ", ") .. ".")
         y = y + 4
         place(C.lackLine, C.lackLine:GetStringHeight(), 4)
     end

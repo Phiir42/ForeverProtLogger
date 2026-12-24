@@ -670,16 +670,15 @@ function UI.check(parent, text, sub, get, set)
     local c = CreateFrame("Button", nil, parent)
     c:SetHeight(sub and 40 or 26)
     c.box = CreateFrame("Frame", nil, c)
-    c.box:SetSize(31, 18)
+    c.box:SetSize(20, 20)
     c.box:SetPoint("RIGHT", c, "RIGHT", -5, 0)
     UI.fill(c.box, "BACKGROUND", C.dark):SetAllPoints(c.box)
-    UI.edges(c.box, 0, 1, C.inner)
+    UI.edges(c.box, 0, 1, MUTED)
+    c.selected = UI.fill(c.box, "ARTWORK", C.gold)
+    c.selected:SetAllPoints(c.box)
     if UI.glyph then
-        c.mark = UI.glyph(c.box, "check", 14, C.gold)
-        c.mark:SetPoint("RIGHT", c.box, "RIGHT", -2, 0)
-        c.offMark = UI.fill(c.box, "ARTWORK", MUTED)
-        c.offMark:SetSize(10, 2)
-        c.offMark:SetPoint("LEFT", c.box, "LEFT", 4, 0)
+        c.mark = UI.glyph(c.box, "check", 16, C.dark)
+        c.mark:SetPoint("CENTER", c.box, "CENTER")
     end
     c.text = UI.text(c, "body")
     c.text:SetPoint("LEFT", c, "LEFT", 6, sub and 8 or 0)
@@ -695,7 +694,8 @@ function UI.check(parent, text, sub, get, set)
     end
     c.Refresh = function(self)
         self.on = get() and true or false
-        if self.mark then self.mark:SetShown(self.on); self.offMark:SetShown(not self.on) end
+        self.selected:SetShown(self.on)
+        if self.mark then self.mark:SetShown(self.on) end
     end
     c:SetScript("OnClick", function(self)
         set(not self.on)
