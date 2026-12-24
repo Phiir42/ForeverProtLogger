@@ -14,8 +14,8 @@ enemy level has a result:
   character sheet. Holy Strike's weapon part takes attack power at a 2.4 s swing
   there (HSTRIKE_NORM_SPEED), so its Holy part is the tooltip's.
 - Hit table. The Classic formulas on the skill difference (5 per level), with Forever's single hit stat taking off
-  melee and spell misses alike. Enemies dodge and parry about half as often as in Classic below your level
-  (DODGE_SCALE, PARRY_SCALE, measured). ASSUMED_RULES lists the rest. Above your level the table is unchecked.
+  melee and spell misses alike. Enemy dodge, parry and glancing are lines fitted to the logs (DODGE, PARRY, GLANCE).
+  ASSUMED_RULES lists the rest.
 - Two terms no tooltip shows are fitted to the logs (LOG_CALIBRATION): Retribution Aura's spell power scaling
   and Judgement's lower crit chance.
 - Righteous Fury. Holy threat multiplies: 1.8 for all threat times 1.9 for Holy (measured, 1.92x physical).
@@ -66,25 +66,31 @@ LOG_CALIBRATION = dict(
     C_RET_EXTRA=0.056,
 )
 
-# Enemy dodge and parry against you, as a share of the Classic chance (5% at equal level, 0.04% less per skill point
-# below): your white swings and Holy Strikes on enemies 1-9 levels below you in the logs of 8-9 Dec (Zul'Farrak at
-# 47, Badlands at 48; your level from the addon's pull records, the enemy's from the advanced log block) dodged 40
-# and parried 50 of 1,976, where the Classic chance expects 78.5 each. pipeline/level_gap_outcomes.py makes the table.
-# None at 27-29 levels below (0 of 521), as the scaled formula gives. Above your level: unmeasured, same scaling.
-DODGE_SCALE = 0.51  # +/- 0.08
-PARRY_SCALE = 0.64  # +/- 0.09
+# Enemy dodge, parry and glancing against your white swings, by enemy level less yours. 9,400 swings and 1,520 Holy
+# Strikes at level 40 and above (49 logs to 22 December 2026, your level from the saved snapshots; docs/parser-validation.md,
+# "Your attacks by enemy level"). Up to 2 levels above you, maximum likelihood lines give a dodge chance of 4.9% at
+# equal level (95%: 4.5 to 5.7) and 0.5 a level (0.4 to 0.65), and a parry chance of 4.1% (3.7 to 4.7) and 0.4 a level
+# (0.3 to 0.5). From 3 levels above, parries follow Classic's 5% + 0.6% per skill point: 12.4% logged at 3 and 4 levels
+# (n 275), 31.0% at 5 to 9 (n 239). Every enemy 3 or more levels above was met outdoors; no dungeon boss is among them.
+DODGE = (5.0, 0.5)              # % at equal level, % per level
+PARRY = (4.1, 0.4)
+PARRY_HIGH = (5.0, 3.0)         # from 3 levels above you
+# Glancing blows took 12.5, 23.5, 35.2, 48.5 and 53.4% of the swings at 0 to 4 levels above, and dealt 0.96, 0.92, 0.73,
+# 0.59 and 0.37 of an ordinary hit on the same enemy (194 blows, 15 and 20 of them at 3 and 4 levels). At 7 to 9 levels
+# every swing that landed was one (92 of 92), so nothing caps the chance but the rest of the roll.
+GLANCE = (12.0, 11.5)
+GLANCE_SHARE = (1.10, -0.18, 0.35, 0.95)    # at equal level, per level, least and greatest; the least is a judgement
 
 
 ASSUMED_RULES = {
     "melee miss": "5% at equal level, 0.04% per skill point below, 0.1% per point above up to 10, then 0.4%; less hit",
-    "dodge, parry": "the Classic base (as the miss chance) times 0.51 and 0.64, measured below your level; hit "
-                    "does not reduce them",
-    "glancing": "10% + 2% per skill point of the gap, so 0 on any mob below your level (the logs show 1-4% "
-                "glancing 5-7 levels below, which this leaves out), at most 40%",
+    "dodge, parry": "5% and 4.1% at equal level, 0.5% and 0.4% per level, parry 5% + 3% per level from 3 levels "
+                    "above (measured outdoors only); hit does not reduce them",
+    "glancing": "12% at equal level and 11.5% per level above, on whatever landed; each deals 0.95 of a hit at equal "
+                "level, 0.74 at 2 levels above and 0.38 at 4",
     "crit against lower mobs": "+0.04% per skill point the mob is below you (Judgement; the model keeps the sheet's "
                                "crit for the other abilities)",
-    "Judgement miss": "the melee miss chance less hit (a ranged attack since 11 Nov; 0 in both 9 Dec logs, 5.2% "
-                      "in the 6 Dec Krol'dok log)",
+    "Judgement miss": "the spell miss chance (11 of 64 missed at 3 and 4 levels above)",
     "spell miss": "4% at equal level, 1% less per level below, 5%/6%/17% at +1/+2/+3; less hit; no 1% floor",
     "mob armor": "when only the mob level is known: 50.4 x level - 217, the line through the logs' medians "
                  "(791 at level 20, 1849 at level 41)",
@@ -112,13 +118,34 @@ def mob_armor(mob_level):
     return max(0.0, 50.4 * mob_level - 217)
 
 
+def enemy_dodge(level_diff):
+    """Chance in % that an enemy dodges your melee attack, before expertise; level_diff = mob level - your level."""
+    return max(0.0, DODGE[0] + DODGE[1] * level_diff)
+
+
+def enemy_parry(level_diff):
+    """Chance in % that an enemy parries your melee attack from the front, before expertise."""
+    low = PARRY[0] + PARRY[1] * min(level_diff, 2)
+    if level_diff <= 2:
+        return max(0.0, low)
+    # An averaged enemy can lie between 2 levels above you, where the first line ends, and 3, where the second starts.
+    return low + (PARRY_HIGH[0] + PARRY_HIGH[1] * max(level_diff, 3) - low) * min(level_diff - 2, 1)
+
+
+def glance_share(level_diff):
+    """The share of an ordinary hit that a glancing blow deals."""
+    base, slope, least, greatest = GLANCE_SHARE
+    return min(max(base + slope * level_diff, least), greatest)
+
+
 def hit_table(level, mob_level, hit, crit=None, expertise=0.0):
-    """The model's miss, avoidance and glancing entries for one enemy level (percentages), and Judgement's crit
-    chance when the sheet's crit is given."""
-    gap = 5 * (mob_level - level)
+    """The model's miss, avoidance and glancing entries for one enemy level (percentages; GLANCE and GLANCE_DMG are
+    shares), and Judgement's crit chance when the sheet's crit is given."""
+    diff = mob_level - level
+    gap = 5 * diff
     base = min(melee_base_miss(gap), 100.0)
-    spell = spell_base_miss(mob_level - level)
-    dodge, parry = DODGE_SCALE * base, PARRY_SCALE * base
+    spell = spell_base_miss(diff)
+    dodge, parry = enemy_dodge(diff), enemy_parry(diff)
     if dodge + parry > 100:     # far above your level
         dodge, parry = 100 * dodge / (dodge + parry), 100 * parry / (dodge + parry)
     # Expertise on the sheet takes off dodge and parry, and hit off the misses. Like the misses, dodge and parry
@@ -128,8 +155,9 @@ def hit_table(level, mob_level, hit, crit=None, expertise=0.0):
     avoided = max(0.0, dodge) + max(0.0, parry)
     miss = min(base - hit, 100.0 - avoided)
     out = dict(OWN_MISS=miss, MOB_DODGE=dodge, MOB_PARRY=parry,
-               GLANCE=min(max(0.0, 10.0 + 2 * gap), 40.0, max(0.0, 100.0 - max(0.0, miss) - avoided)) / 100,
-               JUDGE_MISS=min(base - hit, 100.0), CONS_MISS=min(spell - hit, 100.0),
+               GLANCE=min(max(0.0, GLANCE[0] + GLANCE[1] * diff), max(0.0, 100.0 - max(0.0, miss) - avoided)) / 100,
+               GLANCE_DMG=glance_share(diff),
+               JUDGE_MISS=min(spell - hit, 100.0), CONS_MISS=min(spell - hit, 100.0),
                HSH_MISS=min(max(0.0, spell - hit), 100.0), RET_MISS=min(max(0.0, spell - hit), 100.0))
     if crit is not None:
         # may be below 0: the gear model adds a crit change first and clamps after

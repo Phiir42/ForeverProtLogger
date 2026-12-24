@@ -8,6 +8,35 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Your attacks by enemy level, 24 December 2026
+
+**What was wrong.** The hit table took enemy dodge and parry as 0.51 and 0.64 of Classic's chance at every level, which
+was fitted only on enemies 1 to 9 levels below you. It let Judgement miss as a melee attack, and it capped glancing blows
+at 40% of swings with one share of damage for every level.
+
+**Sample.** 49 logs of 7 November to 22 December 2026. Your level, hit and crit come from the saved snapshots, the enemy's
+level from its advanced log block. White swings at level 40 and above:
+
+| Enemy level less yours | Swings | Dodged: log, before, now | Parried: log, before, now | Glancing: log, before, now |
+|---|---:|---:|---:|---:|
+| -7 to -5 | 1,497 | 1.7%, 2.0%, 2.2% | 2.3%, 2.5%, 1.8% | 0%, 0%, 0% |
+| -4 and -3 | 2,906 | 3.5%, 2.2%, 3.2% | 3.1%, 2.7%, 2.7% | 0%, 0%, 0% |
+| -2 and -1 | 1,854 | 3.7%, 2.4%, 4.2% | 3.1%, 3.0%, 3.5% | 1.2%, 0%, 0.2% |
+| 0 | 577 | 6.8%, 2.5%, 5.0% | 4.3%, 3.2%, 4.1% | 12.5%, 10.0%, 12.0% |
+| +1 and +2 | 618 | 6.0%, 2.9%, 5.7% | 5.3%, 3.6%, 4.6% | 27.5%, 23.4%, 27.4% |
+| +3 and +4 | 237 | 3.8%, 4.5%, 6.7% | 12.2%, 5.7%, 15.3% | 50.6%, 40.0%, 51.5% |
+| +5 to +9 | 209 | 9.6%, 8.8%, 8.8% | 30.1%, 11.1%, 27.9% | 48.8%, 40.0%, 50.5% |
+
+Holy Strike agrees (1,520 strikes, never glancing). Glancing blows dealt 0.96, 0.92, 0.73, 0.59 and 0.37 of an ordinary hit
+on the same enemy at 0 to 4 levels above; the model had 0.84 or the log's mean for every level.
+
+**Judgement** missed 11 of 64 enemies 3 and 4 levels above. The spell table expects 10.8 and the melee table 2.8.
+
+**Limits.** Every enemy 3 or more levels above you was met outdoors. No dungeon boss of that level is in the logs, so the
+values for the bosses of Blackrock Depths and for raids are an extension. Exorcism, Holy Wrath, Holy Shock, Hammer of
+Wrath and Touch of the Grave use Judgement's chance without evidence of their own at those levels. Judgement's lower crit
+chance varies more between days than chance allows and is unchanged.
+
 ## Wins that the kill check rejected, 24 December 2026
 
 The pull library plays a recorded pull only when each enemy has one killing blow, the last hit on it, that the replay

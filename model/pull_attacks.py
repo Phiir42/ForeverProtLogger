@@ -174,7 +174,7 @@ class YourAttacks(PullState):
             weapon = (weapon + self.crusader_hit) / CRUSADER_HASTE
         amount = weapon * self.armor_out[i]
         if outcome == "glance":
-            amount *= self.a["GLANCE_DMG"]
+            amount *= self.tables[i]["glance_share"]
         elif outcome == "crit":
             amount *= 2
             self._own_crit()
@@ -416,7 +416,7 @@ class YourAttacks(PullState):
                 and self.mobs[i].creature_type in ("Undead", "Demon"))
 
     def _exorcism(self, i, spell):
-        # Judgement's miss rate is an assumption until there are rank 4 hits.
+        # Judgement's miss rate, the spell table, is an assumption until there are rank 4 hits.
         rng = self.rng_exorcism
         if rng.random() < self.tables[i]["judge_miss"]:
             return
