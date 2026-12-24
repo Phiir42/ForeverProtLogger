@@ -8,6 +8,138 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Forecasts and replays against the logged pulls, 24 December 2026
+
+Does the simulator predict fights from what was known before them, and would the measured errors change advice? Code
+c2e7ec61, logs of 12 November to 22 December 2026 (before noon). No run was held out for today's model: Sunken Temple, the
+last one, was used in later fits. The marks were fixed before the results. Ranges are 95% and ± is two standard errors. The
+scripts are on the desktop in `inputs/local-comparisons/combat/predict`.
+
+**The character sheet against enemy swings.** 15,492 melee swings from the front in 613 pulls, 9 to 22 December, enemies at
+most 2 levels above the character, sheet from the last addon snapshot before the swing.
+
+| | Forecast over logged |
+|---|---:|
+| Miss, dodge and parry | 1.02 (0.99 to 1.05) |
+| Block chance | 1.07 (1.05 to 1.10) |
+| Hit after armor, without Iron Creed | 1.01 |
+| Points a partial block takes off (58 to 95) | 1.00 |
+| Critical hits | 1.00 (0.92 to 1.11) |
+
+Blocks are too many only while Redoubt is up. On 8,533 swings with the facing seen less than 1 s before, Redoubt adds
+27.0 ± 1.1 points and Holy Shield 30.5 ± 2.0. At level 52 and above Redoubt adds 27.9 ± 1.7, inside the 27 to 33 that
+`block.redoubt` allows, so the value stays at 30.
+
+**A coming run.** 16 runs, 57 groups of 5 or more pulls of one size, each forecast from evidence cut at its start. The mean
+absolute log error of the damage taken a second was 0.267 for the planner, 0.272 for the last run's average and 0.330 for
+the weighted average of earlier runs. The planner is 2% better than the last run's average (29% better to 37% worse),
+and the mark was 10%. In December the simulator itself, given the real pulls and casts, accounted for 0.065. The recorded
+pulls in the plan matched the next run, and the projected dungeons brought enemies about 3 levels higher that hit 16% harder.
+
+**Chris's level in old sessions.** `rotation_cumulative.weigh` estimates 47, 50, 50 and 51 for the runs of 14, 15, 16 and 18
+December, where the talent points show 49 to 50, 51 to 52, 52 and 53 to 54. With the true level the error is 3% smaller
+(18% smaller to 19% larger): 22% smaller in December and 9% larger in November. No order, opening seal, aura or item
+verdict changes. The estimate stays.
+
+**One-enemy pulls.** The build's planning pull takes 598 damage and 29 recorded pulls played with the same advice take 325,
+against 334 logged. Hits grow by 4.6% for each enemy level, but the damage that gets through grows by about 10%: a block takes
+off a fixed number of points, and the character avoids and blocks fewer swings of a higher enemy. The estimated level adds 12% to the planning pull.
+
+**Chris's own casts.** Replayed with the logged enemies, swing times and hit sizes, 444 pulls of 8 runs give 5,227 damage
+taken a pull against 5,150 logged with 5 or more enemies, and 2,476 against 2,388 with 2 to 4. Logged healing changed by
+0.71 (0.46 to 0.90) of the simulated amount.
+
+This does not show that the advice would lower his damage. Regressing the logged damage on the simulated advice and on the
+simulated difference between his casts and the advice gives a slope near 1 whatever the simulator says about the advice,
+because the two add up to the replay of his casts: with Holy Shield's bonus halved in the simulator the slope stayed at
+0.87. Don't use that regression to judge advice. Seal of Fury's absorb has support in the logs: 1.37 (0.84 to 2.06) of the
+modeled size.
+
+**All corrections at once.** With the true level, damage 14% lower, Redoubt at 27 points and the healer's response at 0.71,
+no order, opening seal, aura or Wear, Keep or Sell verdict changes, nor with pulls 31% shorter instead of the lower damage.
+
+## Enemies on the party, taunts and Seal of Fury, 24 December 2026
+
+What brings a lost enemy back, what does a mark on it gain, and does Seal of Fury lapse? 49 logs of 7 November to 22
+December 2026; "early" is up to 13 December (970 grouped pulls, 22 visits), "recent" is 14 to 18 December (207 pulls, 4
+visits). An enemy counts from its first swing at a party member. Pets are left out. The scripts are on the desktop in
+`inputs/local-comparisons/combat/threat`.
+
+| One second after an enemy turned to someone else | Healer, early | Healer, recent | Others, early | Others, recent |
+|---|---:|---:|---:|---:|
+| Moments per visit | 13.0 | 13.8 | 64.7 | 69.2 |
+| It stays this much longer if you leave it, median | 4.5 s | 7.1 s | 5.1 s | 4.6 s |
+| Damage to the victim in at most 20 s | 148 | 497 | 203 | 361 |
+| The same swings on you | 79 | 181 | 125 | 166 |
+| It dies within 3 s | 4% | 5% | 13% | 18% |
+| You went for it within 5 s | 42% | 15% | 45% | 31% |
+| A taunt was possible at once (Judgement ready, Seal of Fury up, within 10 yards) | 19% | 18% | 21% | 19% |
+
+**Attacking them, in the party replay** ([method](../research/docs/party-sim.md)), as the difference from the control of
+"Attacking loose enemies" below. Going only for the healer's enemies takes 0.6% (development) and 0.7% (held out) off the
+damage to all teammates and adds 0.2% to yours. Going for every loose enemy takes off 3.6% and 3.1% and adds 1.1% and 0.7%.
+No plan shows a saving in deaths. Moving only the Judgements shows nothing measurable.
+
+**After the taunt.** In the first 3 s none of 59 taunted enemies hit someone else (early 2 of 491). At 3 to 6 s 9% did early
+and 21% recently (8 of 39), and at 6 to 10 s 13% and 38% (10 of 26). Hitting the enemy again within 5 s made no clear difference.
+
+**The client's warning.** Your target's threat status falls to 2 (on you, but someone has more threat) before a loss in 20 of
+43 cases, and at least 1 s before it in 9. Of the targets at status 2, 14% are lost within 3 s, against 2.1% at status 3.
+Too late and too rarely right for a cue (164 pulls, 9 to 18 December).
+
+**Seal of Fury.** A Judgement does not use it up: it ended within 0.3 s of one in 20 of 2,332 cases. It was renewed before it
+ran out in 583 of 1,186 casts early and in 10 of 174 recently. Since the panel arrived it asks for the seal once none is up,
+and the seal then stayed away for a median of 4.1 s. The panel now asks 1.5 s before the end (`R.RENEW_FURY`). That
+the panel caused the change is likely from its date, 8 to 11 December, and not proven.
+
+| Change to every group order, whole runs in which damage can end a fight (`research/whole_kills.py`, 8 runs, 48 trials) | Survival cost | Net threat |
+|---|---:|---:|
+| Renewed 1.5 s before it runs out | -0.05 ± 0.05% | -0.06 ± 0.06% |
+| Renewed 2 s after it ran out | +0.34 ± 0.22% | -0.34 ± 0.24% |
+| Renewed 4.4 s after it ran out | +0.53 ± 0.37% | -0.52 ± 0.46% |
+| No Swift Judgement, kept for lost enemies | +0.25 ± 0.23% | -1.87 ± 1.05% |
+| Seal of Fury right after Swift Judgement in the order | +0.02 ± 0.14% | -0.24 ± 0.24% |
+
+The errors are two standard errors over the runs. Windows of 3 and 5 s cost threat (24 trials).
+
+## When to use Seal of Wisdom and hold back Consecration, 24 December 2026
+
+**Nothing changes in the addon.** `python -m research.mana_rules` on the desktop: 8 runs of 5 to 19 December, 357 pulls,
+snapshot #321, mana carried from pull to pull, enemies that die from damage. The base is what the panel shows in a
+dungeon. ± is two standard errors over the dice. A rule had to save 1% of the survival cost, or add 2% threat for no
+more cost, in earlier and later runs alike. The marks were fixed before the first run. Round one (`b70aaed5`, 12 trials)
+chose the rules for round two (`dc19eff4`, 24 trials on other dice). Both rounds let the enemies of fully logged pulls die
+from damage, then every enemy with a logged killing blow; the table shows the first way, and the second agrees.
+
+| Rule | Round | Survival cost | Threat |
+|---|---:|---:|---:|
+| Judge Wisdom under 20% mana, any number of enemies | 1 | +1.68 ± 0.47% | -3.1% |
+| The same under 70% | 1 | +4.29 ± 0.53% | -10.4% |
+| Wisdom on at 12%, kept to 57% (your recorded habit) | 1 | +0.82 ± 0.36% | +1.0% |
+| Wisdom as the seal before a pull, by kind of pull | 1 | -0.04 to +0.29%, no gain in any | -0.1 to 0.0% |
+| Never Seal of Wisdom | 2 | -0.71 ± 0.21% | +1.3% |
+| Wisdom only in boss pulls | 2 | -0.31 ± 0.14% | +1.0% |
+| 40% mana left after Consecration, boss order | 2 | -0.41 ± 0.17% | +0.5% |
+| 20% mana left after Consecration, 5 or more | 2 | -0.33 ± 0.19% | -0.2% |
+| Never Wisdom, and 40% left after Consecration in the boss order | 2 | -1.03 ± 0.25% | +1.4% |
+| Every pull opens at 40% mana or more | 2 | -1.08 ± 0.14% | +3.1% |
+| Every pull opens full | 1 | -1.89 ± 0.35% | +6.4% |
+
+The last rule without a drink passes the mark only because the simulator leaves out what Judgement of Wisdom gives the
+rest of the group. In 12 logs from level 40 up, one judgement returned 129 mana to you and 120 to teammates, 41 of them to the
+healer (25 in the 8 runs above). The panel casts Seal of Wisdom 14.8 times a run, so never casting it takes 0.09 to 0.15 of
+a healer's mana pool from the healer, against a saving of 0.18 ± 0.05. With 100 mana more or less in every pause the rule
+saves 0.88 ± 0.38% and 1.20 ± 0.30%.
+
+**Checks against the logs.** From 15 December, after the constants were fitted, Seal of Wisdom returned mana on 112 of 226 hits (49.6%,
+model 49.3%) and its Judgement on 72 of 160 (45.0%, model 44.8%). An enemy judged with Wisdom lived a median 9.4 s more. In
+437 pulls, 10 points more opening mana go with 4.6 ± 2.0 more damage a second (95% range), and the same regression on simulated fights
+gives 3.5 ± 2.4. Raising the opening on the same dice gives 2.2 ± 0.9, so part of that slope isn't caused by mana.
+
+**Carried openings.** With your recorded casts and gains between pulls fitted on earlier runs only, the carried mana of 305
+openings in 7 runs misses the log by 11.7% of maximum. Your previous opening misses by 18.7% and your average by 22.0%. It is
+worse than the previous opening in the two runs with most drinks.
+
 ## Health of creatures not yet met, 24 December 2026
 
 **What was wrong.** 94 creatures of Scholomance, Dire Maul and Stratholme had no health in `config/dungeon_npcs.txt`. The
@@ -138,6 +270,63 @@ visits. The row for 30% is the second set alone (32 trials).
 Without trouble deaths don't change. With an answer after 0.5 s, 25% gains nothing (-0.17 ± 0.18 and +0.29 ± 0.35 with the
 healer dead). The gain is small, rests mostly on one visit and depends on a reaction time measured on Bulwark, so the cue
 stays at 20%. A pull played alone, with Lay on Hands always ready, wrongly favors 40%.
+
+## Emergency cues that follow the pull, 24 December 2026
+
+`python -m research.emergency_visits --kits` on the visits of the section above, every one of the 205 big pulls also played with five troubles
+(healer dead, hits 35% harder, half as many enemies again, those with harder hits and the healer away for 8 s, and twice as many
+enemies with the healer away). 13 changed cues were screened with 8 trials. The best was then played again on new dice (32 trials, 9b796be5),
+with the pass marks written down before: fewer deaths beyond two standard errors over the 8 visits in one of the last two troubles, no
+other trouble worse, at most 0.2% more cost, and the same sign when you answer after 0.5 and 3 s. Changes in deaths per 100 pulls:
+
+| Lay on Hands under | You press after | Healer dead | Harder hits, more enemies, healer away | Twice the enemies, healer away | All five |
+|---|---:|---:|---:|---:|---:|
+| 30% with 8+ enemies, else 20% | 0.5 s | +0.39 ± 0.72 | -0.01 ± 0.32 | +0.16 ± 0.36 | +0.11 ± 0.23 |
+| | 1.5 s | +0.18 ± 0.32 | -1.59 ± 1.25 | -1.78 ± 1.40 | -0.85 ± 0.80 |
+| | 3 s | -0.44 ± 0.59 | -1.16 ± 1.03 | -1.90 ± 1.32 | -0.92 ± 0.93 |
+| 25% always | 0.5 s | +0.48 ± 0.41 | -0.11 ± 0.16 | +0.01 ± 0.17 | +0.08 ± 0.09 |
+| | 1.5 s | +0.17 ± 0.13 | -1.03 ± 1.03 | -1.12 ± 1.02 | -0.56 ± 0.64 |
+| | 3 s | -1.38 ± 1.12 | -0.91 ± 0.89 | -1.08 ± 0.81 | -0.85 ± 0.80 |
+
+Neither passes, because nothing is gained at 0.5 s. One visit holds two thirds of the deaths and half of the saving. Your median answer to
+the Bulwark cue is 1.4 s (17 presses). **How fast you answer matters more than the share:** with today's cues the five troubles end in 1.65
+deaths per 100 pulls after 0.5 s, 2.86 after 1.5 s and 4.82 after 3 s.
+
+Templar's Bulwark under 50% has fewer deaths in the screening (-0.57 ± 0.28 over pulls) and costs 0.61 ± 0.28 pools of the healer's
+mana a visit (2.2%), so it fails. Under 85% has no fewer deaths. The healing potion under 40 or 50% with 8 or more enemies (32 trials,
+0629ebd1) changes nothing: -0.03 ± 0.06 and -0.02 ± 0.04 over the five troubles.
+
+**Against the logs**, 948 healed near-level pulls to 22 December, 33 of them bad (lowest health under 20% or a death), health as it was
+logged, a press 1.4 s after the cue, a cooldown of 20 minutes. This says when a press would come and not what follows.
+
+| Lay on Hands under | Presses | Bad pulls with a press by the lowest point | Bad pulls in which it is still cooling | Presses in pulls never under 20% |
+|---|---:|---:|---:|---:|
+| 20% | 10 | 7 | 3 | 0 |
+| 25% | 19 | 10 | 6 | 3 |
+| 30% with 8+ enemies | 13 | 8 | 4 | 2 |
+| 30% | 22 | 12 | 8 | 5 |
+
+The first three press before the same 3 of the 8 deaths, 30% before 2. In 7 bad pulls your own Lay on Hands landed within a second after
+the lowest point, so the log can't show whether the 20% cue would have held long enough there.
+
+## Warning of a bad pull, 24 December 2026
+
+The same 948 pulls. Rules were chosen on the 787 pulls before 14 December (28 bad) and read once on the 161 later ones (5 bad, 3 of them
+deaths). The mark to pass was half of the bad pulls warned with one warning in four right. No rule passes.
+
+| Sign | Bad pulls warned in time / pulls warned, before 14 December | From 14 December | Median time before health falls under 35% |
+|---|---:|---:|---:|
+| 12 or more enemies on you at once | 0 / 7 | 2 / 7 | |
+| 6 or more at once | 15 / 170 | 4 / 68 | 13.8 s |
+| a teammate has died | 2 / 5 | 0 / 2 | 2.0 s |
+| 3 or more hits on the healer in a second (hidden in the game) | 4 / 17 | 2 / 5 | 10.8 s |
+
+The number of enemies on you at once ranks pulls fairly well (AUC 0.73 before, 0.81 after), but 3.5% of pulls are bad, so nearly
+every warning is false. Your health and mana, the healer's mana, enemy level and spent cooldowns at the start rank them hardly better than chance.
+
+From the last fall under 30% to the lowest point takes a median 2.2 s in bad pulls. In the worst 1.5 s of a bad pull you lose 26 to 28% of
+your health. In the 8 deaths a healing potion was carried and usable in 6 at the last fall under 30%, and Lay on Hands in 2.
+Silence or a stun held a press that another button could have replaced in 2 bad pulls, too few to change a cue.
 
 ## Waits for a heal, 24 December 2026
 

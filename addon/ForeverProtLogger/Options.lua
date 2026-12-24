@@ -143,7 +143,7 @@ O.CONTROLS = {
         true, function() return rotationSettings().use_items ~= false end,
         function(v) if (rotationSettings().use_items ~= false) ~= v then rotation("useitems") end end },
     { "check", "target_mark", "Target mark",
-        "Marks the nameplate of an enemy worth switching to, when the game says which one it is.", true,
+        "Marks the nameplate of an enemy worth switching to. Red means that it attacks your healer. In dungeons the mark shows the spell that brings the enemy back.", true,
         function() return O.on("target_mark") end, function(v) O.set("target_mark", v) end },
     { "check", "stun_cue", "Stun cue",
         "In a pull, shows Hammer of Justice in blue while it is ready and an enemy in reach casts a spell. A mark stands over that enemy's nameplate. Bosses are left out, because most are immune.",

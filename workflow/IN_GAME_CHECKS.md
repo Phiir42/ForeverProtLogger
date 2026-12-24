@@ -9,8 +9,8 @@ behaviour itself during normal play (`SelfCheck.lua`), and each refresh writes t
 - no action blocked by the client and no Lua error in the addon, per session;
 - the panel ran every pull without an error, and its longest refresh stayed under one frame;
 - each highlighted action button still held the highlighted spell (checked every 2 s in a pull);
-- how many dungeon pulls began without a seal and with the seal icon up before them, and whether the client says which
-  party member an enemy attacks.
+- how many dungeon pulls began without a seal and with the seal icon up before them, and whether the client's threat
+  status says who holds an enemy.
 
 What still needs Chris is below: things only a person can see, or that need a particular action in game. Each is
 one check on the current build. Tell the thread what you saw, or tick the box. Checks named by older builds, and
@@ -35,6 +35,10 @@ what the saves showed for them, are in the archive's
   panel, and gold or blue on its button. It clears after the use.
 - [ ] **Nameplate mark.** Outdoors in a group, the gold mark sits over the enemy that attacks a party member and leaves
   with its nameplate. It is not expected inside dungeons, where the client hides the readings.
+- [ ] **Marks on the party's enemies.** In a dungeon, an arrow with a spell's icon sits at the left of each nameplate whose
+  enemy attacks a party member, and only there: red for the healer, gold for the others. The icon is Judgement or Swift
+  Judgement with Seal of Fury up and Seal of Fury without it. While both cool down only the red arrow stays, without an
+  icon. If every nameplate has an arrow, or none ever does, say so.
 - [ ] **Stun cue.** With Hammer of Justice ready and a caster in reach, a blue row, a blue button and a blue mark over the
   caster's nameplate show during its cast and leave with it. In a dungeon too.
 - [ ] **Service health.** After a /reload, the minimap button's icon has its normal colour and its tooltip shows no

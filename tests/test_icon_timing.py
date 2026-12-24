@@ -54,6 +54,44 @@ class IconTiming(Base):
             self.assertEqual(self.pick(*order), "Holy Shield")
             g.advance(0.4)
 
+    def test_seal_of_fury_comes_up_shortly_before_it_runs_out(self):
+        g = self.begin()                                     # Seal of Fury lasts until 30 s
+        order = ("Judgement", "Seal of Fury", "Holy Strike")
+        g.advance(28.3)
+        self.cooling("Judgement", 9)
+        self.assertEqual(self.pick(*order), "Holy Strike")
+        g.advance(0.3)
+        self.assertEqual(self.pick(*order), "Seal of Fury")
+        self.cooling("Judgement", 0)                         # the running seal still carries a Judgement
+        self.assertEqual(self.pick(*order), "Judgement")
+        self.cooling("Judgement", 9)
+        self.use("Seal of Fury", 0)
+        g.advance(1.6)
+        self.assertEqual(self.pick(*order), "Holy Strike")
+
+    def test_the_seal_is_judged_at_the_end_of_the_global_cooldown(self):
+        g = self.begin()
+        g.advance(27.5)
+        self.use("Holy Shield", 10)                          # free again 1 s before the seal ends
+        g.advance(0.1)
+        self.assertEqual(self.pick("Seal of Fury", "Holy Strike"), "Seal of Fury")
+
+    def test_a_wait_names_the_seal_that_comes_up_first(self):
+        g = self.begin()
+        g.advance(26)
+        self.cooling("Judgement", 3.5)                       # ready at 29.5 s; the seal is asked for at 28.5 s
+        self.assertIsNone(self.pick("Judgement", "Seal of Fury"))
+        self.assertEqual(self.R.preview, "Seal of Fury")
+        self.cooling("Judgement", 2)
+        self.assertIsNone(self.pick("Judgement", "Seal of Fury"))
+        self.assertEqual(self.R.preview, "Judgement")
+
+    def test_the_panel_wakes_for_the_ending_seal_without_an_event(self):
+        g = self.begin()
+        g.advance(20)
+        self.R.refresh()
+        self.assertLessEqual(self.R.due, g.lua.eval("GetTime()") + 8.6)
+
     def test_a_spell_ready_after_the_global_cooldown_is_not_named_early(self):
         self.begin()
         self.use("Holy Strike", 10)
