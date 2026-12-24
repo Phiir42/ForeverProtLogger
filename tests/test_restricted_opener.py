@@ -97,6 +97,74 @@ class RestrictedOpener(StyledBase):
                          dict(advice="Crusader 1-4 and bosses, Fury 5+", seal="Seal of Fury"))
         self.assertEqual(g.errors, [])
 
+    def between_pulls(self, bands):
+        """No target and no seal up, with the PC's seal for each pull size in the order 1, 2-4 and 5 or more."""
+        g = self.boss(500)
+        g.lua.execute("""
+            local one, few, many = ...
+            local d = FPLRotationData
+            for _, p in ipairs(d.profiles) do
+                if p.kind == "boss" then p.generic, p.opening = true, {seal="Seal of the Crusader"} end
+            end
+            d.prepull_seal = "Seal of the Crusader"
+            d.prepull_bands = {["1 attacker"]=one, ["2-4 attackers"]=few, ["5+ attackers"]=many}
+            Mock.addon.rotation.R.rebuild()
+        """, *bands)
+        g.clearTarget()
+        return g
+
+    def test_a_missing_seal_is_the_big_icon_between_dungeon_pulls_until_one_is_up(self):
+        # 22 of 117 dungeon pulls began with no seal while the icon named Holy Shield (23 December 2026).
+        fury = "Seal of Fury"
+        g = self.between_pulls((CRUSADER, CRUSADER, fury))
+        glowed = []
+        g.ns.rotation.R.glow = lambda names=None: glowed.append(list(names.values()) if names else [])
+        g.lua.execute('Mock.setInstance("Maraudon")')
+        state = self.state()
+        self.assertEqual((state.name, state.sub), (CRUSADER, "Before a pull: Crusader 1-4 and bosses, Fury 5+"))
+        self.assertTrue(self.shown(g.ns.rotationView.ui.glow))
+        self.assertEqual(sorted(n for n in glowed[-1] if n in (CRUSADER, fury)), [fury, CRUSADER])
+        self.cast(CRUSADER)
+        self.assertNotIn("Seal of", self.state().name)
+        g.advance(29)                                       # a seal lasts 30 s
+        self.assertEqual(self.state().name, CRUSADER)
+        self.cast(fury)                                     # any seal counts: the player saw the size
+        self.assertNotIn("Seal of", self.state().name)
+        g.enter_combat()
+        g.advance(40)
+        g.leave_combat()                                    # it ran out during the pull
+        self.assertEqual(self.state().name, CRUSADER)
+        self.assertEqual(g.errors, [])
+
+    def test_the_missing_seal_follows_the_pcs_pick_for_two_to_four_enemies(self):
+        g = self.between_pulls((CRUSADER, "Seal of Fury", "Seal of Fury"))
+        g.lua.execute('Mock.setInstance("Maraudon")')
+        self.assertEqual(self.state().name, "Seal of Fury")
+        self.assertIn("Crusader 1 and bosses", self.state().sub)
+        self.assertEqual(g.errors, [])
+
+    def test_outside_a_dungeon_a_missing_seal_is_on_the_panel_without_a_bar_glow(self):
+        g = self.between_pulls((CRUSADER, CRUSADER, "Seal of Fury"))
+        glowed = []
+        g.ns.rotation.R.glow = lambda names=None: glowed.append(list(names.values()) if names else [])
+        state = self.state()
+        self.assertEqual((state.name, state.sub), ("Seal of Fury", "Before the pull"))
+        self.assertNotIn("Seal of Fury", glowed[-1])
+        self.assertEqual(g.errors, [])
+
+    def test_other_missing_buffs_stay_on_the_panel_beside_a_missing_seal(self):
+        g = self.between_pulls((CRUSADER, CRUSADER, "Seal of Fury"))
+        g.lua.execute('Mock.setInstance("Maraudon")')
+        g.ns.rotation.R.buffs = lambda *_: g.to_lua(["Blessing of Kings"])
+        state = self.state()
+        self.assertEqual(state.name, CRUSADER)
+        self.assertIn("Rebuff: Blessing of Kings", [state.notes[i][2] for i in range(1, len(state.notes) + 1)])
+        # Righteous Fury multiplies all of the player's threat, so it keeps the icon.
+        g.ns.rotation.R.buffs = lambda *_: g.to_lua(["Righteous Fury", "Blessing of Kings"])
+        state = self.state()
+        self.assertEqual((state.name, state.sub), ("Righteous Fury", "Before the pull, then " + CRUSADER))
+        self.assertEqual(g.errors, [])
+
     def test_the_seal_line_covers_tables_that_split_only_on_bosses_or_never_pick_crusader(self):
         g = self.boss(500)
         g.lua.execute('Mock.setInstance("Maraudon")')

@@ -787,6 +787,8 @@ class RotationDisplay(Base):
     def test_any_level_keeps_the_hint(self):
         self.start(level=47)
         self.assertEqual(self.text("title"), "FPL rotation: Count unknown")
+        self.assertEqual(self.text("next"), "Seal of Fury  Before the pull")
+        self.cast("Seal of Fury")
         self.assertEqual(self.text("next"), "Next: Consecration")
 
     def test_another_characters_table_gives_way_to_the_built_in_orders(self):
@@ -1554,7 +1556,9 @@ class RotationDisplay(Base):
             g.advance(1.5)
         self.gear_weights(ap=1.0)                                      # Might: 115 AP x 1.0 beats Kings
         self.assertEqual(self.buff_glow(), [1, 3])                     # Righteous Fury and Might
-        self.assertIn("Before the pull: Righteous Fury, Blessing of Might", self.text("next"))
+        self.assertEqual(self.text("next"), "Before the pull: Righteous Fury, then Seal of Fury")
+        self.cast("Seal of Fury")                                      # with a seal up the other buffs have the line
+        self.assertEqual(self.text("next"), "Before the pull: Righteous Fury, Blessing of Might")
         self.gear_weights(ap=0.0)                                      # attack power worth nothing: Kings
         self.assertEqual(self.buff_glow(), [1, 2])
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
