@@ -25,6 +25,19 @@ class Visits(unittest.TestCase):
         self.assertEqual(total["died"], sum(o.died for o in theirs))
         self.assertEqual(len(branches), len(HARD) * len(ev.TROUBLES))
 
+    def test_added_enemies_arrive_hit_and_leave(self):
+        pulls, more = self.study.visits[0].pulls, ev._in_trouble(0)["adds"]
+        for before, after in zip(pulls, more, strict=True):
+            new = after.encounter.mobs[len(before.encounter.mobs):]
+            self.assertEqual(len(new), 2)
+            self.assertTrue(all(8 <= m.arrive <= 15 and m.leave - m.arrive == 12 for m in new))
+            self.assertEqual(after.encounter.max_seconds, new[0].leave)
+        costs = {t.key: [] for t in ev.TROUBLES}
+        for k in range(4):
+            for _, key, _, cost, _ in ev._visit((0, .2, ps.REACTION, k))[1]:
+                costs[key].append(cost)
+        self.assertGreater(sum(costs["adds"]), 1.2 * sum(costs["dead"]))
+
     def test_only_lay_on_hands_moves(self):
         for share in (.4, None):
             mine, base = ({r.name: r for r in ev.rules(s)} for s in (share, .2))

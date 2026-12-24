@@ -211,13 +211,29 @@ def _arriving(mob, at, life):
                    other_hits=late(grown.other_hits), contacts=tuple(t + at for t in grown.contacts))
 
 
+def _again(mob, at):
+    """A copy of an enemy of a recorded pull that arrives at `at` and stays, hits and leaves as the original did."""
+    by = at - mob.arrive
+    late = lambda pairs: tuple((t + by, a) for t, a in pairs)
+    return replace(mob, arrive=at, leave=mob.leave + by, focus_at=None, retarget=(), heals=(), guid=None, stuns=(),
+                   swing_times=None if mob.swing_times is None else tuple(t + by for t in mob.swing_times),
+                   magic_hits=late(mob.magic_hits), other_hits=late(mob.other_hits),
+                   contacts=tuple(t + by for t in mob.contacts))
+
+
 def with_adds(enc, share, pull):
     """The pull with `share` as many ordinary enemies again (at least one), which arrive together 8 to 15 s in, but not
-    after two thirds of it. The group turns to them after the others and kills one in the pull's own time for one."""
+    after two thirds of it. The group turns to them after the others and kills one in the pull's own time for one. In a
+    recorded pull, whose enemies leave at fixed seconds, each stays as long as the one it copies did."""
     source = [m for m in enc.mobs if not m.boss and m.party and m.party.end > m.arrive]
+    rng = Random(f"adds {pull}")
+    if recorded := [m for m in enc.mobs if not m.boss and m.leave is not None and m.leave > m.arrive]:
+        at = min(8 + 7 * rng.random(), max(m.leave for m in recorded) * 2 / 3)
+        mobs = (*enc.mobs, *(_again(recorded[rng.randrange(len(recorded))], at)
+                             for _ in range(max(1, round(share * len(enc.mobs))))))
+        return replace(enc, mobs=mobs, max_seconds=max(enc.max_seconds, *(m.leave or 0. for m in mobs)))
     if not source:
         return enc
-    rng = Random(f"adds {pull}")
     end = max(m.party.end for m in enc.mobs)
     each = max(4., end / len(enc.mobs)) if len(enc.mobs) > 1 else max(8., end)
     at = min(8 + 7 * rng.random(), end * 2 / 3)
