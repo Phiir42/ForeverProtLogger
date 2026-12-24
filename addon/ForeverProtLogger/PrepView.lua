@@ -374,7 +374,7 @@ end
 local function build()
     local win = UI.window("prep", { title = "Preparation", glyph = "guard", width = W, height = 560 })
     P.win = win
-    win.hero = UI.hero(win, HERO)
+    win.hero = UI.hero(win, HERO, "guard")
     P.menu = UI.menu(win.hero, choices, P.chosen, P.choose)
     -- The title names the dungeon, so the menu is only an arrow beside it.
     P.menu.Refresh = function(self) self:SetSize(24, 24) end
