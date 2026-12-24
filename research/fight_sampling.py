@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import replace
 import math
 import multiprocessing
 from pathlib import Path
@@ -24,7 +23,7 @@ import numpy as np
 
 from model import pull_init
 from model import pull_sim as ps
-from pipeline import gear_trials, live_encounters, pull_replay, rotation_cumulative
+from pipeline import gear_trials, live_encounters, pull_replay
 
 # Stat, points in one step. The larger steps are those of gear_trials.stat_weights.
 STEPS = {"Stamina": 10, "Armor": 100, "Defense": 5, "Dodge (1%)": 4, "Parry (1%)": 4, "Block value": 10, "Strength": 10,
@@ -163,7 +162,7 @@ def read(folder, repeats):
         for pulls, count in plans:
             s, t, sta = error(data, weight, float(mana_value), pulls, count, rng, repeats)
             print(f"{pulls or n} x {count} | {(pulls or n) * count} | " + " | ".join(f"{x:.3f}" for x in s)
-                  + f" | {np.median(s[1:] / np.abs(whole[0][1:])):.3f} | {sta:.3f} | {math.sqrt((t ** 2).mean()):.3f}")
+                  + f" | {np.median((s / np.abs(whole[0]))[np.abs(whole[0]) > .001][1:]):.3f} | {sta:.3f} | {math.sqrt((t ** 2).mean()):.3f}")
 
 
 def main():
