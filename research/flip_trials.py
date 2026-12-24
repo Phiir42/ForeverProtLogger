@@ -278,7 +278,7 @@ def load(files, mana_value=None, sample=None, gear=True):
 
 def order_keys(band):
     """The installed (order, reserve) first, then the rivals the build tries (live_encounters.variants), with Hammer of
-    Justice at the place it has in the installed order (live_encounters.checked_order)."""
+    Justice at the place it has in an order installed before 24 December 2026 (live_encounters.LEFT_OUT)."""
     order, reserve = band.key
     spells = band.cases[0][1][0].spells
     if ps.JUSTICE not in order:
@@ -511,7 +511,7 @@ def work(world, job):
     """About how long a job takes, for the order in which jobs start: enemy seconds times trials."""
     cases = (changed(world, job.kind, job.band, job.assumption, job.x) if job.assumption
              else world.bands[job.band].cases)
-    trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.HAMMER_BLOCKS * le.HAMMER_RUNS,
+    trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.CHECK_BLOCKS * le.CHECK_RUNS,
               "order": ORDER_BLOCKS * auras.BLOCK_RUNS * len(order_keys(world.bands[job.band])),
               "gear": flip_gear.RUNS * (1 + len(world.gear.swaps)) if world.gear else 0}[job.kind]
     if job.kind == "gear" and not job.assumption:

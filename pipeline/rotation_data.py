@@ -13,7 +13,7 @@ from pipeline import dungeon_tips
 from pipeline import rotation_cumulative
 from pipeline import seal_events
 from model.pull_rules import (
-    CRUSADER, EXORCISM, FURY, GROUND, HAMMER, HOLY_WRATH, JUSTICE,
+    CRUSADER, EXORCISM, FURY, GROUND, HOLY_WRATH,
 )
 from pipeline.rotation_table import ATTACKERS, addon_data, apply_timing, live_plans  # noqa: F401  (rd.addon_data etc.)
 
@@ -86,23 +86,6 @@ def encounter_durations(result):
     return durations
 
 
-def band_order(selected, checks, character):
-    """The in-game order for a band: its chosen priority with Hammer of Wrath last unless the event simulator rejected
-    it, and Hammer of Justice where live_encounters.justice_check placed it."""
-    order = list(selected["priority"])
-    tested = checks.get("hammer")
-    if HAMMER in character.spells and HAMMER not in order and not (tested and tested["rejected"]):
-        # Last, so it never displaces a measured ability, and left out where the finite health
-        # comparison found that its cast raises damage taken past the survival tolerance.
-        order.append(HAMMER)
-    # Hammer of Justice on your target where live_encounters.justice_check placed it. Its "low" place needs
-    # your health in the addon, which the order cannot carry, so it stays out of the table.
-    justice = checks.get("justice")
-    if justice and justice["place"] in ("first", "early", "last") and JUSTICE in character.spells:
-        order = list(live_encounters.with_justice(tuple(order), justice["place"]))
-    return order
-
-
 def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None, installed=None):
     """Supply every pull size's plans from the exported character. sessions is the dungeon history: with it,
     each size's order, fight length and enemy come from all recorded pulls (rotation_cumulative) and replace
@@ -171,7 +154,7 @@ def _apply_band_orders(result, character, enemies, cumulative, bands, profiles):
     for label, band in bands.items():
         selected = live_encounters.choice(band)
         checks = band.get("event") or {}
-        order = band_order(selected, checks, character)
+        order = list(selected["priority"])
         names = [label] if label != "Single boss" else [n for n in profiles if not ATTACKERS.fullmatch(n)]
         for name in names:
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],

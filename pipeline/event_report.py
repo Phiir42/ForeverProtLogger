@@ -74,21 +74,8 @@ def row_line(label, r):
 
 
 def check_lines(checks):
-    """Report lines for the Hammer of Wrath, Exorcism, Holy Wrath, Hammer of Justice, aura and Turn Undead checks of
-    a band's event comparison."""
-    hammer = checks.get("hammer")
-    if hammer:
-        a, b = hammer["without"], hammer["added"]
-        change = b["taken"] / a["taken"] - 1 if a["taken"] else 0.0
-        verdict = ("It stays out of this order: it raises damage taken past the survival tolerance or its net "
-                   "threat gain is within two standard errors of zero." if hammer["rejected"]
-                   else "It stays last in this order.")
-        yield ""
-        yield (f"Hammer of Wrath last in the order, {hammer['pulls']} pulls with {hammer['runs']} paired trials "
-               f"each: {b['taken']:.1f} damage taken against {a['taken']:.1f} without it ({change:+.1%}), "
-               f"{b['seconds']:.2f} s against {a['seconds']:.2f} s, {b['value']:.1f} against {a['value']:.1f} "
-               f"net TPS (paired change {hammer.get('gain', b['value'] - a['value']):+.1f} +/- "
-               f"{hammer.get('gain_se', 0.0):.1f}), {b['spend']:.0f} against {a['spend']:.0f} mana. {verdict}")
+    """Report lines for the Exorcism, Holy Wrath, aura and Turn Undead checks of a
+    band's event comparison."""
     exorcism = checks.get("exorcism")
     if exorcism:
         labels: tuple[str, ...] = ("Without Exorcism", "Exorcism early", "Exorcism last")
@@ -106,14 +93,6 @@ def check_lines(checks):
                f"each{typed_note(wrath)}: " + ("left out" if wrath["place"] is None else wrath["place"])
                + ("; cast before the pull." if wrath.get("before") else "."))
         for label, r in zip(labels, wrath["rows"]):
-            yield row_line(label, r)
-    justice = checks.get("justice")
-    if justice:
-        labels = ("Without Hammer of Justice", "Hammer of Justice first", "Hammer of Justice early",
-                  "Hammer of Justice last", f"Hammer of Justice under {LOW_HEALTH:.0%} health")
-        yield (f"Hammer of Justice on your target, {justice['pulls']} pulls with {justice['runs']} trials each: "
-               + ("left out." if justice["place"] is None else f"{justice['place']}."))
-        for label, r in zip(labels, justice["rows"]):
             yield row_line(label, r)
     aura = checks.get("aura")
     if aura:

@@ -33,15 +33,14 @@ TRIALS = 4
 # Same paired trial budget as the gear exposure audit. A separate seed range keeps
 # confirmation rolls independent of the 24-shape search (parser validation).
 CONFIRM_RUNS = 40
-# Paired trials per qualifying pull for Hammer of Wrath's place, a build time judgement. On 260 and 196
-# pack pulls, 6 and 4 trials each put the rise in damage taken at 2.1% +/- 0.4% and 2.2% +/- 0.2%
+# Paired trials per qualifying pull in a check of one ability, aura or seal, a build time judgement. On 260 and 196
+# pack pulls, 6 and 4 trials each put a rise in damage taken at 2.1% +/- 0.4% and 2.2% +/- 0.2%
 # (parser validation).
-HAMMER_RUNS = 4
-# Independent seed blocks of HAMMER_RUNS for hammer_check, so the net threat change has a paired standard error.
-# On 80 level 50 boss pulls one block kept Hammer of Wrath at +0.9 net TPS; 30 blocks put the change at
-# -1.5 +/- 0.3 with 4 of 30 blocks above zero (parser validation). Eight blocks are a build time judgement:
-# about a minute more per refresh across the four bands.
-HAMMER_BLOCKS = 8
+CHECK_RUNS = 4
+# Independent seed blocks of CHECK_RUNS where a check needs a paired standard error (seal, aura). On 80 level 50 boss
+# pulls one block found +0.9 net TPS where 30 blocks put the change at -1.5 +/- 0.3 with 4 of 30 blocks above zero
+# (parser validation). Eight blocks are a build time judgement.
+CHECK_BLOCKS = 8
 
 
 def variants(order, reserve, spells):
@@ -91,13 +90,13 @@ def tied(rows):
 def recorded_tiebreak(cases, keys, mana_value, seed):
     """Break a tie among the orders `keys` (the projection's pick first) on the band's recorded pulls, the owner's
     rule of 15 December 2026: the projected shapes differ from a run's own pulls by up to TOLERANCE, while the
-    recorded pulls are measured with paired seeds. Each order plays HAMMER_BLOCKS seed blocks of HAMMER_RUNS on
+    recorded pulls are measured with paired seeds. Each order plays CHECK_BLOCKS seed blocks of CHECK_RUNS on
     every pull; a challenger replaces the pick when its survival cost is lower by more than two paired standard
     errors, or when it is not higher by more than two and its threat net of mana is higher by more than two. Of
     several, the lowest survival cost wins, then the most net threat. Returns the winning key and the rows."""
-    stride = max(1, len(cases)) * HAMMER_RUNS
-    blocks = [[measure(cases, key, mana_value, HAMMER_RUNS, seed + k * stride) for key in keys]
-              for k in range(HAMMER_BLOCKS)]
+    stride = max(1, len(cases)) * CHECK_RUNS
+    blocks = [[measure(cases, key, mana_value, CHECK_RUNS, seed + k * stride) for key in keys]
+              for k in range(CHECK_BLOCKS)]
 
     def diff(i, field):
         d = [b[i][field] - b[0][field] for b in blocks]
@@ -252,10 +251,7 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
     initial = tuple(choice["priority"]), choice["reserve"]
     if choice.get("held"):
         return held_result(cases, initial, mana_value, runs)
-    options = variants(*initial, spells)
-    if choice.get("justice_place"):
-        options = ((with_justice(o, choice["justice_place"]), keep) for o, keep in options)
-    candidates = list(dict.fromkeys(options))
+    candidates = list(dict.fromkeys(variants(*initial, spells)))
     batches = [[score(*key, batch) for key in candidates] for batch in range(2)]
     winners = [select(rows) for rows in batches]
     keys = [(r["priority"], r["reserve"]) for r in winners]
@@ -380,31 +376,6 @@ def objective_choice(rows, *, fixed=False):
     return dict(speed=speed, sustain=sustain, survival=safe_rows(guarded)[0])
 
 
-def hammer_check(full, key, mana_value, seed):
-    """Hammer of Wrath last in the order against the order without it, on every qualifying pull.
-
-    The cast takes a second in which nothing is dodged, parried or blocked and delays the next white swing
-    by a swing time. It stays out of an order when it lowers your lowest health by more than two standard errors,
-    when it raises damage taken past the survival tolerance, or when its gain in threat net of mana is not more than
-    two paired standard errors above zero over HAMMER_BLOCKS seed blocks: a smaller gain is a tie, and the tie goes
-    to the order without it, which takes less damage."""
-    order, reserve = key
-    order = tuple(s for s in order if s != ps.HAMMER)
-    stride = max(1, len(full)) * HAMMER_RUNS
-    blocks = [[measure(full, (names, reserve), mana_value, HAMMER_RUNS, seed + k * stride)
-               for names in (order, order + (ps.HAMMER,))] for k in range(HAMMER_BLOCKS)]
-    without, added = (pooled([b[i] for b in blocks]) for i in (0, 1))
-    gains = [b[1]["value"] - b[0]["value"] for b in blocks]
-    gain = sum(gains) / len(gains)
-    gain_se = (sum((g - gain) ** 2 for g in gains) / (len(gains) - 1) / len(gains)) ** 0.5 if len(gains) > 1 else 0.
-    rejected = (not any(r is added for r in safe_rows([without, added]))
-                or gain <= 2 * gain_se or gain <= 0)
-    sampling_errors.compare("Hammer of Wrath", ("without", "last"), (without, added),
-                            "without" if rejected else "last", blocks)
-    return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS * HAMMER_BLOCKS,
-                gain=gain, gain_se=gain_se, rejected=rejected)
-
-
 def pooled(rows):
     """The row of all the runs of equally sized measure() rows from different seeds. The rates are totals over total
     seconds, so each row counts with its seconds. Lowest health keeps a standard error of the pooled mean. Paired
@@ -456,13 +427,13 @@ def exorcism_check(full, key, mana_value, seed, spell):
     cases, how = typed_cases(full, UNDEAD_OR_DEMON, target_only=True)
     typed = [(w, (replace(sheet, spells={**sheet.spells, ps.EXORCISM: spell}), enc, start))
              for w, (sheet, enc, start) in cases]
-    rows = [measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed)
+    rows = [measure(typed, (names, reserve), mana_value, CHECK_RUNS, seed)
             for names in (tuple(n for n in order if n != ps.EXORCISM),
                           *(with_exorcism(order, place) for place in EXORCISM_PLACES))]
     best = exorcism_choice(rows)
     place = None if best is None else EXORCISM_PLACES[rows.index(best) - 1]
     sampling_errors.compare("Exorcism", ("without", *EXORCISM_PLACES), rows, place or "without")
-    return dict(rows=rows, place=place, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
+    return dict(rows=rows, place=place, pulls=len(typed), runs=CHECK_RUNS, typed=how,
                 eligible=eligible_share(typed_cases(full, UNDEAD_OR_DEMON)[0], UNDEAD_OR_DEMON))
 
 
@@ -523,14 +494,14 @@ def justice_check(full, key, mana_value, seed, spell):
     order, reserve = key
     order = tuple(n for n in order if n != ps.JUSTICE)
     stunning = stunning_cases(full, spell)
-    rows = [measure(stunning, (order, reserve), mana_value, HAMMER_RUNS, seed)]
+    rows = [measure(stunning, (order, reserve), mana_value, CHECK_RUNS, seed)]
     for place in JUSTICE_PLACES:
         below = {ps.JUSTICE: LOW_HEALTH} if place == "low" else None
-        rows.append(measure(stunning, (with_justice(order, place), reserve), mana_value, HAMMER_RUNS, seed, below))
+        rows.append(measure(stunning, (with_justice(order, place), reserve), mana_value, CHECK_RUNS, seed, below))
     best = exorcism_choice(rows)
     place = None if best is None else JUSTICE_PLACES[rows.index(best) - 1]
     sampling_errors.compare("Hammer of Justice", ("without", *JUSTICE_PLACES), rows, place or "without")
-    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+    return dict(rows=rows, place=place, pulls=len(full), runs=CHECK_RUNS)
 
 
 # Where Holy Wrath can go: ahead of everything, Hammer of Justice's early place, or last. Undead and Demon targets only.
@@ -565,8 +536,8 @@ def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None, before=T
         order = with_exorcism(order, exorcism[1])
     cases, how = typed_cases(full, UNDEAD_OR_DEMON)
     typed = [(w, (replace(sheet, spells={**sheet.spells, **extra}), enc, start)) for w, (sheet, enc, start) in cases]
-    rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
-    rows += [measure(typed, (with_holy_wrath(order, place), reserve), mana_value, HAMMER_RUNS, seed)
+    rows = [measure(typed, (order, reserve), mana_value, CHECK_RUNS, seed)]
+    rows += [measure(typed, (with_holy_wrath(order, place), reserve), mana_value, CHECK_RUNS, seed)
              for place in HOLY_WRATH_PLACES]
     in_order = exorcism_choice(rows)
     place = None if in_order is None else HOLY_WRATH_PLACES[rows.index(in_order) - 1]
@@ -575,11 +546,11 @@ def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None, before=T
         ahead = [(w, (sheet, enc, replace(start, holy_wrath_before=True))) for w, (sheet, enc, start) in typed]
         # After the cast before the pull the addon still casts it at the order's place once the cooldown ends.
         kept = order if place is None else with_holy_wrath(order, place)
-        rows.append(measure(ahead, (kept, reserve), mana_value, HAMMER_RUNS, seed))
+        rows.append(measure(ahead, (kept, reserve), mana_value, CHECK_RUNS, seed))
         first = exorcism_choice(rows) is rows[-1]
     sampling_errors.compare("Holy Wrath", ("without", *HOLY_WRATH_PLACES, "before the pull")[:len(rows)], rows,
                             "before the pull" if first else place or "without")
-    return dict(rows=rows, place=place, before=first, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
+    return dict(rows=rows, place=place, before=first, pulls=len(typed), runs=CHECK_RUNS, typed=how,
                 eligible=eligible_share(typed, UNDEAD_OR_DEMON))
 
 
@@ -596,15 +567,15 @@ def turn_check(full, key, mana_value, seed, spell):
     cases, how = typed_cases(full, UNDEAD)
     typed = [(w, (replace(sheet, spells={**sheet.spells, ps.TURN: spell}), enc, start))
              for w, (sheet, enc, start) in cases]
-    rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
+    rows = [measure(typed, (order, reserve), mana_value, CHECK_RUNS, seed)]
     for place in TURN_PLACES:
         below = {ps.TURN: LOW_HEALTH} if place == "low" else None
         names = order + (ps.TURN,) if place == "last" else (ps.TURN,) + order
-        rows.append(measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed, below))
+        rows.append(measure(typed, (names, reserve), mana_value, CHECK_RUNS, seed, below))
     best = exorcism_choice(rows)
     place = None if best is None else TURN_PLACES[rows.index(best) - 1]
     sampling_errors.compare("Turn Undead", ("without", *TURN_PLACES), rows, place or "without")
-    return dict(rows=rows, place=place, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
+    return dict(rows=rows, place=place, pulls=len(typed), runs=CHECK_RUNS, typed=how,
                 eligible=eligible_share(typed, UNDEAD))
 
 
@@ -743,56 +714,32 @@ def installed_orders(path):
     return out
 
 
+# Abilities that no group order has. One pull at a time, Hammer of Wrath last and Hammer of Justice first passed on one
+# enemy, because a pull's mana is priced at a flat rate there. Over 8 whole runs of 5 to 19 December 2026 with mana
+# carried and enemies that die from damage (357 pulls, 24 trials, two standard errors), leaving Hammer of Wrath out changes
+# the survival cost by -0.2 +/- 0.1% and threat by +0.2 +/- 0.1%, and leaving Hammer of Justice out by +0.1 +/- 0.2% and
+# +1.1 +/- 0.2% (research/whole_kills.py). Without a gain in survival the stun is better kept for an enemy's cast.
+LEFT_OUT = (ps.HAMMER, ps.JUSTICE)
+
+
 def incumbent(choice, installed, spells):
     """The order the comparison starts from and keeps unless a challenger wins both trial batches and the
     confirmation: the installed order where it is still a valid candidate (stability of the advice; the PC
-    rebuilds the tables at every save), otherwise the full event search's choice. The installed order loses the
-    abilities that rotation_report adds after the choice (Hammer of Wrath, Hammer of Justice)."""
+    rebuilds the tables at every save), otherwise the full event search's choice. An order installed before 24 December
+    2026 loses Hammer of Wrath and Hammer of Justice (LEFT_OUT)."""
     if not installed or choice.get("crusader"):
         return choice
-    order = tuple(n for n in installed[0] if n not in (ps.HAMMER, ps.JUSTICE))
+    order = tuple(n for n in installed[0] if n not in LEFT_OUT)
     if not order or not set(order) <= spells.keys() or (ps.SHIELD in spells and ps.SHIELD not in order):
         return choice
     return dict(choice, priority=list(order), reserve=installed[1] and ps.GROUND in order and ps.SHIELD in order,
                 installed=True)
 
 
-def checked_order(cases, start, mana_value, qualifying, justice):
-    """Test the priority with the stun that will actually precede its spells."""
-    def run(sample, initial, recorded):
-        def confirm(first, selected):
-            return [measure(recorded(), key, mana_value, CONFIRM_RUNS, 2*len(sample)*TRIALS)
-                    for key in (first, selected)]
-
-        return compare(sample, initial, mana_value, confirm, recorded=recorded)
-
-    checked = run(cases, start, qualifying)
-    if not justice or checked["faults"]:
-        return checked
-    picked = checked["choice"]
-    seed = (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000
-    test = justice_check(qualifying(), (tuple(picked["priority"]), picked["reserve"]), mana_value, seed, justice)
-    place = test["place"]
-    if place in ("first", "early", "last"):
-        initial = dict(start, priority=with_justice(tuple(start["priority"]), place), justice_place=place)
-        full = stunning_cases(qualifying(), justice)
-        revised = run(stunning_cases(cases, justice), initial, lambda: full)
-        # Recheck the stun position if it changed which spells or reserve won.
-        chosen = revised["choice"]
-        order = tuple(n for n in chosen["priority"] if n != ps.JUSTICE)
-        retest = test
-        if (order, chosen["reserve"]) != (tuple(picked["priority"]), picked["reserve"]):
-            retest = justice_check(qualifying(), (order, chosen["reserve"]), mana_value, seed, justice)
-        if not revised["faults"] and retest["place"] == place:
-            checked, test = revised, retest
-    checked["justice"] = test
-    return checked
-
-
 def held_start(start, pick, spells):
     """The comparison's start with the whole-run pick held (compare), or start when the pick does not fit these
-    spells. As incumbent(), the order loses Hammer of Wrath and Hammer of Justice, which the utility checks place."""
-    order = tuple(n for n in pick[0] if n not in (ps.HAMMER, ps.JUSTICE))
+    spells. As incumbent(), the order loses the abilities in LEFT_OUT."""
+    order = tuple(n for n in pick[0] if n not in LEFT_OUT)
     if not order or not set(order) <= spells.keys() or (ps.SHIELD in spells and ps.SHIELD not in order):
         return start
     return dict(start, priority=list(order), reserve=pick[1] and ps.GROUND in order and ps.SHIELD in order,
@@ -810,7 +757,6 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
     exorcism = exorcism_spell(ch)
-    justice = justice_spell(ch)
     turn = turn_spell(ch)
     holy_wrath = holy_wrath_spell(ch)
     armor = devotion_armor(ch)
@@ -842,16 +788,14 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
                           (installed or {}).get(band), base.spells)
         if (held or {}).get(band):
             start = held_start(start, held[band], base.spells)
-        checked = checked_order(cases, start, cumulative["mana_value"], qualifying, justice)
-        if not checked["faults"] and ps.JUSTICE in checked["choice"]["priority"]:
-            # The other utility checks play this same order, including the stun.
-            memo[0] = stunning_cases(qualifying(), justice)
+
+        def confirm(first, selected, cases=cases, qualifying=qualifying):
+            return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
+                    for key in (first, selected)]
+
+        checked = compare(cases, start, cumulative["mana_value"], confirm, recorded=qualifying)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
                        installed=bool(start.get("installed")))
-        if ps.HAMMER in base.spells and not checked["faults"]:
-            c = checked["choice"]
-            checked["hammer"] = hammer_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
-                                             cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 1000)
         if exorcism is not None and not checked["faults"]:
             c = checked["choice"]
             checked["exorcism"] = exorcism_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
@@ -893,16 +837,16 @@ def prepull_check(full, key, mana_value, seed):
     """Seal of the Crusader sealed before the pull in place of Seal of Fury, with the same order, on every
     qualifying pull: the first Judgement then puts Crusader's debuff on the target and the order seals Fury again in
     combat. A seal set before the pull costs no global cooldown in combat, unlike the in-combat opener the order
-    search tries. Each seal plays HAMMER_BLOCKS seed blocks of HAMMER_RUNS; per block, `gains` holds the weighted
+    search tries. Each seal plays CHECK_BLOCKS seed blocks of CHECK_RUNS; per block, `gains` holds the weighted
     mean change in threat per pull net of mana (mana_value threat per point) and `costs` the change in survival
     cost (damage taken without the healer). prepull_pick pools the blocks of several bands, because the addon
     picks the seal before it knows how many enemies will join; the boss band's check decides the boss opener alone."""
     crusader = [(w, (sheet, enc, replace(start, seal=ps.CRUSADER) if start.seal == ps.FURY else start))
                 for w, (sheet, enc, start) in full]
-    stride = max(1, len(full)) * HAMMER_RUNS
+    stride = max(1, len(full)) * CHECK_RUNS
     pairs, gains, costs = [], [], []
-    for k in range(HAMMER_BLOCKS):
-        a, b = (measure(cases, key, mana_value, HAMMER_RUNS, seed + k * stride) for cases in (full, crusader))
+    for k in range(CHECK_BLOCKS):
+        a, b = (measure(cases, key, mana_value, CHECK_RUNS, seed + k * stride) for cases in (full, crusader))
         pairs.append((a, b))
         gains.append(b["threat"] * b["seconds"] - a["threat"] * a["seconds"] - mana_value * (b["spend"] - a["spend"]))
         costs.append(survival(b) - survival(a))
@@ -910,7 +854,7 @@ def prepull_check(full, key, mana_value, seed):
     # The pick pools several bands (prepull_pick), so none is recorded for one band.
     sampling_errors.compare("seal before the pull", (ps.FURY, ps.CRUSADER), (fury, crusader_row), None, pairs)
     return dict(fury=fury, crusader=crusader_row, gains=gains,
-                costs=costs, weight=sum(w for w, _ in full), pulls=len(full), runs=HAMMER_RUNS * HAMMER_BLOCKS)
+                costs=costs, weight=sum(w for w, _ in full), pulls=len(full), runs=CHECK_RUNS * CHECK_BLOCKS)
 
 
 def prepull_pick(checks):
@@ -986,9 +930,5 @@ def orders(ch, sessions, cumulative=None):
 def choice(row):
     event = row.get("event")
     if event and not event["faults"]:
-        # The gear and seal calculations build their own spell sets. band_order inserts the checked stun.
-        result = dict(event["choice"], crusader=False)
-        if ps.JUSTICE in result.get("priority", ()):
-            result["priority"] = tuple(n for n in result["priority"] if n != ps.JUSTICE)
-        return result
+        return dict(event["choice"], crusader=False)
     return row["choice"]
