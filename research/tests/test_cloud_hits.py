@@ -27,6 +27,8 @@ class CloudHits(unittest.TestCase):
         self.assertEqual(t, 8.0)
         # Four enemies take all ten ticks. The fifth takes those at 10, 12, 14 and 16 s, when it dies.
         self.assertEqual(ch.hits(run, pull, t), 44)
+        self.assertEqual(ch.capped(run, pull, t), 40)
+        self.assertAlmostEqual(ch.attackers(run, pull), (4 * 39 + 10) / 40)
 
     def test_four_enemies_or_a_short_crowd_give_no_cue(self):
         self.assertEqual(ch.cue_uses(visit([(0.0, 40.0, None, [(1.0, 40.0)] * 4)])), [])

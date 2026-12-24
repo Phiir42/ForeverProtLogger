@@ -17,20 +17,32 @@ import argparse
 import collections
 import glob
 import statistics
+from dataclasses import replace
 
 from pipeline import cooldown_runs as cr
 
 CROWD, HOLD_S, BOSS_WAIT_S = 5, 2.0, 5.0     # addon ItemCues.lua: CROWD, HOLD, BOSS_WAIT
 
 
-def cue_moment(run, pull, ready):
-    """The first second at or after `ready` when the panel shows the cue in this pull, or None."""
-    spans = []
+def spans_on_you(run, pull):
+    """[(first hit on you, end)] of the enemies that hit you in this pull."""
+    out = []
     for guid in pull.enemies:
         u = run.units[guid]
         first = min((t for t, _ in u.to_me if pull.start <= t <= pull.end), default=None)
         if first is not None:
-            spans.append((first, cr.end_of(u, pull)))
+            out.append((first, cr.end_of(u, pull)))
+    return out
+
+
+def attackers(run, pull):
+    """Mean number of enemies on you over the pull, as the gear scores' profiles count them (N_MOBS)."""
+    return sum(b - a for a, b in spans_on_you(run, pull)) / max(1.0, pull.end - pull.start)
+
+
+def cue_moment(run, pull, ready):
+    """The first second at or after `ready` when the panel shows the cue in this pull, or None."""
+    spans = spans_on_you(run, pull)
     moments = [max(ready, pull.start + BOSS_WAIT_S)] if pull.boss else []
     since = None
     for t in sorted({t for span in spans for t in span}):
@@ -71,6 +83,30 @@ def hits(run, pull, t):
     return sum(cr._hits(cr.CLOUD, run, pull, t).values())
 
 
+def capped(run, pull, t, most=4):
+    """Hits of one use at second t if a tick reached no more than `most` enemies."""
+    spot = cr.at(run.me.pos, t)
+    if spot is None:
+        return 0
+    one = replace(cr.CLOUD, lasts=cr.CLOUD.every)
+    total = 0
+    for k in range(int(cr.CLOUD.lasts / cr.CLOUD.every)):
+        total += min(most, sum(cr.area_ticks(one, run, pull, t + k * cr.CLOUD.every, spot[1:]).values()))
+    return total
+
+
+def every_pull(runs):
+    """{boss name or band: [(hits, hits with 4 enemies a tick at most, attackers)]} of a use at the cue in every pull
+    that shows it, as if the trinket were always ready."""
+    out = collections.defaultdict(list)
+    for run in runs:
+        for pull in run.pulls:
+            t = cue_moment(run, pull, float("-inf"))
+            if t is not None:
+                out[pull.boss or cr.band(pull)].append((hits(run, pull, t), capped(run, pull, t), attackers(run, pull)))
+    return out
+
+
 def rows(runs, uses):
     """{band: [(hits, enemies in the pull, visit)]} of the uses per visit."""
     out = collections.defaultdict(list)
@@ -101,6 +137,25 @@ def report(runs):
         for label, some in ((f"boss pulls with {CROWD} or more enemies", crowded), ("other boss pulls", rest)):
             if some:
                 yield f"{label}: {len(some)} uses, {statistics.fmean(some):.1f} hits a use"
+    yield ""
+    yield "A use at the cue in every pull that shows it, the cooldown ignored. Counted: 10 x the rounded mean attackers."
+    yield "| Pulls of | Pulls | Hits | At most 4 a tick | Attackers | Counted |"
+    yield "|---|---:|---:|---:|---:|---:|"
+    every = every_pull(runs)
+    bosses = [name for name in every if name not in cr.BANDS]
+    total = collections.Counter()
+    for name in [b for b in cr.BANDS if b in every] + sorted(bosses, key=lambda b: -len(every[b])):
+        got = every[name]
+        n = len(got)
+        mean = [statistics.fmean(r[i] for r in got) for i in range(3)]
+        counted = 10 * min(4, max(1, round(mean[2])))
+        yield f"| {name} | {n} | {mean[0]:.1f} | {mean[1]:.1f} | {mean[2]:.2f} | {counted} |"
+        if name in bosses:
+            total.update(pulls=n, hits=n * mean[0], capped=n * mean[1], counted=n * counted)
+    if total:
+        n = total["pulls"]
+        yield (f"| all bosses | {n} | {total['hits'] / n:.1f} | {total['capped'] / n:.1f} | "
+               f"| {total['counted'] / n:.1f} |")
 
 
 def main(argv=None):
