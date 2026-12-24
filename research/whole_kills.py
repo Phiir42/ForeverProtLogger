@@ -46,7 +46,7 @@ ONE, FEW, MANY, BOSS = whole_openers.ONE, whole_openers.FEW, whole_openers.MANY,
 KINDS = whole_openers.KINDS
 BASE = "installed"
 FIELDS = ("survival", "threat", "dealt", "taken", "deaths", "seconds", "healer", "opening", "low")
-COUNTED = (ps.GROUND, ps.HAMMER, ps.SHIELD, ps.STRIKE, ps.JUSTICE, ps.EXORCISM, ps.FURY)
+COUNTED = (ps.GROUND, ps.HAMMER, ps.SHIELD, ps.STRIKE, ps.JUSTICE, ps.EXORCISM, ps.FURY, ps.WISDOM)
 KILLS = ("log", "whole", "each")
 
 
