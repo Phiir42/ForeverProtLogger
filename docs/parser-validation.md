@@ -8,6 +8,36 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Drinks between pulls in carried runs, 24 December 2026
+
+A run played with your mana carried takes each opening from the gap before it (`carried_runs.gap_mana`). The combat log
+shows no drink, so the mana of a drink was spread over every gap of the run as a steady gain (`fit_outside`). Openings
+show which gaps held one. Of 366 gaps in the dungeon runs of 1 to 18 December where neither reading was at maximum mana,
+344 opened at most 0.09 of maximum mana above the gap model and 22 between 0.18 and 0.71. Those 22 followed pulls that
+ended at 1 to 58% mana. `attach_between` now puts that mana in its own gap.
+
+Opening mana of the carried runs that held a drink, your casts replayed, model minus log (8 to 12 trials):
+
+| Run | Pulls | Drinks | Mean, before | Mean, after | Mean absolute error, before | After |
+|---|---:|---:|---:|---:|---:|---:|
+| The Drowned City, 1 December | 71 | 3 | -3 | -27 | 187 | 143 |
+| Uldaman, 5 December | 45 | 7 | +195 | +96 | 543 | 146 |
+| Krol'dok, 6 December | 56 | 5 | -71 | -55 | 268 | 145 |
+| Krol'dok, 8 December | 39 | 3 | -222 | -256 | 316 | 264 |
+| Maraudon, 14 December | 84 | 3 | -61 | -38 | 168 | 129 |
+| Alcaz Prison, 15 December | 36 | 1 | +112 | +154 | 279 | 238 |
+
+The mean moved away from the log in three of the six. The size of the drink is read from the opening that the check
+compares with, so the smaller error shows that a steady gain was the wrong shape, not that later runs are predicted
+better. Runs without a drink don't change. What remains comes from inside the pulls: over 289 pulls of 11 runs the
+replay ends 31 mana lower than the log on average, with a mean absolute error of 106.
+
+**Effect on the advice.** Only the whole-run comparison of ability orders reads this in a build. On the 8 runs it selects
+(frozen inputs, 20 trials, the same seeds, 2d952c7e against 70ed316c) all four bands keep the installed order before and
+after. The installed orders' survival cost moves by at most 0.2 healer pools of 78 to 116 and their threat by at most
+0.2%. The nearest rival, Holy Shield second on bosses, has 0.14 ± 0.06% more threat (0.11 ± 0.06% before) and still fails
+on the later half of the runs. Other random draws could turn that tie either way.
+
 ## Hits that roll weapon procs, 24 December 2026
 
 The averaged gear model counted your white swings, their Seal of Fury hits and Holy Strike, and left out the attacks that
