@@ -448,6 +448,7 @@ def value_modifiers(export: Path, sv: str, build: Path, rotation: Path, generate
     failure keeps the old table."""
     try:
         level = json.loads(Path(export).read_text(encoding="utf-8"))["CHAR"]["buff_independent"]["LEVEL"]
+        level = level.get("value") if isinstance(level, dict) else level   # an export keeps {"value": 54, "source": ...}
         old = json.loads(MODIFIERS.read_text(encoding="utf-8")) if MODIFIERS.is_file() else {}
     except (OSError, ValueError, KeyError) as exc:
         log.append(f"Item lines that change your abilities were not simulated. {type(exc).__name__}: {exc}")

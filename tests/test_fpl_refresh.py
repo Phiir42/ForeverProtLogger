@@ -348,7 +348,8 @@ class ModifierValues(unittest.TestCase):
             root = Path(d)
             (root / "dungeon-history.json").write_text("{}")
             export, table = root / "export.json", root / "ability-modifiers.json"
-            export.write_text(json.dumps({"CHAR": {"buff_independent": {"LEVEL": 54}}}))   # snapshot_inputs' layout
+            level = {"value": 54, "source": "snapshot"}       # as snapshot_inputs writes it
+            export.write_text(json.dumps({"CHAR": {"buff_independent": {"LEVEL": level}}}))
             generate, log = mock.Mock(return_value=True), []
             with mock.patch.object(fr, "MODIFIERS", table):
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
