@@ -184,12 +184,14 @@ class Scan(unittest.TestCase):
         total = parts["logged"] - parts["costs"] + parts["regeneration"] + parts["drinking"] + parts["other"]
         self.assertAlmostEqual(total, parts["net"])
 
-    def test_an_opening_read_from_your_own_cast_counts_its_cost_back(self):
-        at_end = rc.Reading(10.0, 400, 2000, 1, 1, 0.0, 0.0)
-        opener = rc.Reading(20.0, 1750, 2000, 1, 1, 0.0, 0.0, cost=150)
+    def test_a_cast_is_read_before_it_is_paid(self):
+        # The pull ends on a 100-mana cast at 500 mana, and the next opens on a 150-mana cast at 1,900.
+        at_end = rc.Reading(10.0, 500, 2000, 1, 1, 0.0, 0.0, cost=100)
+        opener = rc.Reading(20.0, 1900, 2000, 1, 1, 0.0, 0.0, cost=150)
         g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener])
         self.assertEqual(rc.gap_parts(g, (20.0, 2.0), record())["net"], 1500)
         self.assertEqual(rc.gap_parts(g, (20.0, 2.0), record())["open_share"], 0.95)
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), record())["end_share"], 0.2)
 
     def test_a_drink_is_taken_out_of_an_opening_once(self):
         [g] = rc.scan(self.path, ME)
@@ -266,17 +268,17 @@ class Scan(unittest.TestCase):
         self.assertEqual(rc.scan_logs([], PRIEST, root), {})
 
     def test_the_healers_costs_count_only_between_its_readings(self):
-        # The priest's last reading of the pull is its own 400-mana heal just after the fight; the next reading is
-        # the same 1,000 mana, so the healer gained nothing.
+        # The priest's last reading of the pull is its own 400-mana heal just after the fight, cast at 1,000 mana. The
+        # next reading is 1,000 mana again, so the healer gained the 400.
         text = log_text().replace(heal(5.5, 1000), cast(5.5, PRIEST, 1000, name="Greater Heal", cost=400, cap=3000))
         text = text.replace(heal(66.5, 2800), heal(66.5, 1000))
         self.path.write_text(text, encoding="utf-8")
         [g] = rc.scan(self.path, ME)
-        self.assertEqual(rc.healer_rate(g)[1], 0)
+        self.assertEqual(rc.healer_rate(g)[1], 400)
 
     def test_an_opening_full_before_its_cast_is_capped(self):
         at_end = rc.Reading(10.0, 400, 2000, 1, 1, 0.0, 0.0)
-        opener = rc.Reading(20.0, 1700, 2000, 1, 1, 0.0, 0.0, cost=300)
+        opener = rc.Reading(20.0, 2000, 2000, 1, 1, 0.0, 0.0, cost=300)
         g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener],
                    healer="h", healer_readings=[at_end, opener])
         self.assertTrue(rc.gap_parts(g, (20.0, 2.0), record())["capped"])

@@ -7,6 +7,8 @@
 - For such an item, the tooltip also counts how unsure the value of a proc, use or other effect line is. Its margin was
   more than 30% too small on about one in six such items, so Mindtap Talisman, for example, read as a clear upgrade
   where the PC is unsure.
+- The recovery report no longer reads your mana one cast too high when a pull opened with your own cast (about one opening
+  in ten). No advice uses it.
 - Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
   Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
   (was 56). No order changes at level 54; gear scores move as you near level 60.
@@ -50,11 +52,13 @@
 
 - In a dungeon, an arrow at the left of a nameplate marks an enemy that attacks a party member. Red is an enemy on your
   healer, and gold is one on anyone else. Beside it is the spell that brings the enemy back: Judgement or Swift Judgement, or
-  Seal of Fury first when it isn't up. Gold shows only while a Judgement is ready. In your last four dungeon visits, an enemy
-  on the healer for a second stayed about seven more, and you went for one in seven of them within five seconds.
-  `/fpl targetmark off` turns the marks off.
+  Seal of Fury first when it isn't up. Gold shows only while a Judgement is ready. In four dungeon visits of 14 to 18
+  December, an enemy on the healer for a second stayed about seven more, and you went for one in seven of them within
+  five seconds. `/fpl targetmark off` turns the marks off.
 - The note "Not on you" becomes "On your healer" when that is where the enemy is. In dungeons it shows only for the healer,
   and only if the game lets the addon read who holds an enemy there.
+- While the panel says "Wait" on a living target, "Likely next" shows the ability that will be ready first. It used to be
+  empty then, which is about 30% of your time in combat.
 - The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about
   to be ready, the icon names it at once instead of a lower ability first. Judgement and Swift Judgement also show up about
   a quarter of a second sooner. In a replay of 117 of your dungeon pulls, the next cast is on the icon for the whole global

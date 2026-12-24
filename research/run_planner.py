@@ -107,7 +107,7 @@ def _drank(gap, low, high, regen, best):
     known = (recovery.regeneration(every + spirit, every, a.t, b.t, gap.last_spend, spends)
              + sum(mana for t, mana in gap.gain_times if a.t < t <= b.t)
              - sum(cost for t, _, cost in gap.casts if a.t < t < b.t))
-    rise = b.before_cast - a.mana - known
+    rise = b.mana - a.after_cast - known
     return min(high - low, rise / best) if rise > recovery.DRINK_EXCESS * (b.t - a.t) else 0.0
 
 

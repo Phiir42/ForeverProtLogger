@@ -24,6 +24,7 @@ Justice are in no order (live_encounters.LEFT_OUT), also when RotationData.lua i
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import multiprocessing
@@ -45,7 +46,7 @@ ONE, FEW, MANY, BOSS = whole_openers.ONE, whole_openers.FEW, whole_openers.MANY,
 KINDS = whole_openers.KINDS
 BASE = "installed"
 FIELDS = ("survival", "threat", "dealt", "taken", "deaths", "seconds", "healer", "opening", "low")
-COUNTED = (ps.GROUND, ps.HAMMER, ps.SHIELD, ps.STRIKE, ps.JUSTICE, ps.EXORCISM, ps.FURY)
+COUNTED = (ps.GROUND, ps.HAMMER, ps.SHIELD, ps.STRIKE, ps.JUSTICE, ps.EXORCISM, ps.FURY, ps.WISDOM)
 KILLS = ("log", "whole", "each")
 
 
@@ -59,6 +60,16 @@ class Arm:
     least: dict = field(default_factory=dict)
     seal: dict = field(default_factory=dict)
     below: dict = field(default_factory=dict)
+
+    def begins(self, which, start, most):
+        """The Start of a pull of the kind `which`. most: maximum mana."""
+        if which in self.seal and start.seal in (ps.FURY, ps.CRUSADER):
+            return replace(start, seal=self.seal[which])
+        return start
+
+    def part(self, bands):
+        """What this arm changes in a pull that is played with the orders of `bands`."""
+        return repr(([(b, self.orders.get(b), self.floor.get(b), self.least.get(b)) for b in bands], self.below))
 
 
 def installed(rotation):
@@ -170,9 +181,9 @@ def paced(carry, late):
                    item_ready={k: v - late for k, v in carry.item_ready.items()})
 
 
-def play(run, orders, arm, trials, seed, outside, keep_pace, known=None):
+def play(run, orders, arm, trials, seed, outside, keep_pace, known=None, make=policy):
     """Per trial, the run's totals and those of each kind of pull. known is shared by the arms of one run: a pull with the
-    same dice, opening and orders is not played again."""
+    same dice, opening and orders is not played again. make: the policy of a pull from its orders and the arm."""
     known = {} if known is None else known
     out = []
     for k in range(trials):
@@ -180,13 +191,12 @@ def play(run, orders, arm, trials, seed, outside, keep_pace, known=None):
         for i, pull in enumerate(run):
             which = whole_openers.kind(pull)
             start = pull.start if carry is None else wr.opening(pull, pull.start, carry, outside)
-            if which in arm.seal and start.seal in (ps.FURY, ps.CRUSADER):
-                start = replace(start, seal=arm.seal[which])
+            start = arm.begins(which, start, pull.setup.char["MANA"])
             bands = [band for _, band in whole_openers.shown(which)]
             dice = seed + k * len(run) + i
-            key = i, dice, repr(start), repr([(b, arm.orders.get(b), arm.floor.get(b), arm.least.get(b)) for b in bands]), repr(arm.below)
+            key = i, dice, repr(start), arm.part(bands)
             if key not in known:
-                sim = ps.Pull(pull.setup, pull.encounter, start, policy(pull, orders, arm), pull.casts, dice)
+                sim = ps.Pull(pull.setup, pull.encounter, start, make(pull, orders, arm), pull.casts, dice)
                 result = sim.run()
                 left = wr.after(pull, sim, result)
                 if keep_pace:
@@ -253,20 +263,21 @@ def with_kit(run, kit):
     return out
 
 
-def log_job(args):
-    template_path, sv, history_path, log, rotation, trials, seed, kills, pace, wanted = args
+def log_job(args, menu=arms, make=policy):
+    template_path, sv, history_path, log, rotation, trials, seed, kills, pace, wanted, extra = args
     from pipeline import replay_experiment as rx
     consts, data, db = rx.load_export(template_path, sv)
     template = recorded_encounters.Template(data, db, consts)
     level, orders = template.base.char["LEVEL"], installed(rotation)
     kit = {ps.JUSTICE: le.justice_spell(template.base), ps.EXORCISM: le.exorcism_spell(template.base)}
     kit = {name: spell for name, spell in kit.items() if spell is not None}
-    tried = {name: arm for name, arm in arms(orders).items()
+    tried = {name: arm for name, arm in menu(orders).items()
              if name == BASE or not wanted or any(text in name for text in wanted)}
     rows = []
-    for run, outside, fights in read_log(template, log, rx.history(history_path, consts), Path(history_path).parent):
+    for run, (step, rate), fights in read_log(template, log, rx.history(history_path, consts), Path(history_path).parent):
         if not rt.near(run, level):
             continue
+        outside = step + extra, rate
         levels = [p.setup.char["LEVEL"] for p in run]
         shown = [sum(fights[id(p)][0] is not None for p in run),
                  sum(any(m.hp is not None and m.leave is None for m in fights[id(p)][1].mobs) for p in run)]
@@ -276,7 +287,7 @@ def log_job(args):
                              level=max(set(levels), key=levels.count), template=level, shown=shown,
                              logged=sum(p.seconds for p in run),
                              kinds={which: sum(whole_openers.kind(p) == which for p in run) for which in KINDS},
-                             played={name: play(played, orders, arm, trials, seed, outside, pace == "kept", known)
+                             played={name: play(played, orders, arm, trials, seed, outside, pace == "kept", known, make)
                                      for name, arm in tried.items()}))
     return rows
 
@@ -326,8 +337,9 @@ def report(rows):
     return "\n".join(lines)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def main(menu=arms, make=policy, title=__doc__):
+    """menu(orders) names the arms to play and make is the policy of a pull."""
+    parser = argparse.ArgumentParser(description=title.splitlines()[0])
     parser.add_argument("--inputs", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--report", type=Path, nargs="+")
@@ -336,6 +348,8 @@ def main():
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--kills", nargs="+", choices=KILLS, default=list(KILLS))
     parser.add_argument("--pace", choices=("kept", "clock"), default="kept")
+    parser.add_argument("--extra", type=float, default=0.0, help="Mana added in every gap between pulls (carried openings are 120 "
+                        "to 265 mana off the log)")
     parser.add_argument("--arms", nargs="+", help="Only the arms whose name holds one of these texts")
     parser.add_argument("logs", nargs="*", type=Path)
     args = parser.parse_args()
@@ -345,12 +359,13 @@ def main():
     from research import flip_trials
     files = flip_trials.find(args.inputs)
     jobs = [(files.export, files.saved, files.history, log, files.rotation, args.runs, args.seed, args.kills, args.pace,
-             args.arms) for log in args.logs]
+             args.arms, args.extra) for log in args.logs]
+    job_rows = functools.partial(log_job, menu=menu, make=make)
     if args.workers == 1:
-        rows = [row for job in jobs for row in log_job(job)]
+        rows = [row for job in jobs for row in job_rows(job)]
     else:
         with multiprocessing.Pool(min(args.workers, len(jobs))) as pool:
-            rows = [row for part in pool.imap(log_job, jobs, chunksize=1) for row in part]
+            rows = [row for part in pool.imap(job_rows, jobs, chunksize=1) for row in part]
     rows.sort(key=lambda r: r["start"])
     args.out.write_text(json.dumps(rows), encoding="utf-8")
     print(report(rows))

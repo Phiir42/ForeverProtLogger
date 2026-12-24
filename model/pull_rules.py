@@ -21,7 +21,8 @@ JUSTICE = "Hammer of Justice"
 # Hammer of Justice on enemies, logs of 7 November to 14 December (docs/parser-validation.md, "Hammer of Justice
 # and Turn Undead"). Of 225 casts, 9 met an immune target (bosses and a few named enemies) and 5 of the other 216
 # missed or were reflected. From level 40 on, 49 stuns ran until removed rather than until the target died: 39
-# lasted the rank's full time and 10 half of it, for reasons the logs do not show. A stunned enemy swung 0 times
+# lasted the rank's full time and 10 half of it, after another stun on the enemy (fact stun.diminishing), which the
+# simulator doesn't model. A stunned enemy swung 0 times
 # in 211 stuns and first swung a median 0.15 s after release (122 stuns); a caster began its next cast a median
 # 0.8 s after release (114), and 106 of 109 casts in progress when the stun landed never finished.
 JUSTICE_MISS = 5 / 216
