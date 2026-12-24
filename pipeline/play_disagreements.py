@@ -377,7 +377,7 @@ def apply(casts, instances, tm, length):
                moves later by its global cooldown, until a gap in your casts takes up the delay; a later cast of the
                advice's spell that this puts on cooldown goes (the two swapped places)
       idle     the advice's spell goes into the unused moment, and a later cast of it that this puts on cooldown
-               goes (you cast it earlier instead)
+               goes (you cast it earlier instead); so does your own next cast of a seal that this keeps up
       extra    your spell goes, leaving its global cooldown unused
 
     A later cast that a change puts on cooldown moves to its ready time (pushing the casts after it the same way).
@@ -415,6 +415,7 @@ def apply_counted(casts, instances, tm, length):
             at_cast[0] += QUERY_LEAD     # yours now follows the advice's spell
         tried.append((inst, mark))
         out = _push(sorted(out, key=lambda c: c[0]), tm, length, tm.family(inst.advice))
+        out = _without_late_seal(out, mark, tm)
     present = {c[4] for c in out}
     return [tuple(c[:3]) for c in out], [inst for inst, mark in tried if mark is None or mark in present]
 
@@ -428,6 +429,18 @@ def _seal_already_up(casts, seal, t, tm):
     last = next((c for c in reversed(casts) if c[0] <= t + EPS and c[1].startswith("Seal of ")), None)
     return (last is not None and last[1] == seal and isinstance(last[4], tuple)
             and t < last[0] + tm.seal_seconds - EPS)
+
+
+def _without_late_seal(casts, mark, tm):
+    """casts without your own next seal when it is the seal that the change `mark` put up and that still holds: you
+    cast it earlier instead. The seal then ends that much earlier than in the recording."""
+    added = next((c for c in casts if c[4] == mark), None)
+    if added is None or added[1] not in ps.SEALS:
+        return casts
+    late = next((c for c in casts if c[0] > added[0] and c[1].startswith("Seal of ")), None)
+    if late is None or late[1] != added[1] or late[0] >= added[0] + tm.seal_seconds - EPS:
+        return casts
+    return [c for c in casts if c is not late]
 
 
 def _legal_marks(casts, tm):

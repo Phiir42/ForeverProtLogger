@@ -104,6 +104,13 @@ class ApplyTest(unittest.TestCase):
                          [(2.0, "Seal of Fury"), (3.5, "Holy Strike"), (13.5, "Holy Strike")])
         self.assertEqual(applied, group[:1])
 
+    def test_your_own_late_cast_of_the_seal_goes(self):
+        # You put the seal up at 5.0 s; the change puts it up at 2.0 s instead. Your refresh at 40.0 s stays.
+        casts = [(5.0, "Seal of Fury", None), (6.5, "Holy Strike", 0), (40.0, "Seal of Fury", None)]
+        out = pd.apply(casts, [inst("idle", None, "Seal of Fury", 2.0)], TM, 60.0)
+        self.assertEqual([(t, n) for t, n, _ in out],
+                         [(2.0, "Seal of Fury"), (6.5, "Holy Strike"), (40.0, "Seal of Fury")])
+
     def test_a_seal_you_replaced_with_another_is_cast_again(self):
         casts = [(5.0, "Seal of the Crusader", None)]
         group = [inst("idle", None, "Seal of Fury", 2.0), inst("idle", None, "Seal of Fury", 8.0)]
