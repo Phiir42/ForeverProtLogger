@@ -44,6 +44,18 @@ class WholeKills(unittest.TestCase):
         run = [replace(mortal(), casts=[(1.0, ps.HAMMER, 0), (2.0, ps.JUSTICE, 0), (3.0, ps.LAY_ON_HANDS, None)])]
         self.assertEqual([c[1] for c in whole_kills.with_kit(run, stun)[0].casts], [ps.LAY_ON_HANDS])
 
+    def test_a_stun_works_on_every_enemy_but_a_boss(self):
+        stun = {ps.JUSTICE: ps.Spell(cost=68, cooldown=60.0, stun_seconds=5.0)}
+        p = mortal()
+        p = replace(p, encounter=replace(p.encounter, mobs=tuple(replace(m, stuns=((3.0, 8.0),)) for m in p.encounter.mobs)))
+        arm = whole_kills.Arm(orders={band: {n: ((ps.JUSTICE, ps.JUDGE), False) for n in plans} for band, plans in ORDERS.items()})
+        landed = []
+        for run in ([p], [replace(p, boss="Boss")]):
+            played = whole_kills.with_kit(run, stun)[0]
+            landed.append(ps.Pull(played.setup, played.encounter, played.start, whole_kills.policy(played, ORDERS, arm), (), 1)
+                          .run().counts["stuns"])
+        self.assertEqual(landed, [1, 0])
+
     def test_the_recorded_pause_follows_a_fight_of_another_length(self):
         # The second pull is recorded 10 s after the first one's 20 s. A longer fight must not eat into that pause.
         run = [mortal(hp=5000.0, mana=0.0), mortal(at=30.0)]

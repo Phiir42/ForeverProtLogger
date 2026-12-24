@@ -127,6 +127,12 @@ def arms(orders):
     add(f"{ps.GROUND} before {ps.SHIELD}", MANY, before(ps.GROUND, ps.SHIELD))
     out[f"Everywhere: {ps.HAMMER} last"] = Arm(orders={b: changed(p, last(ps.HAMMER)) for b, p in orders.items()})
     out[f"Everywhere: without {ps.HAMMER}"] = Arm(orders={b: changed(p, without(ps.HAMMER)) for b, p in orders.items()})
+    if any(ps.JUSTICE in order or ps.HAMMER in order for order, _ in orders[ONE].values()):
+        alone = changed(orders[ONE], lambda order: without(ps.HAMMER)(without(ps.JUSTICE)(order)))
+        packs = {band: changed(orders[band], last(ps.JUSTICE)) for band in (FEW, MANY)}
+        out[f"{ONE}: without both Hammers"] = Arm(orders={ONE: alone})
+        out[f"2 or more: {ps.JUSTICE} last"] = Arm(orders=packs)
+        out[f"2 or more: {ps.JUSTICE} last, without both Hammers on 1"] = Arm(orders={ONE: alone, **packs})
     for which in KINDS:
         for seal in (ps.FURY, ps.CRUSADER):
             out[f"{which}: {seal} before the pull"] = Arm(seal={which: seal})
@@ -233,11 +239,14 @@ def with_kills(run, fights, kills):
 
 def with_kit(run, kit):
     """The run with the kit's stun and Exorcism learned and each enemy's logged type. The stuns, Exorcisms and Hammers of
-    Wrath that he cast then are not cast again, so an order without one of them never casts it. The effect of his stuns
-    stays in the recorded swings, so these replays value a stun a little too low."""
+    Wrath that he cast then are not cast again, so an order without one of them never casts it. His stuns stay in
+    the recorded swings of every order, and a new stun works on those enemies too. In a boss pull no stun works: 7 of the 9
+    he cast on bosses met immunity."""
     types, out, own = creature_targets.creature_types(), [], {*kit, ps.HAMMER}
     for p in run:
-        mobs = tuple(replace(m, creature_type=types.get(combatlog_lines.npc_id(m.guid or ""))) for m in p.encounter.mobs)
+        immune = ((0.0, 0.0),) if whole_openers.kind(p) in (whole_openers.BOSS, whole_openers.ADDS) else ()
+        mobs = tuple(replace(m, stuns=immune, creature_type=types.get(combatlog_lines.npc_id(m.guid or "")))
+                     for m in p.encounter.mobs)
         out.append(replace(p, encounter=replace(p.encounter, mobs=mobs), casts=[c for c in p.casts if c[1] not in own],
                            setup=replace(p.setup, spells={**p.setup.spells, **kit})))
     return out
