@@ -4,7 +4,7 @@ from itertools import product
 import math
 import re
 
-from model import event_weights, item_lines
+from model import enchants, event_weights, item_effects, item_lines
 from model.gear_limits import TAKEN_TOLERANCE, VALUE_TOLERANCE
 from model import model_modes as mm
 
@@ -402,6 +402,7 @@ def best_plan(model, data, inputs, pulls, inventory):
     the pulls cannot score it."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
     (results, exact), available = _rank_plans(model, data, inputs, pulls, inventory, worn)
+    uses = _use_lines(model, inputs, pulls, [*worn.values(), *(o["item"] for o in inventory)])
     goals, selected = {}, {}
     review: dict[str, list[dict]] = {"copies": []} if data.get("_compare_copies") else {}
     count = max(1, len(pulls or ()))
@@ -410,6 +411,8 @@ def best_plan(model, data, inputs, pulls, inventory):
                       and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
         plan, metrics = max(candidates, key=lambda pair: rank(goal, pair), default=((), {}))
         goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), count)
+        final = {**worn, **{o["slot"]: o["item"] for o in plan}}
+        goals[goal]["lines"].extend(dict.fromkeys(uses[r["name"]] for r in final.values() if r["name"] in uses))
         if plan:
             selected[goal] = [(o["item"]["link"], o["item"]["name"]) for o in plan if o["item"].get("link")]
             if review:
@@ -429,6 +432,27 @@ def mana_change(value):
     return f"{value:+.1f}" if abs(value) < 10 else f"{value:+.0f}"
 
 
+def _use_lines(model, inputs, pulls, items):
+    """{item name: line} for each item whose score counts on a use effect with a long cooldown: in how many pulls,
+    on how many enemies, and what the use is worth. Without the use the item loses that much."""
+    rates = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
+    found = {r["name"]: (r, use) for r in items if (use := item_effects.long_use(r, rates))}
+    stats = {name: mm.use_effect_stats(dict(effects=[e for e in r.get("effects") or () if e["trigger"] == "use"],
+                                            use_effect=r.get("use_effect")), inputs["ASSUMPTIONS"])
+             for name, (r, _) in found.items()}
+    values = mm.item_values(model, inputs, pulls, stats) if stats else {}
+    lines = {}
+    for name, (_, (per_pull, effect)) in found.items():
+        line = f"Counts on using {name} in about 1 in {round(1 / per_pull)} of these pulls"
+        if (effect.get("targets") or 1) > 1 and effect.get("over_s"):
+            reach = max(1, round(min(effect["targets"], rates["n_mobs"])))
+            line += f", on {reach} {'enemy' if reach == 1 else 'enemies'} for all {effect['over_s']:g} s"
+        if name in values:
+            line += f". The use is worth {values[name]:.1f} Stamina equivalents"
+        lines[name] = line
+    return lines
+
+
 def _swap_lines(plan, worn, data, a):
     """One line per changed slot followed by the set bonuses and qualifications."""
     lines = []
@@ -440,6 +464,11 @@ def _swap_lines(plan, worn, data, a):
             source += f" {new['bag']}, slot {new['bag_slot']}"
         lines.append(f"{mm.SLOT_NAMES.get(slot, 'slot')} {slot}: {old.get('name') or 'empty'} -> "
                      f"{new['name']} ({source})")
+        if new.get("equip_loc") in mm.WEAPON_LOCS:
+            note = enchants.lost_note(old.get("name"), (old.get("enchant_part") or {}).get("name"),
+                                      new["name"], (new.get("enchant_part") or {}).get("name"))
+            if note:
+                notes.append(note[0].upper() + note[1:])
         notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))
         if item_lines.has_eye(new) != item_lines.has_eye(old):
             notes.append(item_lines.eye_note(a.get("MURLOC_SHARE", 0.)))

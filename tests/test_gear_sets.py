@@ -173,6 +173,40 @@ class GearSets(unittest.TestCase):
         self.items["bank"].append(dict(ring))
         self.assertEqual(self.score()["slots"], [11, 12])
 
+    def test_a_set_states_the_long_cooldown_uses_it_counts_on(self):
+        from model import item_effects
+        text = ("Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer "
+                "140 Nature damage every 2 sec.  Lasts for 20 sec. (10 Min Cooldown)")
+        self.items["slots"]["INVTYPE_TRINKET"] = [13, 14]
+        essence = dict(item("Essence", "INVTYPE_TRINKET", item_id=90), effects=item_effects.parse(text))
+        self.items.update(bags=[essence], bank=[])
+
+        def lines(band, mobs):
+            gear = score_profile(m, self.data, {"USE_BAND": band, "N_MOBS": mobs}, self.pulls)["gear"]
+            return [line for line in gear["lines"] if line.startswith("Counts on using")]
+        line, = lines("5+", 4)
+        self.assertRegex(line, r"^Counts on using Essence in about 1 in 5 of these pulls, on 4 enemies for all 20 s\. "
+                               r"The use is worth \d+\.\d Stamina equivalents$")
+        # The policy spends no use on a single enemy, so nothing there counts on one.
+        self.assertEqual(lines("1", 1), [])
+        # Worn and kept, the set's score still counts on it.
+        self.items["equipped"].append(dict(essence, slot=13))
+        self.items["bags"] = [self.back]
+        self.assertEqual(lines("5+", 4), [line])
+
+    def test_a_weapon_swap_names_the_enchant_it_loses(self):
+        old = dict(item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=70), weapon=dict(min=40, max=60, speed=2),
+                   link="item:70:803", unscored=["Enchanted: Fiery Weapon"])
+        new = dict(old, item_id=71, name="Axe", slot=None, weapon=dict(min=65, max=85, speed=2.2), link="item:71:0",
+                   unscored=[])
+        self.items["equipped"].append(old)
+        self.items.update(bags=[], bank=[new])
+        self.assertIn("Not counted: you lose Fiery Weapon on Sword", self.score()["lines"])
+        new.update(link="item:71:1900", unscored=["Enchanted: Crusader"])
+        self.assertIn("Not counted: you lose Fiery Weapon on Sword and gain Crusader on Axe", self.score()["lines"])
+        new.update(link="item:71:803", unscored=["Enchanted: Fiery Weapon"])
+        self.assertNotIn("Not counted", " ".join(self.score()["lines"]))
+
     def test_weapon_and_armor_use_the_new_weapon_sheet(self):
         old = dict(item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=70),
                    weapon=dict(min=40, max=60, speed=2))

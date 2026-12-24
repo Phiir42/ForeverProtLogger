@@ -49,6 +49,35 @@ class VerdictTest(unittest.TestCase):
         table = cache({"a": {"scores": scores(2, 3, 4, -1)}})
         self.assertEqual(self.run_one(item("a"), table), ("Wear", "replaces Worn Cloak"))
 
+    def test_wear_names_the_worn_trinket_for_each_pull_size(self):
+        def table(*slots):
+            rows = scores(*[5] * len(slots))
+            for i, slot in enumerate(slots):
+                rows[i + 1]["slot"] = slot
+            return dict(cache({"a": {"scores": rows}}), equipped={13: {"name": "Essence"}, "14": {"name": "Jewel"}},
+                        profiles=[*PROFILES, {"label": "Boss Y"}])
+        self.assertEqual(self.run_one(item("a"), table(13, 13, 14, 14, 14)),
+                         ("Wear", "replaces Essence on single target and 2-4 mobs, Jewel on 5+ mobs and bosses"))
+        self.assertEqual(self.run_one(item("a"), table(14, 14, 14, 14, 14)), ("Wear", "replaces Jewel"))
+        self.assertEqual(self.run_one(item("a"), table(14, 14, 14, 14, 13)),
+                         ("Wear", "replaces Jewel on single target, 2-4 mobs, 5+ mobs and Boss X, Essence on Boss Y"))
+        self.assertEqual(self.run_one(item("a"), table(13, 13, 14, 14, 12)), ("Wear", "beats worn gear"))
+
+    def test_the_verdict_states_a_counted_use_and_a_lost_enchant(self):
+        cloud = dict(kind="damage", trigger="use", cooldown_s=600.0, targets=4, over_s=20.0, amount=1400.0)
+        table = cache({"a": {"scores": scores(-1, -1, 4, 5)}})
+        rates = dict(interval=90, n_mobs=4)
+        table["profiles"] = [dict(p, effect_rates=dict(rates, use_band=band, boss=band == "boss"))
+                             for p, band in zip(PROFILES, ("1", "2-4", "5+", "boss"))]
+        self.assertEqual(self.run_one(item("a", effects=[cloud]), table),
+                         ("Keep", "5+ mobs, Boss X; counts on a use in about 1 in 5 pulls"))
+        table = cache({"a": {"scores": scores(2, 3, 4, 5, slot=16)}})
+        table.update(equipped={16: {"name": "Sword", "enchant": "803"}}, enchants={"803": {"name": "Fiery Weapon"}})
+        fist = item("a", cls="Weapon", subclass="Fist Weapon", equip_loc="INVTYPE_WEAPON", name="Fist")
+        self.assertEqual(self.run_one(fist, table),
+                         ("Wear", "replaces Sword; not counted: you lose Fiery Weapon on Sword"))
+        self.assertEqual(self.run_one(dict(fist, enchant_name="Fiery Weapon"), table), ("Wear", "replaces Sword"))
+
     def test_wins_some_fights_is_keep_for_those(self):
         table = cache({"a": {"scores": scores(-2, -1, 4, 5)}})
         self.assertEqual(self.run_one(item("a"), table), ("Keep", "5+ mobs, Boss X"))
