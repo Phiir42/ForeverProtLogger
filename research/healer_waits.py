@@ -30,12 +30,14 @@ LOW, WAITS = 0.6, (5.0, 8.0, 12.0)
 class Way:
     """How a healer decides to start. `rates` per second by EDGES; without them it keeps a drawn threshold, at most
     `cap`. `chain` is the chance, by EDGES, that a landed heal is followed at once by the next one. `spread` is the shape
-    of a gamma draw of mean 1 that multiplies the rates of a whole pull (0: none)."""
+    of a gamma draw of mean 1 that multiplies the rates of a whole pull (0: none). `regular` is the shape of the wait
+    itself: 1 for a random moment at the rate, more for waits closer to their mean."""
     name: str
     rates: tuple = ()
     chain: tuple = ()
     cap: float = inf
     spread: float = 0.0
+    regular: float = 1.0
 
 
 class Waiting(ps.HealerState):
@@ -51,7 +53,7 @@ class Waiting(ps.HealerState):
         super()._next_heal()
         self.heal_at = min(self.heal_at, self.way.cap)
         if self.way.rates:
-            self.heal_at, self.since, self.left = inf, None, self.rng.expovariate(1.0)
+            self.heal_at, self.since, self.left = inf, None, self.rng.gammavariate(self.way.regular, 1 / self.way.regular)
 
     def act(self, now, health):
         self.trace.append((now, health / self.max_hp))
@@ -184,10 +186,11 @@ def _compared(job):
         long = logged_waits(row)
         out.append(dict(
             band=ho.band(row["n_attackers"]), n=row["n_attackers"], log=log,
-            sim={k: mean(r[k] for r in sim) for k in ("low", "true_low", "mana", "heals", "hots", "raw", "died")},
+            sim={k: mean(max(0.0, r[k]) if k == "low" else r[k] for r in sim) for k in ("low", "true_low", "mana", "heals", "hots", "raw", "died")},
             under={str(x): mean(r["true_low"] < x for r in sim) for x in (0.35, 0.2)},
             inside=sorted(r["low"] for r in sim)[runs // 20] <= log["low"] <= sorted(r["low"] for r in sim)[19 * runs // 20],
-            crps=crps(log["low"], [r["low"] for r in sim]),
+            # The replay plays on after health reaches 0.
+            crps=crps(log["low"], [max(0.0, r["low"]) for r in sim]),
             long_log=[any(w >= x for w in long) for x in WAITS],
             long_sim=[mean(any(w >= x for w in r["waits"]) for r in sim) for x in WAITS]))
     return way.name, out
@@ -268,7 +271,7 @@ def main(argv=None):
               f"{landed[k]} | {shares(followed, landed)[k]:.0%} |")
     chained = Way("rate and chains", shares(begun, apart), shares(followed, landed))
     ways = [Way("kept threshold (installed)"), Way("rate per second", rates), chained,
-            replace(chained, name="rate and chains, pulls differ (shape 4)", spread=4.0)]
+            *(replace(chained, name=f"rate and chains, regular waits (shape {k:g})", regular=k) for k in (2.0, 4.0, 10.0))]
     print(f"\nFitted on {len(train)} pulls, compared on {len(test)}. {args.runs} runs a pull.\n")
     print(report(compare(test, ways, args.runs, args.workers)))
 
