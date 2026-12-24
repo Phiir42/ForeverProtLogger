@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- For an item that is not in the score table, the tooltip now counts "Restores 12 Health per 5 sec" (about 7 Stamina's
+  worth) and the mana that armor such as the Zealot Plate restores when you are struck. Both counted as nothing.
+- For such an item, the tooltip also counts how unsure the value of a proc, use or other effect line is. Its margin was
+  more than 30% too small on about one in six such items, so Mindtap Talisman, for example, read as a clear upgrade
+  where the PC is unsure.
 - Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
   Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
   (was 56). No order changes at level 54; gear scores move as you near level 60.
@@ -43,6 +48,13 @@
 
 ## 0.5.161 (2026-12-24)
 
+- The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about
+  to be ready, the icon names it at once instead of a lower ability first. Judgement and Swift Judgement also show up about
+  a quarter of a second sooner. In a replay of 117 of your dungeon pulls, the next cast is on the icon for the whole global
+  cooldown in 82% of cases, up from 69%.
+- In Sunken Temple, the list of mobs to open on shows between pulls, Preparation has the dungeon's notes and picture, and a
+  boss that has its own order gets it. The game and the combat log use different names for this dungeon, so none of these
+  were found.
 - Hammer of Justice shows in blue while it is ready and an enemy with mana casts within its reach: a row on the panel, its
   button, and a mark over the caster's nameplate. Your own target goes first. The game hides which spell it is, so read the
   name on the cast bar. Bosses are left out, because most are immune. `/fpl stuncue off` turns it off.

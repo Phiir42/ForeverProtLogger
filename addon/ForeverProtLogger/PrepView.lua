@@ -37,7 +37,7 @@ local function busy() return R.pull ~= nil or InCombatLockdown() == true end
 -- The shrine is the lower floor of The Drowned City. Older logs list its enemies separately.
 local CITY, SHRINE = "The Drowned City", "Atal'Byzal"
 local function dungeon(name)
-    return name:lower() == SHRINE:lower() and CITY or name
+    return name:lower() == SHRINE:lower() and CITY or L.LOG_NAMES[name] or name
 end
 
 -- The dungeon you are in, or nil.

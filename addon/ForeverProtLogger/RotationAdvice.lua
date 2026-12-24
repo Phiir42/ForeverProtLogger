@@ -109,7 +109,9 @@ end
 -- R.readyAt for when the client hides the times in combat. Hidden times fall back on the later of that and the
 -- spellbook cooldown timed from the last cast seen. isActive and isOnGCD stay plain in combat (13 December 2026):
 -- a spell the client says is not cooling down is ready, and one cooling down outside the global cooldown with no
--- known end (cast before a /reload whose timers weren't saved) is checked again a second later.
+-- known end (cast before a /reload whose timers weren't saved) is checked again a second later. A known end counts for
+-- LATE seconds more, a judgement: the client can report the cooldown for a moment after the end timed from your cast.
+local LATE = 0.3
 local function cooldownEnd(name, rule, now)
     local cd = call("cooldown", C_Spell and C_Spell.GetSpellCooldown, rule.spell_id)
     if type(cd) == "table" then
@@ -131,20 +133,21 @@ local function cooldownEnd(name, rule, now)
         if secret(active) then active = nil end
         if secret(gcd) then gcd = nil end
         if active == false then return 0 end
-        if active == true and gcd == false and ready <= now + 0.1 then return now + 1 end
+        if active == true and gcd == false and ready <= now - LATE then return now + 1 end
     end
     return ready
 end
 L.cooldownEnd = cooldownEnd
 
-local function onCooldown(name, rule, now)
+-- Whether the spell is still cooling down at `at`, or now without it, and the seconds from now until it is ready.
+local function onCooldown(name, rule, now, at)
     local cache = R.cooldowns
     local ready = cache and cache[rule]
     if not ready then
         ready = cooldownEnd(name, rule, now)
         if cache then cache[rule] = ready end
     end
-    return ready > now + 0.1, ready - now
+    return ready > (at or now) + 0.1, ready - now
 end
 
 -- C_Spell.IsSpellUsable for a rule's spell: can, short of mana, mana confirmed enough. Nil when the answer is
@@ -596,7 +599,7 @@ local objectives = { auto = "Auto", speed = "Speed", sustain = "Sustain", threat
 
 local function enemyRecord(d, profile)
     if not d.enemies then return end
-    local zone = call("enemy_zone", GetInstanceInfo)
+    local zone = L.instance("enemy_zone")
     local entries = plainString(zone) and d.enemies[zone]
     if not entries then return end
     local guid = targetGUID()
@@ -666,7 +669,7 @@ local function advise(d, profile, now, mana, urgent)
     local seconds = single and R.left or duration and duration - elapsed
     local variants = profile.variants
     if profile.encounterVariants and plainNumber(level) and level == d.level and d.zone
-        and not p.uncertain and p.attackers and call("plan_zone", GetInstanceInfo) == d.zone
+        and not p.uncertain and p.attackers and L.instance("plan_zone") == d.zone
         and ((profile.kind == "boss" and single) or (profile.kind == "pack"
             and p.attackers >= profile.min and p.attackers <= profile.max)) then
         variants = profile.openingVariants and profile.openingVariants[p.openingBand] or profile.encounterVariants
@@ -721,7 +724,7 @@ end
 
 -- R.pick's working state. It is kept here, not in locals of R.pick, so that `choose` and `affordable` are built
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
-local pkProfile, pkD, pkNow, pkCasts, pkPriority
+local pkProfile, pkD, pkNow, pkFree, pkCasts, pkPriority
 local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
 local pkUsed = {}
 
@@ -731,10 +734,14 @@ end
 
 -- The first ability of the profile's priority that can be cast now. `paired` asks for a second cast beside
 -- `first`: "global" one that spends the global cooldown, "off" a Judgement that does not.
+-- A spell that needs the global cooldown is judged at pkFree, when the running one ends. Judged by what is ready now, the
+-- icon named a lower spell first and then jumped to the better one in 11% of the global cooldowns of 117 recorded
+-- dungeon pulls (24 December 2026), some after the client had already taken your next press.
 local function choose(preview, paired, keep, first)
     for _, name in ipairs(pkPriority) do
         local rule = pkD.spells[name]
         local skip = pkUsed[name] or not rule or (not pkTarget and NEEDS_TARGET[name])
+        local at = rule and rule.gcd ~= false and pkFree or pkNow
         if name == CRUSADER and not R.canCrusade(pkD) then skip = true end
         if paired and rule then
             if paired == "global" then
@@ -743,7 +750,7 @@ local function choose(preview, paired, keep, first)
                 skip = skip or rule.gcd ~= false or (name ~= JUDGE and name ~= SWIFT)
             end
         end
-        if not skip and onCooldown(name, rule, pkNow) then skip = true end
+        if not skip and onCooldown(name, rule, pkNow, at) then skip = true end
         if not skip then
             if SEALS[name] then
                 skip = (pkDesired and name ~= pkDesired) or pkSeal == name or (name == FURY and pkSeal ~= nil and pkDebuff ~= pkSeal)
@@ -751,9 +758,9 @@ local function choose(preview, paired, keep, first)
             elseif name == JUDGE or name == SWIFT then
                 skip = pkSeal == nil or (pkSeal ~= FURY and (pkDebuff == pkSeal or pkUrgent))
             elseif name == SHIELD then
-                skip = pkCasts.shield ~= nil and pkCasts.shield > pkNow
+                skip = pkCasts.shield ~= nil and pkCasts.shield > at
             elseif name == GROUND then
-                skip = pkCasts.ground ~= nil and pkCasts.ground > pkNow
+                skip = pkCasts.ground ~= nil and pkCasts.ground > at
                 if R.left and R.pull.attackers == 1 and R.left < 3 then skip = true end
                 if R.mode == "Save mana" and R.pull.attackers == 1 then skip = true end
                 if not skip then
@@ -816,6 +823,7 @@ end
 
 local function nextCasts(profile, d, now, c, forced)
     pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
+    pkFree = math.max(now, c.free or 0)
     pkPriority = pkTarget and undeadOrder(profile, d) or profile.priority
     for name in pairs(pkUsed) do pkUsed[name] = nil end
     local pick, rule

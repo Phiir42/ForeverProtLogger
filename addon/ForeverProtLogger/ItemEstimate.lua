@@ -253,6 +253,9 @@ local function cooldownOf(t)
 end
 
 local function readEffect(t, id, cache)
+    -- Steady healing: the PC's item catalog holds it as a stat (HP5), so no saved line value names it.
+    local regen = tonumber(t:match("^Equip: Restores (%d+) [Hh]ealth per 5 sec%.?$"))
+    if regen then return { kind = "regen", trigger = "equip", amount = regen, cooldown = 0, sd = 0, known = true } end
     local cd
     cd, t = cooldownOf(t)
     local trigger, chance, rest
@@ -433,13 +436,18 @@ local function fearThreat(e, r, d)
     return 100 * (tonumber(d.fear_lost_share) or 0) * feared * ready * math.min(1, e.fear / t) / t
 end
 
--- Stats the effect adds in this profile, and its value through the item channels (Stamina equivalents).
+-- Adds the stats the effect gives to stats, and returns: its value through the item channels (Stamina equivalents),
+-- whether it could be priced, its whole worth with those stats, the reason if it could not, and the value's expected
+-- error besides that of the proc rate.
 local CHANNEL = { Physical = "Item physical damage per s", Holy = "Item Holy damage per s" }
 local function effectValue(e, profile, cache, stats)
     if e.kind == "known" then
         local v = type(profile.line_values) == "table" and tonumber(profile.line_values[e.key]) or nil
-        return v or 0, v ~= nil, v or 0, "no saved effect value"
+        local place = type(cache.line_index) == "table" and cache.line_index[e.key]
+        return v or 0, v ~= nil, v or 0, "no saved effect value",
+            place and type(profile.line_errors) == "table" and tonumber(profile.line_errors[place]) or 0
     end
+    local errors = type(profile.weight_errors) == "table" and profile.weight_errors or {}
     local r = type(profile.effect_rates) == "table" and profile.effect_rates
     if not r then return 0, false, 0, "no recorded effect rates" end
     local d = type(cache.effect_defaults) == "table" and cache.effect_defaults or {}
@@ -453,6 +461,12 @@ local function effectValue(e, profile, cache, stats)
         else fear = threat * (per or 0) end
     end
     if e.kind == "fear" then return fear, fearOk, fear, "no fear threat weight" end
+    if e.kind == "regen" then
+        local per = tonumber(w["Use healing per s"])
+        if not per then return 0, false, 0, "no effect weight" end
+        return e.amount / 5 * per, true, e.amount / 5 * per, nil,
+            e.amount / 5 * (tonumber(errors["Use healing per s"]) or 0)
+    end
     if e.kind == "stats" then
         local up, worth = effectUptime(e, r, d), 0
         for _, stat in ipairs(e.stats) do
@@ -481,7 +495,7 @@ local function effectValue(e, profile, cache, stats)
     end
     local per = tonumber(w[channel])
     if not per then return 0, false, 0, "no effect weight" end
-    return amount * per, true, amount * per
+    return amount * per, true, amount * per, nil, amount * (tonumber(errors[channel]) or 0)
 end
 
 local function note(notes, seen, t)
@@ -652,7 +666,7 @@ local function profileValue(item, profile, cache)
         stats = {}
         for stat, v in pairs(item.stats) do stats[stat] = v end
         for _, e in ipairs(item.effects) do
-            local v, ok, worth, reason = effectValue(e, profile, cache, stats)
+            local v, ok, worth, reason, err = effectValue(e, profile, cache, stats)
             -- an effect this table can't price counts as nothing, with a note; the score still shows
             value = value + v
             if not ok then
@@ -660,7 +674,12 @@ local function profileValue(item, profile, cache)
                     .. " (" .. reason .. ")")
             end
             if v ~= 0 and not e.fear then surv = nil end  -- a fear counts no survival cost
-            rateError = rateError + ((worth or 0) * e.sd) ^ 2
+            rateError = rateError + ((worth or 0) * e.sd) ^ 2 + (err or 0) ^ 2
+        end
+        -- The stats an effect gives carry the errors of their weights, as the item's own stats do in approximate.
+        for stat, v in pairs(stats) do
+            local gained = v - (item.stats[stat] or 0)
+            rateError = rateError + (gained * (errors and tonumber(errors[stat]) or 0)) ^ 2
         end
     end
     for stat, v in pairs(stats) do

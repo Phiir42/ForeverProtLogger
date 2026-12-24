@@ -278,7 +278,7 @@ end
 
 -- Combat can hide an instance name that was readable before the pull.
 function R.bossInstance()
-    local zone, kind = call("boss_zone", GetInstanceInfo)
+    local zone, kind = L.instance("boss_zone")
     if plainString(zone) and zone ~= "" then
         if kind == "none" then R.bossZone = nil else R.bossZone = zone end
     end

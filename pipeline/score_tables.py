@@ -585,7 +585,7 @@ def _enemy_history(history, count, dynamic):
 def _result_extras(profile, result):
     """Copy the score result's effect rates, line values, weapon preview and aura scores into the profile."""
     # ItemScores.lua scores effects on items outside the table with these rates, channel and line values
-    for key in ("effect_rates", "effect_weights", "line_values"):
+    for key in ("effect_rates", "effect_weights", "line_values", "line_errors"):
         if result.get(key):
             profile[key] = result[key]
     if result.get("weapon_preview"):
@@ -644,6 +644,7 @@ def _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview
                                     use_policy=item_effects.addon_use_policy())
     extra["proc_rates"], extra["line_reasons"] = (item_effects.addon_rates(),
                                                   line_values.line_reasons(fpl_sv.level_of(snap)))
+    extra["line_index"] = line_values.line_index(fpl_sv.level_of(snap))
     return extra
 
 
