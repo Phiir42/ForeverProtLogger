@@ -98,7 +98,8 @@ after the pull (`meter`, see [Pull](#pull)).
   `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`,
   `RotationBuffs.lua`, `RotationPanel.lua` and `RotationEvents.lua` (the rotation logic; `Rotation.lua`
   describes the split); `Workarounds.lua` (checks of client calls that could stand in for hidden combat
-  values); `Emergency.lua` (emergency cues on action bar buttons); `CleanseOverlay.lua` (colour on the Cleanse button for
+  values); `Emergency.lua` (emergency cues on action bar buttons); `ItemCues.lua` (when to
+  drink an emergency potion or use a worn item); `CleanseOverlay.lua` (colour on the Cleanse button for
   removable effects on the group);
   `RotationFrame.lua` (the rotation panel); `Options.lua` (the settings page) and `Launcher.lua` (the minimap
   button, key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file

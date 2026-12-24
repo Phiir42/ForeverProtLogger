@@ -33,6 +33,7 @@ RotationEvents.lua
 RotationBorder.lua
 Workarounds.lua
 Emergency.lua
+ItemCues.lua
 CleanseOverlay.lua
 RotationFrame.lua
 Options.lua

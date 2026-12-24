@@ -12,6 +12,13 @@
   Crusader 1-4 and bosses, Fury 5+". Before, it named Seal of the Crusader only with an enemy targeted and left out
   bosses.
 
+- A healing potion you carry shows over the panel's top edge, and its button turns red, while you are under 30% health
+  in a pull and the potion is ready. A mana potion can do the same in blue under 20% mana. That cue is off until you
+  turn it on in the settings or with `/fpl rotation manapotion`.
+- Worn items with a use effect that the gear scores count get the same cue in green when they are ready and the pull is
+  worth it. Chained Essence of Eranikus shows once five enemies have been on you for 2 seconds, or 5
+  seconds into a boss pull.
+
 ## 0.5.157 (2026-12-22)
 
 - Match EllesmereUI style uses the Forever border selected for Damage Meters, or Chat when the meter has

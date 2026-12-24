@@ -261,6 +261,11 @@ local function showHelp(s, say)
     say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
     say("/fpl rotation buttons        action bar glow on or off")
     say("/fpl rotation emergency      emergency cues on Bulwark, Lay on Hands, Divine Shield, Holy Light")
+    say("/fpl rotation healthpotion   health potion cue under 30% health (now "
+        .. (s.health_potion ~= false and "on" or "off") .. ")")
+    say("/fpl rotation manapotion     mana potion cue under 20% mana (now " .. (s.mana_potion and "on" or "off") .. ")")
+    say("/fpl rotation useitems       cues for worn items with a use effect (now "
+        .. (s.use_items ~= false and "on" or "off") .. ")")
     say("/fpl rotation cleanse        colour on your Cleanse button for an effect it removes from the group")
     say("/fpl rotation check [key]    inspect buttons and optional Shift and Ctrl bindings")
     say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
@@ -339,6 +344,13 @@ local function panelSetting(arg, value, say, s)
         s.emergency = s.emergency == false
         if R.emergency then R.emergency.refresh() end
         say("emergency cues " .. (s.emergency ~= false and "on" or "off"))
+    elseif arg == "healthpotion" or arg == "manapotion" or arg == "useitems" then
+        local key, name = "health_potion", "health potion cue"
+        if arg == "manapotion" then key, name = "mana_potion", "mana potion cue"
+        elseif arg == "useitems" then key, name = "use_items", "worn item cues" end
+        if key == "mana_potion" then s[key] = s[key] ~= true else s[key] = s[key] == false end
+        if R.itemCues then R.itemCues.reload() end
+        say(name .. " " .. (s[key] and "on" or "off"))
     elseif arg == "cleanse" then
         s.cleanse_overlay = s.cleanse_overlay == false
         if R.cleanseOverlay then R.cleanseOverlay.refresh() end

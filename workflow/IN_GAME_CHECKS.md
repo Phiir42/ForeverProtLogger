@@ -27,6 +27,10 @@ what the saves showed for them, are in the archive's
   the icon changes, the client refused a hidden colour on text: say so.
 - [ ] **Templar's Bulwark cue.** Its action bar button turns red when health falls under the cue's share in a
   pull, and clears when health rises.
+- [ ] **Potion and worn item cues.** In a pull under 30% health with a healing potion ready, its icon with a red rim
+  shows over the panel's top edge, and its button turns red if it is on a bar. With Chained Essence of Eranikus worn
+  and ready, its icon with a green rim shows once five enemies have been on you for 2 seconds, or 5 seconds
+  into a boss pull. Both clear after the use.
 - [ ] **Service health.** After a /reload, the minimap button's icon has its normal colour and its tooltip shows no
   red line while `inputs\auto\last-update.md` and `last-refresh.md` show no failure.
 - [ ] **Run review.** After a dungeon run and a /reload outside the dungeon about 35 minutes later, the review
