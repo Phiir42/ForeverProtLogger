@@ -62,6 +62,22 @@ class GapMana(unittest.TestCase):
         self.assertAlmostEqual(rate, (10 * 20 + 80 * 40) / (20 ** 2 + 40 ** 2))
         self.assertEqual(wr.fit_outside(run, [None, (100.0, 200.0, 20.0), None, None]), (0.0, 0.0))
 
+    def test_a_drink_counts_in_its_own_gap_and_not_as_a_steady_gain(self):
+        run = [run_pull(30.0 * i, mana=300.0) for i in range(5)]
+        for pull in run:
+            pull.mana_end = 200.0
+        raw = wr.gap_check(run)
+        for i, pull in enumerate(run[1:], 1):
+            pull.mana_start = raw[i][1] + 20.0                     # the usual difference of the readings
+        cap = run[2].setup.char["MANA"]
+        run[2].mana_start = min(cap, raw[2][1] + 0.5 * cap)        # a drink
+        wr.attach_between(run, [])
+        self.assertEqual([len(p.between) for p in run], [0, 0, 1, 0, 0])
+        checks = wr.gap_check(run)
+        self.assertAlmostEqual(checks[2][0], checks[2][1])
+        step, rate = wr.fit_outside(run, checks)
+        self.assertLessEqual(step + 10.0 * rate, 20.0)
+
 
 class Carrying(unittest.TestCase):
     def test_cooldowns_and_forbearance_carry_into_the_next_pull(self):
