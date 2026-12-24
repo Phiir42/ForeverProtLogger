@@ -154,7 +154,7 @@ def main():
             a, b = recovery.edges(g.you, g.end, g.start)
             stops = run_planner._stops(g, fought, g.end, g.start) or []
             gaps.append(dict(zone=g.zone, day=day, s=g.seconds, used=bool(near), wait=max(0.0, ready - g.end),
-                             a=a.mana / a.mana_max if a else None, b=b.before_cast / b.mana_max if b else None,
+                             a=a.after_cast / a.mana_max if a else None, b=b.mana / b.mana_max if b else None,
                              hp=a.hp / a.hp_max if a and a.hp_max else None, corpses=corpses, dead=len(dead), at=near[0] if near else None,
                              cap=a.mana_max if a else 0,
                              still=max([y - x for x, y in stops], default=0.0), all_still=sum(y - x for x, y in stops)))

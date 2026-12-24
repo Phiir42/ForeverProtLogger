@@ -150,8 +150,8 @@ class Drinks(unittest.TestCase):
         self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, line + 10)), (round(20 - used, 9), round(used, 9)))
 
     def test_what_your_casts_cost_counts_as_mana_you_had(self):
-        """The reading of a cast is taken after its cost."""
-        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, 1174, 126), casts=[122]), (10.0, 10.0))
+        """A cast is read before it is paid."""
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, 1300, 126), casts=[122]), (10.0, 10.0))
         # Read 1 s after the cast, inside the five-second rule.
         self.assertEqual(self.found((102, 1, 1, 100), (123, 1, 1, 1174), casts=[122]), (10.0, 10.0))
 

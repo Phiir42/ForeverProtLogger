@@ -35,7 +35,7 @@ end
 -- built once and the unit records are reused: the count runs twice a second in a pull.
 local units, byGUID, records = {}, {}, {}     -- units seen this count, by position and by GUID; records to reuse
 local unitCount = 0
-local known, uncertain, party, loose, looseName, looseUnit
+local known, uncertain, party, loose, looseName, looseUnit, looseHealer
 -- The read names per source ("plate_dead" and so on), joined once.
 local KIND = {}
 for _, source in ipairs({ "plate", "target", "party_target" }) do
@@ -51,45 +51,83 @@ end })
 local PARTY, PARTY_TARGET = {}, {}
 for i = 1, 4 do PARTY[i], PARTY_TARGET[i] = "party" .. i, "party" .. i .. "target" end
 
--- An enemy with a plate, other than the target, that attacks a party member while the client says the
--- player is not tanking it. Judgement with Seal of Fury taunts it. Every reading can be hidden in a
--- dungeon; a hidden one counts nothing.
-local function straying(unit)
-    if call("loose_target", UnitIsUnit, unit, "target") ~= false then return end
-    if call("loose_combat", UnitAffectingCombat, unit) ~= true then return end
+-- The party member who heals: the assigned role, else the only priest, because Chris groups with one. false when
+-- neither names exactly one member. Kept for the pull; a member who joins in a fight is seen in the next one.
+local function healerOf(p)
+    if p.healer ~= nil then return p.healer end
+    local n = call("raid", IsInRaid) == false and call("party_size", GetNumSubgroupMembers)
+    local role, priest, roles, priests = nil, nil, 0, 0
+    for i = 1, plainNumber(n) and n <= 4 and n or 0 do
+        if call("healer_role", UnitGroupRolesAssigned, PARTY[i]) == "HEALER" then role, roles = PARTY[i], roles + 1 end
+        local _, class = call("healer_class", UnitClass, PARTY[i])
+        if class == "PRIEST" then priest, priests = PARTY[i], priests + 1 end
+    end
+    p.healer = roles == 1 and role or roles == 0 and priests == 1 and priest or false
+    return p.healer
+end
+R.healerOf = healerOf
+
+-- Whether an enemy with a plate is not on you: true, or nil when it is or the client hides it. No answer means that you
+-- aren't on its threat list, as with an enemy that ran straight to someone else. In a dungeon the detailed threat
+-- answer is hidden on nameplates. The simple status (0 and 1 not on you, 2 and 3 on you) seems to be readable there. On
+-- another client it reads 3 for every enemy (EllesmereUI's notes), and then nothing counts as loose.
+local function offYou(ok, tanking, unit)
+    if ok and not secret(tanking) then return not tanking or nil end
+    local status = call("plate_status", UnitThreatSituation, "player", unit)
+    return plainNumber(status) and status < 2 or nil
+end
+
+-- The party member an enemy attacks, by the enemy's target or by the member's threat status, or nil.
+local function victimOf(unit)
     for i = 1, party do
-        if call("loose_victim", UnitIsUnit, TARGET_OF[unit], PARTY[i]) == true then
-            loose = loose + 1
-            looseUnit = unit
-            local name = call("loose_name", UnitName, unit)
-            if loose == 1 and plainString(name) then looseName = name end
-            return
-        end
+        if call("loose_victim", UnitIsUnit, TARGET_OF[unit], PARTY[i]) == true then return PARTY[i] end
+        local status = call("party_status", UnitThreatSituation, PARTY[i], unit)
+        if plainNumber(status) and status >= 2 then return PARTY[i] end
     end
 end
 
--- Whether the client says which party member an enemy attacks. In a dungeon it hides your threat on nameplates, so the
--- "Not on you" note above never shows there, and this question could replace that reading. Only the answers are
--- counted, per nameplate: `plain`, `hidden`, `failed` (an error or no answer) and `party`, a plain yes for a member.
+-- An enemy with a plate, other than the target, that attacks a party member while the client says the
+-- player is not tanking it. Judgement with Seal of Fury taunts it. Every reading can be hidden in a
+-- dungeon; a hidden one counts nothing. In a dungeon only the healer's enemies count: 14 a visit against 69 on others,
+-- of which one in six dies within 3 s (four visits, 14 to 18 December 2026).
+local function straying(unit)
+    if call("loose_target", UnitIsUnit, unit, "target") ~= false then return end
+    if call("loose_combat", UnitAffectingCombat, unit) ~= true then return end
+    local victim = victimOf(unit)
+    if not victim then return end
+    local healer = victim == healerOf(R.pull)
+    if R.pull.instance and not healer then return end
+    loose = loose + 1
+    -- The healer's enemies have a mark of their own (Nameplates.lua).
+    if healer then looseHealer = true else looseUnit = unit end
+    local name = call("loose_name", UnitName, unit)
+    if loose == 1 and plainString(name) then looseName = name end
+end
+
+-- What the simple threat status says in a dungeon, counted per nameplate for the PC: `loose` (not on you), `held` (on
+-- you), `both` (on you and on a member at once, which shows that the status names nobody), `party` (on a member only),
+-- `none` (no answer) and `hidden`. It settles whether the note above can be trusted there.
 local ASK_EVERY = 2                  -- seconds between looks in a pull; a judgement that bounds the cost
-local function askVictims(p, now)
+local function askHolders(p, now)
     if not p.instance or now < (p.nextAsk or 0) then return end
     p.nextAsk = now + ASK_EVERY
-    local seen = p.victims
+    local seen = p.holders
     if not seen then
-        seen = { plain = 0, hidden = 0, failed = 0, party = 0 }
-        p.victims = seen
+        seen = { loose = 0, held = 0, both = 0, party = 0, none = 0, hidden = 0 }
+        p.holders = seen
     end
     for unit in pairs(R.plates) do
-        if call("victim_enemy", UnitCanAttack, "player", unit) ~= false then
-            local answer = "plain"
-            for i = 1, party do
-                local ok, same = pcall(UnitIsUnit, TARGET_OF[unit], PARTY[i])
-                if not ok or type(same) ~= "boolean" and not secret(same) then answer = "failed"; break
-                elseif secret(same) then answer = "hidden"; break
-                elseif same then seen.party = seen.party + 1; break end
+        local ok, mine = pcall(UnitThreatSituation, "player", unit)
+        local answer = not ok and "none" or secret(mine) and "hidden" or type(mine) ~= "number" and "none"
+            or mine >= 2 and "held" or "loose"
+        seen[answer] = seen[answer] + 1
+        for i = 1, party do
+            local fine, theirs = pcall(UnitThreatSituation, PARTY[i], unit)
+            if fine and plainNumber(theirs) and theirs >= 2 then
+                local key = answer == "held" and "both" or "party"
+                seen[key] = seen[key] + 1
+                break
             end
-            seen[answer] = seen[answer] + 1
         end
     end
 end
@@ -99,7 +137,7 @@ local function observe(unit, source, alive)
     if not alive and call(kind.dead, UnitIsDead, unit) then return end
     -- The attacker count and party warning must describe the same threat reading.
     local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", unit)
-    if party and source == "plate" and ok and not secret(tanking) and tanking == false then straying(unit) end
+    if party and source == "plate" and offYou(ok, tanking, unit) then straying(unit) end
     local active = onThreat(unit, kind.threat, ok, tanking, status)
     if active ~= nil then known = true end
     local estimated = false
@@ -165,8 +203,8 @@ local function engaged(exists, alive)
     unitCount, known, uncertain = 0, false, false
     party = call("raid", IsInRaid) == false and call("party_size", GetNumSubgroupMembers)
     if not plainNumber(party) or party < 1 or party > 4 then party = nil end
-    loose, looseName, looseUnit = 0, nil, nil
-    if party then askVictims(R.pull, GetTime()) end
+    loose, looseName, looseUnit, looseHealer = 0, nil, nil, nil
+    if party then askHolders(R.pull, GetTime()) end
 
     for unit in pairs(R.plates) do
         -- A plate event can supply the unit even when its existence check is hidden.
@@ -189,6 +227,7 @@ local function engaged(exists, alive)
     R.pull.uncertain = uncertain
     R.pull.partial = R.pull.partial or uncertain
     R.pull.loose, R.pull.looseName = loose > 0 and loose or nil, loose == 1 and looseName or nil
+    R.pull.looseHealer = looseHealer
     R.pull.looseUnit = loose == 1 and looseUnit or nil          -- its nameplate, for the mark (Nameplates.lua)
     if loose > 0 then note("loose", looseName and "named" or "counted") end
     if count > 1 then R.pull.hadPack = true end
@@ -239,7 +278,7 @@ end
 
 -- Combat can hide an instance name that was readable before the pull.
 function R.bossInstance()
-    local zone, kind = call("boss_zone", GetInstanceInfo)
+    local zone, kind = L.instance("boss_zone")
     if plainString(zone) and zone ~= "" then
         if kind == "none" then R.bossZone = nil else R.bossZone = zone end
     end

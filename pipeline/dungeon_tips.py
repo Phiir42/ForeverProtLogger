@@ -30,8 +30,8 @@ MANA = 0                    # the advanced log fields' power type for mana
 TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "creature_types.txt"
 MANA_FILE = TYPES_FILE.with_name("dungeon_mana.txt")
 # Other instance names for a catalog dungeon. Wowhead's WoW Forever zone 1477 is "The Temple of Atal'Hakkar"
-# (read 17 December 2026); the catalog and the classic map call it Sunken Temple. Which one GetInstanceInfo returns
-# on Forever is unrecorded until the first run there.
+# (read 17 December 2026); the catalog and the classic map call it Sunken Temple. GetInstanceInfo returns "Sunken
+# Temple" too, which the addon turns into the log's name (L.LOG_NAMES in Rotation.lua).
 ALIASES = {"Sunken Temple": ("The Temple of Atal'Hakkar",)}
 
 

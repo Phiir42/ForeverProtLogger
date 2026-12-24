@@ -1020,6 +1020,12 @@ function R:GetBottom() return 0 end
 function R:GetCenter() local s = st(self); return s.width / 2, s.height / 2 end
 function R:SetAlpha(a) st(self).alpha = a end
 function R:GetAlpha() return st(self).alpha end
+-- LITERAL (Forever 1.60.1 API documentation): takes a secret boolean; true draws the region, false hides it. The secret
+-- alpha that comes back keeps the boolean's label.
+function R:SetAlphaFromBoolean(v, yes, no)
+  local s = SECRET[v]
+  if s then st(self).alpha = P.newSecret("number", s.label) else st(self).alpha = v and (yes or 1) or (no or 0) end
+end
 function R:SetScale(x) st(self).scale = x end
 function R:GetScale() return st(self).scale end
 function R:GetEffectiveScale() return st(self).scale end
