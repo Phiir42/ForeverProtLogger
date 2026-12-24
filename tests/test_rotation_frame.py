@@ -565,6 +565,17 @@ class StyledDisplay(StyledBase):
         self.assertFalse(any(n.startswith("Not on you") for n in self.notes()))
         self.assertEqual(g.errors, [])
 
+    def test_an_enemy_on_the_healer_is_named_as_such(self):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE + self.LOOSE
+                       + 'UnitGroupRolesAssigned = function(unit) return unit == "party2" and "HEALER" or "DAMAGER" end')
+        g.setTarget({})
+        g.enter_combat()
+        self.show_plates(3)
+        g.lua.execute("TestLoose.nameplate2 = true")
+        g.advance(0.6)
+        self.assertIn("On your healer: Sandfury Witch Doctor   Target it, Seal of Fury, Judgement", self.notes())
+        self.assertEqual(g.errors, [])
+
     def test_badge_count_with_a_boss_and_a_new_pull(self):
         g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
         g.setTarget({})

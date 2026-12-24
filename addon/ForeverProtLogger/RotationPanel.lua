@@ -189,6 +189,7 @@ function R.sample(now)
         if not p.boss and isBoss() then p.boss = true end
         if R.itemCues then R.itemCues.tick(now) end
         if R.stunCue then R.stunCue.tick(now) end
+        if R.healerMark then R.healerMark.tick(now) end
         if p.opening and n and n > 0 then
             local profile, why = R.profile(data())
             if (why == "auto" or why == "boss") and profile.label ~= p.opening and n > (p.initialCount or 0) then
@@ -700,7 +701,7 @@ local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, h
                 if rule and not onCooldown(name, rule, now) then ready = ready or name end
             end
             local fury = R.casts.seal and R.casts.seal > now and R.casts.seal_name == FURY
-            st.taunt = "Not on you: " .. (p.looseName or (p.loose == 1 and "1 enemy" or p.loose .. " enemies"))
+            st.taunt = (p.looseHealer and "On your healer: " or "Not on you: ") .. (p.looseName or (p.loose == 1 and "1 enemy" or p.loose .. " enemies"))
                 .. (ready and fury and ("   Target it, " .. ready) or ready and "   Target it, Seal of Fury, " .. ready
                     or "   Judgement on cooldown")
         end

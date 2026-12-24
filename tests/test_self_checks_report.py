@@ -74,17 +74,17 @@ class RecoveryChecks(unittest.TestCase):
 
 
 class CueChecks(unittest.TestCase):
-    def test_hidden_party_answers_fail_and_a_seal_shown_only_in_the_pull_does_not_count(self):
-        rows = [dict(seal="none", cues={"next Seal of Fury": "0.3 5"}, victims=dict(plain=0, hidden=6, failed=1, party=0)),
+    def test_a_status_that_names_everyone_fails_and_a_seal_shown_only_in_the_pull_does_not_count(self):
+        rows = [dict(seal="none", cues={"next Seal of Fury": "0.3 5"}, holders=dict(held=9, loose=1, both=8, none=1)),
                 dict(seal="Seal of Fury", cues={"next Seal of Fury": "-9 -5"})]
         out = {n: (r, d) for n, r, d in sc.cue_checks(dict(cues=dict(dungeon=rows)))}
         self.assertIn("1 of 2 dungeon pulls began without a seal; a seal icon had been up before 0",
                       out["Seal before dungeon pulls"][1])
-        self.assertEqual(out["Enemy's target readable in dungeons"],
-                         ("fail", "0 plain, 6 hidden, 1 unanswered; 0 named a party member"))
+        self.assertEqual(out["Enemy's holder readable in dungeons"],
+                         ("fail", "9 on you, 1 not on you, 0 on a party member only, 8 on both, 1 unanswered, 0 hidden"))
 
     def test_damaged_rows_never_raise(self):
-        for cues in (5, dict(dungeon=3), dict(dungeon=[7, dict(seal="none", cues=[1], victims="x")]),
+        for cues in (5, dict(dungeon=3), dict(dungeon=[7, dict(seal="none", cues=[1], holders="x")]),
                      dict(world=[dict(cues={1: 2})])):
             sc.cue_checks(dict(cues=cues))
 
@@ -99,7 +99,7 @@ class Checks(unittest.TestCase):
         pull = dict(check=dict(refreshes=40, ms=20.0, max_ms=2.5, glow_checked=10, glow_wrong=0), instance="party",
                     opener=dict(advice="Crusader 1-4, Fury 5+", seal="Seal of the Crusader"))
         cues = dict(dungeon=[dict(seal="none", cues={"next Seal of Fury": "-9 0.2"},
-                                  victims=dict(plain=4, hidden=0, failed=0, party=1))])
+                                  holders=dict(held=4, loose=1, party=1))])
         out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull, {"start": 1}], cues=cues),
                       recorder=CLEAN_GAP)
         self.assertTrue(all(r == "pass" for r, _ in out.values()), out)

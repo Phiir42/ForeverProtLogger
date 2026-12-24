@@ -29,7 +29,7 @@ NAMES = """
 """
 
 
-class NameplateMark(frame.StyledBase):
+class Plates(frame.StyledBase):
     show_plates = frame.StyledDisplay.show_plates
 
     def fight(self, prelude=""):
@@ -61,6 +61,8 @@ class NameplateMark(frame.StyledBase):
     def tearDown(self):
         self.assertEqual(self.g.errors, [])
 
+
+class NameplateMark(Plates):
     def test_the_one_enemy_on_a_party_member_is_marked(self):
         g = self.fight()
         self.assertIsNone(self.marked())
@@ -148,6 +150,137 @@ class NameplateMark(frame.StyledBase):
         g.advance(2)
         g.leave_combat()
         self.assertIsNotNone(g.G.FPLRotationDB.cues.world[1].cues["plate loose enemy"])
+
+
+# A dungeon: the detailed threat answer is hidden on nameplates. TestHolder says whom each enemy attacks, and a member's
+# hidden answer carries "yes" or "no" as its label, which the mock keeps in the alpha that comes out.
+HEALER = """
+    Mock.setInstance("Maraudon")
+    TestHolder, TestStatus, TestRoles = {}, nil, { party2 = "HEALER", party1 = "DAMAGER" }
+    UnitGroupRolesAssigned = function(unit) return TestRoles[unit] or "NONE" end
+    UnitClass = function(unit) return "Class", unit == "party1" and "PRIEST" or "MAGE" end
+    local detailed, simple = UnitDetailedThreatSituation, UnitThreatSituation
+    UnitDetailedThreatSituation = function(who, unit)
+        if not TestHolder[unit] then return detailed(who, unit) end
+        return Mock.secret("boolean", TestHolder[unit] == who and "yes" or "no"), Mock.secret("number", "status")
+    end
+    UnitThreatSituation = function(who, unit)
+        if not TestHolder[unit] then return simple(who, unit) end
+        if TestStatus then return TestStatus end
+        return TestHolder[unit] == who and 3 or 0
+    end
+    local same = UnitIsUnit
+    UnitIsUnit = function(a, b)
+        if TestHolder[a] and b == "target" then return false end
+        if a:find("^nameplate%dtarget$") then return Mock.secret("boolean", "same") end
+        return same(a, b)
+    end
+    Ready = { ["Judgement"] = true, ["Swift Judgement"] = true }
+    Mock.addon.rotation.R.emergency.ready = function(name) return Ready[name] == true end
+    C_Spell.GetSpellTexture = function(id)
+        for name, entry in pairs(Mock.addon.rotation.R.book) do if entry.spell_id == id then return name end end
+    end
+"""
+
+
+class HealerMark(Plates):
+    """The red marks on the healer's enemies, with every answer hidden as in a dungeon."""
+
+    def fight(self, prelude=""):
+        g = super().fight()
+        g.lua.execute(HEALER + prelude)
+        g.leave_combat()                                            # the healer is read once a pull
+        g.advance(2)
+        g.enter_combat()
+        self.show_plates(3)
+        g.lua.execute('Mock.addon.rotation.R.casts.seal_name = "Seal of Fury"')
+        g.lua.execute('Mock.addon.rotation.R.casts.seal = GetTime() + 60')
+        self.hold("player", "player", "player")
+        return g
+
+    def hold(self, *who):
+        for i, unit in enumerate(who, 1):
+            self.g.lua.execute(f"TestHolder.nameplate{i} = " + (f'"{unit}"' if unit else "nil"))
+        self.g.advance(0.6)
+
+    def drawn(self):
+        """What the client draws: plate -> the spell on its mark, for the marks whose hidden answer is yes."""
+        found = self.g.lua.eval("""(function()
+            local out = {}
+            for unit, f in pairs(Mock.addon.rotation.R.healerMark.marks) do
+                local alpha = f:GetAlpha()
+                if f:IsShown() and (Mock.secretLabel(alpha) == "yes" or alpha == 1) then
+                    local _, plate = f:GetPoint(1)
+                    out[unit] = plate == Plates[unit] and (f.icon:GetTexture() or "none") or "wrong plate"
+                end
+            end
+            return out
+        end)()""")
+        return dict(found.items())
+
+    def test_the_client_draws_the_mark_from_the_hidden_answer(self):
+        g = self.fight()
+        self.assertEqual(self.drawn(), {})
+        self.hold("player", "party2", "party1")                     # party1 is not the healer
+        self.assertEqual(self.drawn(), {"nameplate2": "Judgement"})
+        self.hold("party2", "party2", "player")
+        self.assertEqual(self.drawn(), {"nameplate1": "Judgement", "nameplate2": "Judgement"})
+        g.fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+        self.assertEqual(self.drawn(), {"nameplate2": "Judgement"})
+        g.leave_combat()
+        g.advance(1.1)
+        self.assertEqual(self.drawn(), {})
+        self.assertIsNone(g.secret_path(g.G.FPLRotationDB, "FPLRotationDB"))
+
+    def test_the_icon_is_the_next_cast_that_brings_it_back(self):
+        g = self.fight()
+        g.lua.execute("Ready.Judgement = false")
+        self.hold("player", "party2", "player")
+        self.assertEqual(self.drawn(), {"nameplate2": "Swift Judgement"})
+        g.lua.execute("Mock.addon.rotation.R.casts.seal = nil")
+        g.advance(0.6)
+        self.assertEqual(self.drawn(), {"nameplate2": "Seal of Fury"})
+        g.lua.execute('Ready["Swift Judgement"] = false')
+        g.advance(0.6)
+        self.assertEqual(self.drawn(), {"nameplate2": "none"})
+
+    def test_the_only_priest_heals_when_nobody_has_the_role(self):
+        self.fight("TestRoles = {}")
+        self.hold("party1", "party2", "player")
+        self.assertEqual(self.drawn(), {"nameplate1": "Judgement"})
+
+    def test_no_healer_no_mark(self):
+        self.fight('TestRoles = {}; UnitClass = function() return "Class", "MAGE" end')
+        self.hold("party1", "party2", "player")
+        self.assertEqual(self.drawn(), {})
+        self.assertIsNone(self.g.ns.rotation.R.pull.loose)
+
+    def test_the_switch_and_the_hidden_panel_take_the_marks_away(self):
+        g = self.fight()
+        self.hold("player", "party2", "player")
+        g.lua.execute("FPLRotationDB.settings.target_mark = false")
+        self.hold("player", "party2", "player")
+        self.assertEqual(self.drawn(), {})
+        g.lua.execute("FPLRotationDB.settings.target_mark = true")
+        self.hold("player", "party2", "player")
+        self.assertEqual(self.drawn(), {"nameplate2": "Judgement"})
+        g.slash("/fpl rotation hide")
+        self.assertEqual(self.drawn(), {})
+
+    def test_the_note_counts_the_healers_enemies_when_the_status_is_readable(self):
+        g = self.fight()
+        R = g.ns.rotation.R
+        self.hold("player", "party1", "player")                     # another member's enemy is no note in a dungeon
+        self.assertIsNone(R.pull.loose)
+        self.hold("player", "party2", "party2")
+        self.assertEqual((R.pull.loose, R.pull.looseHealer), (2, True))
+        self.assertIsNone(self.marked())                            # no gold mark beside the red ones
+
+    def test_a_status_that_says_on_you_for_every_enemy_gives_no_note(self):
+        self.fight("TestStatus = 3")
+        self.hold("player", "party2", "party2")
+        self.assertIsNone(self.g.ns.rotation.R.pull.loose)
+        self.assertEqual(self.drawn(), {"nameplate2": "Judgement", "nameplate3": "Judgement"})
 
 
 if __name__ == "__main__":

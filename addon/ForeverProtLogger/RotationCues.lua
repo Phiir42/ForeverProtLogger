@@ -7,7 +7,8 @@
 -- the pull (negative: before it). Cue names:
 --   "next <spell>"  the panel's big icon        "pair <spell>"  the ability beside it, after the plus sign
 --   "note <kind>"   a line under the list       "button <name>" a button cue that the addon shows itself
---   "plate loose enemy"  the mark over the nameplate of the one enemy that attacks a party member
+--   "plate loose enemy"  the mark over the nameplate of the one enemy that attacks a party member. The marks on the
+--                   healer's enemies aren't recorded: the client draws them and the addon never learns which show.
 --   "stun caster"  Hammer of Justice, while an enemy in reach casts (StunCue.lua)
 --   "armed <name>"  a cue that the client colours from health or mana the addon can't read. It was ready to show; the
 --                   log's health or mana at that time says whether it was visible.
@@ -113,6 +114,6 @@ function C.endPull(p, db, snapshot)
     local rows = db.cues[kind]
     rows[#rows + 1] = { start = p.start, seconds = tenth(now - p.began), attackers = p.peak or p.attackers, boss = p.boss,
         snapshot = snapshot, version = core.VERSION, build = core.BUILD, seal = p.sealUp or "none", cues = cues,
-        victims = p.victims }
+        holders = p.holders }
     while #rows > C.KEEP[kind] do table.remove(rows, 1) end
 end
