@@ -54,8 +54,10 @@ on the same enemy at 0 to 4 levels above; the model had 0.84 or the log's mean f
 **Effect on the advice** (snapshot 321, both tables built in full on the desktop). Every ability order, aura and verdict on an
 owned item stayed. Projected threat fell by 1.3% (1 attacker), 1.8% (2-4), 1.4% (5+) and 2.3% (bosses), and the survival
 cost rose by 0.5 to 1.3%. The mana-saving plan for 5+ attackers now uses Consecration Rank 3, a choice at the edge of its
-2% allowance. Of 3,160 item scores 12 moved by more than their margin. The scores for 5+ attackers shrank by about 17%,
-which coincides with another order in that band's search and is not explained further. On the seven benchmark pulls the
+2% allowance. Of 3,160 item scores 12 moved by more than their margin. The scores for 5+ attackers shrank by about 17%
+between the two builds, by the draw of random numbers alone. On 40 fresh sets of seeds the value of armor changed by a factor of
+1.01 ± 0.03, defense 1.03 ± 0.04, block value 1.00 ± 0.02 and absorbs 1.00 ± 0.02 (one standard error). One build's draw
+moves such a value by 14 to 36%, and all values together. On the seven benchmark pulls the
 bias in damage dealt went from -0.4% to 0.0%, while the typical error in lowest health went from 5.2 to 5.4 points.
 
 **Limits.** Every enemy 3 or more levels above you was met outdoors. No dungeon boss of that level is in the logs, so the
