@@ -170,7 +170,15 @@ EVENT_RUNS = 40
 # With 5 or more attackers 40 runs left Stamina's value, the unit of every score, 17% off from one seed set to the next
 # (one standard deviation, 32 sets on snapshot 324) and a score of a listed item swap about 4.5 Stamina off. 80 runs
 # leave 2.3. More seeds for Stamina alone leave 3.3 and cannot change which item wins, as every item is divided by it.
-PACK_RUNS = {"5+ attackers": 80}
+# On a boss, rare deaths decide the survival cost. 40 runs left Stamina's value 19% off, and boss fights are cheap to
+# play. At 120 runs 0.23% instead of 0.70% of the clear pairs of items for one slot come out in the wrong order
+# (research/value_plans.py).
+PACK_RUNS = {"5+ attackers": 80, live_encounters.BOSS_BAND: 120}
+# Fights that measure what Stamina saves over every qualifying pull (threat_unit), and their first seed, away from the
+# seeds of the stat values. 6,000 are 20 runs of 300 pulls and add 3 to 10% to a band's fights. With 5 or more attackers
+# they bring the root mean square error of an item's score from 4.2 to about 2.9 Stamina (research/value_plans.py).
+UNIT_FIGHTS = 6000
+UNIT_SEED = 50_000_000
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
@@ -385,32 +393,50 @@ def outcome_change(reference, row, step):
     return tuple((value(row, k) - value(reference, k)) / step for k in OUTCOMES)
 
 
-def _normalized_weights(measured, curves, stamina, scale, pulls, shapes, runs):
-    """Survival and threat in Stamina units; the other outcomes (OUTCOMES) as measured, per unit."""
+def threat_unit(ch, every, base, order, mana_value):
+    """What a point of Stamina saves over every qualifying pull (live_encounters.qualifying_cases), in the units of
+    stat_weights' effects, or None. It prices threat in Stamina. On the 24 shapes this value fell by a third between two
+    builds of 24 December 2026, from the rolls and from one long pull with 10 enemies that was drawn in one of them, and
+    the threat of every item rose with it. A survival stat keeps the shapes' own Stamina as its divisor, because both are
+    measured on the same pulls and rolls."""
+    delta, step = ch.model.stat_steps(base.char, {}, base.talents, base.values)["Stamina"]
+    runs = math.ceil(UNIT_FIGHTS / len(every))
+    more = [(w, (changed(sheet, delta, step), enc, start)) for w, (sheet, enc, start) in every]
+    rows = [_unless_unfinished(live_encounters.measure, cases, order, mana_value, runs, UNIT_SEED)
+            for cases in (every, more)]
+    if any(row is None or row["survival"] <= 0 for row in rows):
+        return None
+    unit = 100 * math.log(rows[0]["survival"] / rows[1]["survival"]) / step
+    return unit if unit > 0 else None
+
+
+def _normalized_weights(measured, curves, stamina, per_threat, scale, pulls, shapes, runs):
+    """Survival in units of stamina and threat in units of per_threat; the other outcomes (OUTCOMES) as measured, per
+    unit."""
     return dict(survival={n: x[0] / stamina for n, x in measured.items()},
-                threat={n: x[1] / (scale * stamina) for n, x in measured.items()},
+                threat={n: x[1] / per_threat for n, x in measured.items()},
                 outcomes={n: list(x[2:]) for n, x in measured.items()},
-                curves={name: [(p[0], p[1] / stamina, p[2] / (scale * stamina)) for p in points]
+                curves={name: [(p[0], p[1] / stamina, p[2] / per_threat) for p in points]
                         for name, points in curves.items()},
                 outcome_curves={name: [(p[0], *p[3:]) for p in points] for name, points in curves.items()},
                 pulls=pulls, shapes=shapes, runs=runs, scale=scale)
 
 
-def _whole_effects(weights, aura, ogre, weapon, stamina, scale, bare=None):
+def _whole_effects(weights, aura, ogre, weapon, stamina, per_threat, bare=None):
     """weights with the measured aura, set bonus, weapon curves and bare hands in Stamina units. One left as None
     keeps the gear model's own value (event_weights.swaps)."""
     outcomes = weights["outcomes"]
     if bare is not None:
-        weights["bare_hands"] = (bare[0] / stamina, bare[1] / (scale * stamina))
+        weights["bare_hands"] = (bare[0] / stamina, bare[1] / per_threat)
         outcomes[BARE_HANDS] = list(bare[2:])
     if aura is not None:
-        weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
+        weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / per_threat)}
         outcomes[RETRIBUTION] = list(aura[2:])
     if ogre is not None:
-        weights["bonuses"] = {STACKING: (ogre[0] / stamina, ogre[1] / (scale * stamina))}
+        weights["bonuses"] = {STACKING: (ogre[0] / stamina, ogre[1] / per_threat)}
         outcomes[STACKING] = list(ogre[2:])
     if weapon is not None:
-        weights["weapon"] = {axis: [(p[0], p[1] / stamina, p[2] / (scale * stamina)) for p in points]
+        weights["weapon"] = {axis: [(p[0], p[1] / stamina, p[2] / per_threat) for p in points]
                              for axis, points in weapon.items()}
         weights["weapon_outcomes"] = {axis: [(p[0], *p[3:]) for p in points] for axis, points in weapon.items()}
     return weights
@@ -422,31 +448,33 @@ def _damage_share(cases, reference, base):
     return min(1., raw * reference["seconds"] / base.char["HP"])
 
 
-def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0, band=None):
+def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0, band=None, every=None):
     """Marginal Stamina equivalents on the level-weighted fight shapes, paired by pull and seed.
 
     As in talent_events.Scorer, scale survival by raw damage relative to health and charge the
     cumulative threat value of mana spent. Each step uses the same order, healer and party damage.
     An active sampling_errors recorder keeps the values' sampling errors under band.
+    every holds the band's qualifying pulls, which price threat (threat_unit); without them the shapes do.
     """
     cases = [(1., live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape)))
              for shape in summary["shapes"]]
     order = tuple(choice["priority"]), choice["reserve"]
+    unit = threat_unit(ch, every, base, order, mana_value) if every else None
 
     def simulate(trials, key=order):
         return live_encounters.measure(trials, key, mana_value, runs, seed)
 
     def calculate(play, without=None):
-        return _weights_from(ch, summary, base, order, cases, runs, play, without)
+        return _weights_from(ch, summary, base, order, cases, runs, play, without, unit)
 
     recorder = sampling_errors.active()
     return recorder.stat_weights(band, runs, len(cases), simulate, calculate) if recorder else calculate(simulate)
 
 
-def _weights_from(ch, summary, base, order, cases, runs, play, without=None):
+def _weights_from(ch, summary, base, order, cases, runs, play, without=None, unit=None):
     """stat_weights' result from the rows that play(trials, order) gives, or None. sampling_errors calls it again with
     part of the runs or the case `without` left out of every row, so it must make the same calls in the same order each
-    time."""
+    time. unit: threat_unit, whose own error is not in those repeats."""
     reference = play(cases)
     scale = _damage_share([c for i, c in enumerate(cases) if i != without], reference, base)
     if scale <= 0 or reference["survival"] <= 0 or reference["value"] <= 0:
@@ -499,12 +527,13 @@ def _weights_from(ch, summary, base, order, cases, runs, play, without=None):
         if reduced["survival"] <= 0:
             return None
         measured[key] = effects(reduced, REDUCTION_STEP)
-    weights = _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
+    per_threat = scale * (unit or stamina)
+    weights = _normalized_weights(measured, curves, stamina, per_threat, scale, summary["pulls"], len(cases), runs)
     weights["stamina_log_cost"] = stamina
     # The reference pulls' outcomes, which the gear set search's percent goals divide by.
     weights["reference"] = dict(zip(OUTCOMES, outcome_change(dict(threat=0., dps=0., taken=0., seconds=1., spend=0.),
                                                             reference, 1.)))
-    return _whole_effects(weights, aura, ogre, weapon, stamina, scale, bare)
+    return _whole_effects(weights, aura, ogre, weapon, stamina, per_threat, bare)
 
 
 def pack_measurements(ch, sessions, corrections=True, installed=None, held=None):
@@ -522,7 +551,8 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
             try:
                 summary, fight, base = finite
                 result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"],
-                                      runs=PACK_RUNS.get(band, EVENT_RUNS), band=band)
+                                      runs=PACK_RUNS.get(band, EVENT_RUNS), band=band,
+                                      every=live_encounters.qualifying_cases(weighted, band, summary, fight, base))
             except ValueError as exc:
                 # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
                 if not str(exc).startswith("Unfinished encounter at "):
