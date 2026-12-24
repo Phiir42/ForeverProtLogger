@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import ability_formulas
 from pipeline import score_tables as scores
 from pipeline import item_score_report
 from pipeline import fpl_logs
@@ -347,7 +348,7 @@ class AdjustFight(unittest.TestCase):
         self.assertEqual(set(history["samples"]), {(0.75, 20)})
         pack, boss = seen
         self.assertEqual((pack["MOB_LVL"], pack["MOB_RAW_HIT"], pack["MOB_SPEED"], pack["N_MOBS"]), (45, 250, 2.0, 1))
-        self.assertEqual(pack["MOB_ARMOR"], 50.4 * 45 - 217)
+        self.assertEqual(pack["MOB_ARMOR"], ability_formulas.mob_armor(45))
         self.assertEqual(pack["PHYS_SHARE"], 1.0)                 # what the history does not measure stays
         self.assertEqual(boss, outdoor)                           # a named boss keeps its own pulls
         self.assertEqual(cache["profiles"][0]["enemy_history"], dict(pulls=12, weight=12.0))

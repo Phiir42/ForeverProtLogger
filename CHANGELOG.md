@@ -23,6 +23,8 @@
 - Gear scores for 5 or more enemies change about half as much by chance from one update to the next.
 - Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
+- Enemies of dungeons you haven't recorded have the armor that creatures of their level show in your logs, about a fifth more
+  than before. Your physical hits on them are about 7% smaller in the plan, which lowers its threat by 0.2 to 0.3%.
 
 ## 0.5.161 (2026-12-24)
 

@@ -8,7 +8,31 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
-<<<<<<< HEAD
+## Enemy armor by level, 24 December 2026
+
+**What was wrong.** An enemy whose armor no log gives took 50.4 a level less 217, a line through values at levels 20 and 41.
+Armor rises much faster from level 36 to 45, so the line was too low above 41: 2,303 at level 50, where most creatures
+have 3,018. Enemies you have met carry their logged armor. The line therefore only reached the enemies of
+dungeons not yet recorded and the averaged gear model.
+
+| Enemy level | Creatures | Quartiles in the logs | Most common | Line before | Now |
+|---:|---:|---:|---:|---:|---:|
+| 42 | 18 | 2,262 to 2,262 | 2,262 | 1,900 | 2,148 |
+| 45 | 26 | 2,221 to 2,742 | 2,742 | 2,051 | 2,577 |
+| 48 | 22 | 2,354 to 2,907 | 2,907 | 2,202 | 2,732 |
+| 50 | 14 | 2,444 to 3,018 | 3,018 | 2,303 | 2,836 |
+| 55 | 166 | 2,666 to 3,292 | 3,292 | 2,555 | 3,094 |
+| 60 | 62 | 3,566 to 3,566 | 3,566 | 2,807 | 3,352 |
+
+The rows to level 50 come from the dungeon history, those at 55 and 60 from all 49 logs to 22 December, mostly outdoors. At
+your level 54 a weapon hit on a level 56 enemy keeps 61.3% of its damage, where the line gave 65.7%.
+
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop). No ability order, aura, seal cell or verdict
+changed. Projected threat fell by 0.2 to 0.3% and the survival cost rose by 0.0 to 1.5%. On 40 fresh sets of seeds the
+threat value of weapon damage fell by 1.2 ± 0.3% for 2-4 attackers and 1.2 ± 0.8% for 5+ (one standard error). It is small
+partly because recorded enemies keep their logged armor. On the seven benchmark pulls, predicted from Maraudon's projection as
+if you had never been there, the error in damage dealt fell from 19.5% to 17.6% and in threat from 22.1% to 20.9%.
+
 ## Mana restored between pulls, 24 December 2026
 
 The gear scores play recorded pulls one at a time. Every trial opened at the recorded mana whatever the sheet, so Spirit,
@@ -61,7 +85,6 @@ Humanoid by the classic creature types.
   may have cast when the group was going to wait anyway, so this is an upper bound for the delay.
 
 No cue was built: the gain is inside the margins by which the build changes advice, and it can cost the group time.
-=======
 ## Your attacks by enemy level, 24 December 2026
 
 **What was wrong.** The hit table took enemy dodge and parry as 0.51 and 0.64 of Classic's chance at every level, which
@@ -89,8 +112,10 @@ on the same enemy at 0 to 4 levels above; the model had 0.84 or the log's mean f
 **Effect on the advice** (snapshot 321, both tables built in full on the desktop). Every ability order, aura and verdict on an
 owned item stayed. Projected threat fell by 1.3% (1 attacker), 1.8% (2-4), 1.4% (5+) and 2.3% (bosses), and the survival
 cost rose by 0.5 to 1.3%. The mana-saving plan for 5+ attackers now uses Consecration Rank 3, a choice at the edge of its
-2% allowance. Of 3,160 item scores 12 moved by more than their margin. The scores for 5+ attackers shrank by about 17%,
-which coincides with another order in that band's search and is not explained further. On the seven benchmark pulls the
+2% allowance. Of 3,160 item scores 12 moved by more than their margin. The scores for 5+ attackers shrank by about 17%
+between the two builds, by the draw of random numbers alone. On 40 fresh sets of seeds the value of armor changed by a factor of
+1.01 ± 0.03, defense 1.03 ± 0.04, block value 1.00 ± 0.02 and absorbs 1.00 ± 0.02 (one standard error). One build's draw
+moves such a value by 14 to 36%, and all values together. On the seven benchmark pulls the
 bias in damage dealt went from -0.4% to 0.0%, while the typical error in lowest health went from 5.2 to 5.4 points.
 
 **Limits.** Every enemy 3 or more levels above you was met outdoors. No dungeon boss of that level is in the logs, so the
@@ -145,7 +170,6 @@ survival cost against Kings, ± two standard errors of the rolls):
 
 5% more group damage ends the pull 1.0 to 2.5% sooner. Over the 3 recorded runs with your own Kings on (165 pulls, mana
 carried), Wisdom rank 4 gave 3.5% more threat and cost 4.7% more survival than Kings. Might gave 0.4% and cost 6.1%.
->>>>>>> origin/master
 
 ## Wins that the kill check rejected, 24 December 2026
 
