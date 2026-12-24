@@ -35,8 +35,8 @@ your damage. Elites are left out by their health. The character is your sheet wi
 Fortitude.
 
 The search starts from the installed orders for 1 and for 2-4 attackers. It changes one thing at a time: leaving out,
-adding or moving an ability, the seal, the opening seal, the aura, the blessing on yourself, and when you eat, drink
-and use Cannibalize. Seal of Righteousness and the blessings take their values from your tooltips. Then it tries each
+adding or moving an ability, the seal, the opening seal, the aura, the blessing on yourself, the mana that
+Consecration and Hammer of Wrath must leave, and when you eat, drink and use Cannibalize. Seal of Righteousness and the blessings take their values from your tooltips. Then it tries each
 item in your bags and bank in place of the worn one, on the same routes. Whole items are compared, with their
 procs and any damaging use. Stats that come and go count at their average.
 
