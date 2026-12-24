@@ -2,6 +2,9 @@
 
 ## 0.5.160 (2026-12-24)
 
+- Dungeon headers show the loading screens for the Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands
+  and City of Dalaran. With Aegis Forever Instance Journal loaded, they also show its pictures for Alcaz Prison,
+  Blackmaw Hold, the Drowned City, Krol'dok Stronghold and the Shaper's Terrace.
 - Preparation again follows the chamfered border selected in EllesmereUI. The other windows and the combat
   panel use the same typeface and texture. Change Match EllesmereUI style in Display under `/fpl options`.
 

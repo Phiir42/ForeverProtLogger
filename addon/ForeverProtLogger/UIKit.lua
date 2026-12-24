@@ -496,8 +496,24 @@ local SCREENS = { { "blackfathom", "BlackfathomDeeps" }, { "blackrock depths", "
     { "zul'gurub", "ZulGurub" } }
 local ART_RATIO = 4 / 3         -- a loading screen fills a 4:3 screen from a square texture
 
+-- Forever has loading screens with a numeric file ID but no usable path.
+local FOREVER = {
+    ["hall of thanes"] = 7963781, ["ruins of lordaeron"] = 7963782,
+    ["excavation site: wetlands"] = 7963777, ["city of dalaran"] = 7963775, dalaran = 7963775,
+}
+-- For the remaining dungeons, the installed journal has 2:1 crops of the loading screens.
+local JOURNAL = "Aegis_Forever_Instance_Journal"
+local CROPS = {
+    ["alcaz prison"] = "AlcazPrison", ["blackmaw hold"] = "BlackmawHold", ["drowned city"] = "TheDrownedCity",
+    ["krol'dok stronghold"] = "KroldokStronghold", ["shaper's terrace"] = "ShapersTerrace",
+}
+
 function UI.screenOf(zone)
-    zone = type(zone) == "string" and zone:lower() or ""
+    zone = type(zone) == "string" and zone:lower():gsub("^the ", ""):gsub("’", "'") or ""
+    if FOREVER[zone] then return FOREVER[zone], 16 / 9 end
+    if CROPS[zone] and C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(JOURNAL) then
+        return "Interface\\AddOns\\" .. JOURNAL .. "\\Media\\Dungeons\\" .. CROPS[zone], 2, true
+    end
     for _, row in ipairs(SCREENS) do
         if zone:find(row[1], 1, true) then
             return "Interface\\Glues\\LoadingScreens\\LoadScreen" .. row[2]
@@ -508,15 +524,16 @@ end
 function UI.setZone(h, zone)
     if h.zone == zone then return end
     h.zone = zone
-    local path = UI.screenOf(zone)
+    local path, ratio, loose = UI.screenOf(zone)
     local shown = path and h.art:SetTexture(path) ~= false
-    if shown and h.art.GetTextureFileID then
+    -- Loose addon files need not have a client file ID.
+    if shown and not loose and h.art.GetTextureFileID then
         local ok, id = pcall(h.art.GetTextureFileID, h.art)
         if ok and UI.plain(id, "number") and id <= 0 then shown = false end
     end
     if shown then
         -- The full width of the picture and a band around its middle.
-        local band = math.min(1, ART_RATIO * h:GetHeight() / h.width)
+        local band = math.min(0.92, (ratio or ART_RATIO) * h:GetHeight() / h.width)
         h.art:SetTexCoord(0, 1, 0.46 - band / 2, 0.46 + band / 2)
     end
     h.art:SetShown(shown and true or false)
