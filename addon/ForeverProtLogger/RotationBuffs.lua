@@ -705,8 +705,8 @@ function R.prepList(profile, auras, mode)
             if link and enchant ~= KIT.enchant and (not plainNumber(ilvl) or ilvl >= KIT.item_level)
                 and not (value and value <= 0) then
                 local known = plainNumber(ilvl) and (enchant == 0 or value ~= nil) or false
-                table.insert(out, { kind = "kit", group = "kit", item = KIT.item, name = KIT.name, icon = icon, count = count or 0, slot = slot,
-                    slot_name = slotName(slot), value = value, known = known })
+                table.insert(out, { kind = "kit", group = "kit", item = KIT.item, name = KIT.name, icon = icon,
+                    count = count or 0, slot = slot, slot_name = slotName(slot), value = value, known = known })
             end
         end
     end
@@ -833,15 +833,16 @@ end
 local BRIEF = { ["Blessing of Freedom"] = true, ["Blessing of Protection"] = true, ["Blessing of Sacrifice"] = true }
 
 -- Your lasting blessing on a party member, out of combat: its name, spell ID and seconds left (nil: no end), false for
--- none, or nil when the client hides the member's buffs.
+-- none, or nil when the client hides the member's buffs. The filter leaves only the buffs that you cast;
+-- isFromPlayerOrPlayerPet would not tell yours from another paladin's.
 function R.partyBlessing(unit)
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
     for i = 1, 40 do
-        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL|PLAYER")
         if not ok or secret(a) then return nil end
         if type(a) ~= "table" then return false end
-        if secret(a.name) or secret(a.isFromPlayerOrPlayerPet) or secret(a.sourceUnit) then return nil end
-        if (a.isFromPlayerOrPlayerPet == true or a.sourceUnit == "player") and plainString(a.name)
+        if secret(a.name) or secret(a.sourceUnit) then return nil end
+        if (a.sourceUnit == nil or a.sourceUnit == "player") and plainString(a.name)
             and a.name:find("Blessing of ", 1, true) and not BRIEF[a.name] then
             local left = plainNumber(a.expirationTime) and plainNumber(a.duration) and a.duration > 0
                 and a.expirationTime - GetTime() or nil

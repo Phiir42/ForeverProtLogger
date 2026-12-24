@@ -33,6 +33,7 @@ gear_payload gear_set_display inventory_verdicts item_cues item_scores load_orde
 mock_selftest options page_glow prep_inventory reload_timers restricted_auras rotation_display rotation_frame
 run_review rotation_cues score_pipeline worn_slots self_check service_health settings_coverage shared_snapshots survival_cover
 table_format workarounds fpl_export lua_constants self_checks_report recovery_recording ui_kit
+prep_view
 """.split()
 GROUP = 6   # modules in one process: starting Python and importing the model costs about a second each time
 
