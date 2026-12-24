@@ -8,8 +8,9 @@ local C = ns.itemCompare
 local PAIRED, SLOT_NAMES, finite, sameAsBuilt, stillWorn = C.PAIRED, C.SLOT_NAMES, C.finite, C.sameAsBuilt, C.stillWorn
 local takenOff, catalogItem, comparisonRows = C.takenOff, C.catalogItem, C.comparisonRows
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
-local scoreHeader = "FPL upgrade score"
-local valueHeader = "FPL item value"         -- a worn item, when the table holds its own value
+-- Every block starts with this heading: the comparison of a candidate, or a worn item's own value.
+local HEADING, ETIQUETTE = "PROTECTION", "LOOT ETIQUETTE"
+local HEADING_COLOR = { 0.86, 0.67, 0.49 }
 local SHORT, within = C.SHORT, C.within
 local rendered = setmetatable({}, { __mode = "k" })
 -- baselineWhy is the first line of the note when baselineOK is false: what changed since the table was built.
@@ -185,6 +186,15 @@ local function matchesBaseline(cache)
     return baselineOK
 end
 
+-- Whether a bag or bank scan newer than the score table exists.
+local function newerRecords(cache)
+    local db = ForeverProtLoggerDB or {}
+    local bank, snapshots = db.bank or {}, db.snapshots or {}
+    local latest = snapshots[#snapshots]
+    return (latest and tonumber(latest.id) and tonumber(latest.id) > (tonumber(cache.snapshot_id) or math.huge)
+        or (tonumber(bank.time) or 0) > (tonumber(cache.bank_time) or 0)) and true or false
+end
+
 function ns.showGear(say, goal, encounter)
     goal = goal or "balanced"
     local goals = { balanced = true, survival = true, damage = true, threat = true, mana = true }
@@ -221,12 +231,7 @@ function ns.showGear(say, goal, encounter)
     say(cache.zone .. " on land, " .. goal .. " sets from snapshot #" .. cache.snapshot_id
         .. (cache.bank_time and " and saved bank." or "."))
     if goal == "mana" then say("Most ending mana within survival and threat limits (2% and 1% loss).") end
-    local db = ForeverProtLoggerDB or {}
-    local bank = db.bank or {}
-    local snapshots = db.snapshots or {}
-    local latest = snapshots[#snapshots]
-    if (latest and tonumber(latest.id) and tonumber(latest.id) > cache.snapshot_id)
-        or (tonumber(bank.time) or 0) > (cache.bank_time or 0) then
+    if newerRecords(cache) then
         say("Newer records exist. Rebuild the scores to include inventory changes.")
     end
     local function normalize(name)
@@ -363,8 +368,8 @@ local function shortName(name)
     return (name:sub(1, 22):gsub("[\192-\255][\128-\191]*$", "")) .. "..."
 end
 
-local POSITIVE, NEGATIVE, NEUTRAL = { 0.25, 1, 0.40 }, { 1, 0.45, 0.38 }, { 0.6, 0.6, 0.6 }
-local TONES = { up = POSITIVE, down = NEGATIVE, open = { 0.95, 0.95, 0.95 } }
+local POSITIVE, NEGATIVE, NEUTRAL = { 0.51, 0.86, 0.71 }, { 1, 0.58, 0.52 }, { 0.6, 0.6, 0.6 }
+local TONES = { up = POSITIVE, down = NEGATIVE, maybe = { 1, 0.77, 0.46 }, open = { 0.95, 0.95, 0.95 } }
 -- One "Best upgrade" row: green, or grey and marked uncertain when the gain is within the measured error.
 local function upgradeLine(tooltip, label, labelColor, up, unsure)
     local close = within(up.delta, up.margin)
@@ -402,8 +407,8 @@ local function showSets(tooltip, uses, shift)
     end
 end
 
--- With this many named pulls (bosses and their packs) the compact view shows them as one range line. Chris's Maraudon
--- table had eight, and a row each with its survival and Stamina-stack lines filled the screen (2026-12-15).
+-- With this many named pulls (bosses and their packs) each takes one line. Chris's Maraudon table had eight, and a row
+-- each with its survival and Stamina-stack lines filled the screen (2026-12-15).
 local NAMED_RANGE = 3
 
 local function fmt(v, signed)
@@ -419,6 +424,10 @@ local function rangeText(lo, hi, signed, unsure)
     local text = a == b and a or (a .. " to " .. b)
     local color = (unsure or not signed) and NEUTRAL or lo >= 0.05 and POSITIVE or hi <= -0.05 and NEGATIVE or NEUTRAL
     return text, color
+end
+
+local function heading(tooltip, text, right)
+    tooltip:AddDoubleLine(text, right or " ", HEADING_COLOR[1], HEADING_COLOR[2], HEADING_COLOR[3], 0.6, 0.6, 0.6)
 end
 
 local function outdatedLine(tooltip, outdated, shift)
@@ -464,32 +473,24 @@ local function survivalLine(tooltip, value, signed, unsure)
     local color = (unsure or not signed) and NEUTRAL or v >= 0.05 and POSITIVE or v <= -0.05 and NEGATIVE or NEUTRAL
     tooltip:AddDoubleLine("    Survival", text, 0.6, 0.6, 0.6, color[1], color[2], color[3])
 end
--- One row per pull size. Without Shift: the blended score per row, named pulls as one range when there are
--- NAMED_RANGE or more, and one Survival line for all rows (Chris, 2026-12-15: keep the blended score and a
--- survival line; the tooltip must stay short). With Shift: every row with its survival and scenario lines;
--- collapsed named rows keep their survival on the same line.
-
+-- The rows behind the first lines, with Shift: every pull size with its survival and situations. With NAMED_RANGE or more
+-- named pulls, each keeps its survival on its own line. Without Shift only the survival range shows (Chris, 2026-12-15:
+-- keep the blended score and a survival line; the tooltip must stay short).
 local function drawRows(tooltip, entries, signed, shift)
     local close, water = false, false
-    local named, lo, hi, slo, shi = 0, nil, nil, nil, nil
-    local unsure, namedUnsure, namedClose, namedClear = false, false, false, false
+    local named, unsure = 0, false
     for _, e in ipairs(entries) do
-        local s = finite(e.survival)
         unsure = unsure or e.unsure or false
-        if s then
-            slo, shi = math.min(slo or s, s), math.max(shi or s, s)
-        end
-        if not SHORT[e.profile.label] then
-            namedUnsure = namedUnsure or e.unsure or false
-            named = named + 1
-            lo, hi = math.min(lo or e.value, e.value), math.max(hi or e.value, e.value)
-            if signed and math.abs(e.value) >= 0.05 then
-                if within(e.value, e.margin) then namedClose = true else namedClear = true end
-            end
-        end
+        if not SHORT[e.profile.label] then named = named + 1 end
     end
-    local collapse = named >= NAMED_RANGE
-    local ranged = false
+    if not shift then
+        local slo, shi = C.span(entries, true)
+        if slo then
+            local t, c = rangeText(slo, shi, signed, unsure)
+            tooltip:AddDoubleLine("  Survival", t, 0.6, 0.6, 0.6, c[1], c[2], c[3])
+        end
+        return close, water
+    end
     for _, e in ipairs(entries) do
         local label, shade = profileLabel(e.profile)
         local text = fmt(e.value, signed)
@@ -498,38 +499,16 @@ local function drawRows(tooltip, entries, signed, shift)
         if signed and math.abs(e.value) >= 0.05 and within(e.value, e.margin) then
             text, color, close = text .. UNCERTAIN, NEUTRAL, true
         end
-        local grouped = collapse and not SHORT[e.profile.label]
-        if shift then
-            if grouped then
-                local s = finite(e.survival)
-                if s then text = text .. "  (survival " .. fmt(s, signed) .. ")" end
-                tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
-            else
-                tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
-                survivalLine(tooltip, e.survival, signed, e.unsure)
-                water = scenarioLines(tooltip, e.scenarios, e.value) or water
-            end
-            if e.extra then tooltip:AddLine(e.extra, 0.75, 0.75, 0.75, true) end
+        if named >= NAMED_RANGE and not SHORT[e.profile.label] then
+            local s = finite(e.survival)
+            if s then text = text .. "  (survival " .. fmt(s, signed) .. ")" end
+            tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
         else
-            if grouped then
-                if not ranged then
-                    ranged = true
-                    -- the range is uncertain when no boss pull in it is beyond its margin
-                    local vague = namedClose and not namedClear
-                    local t, c = rangeText(lo, hi, signed, namedUnsure or vague)
-                    if vague then t = t .. UNCERTAIN end
-                    if not signed then c = { 1, 1, 1 } end
-                    tooltip:AddDoubleLine(string.format("  Boss pulls (%d)", named), t, 0.95, 0.95, 0.95,
-                        c[1], c[2], c[3])
-                end
-            else
-                tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
-            end
+            tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
+            survivalLine(tooltip, e.survival, signed, e.unsure)
+            water = scenarioLines(tooltip, e.scenarios, e.value) or water
         end
-    end
-    if not shift and slo then
-        local t, c = rangeText(slo, shi, signed, unsure)
-        tooltip:AddDoubleLine("  Survival", t, 0.6, 0.6, 0.6, c[1], c[2], c[3])
+        if e.extra then tooltip:AddLine(e.extra, 0.75, 0.75, 0.75, true) end
     end
     return close, water
 end
@@ -546,7 +525,7 @@ local function showWorn(tooltip, cache, wornSlot, values, shown, outdated, shift
     if not plain(count, "number") then return end
     tooltip:AddLine(" ")
     rendered[tooltip] = { key = shown, line = count + 2 }
-    tooltip:AddDoubleLine(valueHeader, unsure and "not confirmed" or "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
+    heading(tooltip, HEADING, unsure and "not confirmed" or "equipped")
     outdatedLine(tooltip, outdated, shift)
     if unsure then tooltip:AddLine(unsure, AMBER[1], AMBER[2], AMBER[3], true) end
     local notes, seen, rows, entries = {}, {}, 0, {}
@@ -573,6 +552,8 @@ local function showWorn(tooltip, cache, wornSlot, values, shown, outdated, shift
     for n, note in ipairs(notes) do
         if #seen[note] < rows then notes[n] = note .. " (" .. table.concat(seen[note], ", ") .. ")" end
     end
+    local lo, hi = C.span(entries)
+    if lo then tooltip:AddDoubleLine("  Item value", (rangeText(lo, hi)), 0.95, 0.95, 0.95, 1, 1, 1) end
     local close, water = drawRows(tooltip, entries, false, shift)
     ns.itemEnchants.worn(tooltip, cache, wornSlot, shift, rangeText)
     local best = bestUpgrades(cache, wornSlot)
@@ -618,7 +599,7 @@ local function showLegacy(tooltip, cache, wornSlot, shown, outdated, shift, unsu
     if not plain(count, "number") then return end
     tooltip:AddLine(" ")
     rendered[tooltip] = { key = shown, line = count + 2 }
-    tooltip:AddDoubleLine(scoreHeader, unsure and "not confirmed" or "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
+    heading(tooltip, HEADING, unsure and "not confirmed" or "equipped")
     outdatedLine(tooltip, outdated, shift)
     if unsure then tooltip:AddLine(unsure, AMBER[1], AMBER[2], AMBER[3], true) end
     local best = bestUpgrades(cache, wornSlot)
@@ -651,16 +632,32 @@ local function omissions(tooltip, warnings, shift)
     end
 end
 
-local function warnLine(tooltip, warn)
-    if warn then tooltip:AddLine(warn[1], warn[2], warn[3], warn[4], true) end
+-- The rating and the verdict on a candidate's rows, why, and what it compares with. Armor for another class never gets
+-- the colour of an upgrade. compared is false when an amber line below already says what the rows compare with.
+local function verdictLines(tooltip, entries, incomplete, warn, compared)
+    local word, tone, why = C.verdict(entries, incomplete)
+    if word then
+        local color = TONES[warn and tone == "up" and "open" or tone]
+        local lo, hi = C.span(entries)
+        tooltip:AddLine((rangeText(lo, hi, true)) .. "  " .. word, color[1], color[2], color[3], true)
+        if why then tooltip:AddLine(why, 0.81, 0.77, 0.73, true) end
+    end
+    if compared then tooltip:AddLine("Compared with " .. C.comparedNames(entries), 0.6, 0.6, 0.6, true) end
 end
 
--- The verdict on a candidate's rows, then the warning for another class's armor, which never gets a plain green verdict.
-local function verdictLines(tooltip, entries, incomplete, warn)
-    local verdict, tone = C.verdict(entries, incomplete)
-    local color = TONES[warn and "open" or tone or "open"]
-    if verdict then tooltip:AddLine(verdict, color[1], color[2], color[3], true) end
-    warnLine(tooltip, warn)
+-- Whether the tooltip shows an item that a group can still share out: a roll, or loot in an open corpse or chest.
+local function onGroupLoot(tooltip)
+    local info = read(tooltip.GetPrimaryTooltipInfo, tooltip)
+    local getter = plain(info, "table") and plain(info.getterName, "string") and info.getterName
+    return getter == "GetLootRollItem" or getter == "GetLootItem" and read(IsInGroup) == true
+end
+
+-- Whose loot it is, kept apart from how good it is: armor meant for another class, or on a roll the group's agreement.
+local function etiquette(tooltip, warn)
+    if not warn and not onGroupLoot(tooltip) then return end
+    heading(tooltip, ETIQUETTE)
+    if warn then tooltip:AddLine(warn[1], warn[2], warn[3], warn[4], true)
+    else tooltip:AddLine("Follow your group's loot agreement.", 0.81, 0.77, 0.73, true) end
 end
 
 local function addNote(extra, seen, note)
@@ -699,32 +696,24 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
     rendered[tooltip] = { key = shown, line = count + 2 }
     local warn = offType(link)
     if not scores then
-        tooltip:AddLine(scoreHeader, 1, 0.82, 0)
-        warnLine(tooltip, warn)
+        heading(tooltip, HEADING, "FPL")
         showSets(tooltip, uses, shift)
         if uses and not shift then tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
         if why then addMessage(tooltip, why, shift)
         elseif not shift then tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
         omissions(tooltip, warnings, shift)
+        etiquette(tooltip, warn)
         return
     end
-    local rows, sameName, firstName, oldNote, wornGuess = comparisonRows(cache, key, scores, twoHand)
+    local rows, sameName, _, oldNote, wornGuess = comparisonRows(cache, key, scores, twoHand)
     if unknownPlayer then
         oldNote = unknownPlayer
         for _, row in pairs(rows) do row.unsure = true end
     end
-    tooltip:AddDoubleLine(scoreHeader, sameName and firstName and ("vs " .. firstName) or "vs best slot",
-        1, 0.82, 0, 0.6, 0.6, 0.6)
-    local entries = {}
-    for i, profile in ipairs(cache.profiles) do
-        local row = rows[i]
-        if row then
-            entries[#entries + 1] = { profile = profile, value = row.delta, survival = row.survival,
-                scenarios = row.scenarios, margin = row.margin, unsure = row.unsure,
-                extra = not sameName and string.format("    Replaces %s (slot %d)", row.name, row.slot) or nil }
-        end
-    end
-    verdictLines(tooltip, entries, estimated and warnings and warnings[1] ~= nil, warn)
+    heading(tooltip, HEADING, "FPL")
+    local entries = C.entriesOf(cache, rows, sameName)
+    verdictLines(tooltip, entries, estimated and warnings and warnings[1] ~= nil, warn,
+        entries[1] and not (oldNote and oldNote:find("ompared with", 1, true)))
     outdatedLine(tooltip, baseline == false, shift)
     if oldNote then tooltip:AddLine(oldNote, AMBER[1], AMBER[2], AMBER[3], true) end
     local close, water = drawRows(tooltip, entries, true, shift)
@@ -736,6 +725,7 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
         omissions(tooltip, warnings, shift)
     end
     if not shift then
+        etiquette(tooltip, warn)
         tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
         return
     end
@@ -766,12 +756,13 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
         end
     end
     for _, line in ipairs(extra) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
+    etiquette(tooltip, warn)
 end
 
 local function onItem(tooltip, data)
     if not plain(tooltip, "table") or not plain(data, "table") or read(tooltip.IsForbidden, tooltip) then return end
     local name = read(tooltip.GetName, tooltip)
-    if not shownTips[name] then return end
+    if not shownTips[name] or not C.tooltipsOn() then return end
     local primary = read(tooltip.GetPrimaryTooltipData, tooltip)
     if plain(primary, "table") and not rawequal(primary, data) then
         if plain(primary.id, "number") and plain(data.id, "number") and primary.id ~= data.id then return end
@@ -808,9 +799,8 @@ local function onItem(tooltip, data)
     -- A worn item's own values per profile (score tables built since worn values were added).
     local values = wornSlot and type(cache.equipped[wornSlot]) == "table" and cache.equipped[wornSlot].scores
     if type(values) ~= "table" or next(values) == nil then values = nil end
-    local header = values and valueHeader or scoreHeader
     local old = rendered[tooltip]
-    if old and old.key == shown and lineText(name, old.line) == header then return end
+    if old and old.key == shown and lineText(name, old.line) == HEADING then return end
     -- Scores built for an earlier level, gear or talents still show, with a note: the PC rebuilds them at the next
     -- save, and an older score is more use than none.
     local guid = read(UnitGUID, "player")
@@ -827,6 +817,10 @@ local function onItem(tooltip, data)
         showCandidate(tooltip, data, cache, link, key, shown, item, listed, baseline, shift, unsure)
     end
 end
+
+-- For the equipment page (GearView.lua).
+ns.itemScores = { baseline = checkBaseline, newerRecords = newerRecords, rangeText = rangeText, TONES = TONES,
+    RELOAD_AGAIN = RELOAD_AGAIN, UNCERTAIN = UNCERTAIN }
 
 local processor = TooltipDataProcessor
 local itemType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item

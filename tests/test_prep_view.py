@@ -105,7 +105,8 @@ class Preparation(Pages):
 
     def test_ready_only_when_nothing_is_left(self):
         self.lua("""Party = {}; Swaps = {}
-            NS.gear = { swaps = function(goal) Goal = goal; return Swaps end }
+            NS.gear = { swaps = function(goal) Goal = goal; return Swaps end,
+                pullNames = function(pulls) return pulls[1] end }
             R.buffs = function() return {} end""")
         self.open()
         self.assertEqual((self.status(), self.g.G.Goal), ("Ready for pull", "balanced"))
@@ -115,7 +116,7 @@ class Preparation(Pages):
             R.savedSettings().objective = "sustain"; P.refresh()""")
         self.assertEqual((self.status(), self.g.G.Goal), ("1 swap", "mana"))    # an uncertain one isn't counted
         self.assertEqual(self.rows("P.gear.list", "row.action:GetText()"), ["In bank", "Uncertain"])
-        self.assertEqual(self.rows("P.gear.list", "row.sub:GetText()")[0], "Trinket  ·  Replace Old Charm\n5+ attackers")
+        self.assertEqual(self.rows("P.gear.list", "row.sub:GetText()")[0], "Trinket  ·  Replace Old Charm\nOn 5+ attackers")
         self.lua("NS.gear.swaps = function() return nil, 'Scores for another character.' end; P.refresh()")
         self.assertEqual(self.lua("return P.gear.line:GetText()"), "Scores for another character.")
         self.lua("NS.gear.swaps = function() error('x') end; P.refresh()")

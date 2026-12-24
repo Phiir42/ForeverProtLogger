@@ -1,11 +1,12 @@
--- Wear, Keep or Sell for gear in the bags and bank: one tooltip line and /fpl gear list. The PC builds the
--- verdicts into FPLGearScores.verdicts (pipeline/inventory_verdicts.py), keyed by item variant; nothing here
--- scores items or runs outside a tooltip or the command.
+-- Wear, Keep or Sell for gear in the bags and bank: one tooltip line, /fpl gear list and the list on the equipment page
+-- (GearView.lua). The PC builds the verdicts into FPLGearScores.verdicts (pipeline/inventory_verdicts.py), keyed by item
+-- variant; nothing here scores items or runs outside a tooltip, the command or that page.
 local _, ns = ...
 local E = ns.itemEstimate
 local plain, read, itemKey = E.plain, E.read, E.itemKey
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
-local COLORS = { Wear = { 0.25, 1, 0.25 }, Keep = { 0.4, 0.75, 1 }, Sell = { 0.7, 0.7, 0.7 } }
+-- As on the equipment page.
+local COLORS = { Wear = { 0.51, 0.86, 0.71 }, Keep = { 1, 0.77, 0.46 }, Sell = { 1, 0.58, 0.52 } }
 local PREFIX = "FPL: "
 
 local function text(entry)
@@ -28,7 +29,7 @@ local function supported(cache, key, entry, own)
     if own == nil then why = "can't read your character now"
     else why, loses = ns.itemCompare.verdictDoubt(cache, key) end
     if not why or (loses and entry.verdict == "Sell") then return entry end
-    return { name = entry.name, where = entry.where, verdict = "Keep", why = why }
+    return { name = entry.name, where = entry.where, verdict = "Keep", why = why, doubt = true }
 end
 
 local function verdictFor(link)
@@ -65,7 +66,7 @@ end
 local function onItem(tooltip, data)
     if not plain(tooltip, "table") or read(tooltip.IsForbidden, tooltip) then return end
     local name = read(tooltip.GetName, tooltip)
-    if not shownTips[name] or onCharacterPane(tooltip) then return end
+    if not shownTips[name] or not ns.itemCompare.tooltipsOn() or onCharacterPane(tooltip) then return end
     local link = plain(data, "table") and plain(data.hyperlink, "string") and data.hyperlink
     if not link then
         local ok, _, got = pcall(tooltip.GetItem, tooltip)
@@ -91,36 +92,43 @@ local function money(copper)
     return table.concat(parts, " ")
 end
 
--- /fpl gear list: every saved bag and bank item with its verdict, Wear first, and the Sell total.
-function ns.showVerdicts(say)
+-- Every saved bag and bank item with its verdict, Wear first, or nil and the reason there is no list. doubt marks an
+-- item kept only because its saved verdict can't be trusted now.
+local function list()
     local cache = FPLGearScores
     if type(cache) ~= "table" or type(cache.verdicts) ~= "table" then
-        say("No wear/keep/sell list yet: the PC builds it with the gear scores, then /reload.")
-        return
+        return nil, "No wear/keep/sell list yet: the PC builds it with the gear scores, then /reload."
     end
     local own = ownTable(cache)
-    if own == false then
-        say("These gear scores are for another character.")
-        return
-    end
-    local rows, total = {}, 0
+    if own == false then return nil, "These gear scores are for another character." end
+    local rows = {}
     for key, saved in pairs(cache.verdicts) do
         if type(saved) == "table" and ORDER[saved.verdict] then
             local profession = E.professionOnly(key)
             local entry = profession and { name = saved.name, where = saved.where, verdict = "Keep", why = profession }
                 or supported(cache, key, saved, own)
-            rows[#rows + 1] = entry
-            if entry.verdict == "Sell" then total = total + (tonumber(entry.sell) or 0) end
+            rows[#rows + 1] = { key = key, name = tostring(entry.name), where = entry.where, verdict = entry.verdict,
+                why = entry.why, sell = entry.verdict == "Sell" and tonumber(entry.sell) or nil, doubt = entry.doubt }
         end
     end
-    if #rows == 0 then say("No gear in the saved bags or bank."); return end
     table.sort(rows, function(a, b)
         if a.verdict ~= b.verdict then return ORDER[a.verdict] < ORDER[b.verdict] end
-        return tostring(a.name) < tostring(b.name)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.key < b.key
     end)
-    say("Bags and bank from snapshot #" .. tostring(cache.snapshot_id) .. ":")
+    return rows
+end
+
+-- /fpl gear list: the list in chat, and the Sell total.
+function ns.showVerdicts(say)
+    local rows, why = list()
+    if not rows then say(why); return end
+    if #rows == 0 then say("No gear in the saved bags or bank."); return end
+    say("Bags and bank from snapshot #" .. tostring(FPLGearScores.snapshot_id) .. ":")
+    local total = 0
     for _, entry in ipairs(rows) do
-        say("  " .. entry.verdict .. ": " .. tostring(entry.name) .. (entry.why and (" (" .. entry.why .. ")") or "")
+        total = total + (entry.sell or 0)
+        say("  " .. entry.verdict .. ": " .. entry.name .. (entry.why and (" (" .. entry.why .. ")") or "")
             .. (entry.where == "bank" and " [bank]" or ""))
     end
     if total > 0 then say("  Selling all Sell items: " .. money(total)) end
@@ -132,4 +140,4 @@ if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~
     processor.AddTooltipPostCall(itemType, onItem)
 end
 
-ns.itemVerdicts = { text = text, verdictFor = verdictFor }
+ns.itemVerdicts = { text = text, verdictFor = verdictFor, list = list, money = money }

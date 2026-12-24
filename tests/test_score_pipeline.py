@@ -163,7 +163,7 @@ class ScorePipeline(unittest.TestCase):
         self.assertEqual(game.lua.eval("FPLGearScores.catalog[300006].name"), "Listed Drape")
         self.assertEqual(game.lua.eval("FPLGearScores.items['item:990001:0:0:0:0:0:0']"), None)
         text = game.G.scoreFixtureHover("|Hitem:300006|h[Listed Drape]|h", 300006)
-        self.assertIn("FPL upgrade score  vs Old Drape", text)
+        self.assertIn("Compared with Old Drape", text)
         self.assertNotIn("Estimate", text)
         listed = "\n".join(game.slash("/fpl gear list"))
         self.assertRegex(listed, r"(Wear|Keep|Sell): New Drape")
@@ -191,7 +191,7 @@ class ScorePipeline(unittest.TestCase):
         self.assertIn("Newer records", " ".join(game.slash("/fpl gear balanced")))
         hover = game.G.scoreFixtureHover
         text = hover(new["link"], new["item_id"])
-        self.assertIn("FPL upgrade score  vs Old Drape", text)
+        self.assertIn("Compared with Old Drape", text)
         self.assertIn("Hold Shift for details", text)
         game.lua.execute("IsShiftKeyDown = function() return true end")   # the details
         text = hover(new["link"], new["item_id"])
@@ -207,7 +207,7 @@ class ScorePipeline(unittest.TestCase):
         """)
         text = hover("|Hitem:300005|h[Chest drop]|h", 300005)
         self.assertIn("Estimate from stats only", text)
-        self.assertIn("vs Worn Chest", text)
+        self.assertIn("Compared with Worn Chest", text)
         self.assertIn("Lost set effect outside score", text)
 
         game.lua.execute("""
@@ -267,4 +267,4 @@ class ScorePipeline(unittest.TestCase):
         profiles = game.G.FPLGearScores.profiles
         self.assertEqual({profiles[i].label: profiles[i].samples for i in range(1, len(profiles) + 1)},
                          {"Gahz'rilla (other pulls)": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})
-        self.assertIn("FPL upgrade score  vs Desert Ziggurat Drape", text)
+        self.assertIn("Compared with Desert Ziggurat Drape", text)
