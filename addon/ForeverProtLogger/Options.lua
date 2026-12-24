@@ -1,4 +1,5 @@
--- The settings page (Esc > Options > AddOns). Each control reads the saved setting and changes it through
+-- The complete settings page (Esc > Options > AddOns). SettingsView.lua shows the settings used most in the addon's own
+-- window, from the same controls. Each control reads the saved setting and changes it through
 -- the same /fpl command, so the page and chat can't disagree. Proxy settings are how other Forever addons
 -- (Aegis Instance Journal, ProfessionShoppingList) use the Settings API on this client. Clients without
 -- it get the old interface options panel with the checkboxes.
@@ -40,6 +41,23 @@ local function main(key)
     return FPLSettings.get(key)
 end
 
+-- The switches that no other file writes, by their key in the panel's saved settings: on unless saved as false. The
+-- combat display reads upcoming, Nameplates.lua target_mark, ItemScores.lua item_tooltips and RunReview.lua review_popup.
+local SWITCHES = { upcoming = "likely next abilities", target_mark = "mark on the enemy to switch to",
+    item_tooltips = "item comparisons in tooltips", review_popup = "run review opening by itself" }
+
+function O.on(key) return rotationSettings()[key] ~= false end
+
+-- Turns a switch on or off, or over when `on` is nil, and says so. Used by its control and by its /fpl command.
+function O.set(key, on, say)
+    local saved = ns.rotation and ns.rotation.settings
+    if not SWITCHES[key] or type(saved) ~= "function" then return end
+    if on == nil then on = not O.on(key) end
+    saved()[key] = on
+    if R then R.dirty = true end
+    if say then say(SWITCHES[key] .. ": " .. (on and "on" or "off")) end
+end
+
 -- Each control: kind, variable, label, tooltip, default, getter, setter (and options or slider bounds).
 O.CONTROLS = {
     { header = "Rotation panel", text = "Shows the next ability. Drag it to move it." },
@@ -59,11 +77,13 @@ O.CONTROLS = {
         "Use EllesmereUI's font and colours. Match the Forever border of Damage Meters or Chat when available.", false,
         function() return rotationSettings().eui == true end,
         function(v) if (rotationSettings().eui == true) ~= v then rotation("eui") end end },
-    { "check", "compact", "Compact", "Hides the conditions and notes.", false,
+    { "check", "compact", "Compact", "Shows the next actions only. Turn off for the ability list and details.", false,
         function() return rotationSettings().compact == true end,
         function(v) if (rotationSettings().compact == true) ~= v then rotation("compact") end end },
+    { "check", "upcoming", "Upcoming actions", "Shows the two abilities that likely follow the next one.", true,
+        function() return O.on("upcoming") end, function(v) O.set("upcoming", v) end },
     { "check", "prep", "Prep reminders",
-        "Show consumables in your bags whenever you are out of combat, even when alone.", true,
+        "Show the consumables you ticked in the checklist while you are out of combat, even when alone.", true,
         function() return rotationSettings().prep ~= false end,
         function(v) if (rotationSettings().prep ~= false) ~= v then rotation("prep") end end },
     { "button", "missing", "Missing consumables", "List useful consumables missing from your bags.", "Show list",
@@ -75,7 +95,7 @@ O.CONTROLS = {
         "Out of combat, names the next talent of your PC's order while a point it expects is unspent.", true,
         function() return rotationSettings().talents ~= false end,
         function(v) if (rotationSettings().talents ~= false) ~= v then rotation("talents") end end },
-    { "slider", "rows", "Abilities shown", "How many abilities the list shows, from the top.", 8,
+    { "slider", "rows", "Abilities shown", "How many abilities the list shows, from the top, with Compact off.", 8,
         function() return tonumber(rotationSettings().rows) or 8 end,
         function(v) rotation("rows", math.floor(v + 0.5)) end, min = 3, max = 8, step = 1, format = "%d" },
     -- 200 stands for Auto: the slider has no room for a word.
@@ -120,6 +140,9 @@ O.CONTROLS = {
         "Shows a worn item with a use effect, such as Chained Essence of Eranikus, when it is ready and the pull is worth it.",
         true, function() return rotationSettings().use_items ~= false end,
         function(v) if (rotationSettings().use_items ~= false) ~= v then rotation("useitems") end end },
+    { "check", "target_mark", "Target mark",
+        "Marks the nameplate of an enemy worth switching to, when the game says which one it is.", true,
+        function() return O.on("target_mark") end, function(v) O.set("target_mark", v) end },
     { "check", "cleanse_overlay", "Cleanse button colour",
         "Colours your Cleanse button while you or a party member has a magic, poison or disease effect it removes: blue, green or brown.",
         true, function() return rotationSettings().cleanse_overlay ~= false end,
@@ -135,11 +158,16 @@ O.CONTROLS = {
         function() return main("threat") == true end,
         function(v) fpl("threat " .. (v and "on" or "off")) end },
     { header = "Gear scores", text = "Lines the addon adds to item tooltips." },
+    { "check", "item_tooltips", "Item comparisons", "Adds the scores and the comparison with your gear to equipment tooltips.",
+        true, function() return O.on("item_tooltips") end, function(v) O.set("item_tooltips", v) end },
     { "check", "armor_warning", "Warn on cloth, leather and mail",
         "Marks armor of a lighter type than plate as meant for other classes, whatever its score.", true,
         function() return main("armor_warning") ~= false end,
         function(v) fpl("armor " .. (v and "on" or "off")) end },
-    { header = "Other", text = "The minimap button and troubleshooting." },
+    { header = "Other", text = "The run review, the minimap button and troubleshooting." },
+    { "check", "review_popup", "Run review",
+        "Opens the review of a dungeon run once, out of combat and outside the dungeon. /fpl review opens it at any time.",
+        true, function() return O.on("review_popup") end, function(v) O.set("review_popup", v) end },
     { "check", "minimap", "Minimap button",
         "On the minimap, or in EllesmereUI's button group.", true,
         function() return type(FPLLauncher) == "table" and FPLLauncher.shown() or false end,
@@ -162,8 +190,17 @@ function O.version()
     return ok and type(v) == "string" and v or nil
 end
 
+-- The control of a setting, for SettingsView.lua.
+function O.control(var)
+    for _, c in ipairs(O.CONTROLS) do
+        if c[2] == var and not c.header then return c end
+    end
+end
+
 -- Called after a /fpl command or a minimap click, so an open page shows the new values.
 function O.refresh()
+    if ns.settingsPage then ns.settingsPage.refresh() end
+    if ns.rotationPage then ns.rotationPage.refresh() end
     if not (O.category and type(Settings) == "table" and type(Settings.NotifyUpdate) == "function") then return end
     for _, c in ipairs(O.CONTROLS) do
         if c[2] and c[1] ~= "button" then pcall(Settings.NotifyUpdate, "FPL_" .. c[2]) end
@@ -282,8 +319,14 @@ function O.build()
     end
 end
 
--- /fpl options: opens the page. The game doesn't allow that in combat.
+-- /fpl options: the addon's own window, or the game's page without it.
 function O.open(say)
+    if ns.ui and ns.ui.open and ns.ui.open("settings") ~= false then return end
+    O.openPage(say)
+end
+
+-- The complete page. The game doesn't open it in combat.
+function O.openPage(say)
     say = say or print
     local ok, err = pcall(O.build)
     if not ok then say("|cffff6060settings page failed:|r " .. tostring(err)); return end

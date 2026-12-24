@@ -73,8 +73,8 @@ class Options(unittest.TestCase):
             "shown", "fade", "locked", "scale", "eui", "compact", "prep", "talents", "rows", "width", "objective",
             "profile", "buttons", "emergency", "health_potion", "mana_potion",
             "use_items", "cleanse_overlay", "autolog", "threat", "armor_warning",
-            "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 23)
+            "minimap", "debug", "upcoming", "target_mark", "item_tooltips", "review_popup")))
+        self.assertEqual(g.G.FPLTestInitializers, 27)
         self.assertTrue(self.get("prep"))                              # the Prep checkbox turns it off and on
         self.set("prep", False)
         self.assertIs(g.G.FPLRotationDB.settings.prep, False)
@@ -201,12 +201,15 @@ class Options(unittest.TestCase):
         self.set("debug", True)
         self.assertTrue(g.G.ForeverProtLoggerDB.debug)
 
-    def test_slash_options_opens_the_page(self):
+    def test_slash_options_opens_the_window_and_it_leads_to_the_page(self):
         g = self.start()
-        g.slash("/fpl options")
-        self.assertEqual(g.G.FPLTestOpened, 42)
-        g.G.FPLTestOpened = None
-        g.slash("/fpl config")
+        for command in ("/fpl options", "/fpl config"):
+            g.slash(command)
+            window = g.G.FPLWindowsettings
+            self.assertTrue(window.IsShown(window))
+            window.Hide(window)
+        self.assertIsNone(g.G.FPLTestOpened)
+        g.G.FPLOptions.openPage()
         self.assertEqual(g.G.FPLTestOpened, 42)
         self.assertTrue(any("/fpl options" in line for line in g.slash("/fpl help")))
 
@@ -230,7 +233,10 @@ class Options(unittest.TestCase):
         g.G.FPL_OnAddonCompartmentClick("ForeverProtLogger", "RightButton")
         self.assertTrue(frame.IsShown(frame))
         g.G.FPLLauncher.click("LeftButton")
-        self.assertEqual(g.G.FPLTestOpened, 42)
+        window = g.G.FPLWindowsettings
+        self.assertTrue(window.IsShown(window))
+        g.G.FPLLauncher.click("LeftButton")
+        self.assertFalse(window.IsShown(window))
         self.assertEqual(g.toc_meta.get("AddonCompartmentFunc"), "FPL_OnAddonCompartmentClick")
 
     def test_launcher_status_line(self):
@@ -287,14 +293,15 @@ class Options(unittest.TestCase):
             InterfaceOptionsFrame_OpenToCategory = function(panel) FPLTestOpenedPanel = panel end
         """)
         self.assertEqual(g.G.FPLTestPanel.name, "ForeverProtLogger")
-        g.slash("/fpl options")
+        g.G.FPLOptions.openPage()
         self.assertTrue(g.lua.eval("FPLTestOpenedPanel == FPLTestPanel"))
         self.assertIsNone(g.G.FPLLauncher.button)                    # no minimap in this client
 
     def test_no_settings_api_at_all(self):
         g = self.start(prelude="")
         self.assertIsNone(g.G.FPLOptions.error)
-        self.assertIn("no settings page", g.slash("/fpl options")[-1])
+        g.G.FPLOptions.openPage()
+        self.assertIn("no settings page", g.chat[-1])
 
 
 if __name__ == "__main__":
