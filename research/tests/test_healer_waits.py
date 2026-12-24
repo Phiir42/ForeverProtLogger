@@ -14,7 +14,7 @@ def pull(**changes):
     hits = [(1.0 + k, 90, None) for k in range(20)]
     heals = [heal(6.0, 300, None, src=ho.MAIN_HEALER), heal(14.0, 300, None, src=ho.MAIN_HEALER)]
     starts = [(3.5, ho.MAIN_HEALER, "Heal"), (11.5, ho.MAIN_HEALER, "Heal")]
-    return dict(row(hits, heals, starts=starts, window=25.0), party_hits=[], **changes)
+    return {**row(hits, heals, starts=starts, window=25.0), "party_hits": [], **changes}
 
 
 class Waits(unittest.TestCase):
@@ -29,7 +29,7 @@ class Waits(unittest.TestCase):
         self.assertEqual(hw.waits(trace, 12.0), [3, 4, 2.0])
 
     def test_exposure_counts_starts_and_leaves_out_the_casts(self):
-        seconds, starts = hw.exposure([pull()])
+        seconds, starts, _, _ = hw.exposure([pull()])
         self.assertEqual(sum(starts), 2)
         self.assertAlmostEqual(sum(seconds), 19.0 - 5.0, delta=0.5)
 
@@ -42,6 +42,16 @@ class Waits(unittest.TestCase):
             r = hw.played(p, way, 3, 0)
         # One heal every 5 s of waiting and 2.5 s of casting.
         self.assertAlmostEqual(sum(x["heals"] for x in r) / 3, 2000 / 7.5, delta=25)
+
+    def test_a_heal_begun_as_the_last_one_lands_counts_as_following_it(self):
+        p = pull(heals=[heal(6.0, 300, None, src=ho.MAIN_HEALER), heal(8.6, 300, None, src=ho.MAIN_HEALER)],
+                 starts=[(3.5, ho.MAIN_HEALER, "Heal"), (6.1, ho.MAIN_HEALER, "Heal")])
+        _, starts, landed, followed = hw.exposure([p], chain=hw.CHAIN)
+        self.assertEqual((sum(starts), sum(landed), sum(followed)), (1, 2, 1))
+        always = hw.Way("chain", (0.2,) * len(hw.EDGES), (1.0,) * len(hw.EDGES))
+        never = hw.Way("chain", (0.2,) * len(hw.EDGES), (0.0,) * len(hw.EDGES))
+        got = [sum(r["heals"] for r in hw.played(p, way, 40, 0)) for way in (always, never)]
+        self.assertGreater(got[0], got[1])
 
     def test_crps_rewards_the_right_spread(self):
         rng = random.Random(1)

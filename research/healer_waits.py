@@ -3,7 +3,8 @@ starts, on the recorded damage of the healed pulls.
 
 The simulator's healer draws one threshold and keeps it until its next direct heal, so a high draw can leave you low for
 a long time. The alternative here starts heals at a rate per second that grows with the health expected to be missing:
-heals begun divided by seconds spent there, from the logs. Rows come from pipeline/incoming_healing.py --log --out."""
+heals begun divided by seconds spent there, from the logs. It can also follow a landed heal with the next one at once,
+with the logged chance. Rows come from pipeline/incoming_healing.py --log --out."""
 import argparse
 from bisect import bisect_right
 from dataclasses import dataclass, replace
@@ -20,6 +21,7 @@ from pipeline import healer_observations as ho
 
 EDGES = (0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.7, 0.85)  # lower ends of the bins
 STEP = 0.25     # seconds between samples of the logged exposure
+CHAIN = 0.5     # a heal begun this soon after the last one landed follows it at once (a judgement)
 RECHECK = 0.5   # seconds after which a waiting healer looks again, because recent damage fades from its projection
 LOW, WAITS = 0.6, (5.0, 8.0, 12.0)
 
@@ -27,9 +29,11 @@ LOW, WAITS = 0.6, (5.0, 8.0, 12.0)
 @dataclass(frozen=True)
 class Way:
     """How a healer decides to start. `rates` per second by EDGES; without them it keeps a drawn threshold, at most
-    `cap`. `spread` is the shape of a gamma draw of mean 1 that multiplies the rates of a whole pull (0: none)."""
+    `cap`. `chain` is the chance, by EDGES, that a landed heal is followed at once by the next one. `spread` is the shape
+    of a gamma draw of mean 1 that multiplies the rates of a whole pull (0: none)."""
     name: str
     rates: tuple = ()
+    chain: tuple = ()
     cap: float = inf
     spread: float = 0.0
 
@@ -39,7 +43,7 @@ class Waiting(ps.HealerState):
 
     def __init__(self, way, healer, max_hp, rng, attacked=False):
         self.way, self.trace = way, []
-        self.since, self.rate, self.wake = None, 0.0, -inf
+        self.since, self.rate, self.wake, self.landed = None, 0.0, -inf, False
         self.pull = rng.gammavariate(way.spread, 1 / way.spread) if way.spread else 1.0
         super().__init__(healer, max_hp, rng, attacked)
 
@@ -58,12 +62,16 @@ class Waiting(ps.HealerState):
             return super()._decide(now, health)
         if self.since is not None:
             self.left -= self.rate * (now - self.since)
-        if self.left <= EPS:
+        share = self.expected(now, 1 - health / self.max_hp)
+        follows = self.landed and self.way.chain and self.rng.random() < rate_at(self.way.chain, share)
+        self.landed = False
+        if self.left <= EPS or follows:
             self.heal_at = -inf
+            self.landed = True
             return super()._decide(now, health)
         out = super()._decide(now, health)
         self.since = now
-        self.rate = self.pull * rate_at(self.way.rates, self.expected(now, 1 - health / self.max_hp))
+        self.rate = self.pull * rate_at(self.way.rates, share)
         at = now + min(self.left / self.rate, RECHECK) if self.rate > 0 else now + RECHECK
         if health < self.max_hp and not now + EPS < self.wake <= at:
             self.wake = at
@@ -75,10 +83,12 @@ def rate_at(rates, share):
     return rates[max(0, bisect_right(EDGES, share) - 1)]
 
 
-def exposure(rows, cast=2.505, lookback=ho.LOOKBACK):
-    """Seconds and direct heal starts per bin of the share expected missing, while the healer was not already casting a
-    heal on you, from your first to your last hit."""
-    seconds, starts = [0.0] * len(EDGES), [0] * len(EDGES)
+def exposure(rows, cast=2.505, lookback=ho.LOOKBACK, chain=0.0):
+    """Per bin of the share expected missing, from your first to your last hit: seconds in which the healer was not
+    casting a heal on you, direct heals begun, heals landed and heals begun within `chain` seconds of one landing. The
+    seconds and heals within `chain` of a landing count only in the last two."""
+    seconds = [0.0] * len(EDGES)
+    starts, landed, followed = ([0] * len(EDGES) for _ in range(3))
     for row in rows:
         who, hp_max = ho.healer_of(row), row["hp_max"]
         hits = [(t, a) for t, a, _ in row["hits"] if a > 0]
@@ -99,20 +109,25 @@ def exposure(rows, cast=2.505, lookback=ho.LOOKBACK):
                 continue
             at = [s[0] for s in begun if s[2] == h["spell"] and 0 < h["t"] - s[0] <= ho.CAST_MATCH_S]
             casting.append((at[-1] if at else h["t"] - cast, h["t"]))
+        casting.sort()
+        ends = [b for _, b in casting]
         for t0, _ in casting:
-            if hits[0][0] <= t0 <= hits[-1][0]:
+            if hits[0][0] <= t0 <= hits[-1][0] and not any(0 <= t0 - b <= chain for b in ends if chain):
                 starts[slot(t0 - 1e-6)] += 1
+        for b in ends if chain else ():
+            if hits[0][0] <= b <= hits[-1][0]:
+                landed[slot(b)] += 1
+                followed[slot(b)] += any(0 <= t0 - b <= chain for t0, _ in casting)
         t = hits[0][0]
         while t < hits[-1][0]:
-            if not any(a <= t < b for a, b in casting):
+            if not any(a <= t < b + chain for a, b in casting):
                 seconds[slot(t)] += STEP
             t += STEP
-    return seconds, starts
+    return seconds, starts, landed, followed
 
 
-def fitted_rates(rows):
-    seconds, starts = exposure(rows)
-    return tuple(round(n / s, 4) if s else 0.0 for s, n in zip(seconds, starts))
+def shares(counts, of):
+    return tuple(round(n / s, 4) if s else 0.0 for n, s in zip(counts, of))
 
 
 def waits(trace, end):
@@ -243,14 +258,17 @@ def main(argv=None):
     mine = [r for r in rows if ho.healer_of(r) == ho.MAIN_HEALER]
     train = mine if args.all else [r for r in mine if r["start"] < args.split]
     test = mine if args.all else [r for r in mine if r["start"] >= args.split]
-    seconds, starts = exposure(train)
-    print("| Expected missing from | Seconds | Heals begun | Per second |\n|---|---:|---:|---:|")
-    for edge, s, n in zip(EDGES, seconds, starts):
-        print(f"| {edge:.0%} | {s:.0f} | {n} | {n / s if s else 0:.3f} |")
-    rates = tuple(round(n / s, 4) if s else 0.0 for s, n in zip(seconds, starts))
-    ways = [Way("kept threshold (installed)"), Way("kept, at most 66%", cap=0.6632), Way("kept, at most 58%", cap=0.5815),
-            Way("rate per second", rates)]
-    ways += [replace(ways[-1], name=f"rate, pulls differ (shape {k:g})", spread=k) for k in (4.0, 1.5)]
+    seconds, starts, _, _ = exposure(train)
+    rates = shares(starts, seconds)
+    apart, begun, landed, followed = exposure(train, chain=CHAIN)
+    print("| Expected missing from | Seconds | Heals begun | Per second | Apart from chains | Heals landed "
+          "| Followed at once |\n|---|---:|---:|---:|---:|---:|---:|")
+    for k, edge in enumerate(EDGES):
+        print(f"| {edge:.0%} | {seconds[k]:.0f} | {starts[k]} | {rates[k]:.3f} | {shares(begun, apart)[k]:.3f} | "
+              f"{landed[k]} | {shares(followed, landed)[k]:.0%} |")
+    chained = Way("rate and chains", shares(begun, apart), shares(followed, landed))
+    ways = [Way("kept threshold (installed)"), Way("rate per second", rates), chained,
+            replace(chained, name="rate and chains, pulls differ (shape 4)", spread=4.0)]
     print(f"\nFitted on {len(train)} pulls, compared on {len(test)}. {args.runs} runs a pull.\n")
     print(report(compare(test, ways, args.runs, args.workers)))
 
