@@ -8,6 +8,44 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## When to use Seal of Wisdom and hold back Consecration, 24 December 2026
+
+**Nothing changes in the addon.** `python -m research.mana_rules` on the desktop: 8 runs of 5 to 19 December, 357 pulls,
+snapshot #321, mana carried from pull to pull, enemies that die from damage. The base is what the panel shows in a
+dungeon. ± is two standard errors over the dice. A rule had to save 1% of the survival cost, or add 2% threat for no
+more cost, in earlier and later runs alike. The marks were fixed before the first run. Round one (`b70aaed5`, 12 trials)
+chose the rules for round two (`dc19eff4`, 24 trials on other dice). Both rounds let the enemies of fully logged pulls die
+from damage, then every enemy with a logged killing blow; the table shows the first way, and the second agrees.
+
+| Rule | Round | Survival cost | Threat |
+|---|---:|---:|---:|
+| Judge Wisdom under 20% mana, any number of enemies | 1 | +1.68 ± 0.47% | -3.1% |
+| The same under 70% | 1 | +4.29 ± 0.53% | -10.4% |
+| Wisdom on at 12%, kept to 57% (your recorded habit) | 1 | +0.82 ± 0.36% | +1.0% |
+| Wisdom as the seal before a pull, by kind of pull | 1 | -0.04 to +0.29%, no gain in any | -0.1 to 0.0% |
+| Never Seal of Wisdom | 2 | -0.71 ± 0.21% | +1.3% |
+| Wisdom only in boss pulls | 2 | -0.31 ± 0.14% | +1.0% |
+| 40% mana left after Consecration, boss order | 2 | -0.41 ± 0.17% | +0.5% |
+| 20% mana left after Consecration, 5 or more | 2 | -0.33 ± 0.19% | -0.2% |
+| Never Wisdom, and 40% left after Consecration in the boss order | 2 | -1.03 ± 0.25% | +1.4% |
+| Every pull opens at 40% mana or more | 2 | -1.08 ± 0.14% | +3.1% |
+| Every pull opens full | 1 | -1.89 ± 0.35% | +6.4% |
+
+The last rule without a drink passes the mark only because the simulator leaves out what Judgement of Wisdom gives the
+rest of the group. In 12 logs from level 40 up, one judgement returned 129 mana to you and 120 to teammates, 41 of them to the
+healer (25 in the 8 runs above). The panel casts Seal of Wisdom 14.8 times a run, so never casting it takes 0.09 to 0.15 of
+a healer's mana pool from the healer, against a saving of 0.18 ± 0.05. With 100 mana more or less in every pause the rule
+saves 0.88 ± 0.38% and 1.20 ± 0.30%.
+
+**Checks against the logs.** From 15 December, after the constants were fitted, Seal of Wisdom returned mana on 112 of 226 hits (49.6%,
+model 49.3%) and its Judgement on 72 of 160 (45.0%, model 44.8%). An enemy judged with Wisdom lived a median 9.4 s more. In
+437 pulls, 10 points more opening mana go with 4.6 ± 2.0 more damage a second (95% range), and the same regression on simulated fights
+gives 3.5 ± 2.4. Raising the opening on the same dice gives 2.2 ± 0.9, so part of that slope isn't caused by mana.
+
+**Carried openings.** With your recorded casts and gains between pulls fitted on earlier runs only, the carried mana of 305
+openings in 7 runs misses the log by 11.7% of maximum. Your previous opening misses by 18.7% and your average by 22.0%. It is
+worse than the previous opening in the two runs with most drinks.
+
 ## Health of creatures not yet met, 24 December 2026
 
 **What was wrong.** 94 creatures of Scholomance, Dire Maul and Stratholme had no health in `config/dungeon_npcs.txt`. The
