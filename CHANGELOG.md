@@ -6,9 +6,14 @@
   classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
   +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.
 - With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
+- Librams and gloves with a line about a Paladin ability, such as "Increases the duration of your Seal spells by
+  4 sec", now count toward the gear score. The PC step that simulates those lines never ran. From level 57 on this
+  matters most for the Steadfast Libram (30% more block value during Holy Shield) and the Libram of Hope.
 
 ## 0.5.161 (2026-12-24)
 
+- Preparation names the blessing for each party member who has none of yours: Wisdom for healers and priests, and Kings for
+  everyone else. If another paladin has already cast that one, it names the next best.
 - New run reviews report Holy Shield coverage and explain which spells to cast more or less often.
 - Judgement hints reflect your Seal. Rotation, threat, mana, and Blessing reminders explain what to do in fewer words.
 - Selected reminders now have a gold check box. Potion reminders show when the button lights up.

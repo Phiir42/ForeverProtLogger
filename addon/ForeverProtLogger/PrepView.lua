@@ -136,7 +136,7 @@ P.party = {}
 local function member(i, unit)
     local m = P.party[i] or {}
     P.party[i] = m
-    m.unit, m.spell, m.id, m.left = unit, nil, nil, nil
+    m.unit, m.spell, m.id, m.left, m.pick = unit, nil, nil, nil, nil
     local name = read(UnitName, unit)
     m.name = i == 1 and "You" or plainString(name) and name or "Party member " .. (i - 1)
     local _, class = read(UnitClass, unit)
@@ -148,7 +148,9 @@ local function member(i, unit)
     if i > 1 and read(UnitIsVisible, unit) == false then m.state = "away"; return m end
     local spell, id, left = R.partyBlessing(unit)
     if spell == nil then m.state = "hidden"
-    elseif spell == false then m.state = "none"
+    elseif spell == false then
+        m.state = "none"
+        m.pick = i > 1 and R.memberBlessing(unit, m.class, m.role) or nil
     else
         m.spell, m.id, m.left = spell, id, left
         m.state = left and left < R.REFRESH_S and "renew" or "ok"
@@ -273,12 +275,10 @@ local function paintMember(row, m, i)
     end
     row.name:SetText(m.name)
     row.name:SetTextColor(r, g, b)
-    -- Your own missing blessing has a pick from the PC. The tables rate no blessing for the others.
+    -- Your own missing blessing has a pick from the PC, a member's the one for the class and role.
     local spell, id = m.spell, m.id
-    if i == 1 and m.state ~= "ok" and R.blessing then
-        spell = R.blessing.name
-        id = R.book and R.book[spell] and R.book[spell].spell_id
-    end
+    local pick = i == 1 and m.state ~= "ok" and R.blessing and R.blessing.name or m.pick
+    if pick then spell, id = pick, R.book and R.book[pick] and R.book[pick].spell_id end
     row.icon:SetShown(spell ~= nil)
     if spell then row.icon:SetSpell(id or spell) end
     row.spell:ClearAllPoints()
@@ -633,7 +633,8 @@ function P.reasons()
             .. "use items like trinkets." }
     end
     out[#out + 1] = { title = "Aura and blessings", text = "The simulator picks an aura for your usual pulls and "
-        .. "a blessing for you. For party members, it shows who still needs a blessing from you. You choose which one." }
+        .. "a blessing for you. Healers get Wisdom, because running out of mana was their problem in your logs. Everyone "
+        .. "else gets Kings. A blessing you already cast stays as it is." }
     out[#out + 1] = { title = "Opening", text = "Pick a pull size to see how to start the fight. Once you're in combat, "
         .. "follow the highlights. They adjust to your cooldowns, mana, and enemies." }
     out[#out + 1] = { title = "Dungeon notes", text = "These names come from your logs. For dungeons you haven't "

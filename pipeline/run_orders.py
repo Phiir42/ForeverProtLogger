@@ -43,10 +43,10 @@ from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import game_paths
 from pipeline import locations
 from pipeline import live_encounters as le
 from pipeline import replay_experiment as rx
+from pipeline import sim_pool
 from pipeline import switch_trials as st
 from pipeline import carried_runs as wr
 from pipeline.pull_bands import ABOVE, LEVEL_SCALE
@@ -218,10 +218,10 @@ def report(rows: list[Row], level: int, fresh: bool = False) -> str:
 def play_logs(template: Path, sv: Path | None, history: Path, logs: list[Path], rotation_data: Path, runs: int,
               zones: set[str] | None = None, fresh: bool = False, level: int | None = None,
               workers: int | None = None) -> list[Row]:
-    """The rows of every run in `logs`, one worker process per log."""
+    """The rows of every run in `logs`, one worker process per log up to `workers`, else sim_pool.limit()."""
     jobs = [(str(template), str(sv) if sv else None, str(history), str(log), str(rotation_data), runs, 0, zones,
              fresh, level) for log in logs]
-    workers = workers or game_paths.workers() or max(1, min(len(jobs), (os.cpu_count() or 2) - 1))
+    workers = workers or sim_pool.limit() or max(1, min(len(jobs), (os.cpu_count() or 2) - 1))
     if workers == 1:
         return [r for job in jobs for r in log_job(job)]
     with multiprocessing.Pool(min(workers, len(jobs))) as pool:

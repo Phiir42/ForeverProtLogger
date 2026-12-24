@@ -28,6 +28,8 @@ PARTY = """
     Items = {}
     C_Item.GetItemCount = function(id) return Items[id] or 0 end
 """
+# The mock's paladin knows Kings and Might.
+LEARNED = "R.book['Blessing of Wisdom'] = { spell_id = 19854 }"
 TIPS = """
     R.d.dungeon_tips = {
         ["Sunken Hall"] = { long = { "Old Guard" }, exorcism = { "Ghost", "Imp", "Shade" }, mana = {} },
@@ -96,11 +98,12 @@ class Preparation(Pages):
 
     def test_the_group_shows_whose_blessing_is_yours(self):
         self.g.setInstance()
+        self.lua(LEARNED)
         self.lua("Buffs.party1 = { Blessed('Blessing of Freedom', 5), Blessed('Blessing of Kings', 900, 'party2') }"
                  "Buffs.party2 = { Blessed('Greater Blessing of Might', 2000) }")
         self.open()
-        # a blessing for a moment and another paladin's don't count, and no blessing is named for a member who has none
-        self.assertEqual(self.rows("P.buffs.list", "row.spell:GetText()")[1:], ["Missing your Blessing", "Might"])
+        # a blessing for a moment and another paladin's don't count as yours
+        self.assertEqual(self.rows("P.buffs.list", "row.spell:GetText()")[1:], ["Wisdom", "Might"])
         self.assertEqual(self.rows("P.buffs.list", "row.action:GetText()")[1:], ["Cast", ""])
         blessed = self.lua("return P.blessed, P.asked")
         self.assertEqual(blessed, (2, 3))
@@ -108,6 +111,31 @@ class Preparation(Pages):
         self.assertEqual(missing, 1)
         self.lua("Buffs.party2 = { Blessed('Greater Blessing of Might', 100) }; P.refresh()")
         self.assertEqual(self.rows("P.buffs.list", "row.action:GetText()")[2], "Renew")
+
+    def test_a_member_without_your_blessing_gets_one_for_the_class_and_role(self):
+        self.lua(LEARNED)
+        self.open()
+
+        def picks():
+            self.lua("P.refresh()")
+            return self.rows("P.buffs.list", "row.spell:GetText()")[1:]
+        self.assertEqual(picks(), ["Wisdom", "Kings"])
+        self.assertEqual(self.rows("P.buffs.list", "row.action:GetText()")[1:], ["Cast", "Cast"])
+        for class_, role, first, second in (("SHAMAN", "HEALER", "Wisdom", "Kings"), ("SHAMAN", "DAMAGER", "Kings", "Might"),
+                                            ("PRIEST", "NONE", "Wisdom", "Kings"), ("HUNTER", "DAMAGER", "Kings", "Wisdom"),
+                                            ("MAGE", "NONE", "Kings", "Wisdom")):
+            with self.subTest(class_=class_, role=role):
+                self.lua("Party.party2 = { 'Member', '%s', '%s' }; Buffs.party2 = {}" % (class_, role))
+                self.assertEqual(picks()[1], first)
+                # another paladin has cast the best one
+                self.lua("Buffs.party2 = { Blessed('Greater Blessing of %s', 900, 'party1') }" % first)
+                self.assertEqual(picks()[1], second)
+        # what you already cast stays, even when it isn't the first choice
+        self.lua("Buffs.party1 = { Blessed('Blessing of Kings', 900) }")
+        self.assertEqual(picks()[0], "Kings")
+        self.assertEqual(self.rows("P.buffs.list", "row.action:GetText()")[1], "")
+        self.lua("""Buffs.party2 = { Blessed('Blessing of Kings', 900, 'party1'), Blessed('Blessing of Wisdom', 900, 'party1') }""")
+        self.assertEqual(picks()[1], "Missing your Blessing")
 
     def test_a_member_who_cannot_be_read_is_not_counted_as_missing(self):
         self.lua("Buffs.party1 = 'hidden'; Visible.party2 = false")
