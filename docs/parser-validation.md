@@ -33,7 +33,6 @@ threat value of weapon damage fell by 1.2 ± 0.3% for 2-4 attackers and 1.2 ± 0
 partly because recorded enemies keep their logged armor. On the seven benchmark pulls, predicted from Maraudon's projection as
 if you had never been there, the error in damage dealt fell from 19.5% to 17.6% and in threat from 22.1% to 20.9%.
 
-<<<<<<< HEAD
 ## Mana restored between pulls, 24 December 2026
 
 The gear scores play recorded pulls one at a time. Every trial opened at the recorded mana whatever the sheet, so Spirit,
@@ -86,7 +85,6 @@ Humanoid by the classic creature types.
   may have cast when the group was going to wait anyway, so this is an upper bound for the delay.
 
 No cue was built: the gain is inside the margins by which the build changes advice, and it can cost the group time.
-=======
 ## Your attacks by enemy level, 24 December 2026
 
 **What was wrong.** The hit table took enemy dodge and parry as 0.51 and 0.64 of Classic's chance at every level, which
@@ -172,7 +170,6 @@ survival cost against Kings, ± two standard errors of the rolls):
 
 5% more group damage ends the pull 1.0 to 2.5% sooner. Over the 3 recorded runs with your own Kings on (165 pulls, mana
 carried), Wisdom rank 4 gave 3.5% more threat and cost 4.7% more survival than Kings. Might gave 0.4% and cost 6.1%.
->>>>>>> origin/master
 
 ## Wins that the kill check rejected, 24 December 2026
 
