@@ -104,14 +104,15 @@ def log_job(args: tuple) -> list[Row]:
             continue
         spells = {n for p in run for n in p.setup.spells}
         played, single = {}, {}
+        known: dict = {}  # pulls already played, shared by this run's candidates (run_trials.play)
         for key, (order, reserve) in candidates(orders, {n: None for n in spells}):
             label = json.dumps([key, list(order), reserve])
             if label in played:
                 continue
             chosen = with_order(orders, key, order, reserve)
-            played[label] = play(run, chosen, trials, seed, outside)
+            played[label] = play(run, chosen, trials, seed, outside, known=known)
             if fresh:
-                single[label] = play(run, chosen, trials, seed, outside, carried=False)
+                single[label] = play(run, chosen, trials, seed, outside, carried=False, known=known)
         levels = [p.setup.char["LEVEL"] for p in run]
         rows.append(dict(log=Path(log).name, zone=run[0].zone, start=run[0].stamp, pulls=len(run),
                          bosses=sum(1 for p in run if p.boss), level=max(set(levels), key=levels.count),
