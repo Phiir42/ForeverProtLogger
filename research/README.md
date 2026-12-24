@@ -102,6 +102,13 @@ lower ranks of Consecration. None beats the installed orders (`85ed1242`). The n
 0.38 ± 0.27% less survival cost, not clear in the earlier half of the runs, and 0.67 ± 0.08% less threat. Rank 1 to 3 in
 place of the full rank with 5 or more enemies loses 2.7 to 5.2% threat and saves no survival cost.
 
+`--study exorcism` asks where Exorcism belongs with 2-4 enemies against Undead and Demons (`7b7686df`, 40 trials). Only two of
+the runs have such enemies, in 36 of 149 pulls. Against leaving it out, casting it last costs 0.32 ± 0.23% more survival and
+makes 0.30 ± 0.16% less threat over the runs, and casting it early does the same within the errors. It gains 0.4 to 0.6%
+threat in the 2-4 pulls and loses more in the pulls of 5 or more, which open with less mana. `--study exorcism-any` counts every
+enemy of those pulls as Undead, as the build does, and agrees: last costs 0.58 ± 0.17% more survival and makes 0.25 ± 0.14% less
+threat. One pull at a time, last gains 11 to 12% net threat. All pulls use the level 54 rank, also those played at 50.
+
 ### Fight length with your casts
 
 Of 65 pulls in one run, 42 had kills that the log reproduces. All 840 paired trials finished alive. The rest lacked final
