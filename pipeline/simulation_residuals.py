@@ -1,10 +1,11 @@
 """Where the pull simulator disagrees with the log, by mechanic and by group of pulls."""
 import math
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pipeline import enemy_observations
 from model import pull_sim as ps
+from model.pull_healer import sized_for
 from pipeline import pull_replay as replay
 
 FLAG = 3.0            # |z| at which a cell is listed as a disagreement (two-sided chance 0.27% per cell)
@@ -67,7 +68,9 @@ def moments(samples):
 class ReplayCase:
     """One recorded pull ready to replay: what the simulator plays (setup, encounter, start, the recorded casts,
     trial count and seed) and what names the pull in a row (zone, log, index, start time `when`, your level, where
-    its Spirit regeneration came from, and the log's lowest health share `low`, None when unread)."""
+    its Spirit regeneration came from, and the log's lowest health share `low`, None when unread). The healer's
+    heals are sized for the recorded maximum health (pull_healer.sized_for), so a study that gives the pull other gear
+    or talents changes your health and not her spells (facts healer.heal_size)."""
     trace: dict
     setup: ps.Setup
     encounter: ps.Encounter
@@ -108,8 +111,9 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None, row
             continue
         saved, trace = row["saved"], row["trace"]
         setup, start, low, _ = replay.replay_health(row)
+        encounter = replace(row["encounter"], healer=sized_for(row["encounter"].healer, setup.char["HP"]))
         rows.append((row_for or replay_row)(ReplayCase(
-            trace, setup, row["encounter"], start, row["casts"], runs, seed, low=low,
+            trace, setup, encounter, start, row["casts"], runs, seed, low=low,
             zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"], index=saved["index"],
             when=saved["start"], level=ch.char["LEVEL"], regen=(row["regen"] or {}).get("kind"))))
     return rows
