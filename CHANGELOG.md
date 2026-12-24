@@ -7,6 +7,9 @@
 - For such an item, the tooltip also counts how unsure the value of a proc, use or other effect line is. Its margin was
   more than 30% too small on about one in six such items, so Mindtap Talisman, for example, read as a clear upgrade
   where the PC is unsure.
+- Gear scores move less from one refresh to the next. With 5 or more enemies and on bosses the simulation's own error in
+  a score falls by more than a third (from 2.9 to 1.8 and from 2.1 to 1.3 Stamina), with 2 to 4 enemies by a tenth. The
+  value of Defense gains most.
 - The recovery report no longer reads your mana one cast too high when a pull opened with your own cast (about one opening
   in ten). No advice uses it.
 - Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
