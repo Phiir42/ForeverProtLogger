@@ -8,9 +8,10 @@ cooldowns and Forbearance carry from pull to pull (pipeline/carried_runs.py), so
 after it. Every arm plays the same runs with the same random rolls. The inputs folder and the logs are only read.
 
 The installed way is what the addon shows (RotationProfile.lua, R.profile): the order of the number of enemies on you
-now, and with one enemy or none in a boss pull the boss order. The build that picks the orders (live_encounters.refine,
+now, and in a boss pull the boss order until five are on you. The build that picks the orders (live_encounters.refine,
 run_orders.py) plays one order from the start of a pull to its end, and the boss order in every boss pull. The arms
-"one order throughout" are that way.
+"one order throughout" are that way. --orders asks instead whether the picks still win when they are played as shown: it
+tries every candidate of run_orders.py for each band, only while that band's order is on screen.
 
 A cast before the pull is made only when its cooldown, its mana and the recorded opening allow it: a pull that he
 already opened with Holy Shield or Consecration up stays as recorded.
@@ -23,6 +24,7 @@ import multiprocessing
 from pathlib import Path
 
 from pipeline import carried_runs as wr
+from pipeline import run_orders
 from pipeline import run_trials as rt
 from pipeline import switch_trials as st
 from pipeline.advice_trials import LOW_HEALTH, SAVE_SHARE
@@ -63,7 +65,17 @@ class ByPeak(openers.ByCount):
 
 def shown(which):
     """The order that the addon shows in a kind of pull, as ((least enemies on you, whose order), ...)."""
-    return (5, MANY), (2, FEW), (0, BOSS if which in (BOSS, ADDS) else ONE)
+    return ((5, MANY), (0, BOSS)) if which in (BOSS, ADDS) else ((5, MANY), (2, FEW), (0, ONE))
+
+
+def order_arms(orders, spells):
+    """arms() with each candidate order of each band (run_orders.candidates) in the places where the band is shown."""
+    out = {BASE: ({}, {})}
+    for band, key in run_orders.candidates(orders, spells):
+        out[f"{band}: {' > '.join(key[0])}{' (Holy Shield mana kept)' if key[1] else ''}"] = (
+            {which: (openers.ByCount, tuple((least, key if name == band else name) for least, name in shown(which)))
+             for which in KINDS if band in dict(shown(which)).values()}, {})
+    return out
 
 
 def arms(orders):
@@ -85,7 +97,7 @@ def arms(orders):
     out["Order of the largest number so far: 5+ attackers"] = ({MANY: held[MANY]}, {})
     out["Order of the largest number so far: boss with adds"] = ({ADDS: held[ADDS]}, {})
     out["Boss with adds: 5+ order on 2 or more"] = (packs, {})
-    out["Boss with adds: boss order below 5"] = ({ADDS: (count, ((5, MANY), (0, BOSS)))}, {})
+    out["Boss with adds: 2-4 order on 2 to 4"] = ({ADDS: (count, ((5, MANY), (2, FEW), (0, BOSS)))}, {})
     out["Boss with adds: boss order throughout"] = ({ADDS: (count, ((0, BOSS),))}, {})
     out["Boss with adds: 5+ order throughout"] = ({ADDS: (count, ((0, MANY),))}, {})
     out["Holy Shield 0.5 s before every pull"] = ({}, {which: (0.5, None) for which in KINDS})
@@ -169,7 +181,7 @@ def play(run, orders, arm, trials, seed, outside, known=None):
 
 def log_job(args):
     """The rows of one log's near runs with every arm played."""
-    template_path, sv, history_path, log, rotation, trials = args
+    template_path, sv, history_path, log, rotation, trials, by_order = args
     from pipeline import recorded_encounters as lsr
     from pipeline import replay_experiment as rx
     consts, data, db = rx.load_export(template_path, sv)
@@ -182,12 +194,14 @@ def log_job(args):
         if not rt.near(run, level):
             continue
         known.clear()
+        spells = dict.fromkeys(n for p in run for n in p.setup.spells)
+        tried = order_arms(orders, spells) if by_order else arms(orders)
         levels = [p.setup.char["LEVEL"] for p in run]
         rows.append(dict(zone=run[0].zone, start=run[0].stamp, pulls=len(run), level=max(set(levels), key=levels.count),
                          template=level, kinds={which: sum(kind(p) == which for p in run) for which in KINDS},
                          up=[sum(p.start.shield_left > 0 for p in run), sum(p.start.ground_left > 0 for p in run)],
                          played={name: play(run, orders, arm, trials, 0, outside, known)
-                                 for name, arm in arms(orders).items()}))
+                                 for name, arm in tried.items()}))
     return rows
 
 
@@ -203,10 +217,9 @@ def change(rows, weights, name, field, part="all", of="all"):
 
 def report(rows):
     """Every arm against the installed way, with each half of the runs by date."""
-    from pipeline.run_orders import halves
     level = rows[0]["template"]
     weights = rt.weights(rows, level)
-    parts = halves(rows)
+    parts = run_orders.halves(rows)
     whole = [dict(played={BASE: [t["all"] for t in r["played"][BASE]]}) for r in rows]
     lines = [f"{len(rows)} runs, {sum(r['pulls'] for r in rows)} pulls, {len(rows[0]['played'][BASE])} trials, weighted "
              f"to level {level}. Pulls by kind: "
@@ -218,9 +231,8 @@ def report(rows):
              "paired standard errors over trials (deaths in number); halves are the earlier and later runs.", "",
              "| Arm | Survival cost | Threat | Damage | Taken | Deaths | Opening mana | Earlier half, cost / threat "
              "| Later half, cost / threat |", "|---|---:|---:|---:|---:|---:|---:|---|---|"]
-    for name in rows[0]["played"]:
-        if name == BASE:
-            continue
+    names = [name for name in rows[0]["played"] if name != BASE and all(name in r["played"] for r in rows)]
+    for name in names:
         cells = ["{:+.2f} ± {:.2f}".format(*change(rows, weights, name, field))
                  for field in ("survival", "threat", "dealt", "taken")]
         flat = [dict(played={label: [t["all"] for t in r["played"][label]] for label in (name, BASE)}) for r in rows]
@@ -234,19 +246,17 @@ def report(rows):
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     lines += ["", "Change in the pulls of one kind, in percent of the installed way's total there: cost / threat.", "",
               "| Arm | " + " | ".join(KINDS) + " |", "|---|" + "---|" * len(KINDS)]
-    for name in rows[0]["played"]:
-        if name != BASE:
-            lines.append(f"| {name} | " + " | ".join(
-                " / ".join("{:+.1f} ± {:.1f}".format(*change(rows, weights, name, field, which, which))
-                           for field in ("survival", "threat")) for which in KINDS) + " |")
+    for name in names:
+        lines.append(f"| {name} | " + " | ".join(
+            " / ".join("{:+.1f} ± {:.1f}".format(*change(rows, weights, name, field, which, which))
+                       for field in ("survival", "threat")) for which in KINDS) + " |")
     lines += ["", "Change of each run in percent: cost / threat.", "",
               "| Arm | " + " | ".join(f"{r['zone']} {r['start'][5:10]}" for r in rows) + " |",
               "|---|" + "---|" * len(rows)]
-    for name in rows[0]["played"]:
-        if name != BASE:
-            lines.append(f"| {name} | " + " | ".join(
-                " / ".join("{:+.1f}".format(change([r], [1.0], name, field)[0]) for field in ("survival", "threat"))
-                for r in rows) + " |")
+    for name in names:
+        lines.append(f"| {name} | " + " | ".join(
+            " / ".join("{:+.1f}".format(change([r], [1.0], name, field)[0]) for field in ("survival", "threat"))
+            for r in rows) + " |")
     return "\n".join(lines)
 
 
@@ -257,6 +267,7 @@ def main():
     parser.add_argument("--report", type=Path)
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--orders", action="store_true", help="try run_orders.py's candidates, played as shown")
     parser.add_argument("logs", nargs="*", type=Path)
     args = parser.parse_args()
     if args.report:
@@ -264,7 +275,7 @@ def main():
         return
     from research import flip_trials
     files = flip_trials.find(args.inputs)
-    jobs = [(files.export, files.saved, files.history, log, files.rotation, args.runs) for log in args.logs]
+    jobs = [(files.export, files.saved, files.history, log, files.rotation, args.runs, args.orders) for log in args.logs]
     if args.workers == 1:
         rows = [row for job in jobs for row in log_job(job)]
     else:
