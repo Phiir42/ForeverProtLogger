@@ -6,6 +6,9 @@
   classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
   +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.
 - With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
+- Librams and gloves with a line about a Paladin ability, such as "Increases the duration of your Seal spells by
+  4 sec", now count toward the gear score. The PC step that simulates those lines never ran. From level 57 on this
+  matters most for the Steadfast Libram (30% more block value during Holy Shield) and the Libram of Hope.
 
 ## 0.5.161 (2026-12-24)
 

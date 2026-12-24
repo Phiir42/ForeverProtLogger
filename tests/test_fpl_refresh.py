@@ -342,6 +342,25 @@ class Step(unittest.TestCase):
         self.assertEqual((text, left), ('{"cut off', ["ref.json"]))
 
 
+class ModifierValues(unittest.TestCase):
+    def test_the_step_runs_for_an_export_of_the_level_the_table_is_not_from(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "dungeon-history.json").write_text("{}")
+            export, table = root / "export.json", root / "ability-modifiers.json"
+            export.write_text(json.dumps({"CHAR": {"buff_independent": {"LEVEL": 54}}}))   # snapshot_inputs' layout
+            generate, log = mock.Mock(return_value=True), []
+            with mock.patch.object(fr, "MODIFIERS", table):
+                fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
+                self.assertEqual(generate.call_args.args[0], "modifier_events.py")
+                table.write_text(json.dumps({"level": 54}))
+                fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)   # a day's table stays
+                self.assertEqual((generate.call_count, log), (1, []))
+                table.write_text(json.dumps({"level": 53}))
+                fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
+                self.assertEqual((generate.call_count, log), (2, []))
+
+
 class Refresh(unittest.TestCase):
     def setUp(self):
         # refresh("sv") writes the snapshot archive beside the relative save path, so run in a scratch directory.
