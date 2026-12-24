@@ -1,36 +1,27 @@
--- Draws the rotation panel. Rotation.lua owns the frame (position, drag, lock, scale, refresh timer) and
--- decides what to suggest. Its plain text lines come back if attach or render raises.
--- Fonts are GameFont* objects, so font replacers such as EllesmereUI's apply to them. With the EllesmereUI
--- style on, each font string takes EllesmereUI's font at its own size instead.
+-- Draws the rotation panel: the action to press now, the likely next ones, cues to consider and reminders.
+-- Rotation.lua owns the frame (position, drag, lock, scale, refresh timer) and decides what to suggest. Its plain text
+-- lines come back if attach or render raises. Colours, fonts, symbols, icons and the glow come from UIKit.lua (ns.ui).
 local V = {}
 local _, ns = ...
 ns.rotationView = V
 local rotation = ns.rotation and ns.rotation.R
 
-local W, PAD, ICON, ROW, ROW_ICON = 260, 8, 40, 18, 16
--- The panel's width follows its text, between these two. Past MAX the conditions are cut, never the names.
-local MIN_W, MAX_W = 220, 420
+-- Sizes in UI units. The header ends where EllesmereUI's bronze header art does (RotationBorder.lua).
+local PAD, HEAD, HERO, ICON = 14, 29, 82, 46
+local PAIR = 28                 -- the Judgement or item to use with the big icon's cast
+local STRIP, STRIP_ICON = 32, 22                -- "Likely next"
+local CUE, CUE_ICON = 40, 26                    -- one cue: icon, title, reason
+local ROW, ROW_ICON = 18, 16                    -- one line of the ability list
+-- The panel's width follows its text, between these. AUTO is the least width while the setting is Auto.
+local MIN_W, AUTO_W, MAX_W = 220, 268, 420
 local COLUMN_GAP = 12           -- between a dungeon mob's name and what to do about it
 V.MIN_W, V.MAX_W = MIN_W, MAX_W
--- Every colour the panel draws, in one place ({ r, g, b } or { r, g, b, a }).
-local C = {
-    panel = { 0.05, 0.05, 0.06, 0.88 }, edge = { 0, 0, 0, 1 }, innerEdge = { 1, 1, 1, 0.07 },
-    separator = { 1, 1, 1, 0.06 }, badge = { 1, 1, 1, 0.08 }, nextBar = { 0.25, 1, 0.38, 0.10 },
-    gold = { 0.79, 0.70, 0.48 },                  -- the header and the next row's number
-    sub = { 0.6, 0.6, 0.6 }, cond = { 0.55, 0.55, 0.55 }, note = { 0.75, 0.75, 0.75 },
-    nextName = { 1, 1, 1 }, name = { 0.72, 0.72, 0.72 }, num = { 0.5, 0.5, 0.5 },
-    badgeText = { 0.95, 0.95, 0.95 }, badgeGuess = { 0.55, 0.55, 0.55 },
-    -- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
-    glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
-    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 },     -- each note's dot
-              prep = { 0.55, 0.85, 0.65 }, talent = { 1, 0.75, 0.25 },
-              why = { 0.6, 0.6, 0.6 }, taunt = { 1, 0.35, 0.3 } },
-}
+local HEADER = "PROTECTION"
+local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
-V.HEADER = "ROTATION"
-local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
-local ATTACK_ID = 6603
+-- Each note's dot; other kinds use the gold (or EllesmereUI's accent).
+local DOTS = { mana = "blue", new = "todo", prep = "ok", talent = "todo", why = "muted", taunt = "bad" }
 
 -- Rotation.lua loads first (the .toc order) and shares these two helpers. If it failed to load, this file
 -- still loads, with its own copy of secret(); nothing draws the panel then.
@@ -89,59 +80,47 @@ local function edges(f, inset, layer, r, g, b, a)
     return out
 end
 
-V.fonts = {}          -- every font string with its GameFont, so the EllesmereUI style can be switched off again
-local function text(parent, font, layer)
-    local fs = parent:CreateFontString(nil, layer or "OVERLAY", font)
-    fs:SetJustifyH("LEFT")
-    V.fonts[#V.fonts + 1] = { fs, font }
-    if V.fontPath then V.styleFont(fs) end
-    -- The GameFont objects have a shadow; a font replacer's may not, and the panel is dark but see-through.
-    if fs.GetShadowOffset then
-        local x, y = fs:GetShadowOffset()
-        if x == 0 and y == 0 then
-            fs:SetShadowOffset(1, -1)
-            fs:SetShadowColor(0, 0, 0, 0.8)
-        end
-    end
-    return fs
+local function ruleColor(t, accent)
+    if accent then t:SetColorTexture(accent[1], accent[2], accent[3], 0.35)
+    else t:SetColorTexture(rgba(ns.ui.C.rule)) end
 end
 
 local function separator(f)
-    local t = f:CreateTexture(nil, "ARTWORK")
-    t:SetColorTexture(rgba(C.separator))
+    local t, ui = f:CreateTexture(nil, "ARTWORK"), V.ui
+    ruleColor(t, ui.theme.enabled and ui.theme.accent)
     height(t, 1)
+    ui.seps[#ui.seps + 1] = t
     return t
 end
 
+-- A horizontal rule from edge to edge, y below the panel's top.
 local function placeSeparator(t, f, y)
     t:ClearAllPoints()
-    point(t, "TOPLEFT", f, "TOPLEFT", PAD, y)
-    point(t, "TOPRIGHT", f, "TOPRIGHT", -PAD, y)
+    point(t, "TOPLEFT", f, "TOPLEFT", 1, y)
+    point(t, "TOPRIGHT", f, "TOPRIGHT", -1, y)
     t:Show()
 end
 
-local function tint(texture, color, alpha, fallback)
-    if color then texture:SetColorTexture(color[1], color[2], color[3], alpha)
-    else texture:SetColorTexture(rgba(fallback)) end
+local function text(parent, role, color)
+    local fs = ns.ui.text(parent, role, color)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    return fs
 end
 
--- One line of the priority list: highlight bar, number, icon, name, condition.
-local function newRow(f, accent)
+-- One line of the ability list: highlight bar, number, icon, name, condition.
+local function newRow(f)
     local r = {}
-    r.bar = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-    tint(r.bar, accent, 0.20, C.nextBar)
-    r.num = text(f, "GameFontDisableSmall")
+    r.bar = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+    r.num = text(f, "small", ns.ui.C.muted)
     r.num:SetJustifyH("RIGHT")
     r.num:SetWidth(14)
     r.icon = f:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(ROW_ICON, ROW_ICON)
     r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    r.name = text(f, "GameFontHighlight")
-    r.name:SetWordWrap(false)
-    r.cond = text(f, "GameFontHighlightSmall")
-    r.cond:SetTextColor(rgb(C.cond))
+    r.name = text(f, "body", ns.ui.C.text)
+    r.cond = text(f, "small", ns.ui.C.muted)   -- cut with "..." only when the panel is at its widest
     r.cond:SetJustifyH("RIGHT")
-    r.cond:SetWordWrap(false)                 -- cut with "..." only when the panel is at its widest
     return r
 end
 
@@ -151,9 +130,9 @@ local function placeRow(r, f, y)
     point(r.bar, "TOPRIGHT", f, "TOPRIGHT", -3, y + 1)
     height(r.bar, ROW)
     r.num:ClearAllPoints()
-    point(r.num, "TOPLEFT", f, "TOPLEFT", PAD - 4, y - 3)
+    point(r.num, "TOPLEFT", f, "TOPLEFT", PAD - 6, y - 3)
     r.icon:ClearAllPoints()
-    point(r.icon, "TOPLEFT", f, "TOPLEFT", PAD + 14, y)
+    point(r.icon, "TOPLEFT", f, "TOPLEFT", PAD + 12, y)
     -- The condition sits at the right edge, and the name fills the space up to it.
     r.cond:ClearAllPoints()
     r.cond:SetPoint("RIGHT", r.bar, "RIGHT", -(PAD - 3), 0)   -- the bar's centre is the row's, like the icon's
@@ -181,9 +160,10 @@ local function readColor(out, source, fallback)
     return true
 end
 
+-- Colours the panel for the EllesmereUI setting and returns the accent: EllesmereUI's, or our gold.
 local function panelStyle(ui, on)
-    local e = on and eui()
-    local theme = ui.theme
+    local UI, e = ns.ui, on and eui()
+    local theme, C = ui.theme, UI.C
     local changed = readColor(theme.accent, e and e.ELLESMERE_GREEN, C.gold)
     changed = readColor(theme.bg, e and e.DARK_BG, C.panel) or changed
     changed = readColor(theme.edge, e and e.BORDER_COLOR, C.edge) or changed
@@ -195,46 +175,24 @@ local function panelStyle(ui, on)
         theme.enabled = accent ~= nil
         ui.bg:SetColorTexture(rgba(theme.bg))
         for _, t in ipairs(ui.edge) do t:SetColorTexture(rgba(theme.edge)) end
-        for _, t in ipairs(ui.inner) do tint(t, accent, 0.65, C.innerEdge) end
-        for _, t in ipairs(ui.seps) do tint(t, accent, 0.35, C.separator) end
-        for _, row in ipairs(ui.rows) do tint(row.bar, accent, 0.20, C.nextBar) end
-        tint(ui.badge, accent, 0.22, C.badge)
-        ui.name:SetTextColor(rgb(accent or C.nextName))
+        -- EllesmereUI's panels have one border line, so the outer one is clear there.
+        for i = 5, 8 do ui.inner[i]:SetAlpha(accent and 0 or 1) end
+        for _, t in ipairs(ui.seps) do ruleColor(t, accent) end
+        ui.name:SetTextColor(rgb(accent or C.title))
+        if accent then
+            ui.bar:SetColorTexture(accent[1], accent[2], accent[3], 0.10)
+            ui.wash:SetColorTexture(0, 0, 0, 0)
+        else
+            UI.gradient(ui.bar, C.bar, C.barTop)
+            UI.gradient(ui.wash, ui.warm, ui.clear, "HORIZONTAL")
+        end
+        for _, row in ipairs(ui.rows) do row.bar:SetColorTexture(theme.accent[1], theme.accent[2], theme.accent[3], 0.16) end
+        ui.guard:SetColor(theme.accent)
+        ui.idle:SetColor(theme.accent)
+        ui.header:SetTextColor(rgb(theme.accent))
+        ui.goal:SetTextColor(rgb(theme.accent))
     end
-    return accent or C.gold
-end
-
--- EllesmereUI's font path and outline flags. nil when the setting is off or EllesmereUI gives no path.
-local function euiFont(on)
-    local e = on and eui()
-    if not (e and type(e.GetFontPath) == "function") then return nil end
-    local ok, path = pcall(e.GetFontPath)
-    if not (ok and type(path) == "string") then return nil end
-    local flags = ""
-    if type(e.GetFontOutlineFlag) == "function" then
-        local okF, f = pcall(e.GetFontOutlineFlag)
-        if okF and type(f) == "string" then flags = f end
-    end
-    return path, flags
-end
-
--- Sets one font string to EllesmereUI's font at its own size. Does nothing while the style is off.
-local function styleFont(fs)
-    if not V.fontPath then return end
-    local _, size = fs:GetFont()
-    if type(size) == "number" and size > 0 then fs:SetFont(V.fontPath, size, V.fontFlags or "") end
-end
-V.styleFont = styleFont
-
--- Sets every font string to EllesmereUI's font (path), or back to its GameFont (nil). Font strings made
--- later take the style in text().
-function V.applyFont(path, flags)
-    V.fontPath, V.fontFlags = path, path and (flags or "") or nil
-    for _, entry in ipairs(V.fonts) do
-        local fs, font = entry[1], entry[2]
-        if path then styleFont(fs)
-        elseif fs.SetFontObject and _G[font] then fs:SetFontObject(_G[font]) end
-    end
+    return theme.accent
 end
 
 -- "Devotion Aura" -> "Devotion".
@@ -270,94 +228,197 @@ end
 local function newNote(f)
     local n = {}
     n.dot = f:CreateTexture(nil, "ARTWORK")
-    n.dot:SetSize(5, 5)
-    n.text = text(f, "GameFontHighlightSmall")
-    n.text:SetTextColor(rgb(C.note))
+    n.dot:SetSize(4, 4)
+    n.text = text(f, "small", ns.ui.C.text)
+    n.text:SetWordWrap(true)
     -- The right column of a dungeon mob's line: what to do about it.
-    n.right = text(f, "GameFontHighlightSmall")
-    n.right:SetTextColor(rgb(C.nextName))
+    n.right = text(f, "small", ns.ui.C.title)
+    n.right:SetWordWrap(true)
     n.right:SetJustifyH("RIGHT")
     return n
 end
 
--- Draws the panel on Rotation.lua's frame and hides its plain text.
-function V.attach(frame, legacy)
-    V.frame, V.legacy, V.last = frame, legacy, nil
-    local f = frame
-    local ui = { rows = {}, notes = {}, seps = {} }
-    ui.theme = { accent = {}, bg = {}, edge = {} }
-    V.ui = ui            -- set first, so detach can hide whatever was made if a later call raises
-    f:SetWidth(W)
-    V.width = W
-    ui.bg = f:CreateTexture(nil, "BACKGROUND")
-    ui.bg:SetAllPoints(f)
-    ui.bg:SetColorTexture(rgba(C.panel))
-    ui.edge = edges(f, 0, "BORDER", rgba(C.edge))
-    ui.inner = edges(f, 1, "BORDER", rgba(C.innerEdge))
+-- A cue's band: icon, title in the cue's colour, reason.
+local function newCue(f)
+    local r = {}
+    r.sep = separator(f)
+    r.icon = ns.ui.icon(f, CUE_ICON)
+    r.title = text(f, "body", ns.ui.C.text)
+    r.sub = text(f, "small", ns.ui.C.muted)
+    return r
+end
 
-    ui.header = text(f, "GameFontNormalSmall")
-    ui.header:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -8)
-    ui.header:SetText(V.HEADER)
-    ui.header:SetTextColor(rgb(C.gold))
-    ui.badgeText = text(f, "GameFontHighlightSmall")
-    ui.badgeText:SetJustifyH("CENTER")
-    ui.badgeText:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD - 5, -8)
-    ui.badge = f:CreateTexture(nil, "ARTWORK")
-    ui.badge:SetColorTexture(rgba(C.badge))
-    ui.badge:SetPoint("TOPLEFT", ui.badgeText, "TOPLEFT", -5, 3)
-    ui.badge:SetPoint("BOTTOMRIGHT", ui.badgeText, "BOTTOMRIGHT", 5, -3)
+local function placeCue(r, f, y)
+    placeSeparator(r.sep, f, y)
+    r.icon:ClearAllPoints()
+    r.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y - (CUE - CUE_ICON) / 2)
+    r.title:ClearAllPoints()
+    r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 11, 2)
+    r.title:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+    r.sub:ClearAllPoints()
+    r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 11, -2)
+    r.sub:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+    showRow(r, true)
+end
 
-    ui.seps[1] = separator(f)
-    ui.icon = f:CreateTexture(nil, "ARTWORK")
-    ui.icon:SetSize(ICON, ICON)
-    ui.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    -- The glow: the action button border texture plus a 1 px edge, coloured in setGlow.
-    ui.glow = f:CreateTexture(nil, "OVERLAY")
-    ui.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-    ui.glow:SetBlendMode("ADD")
-    ui.glow:SetVertexColor(C.glow.proc[1], C.glow.proc[2], C.glow.proc[3], 0.9)
-    ui.glow:SetSize(ICON * 1.8, ICON * 1.8)
-    ui.glow:SetPoint("CENTER", ui.icon, "CENTER")
-    ui.glowEdge = {}
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetAllPoints(ui.icon)
-    ui.glowEdge = edges(holder, 0, "OVERLAY", C.glow.proc[1], C.glow.proc[2], C.glow.proc[3], 1)
-    ui.glowHolder = holder
-    -- The Survival cover (rotation.survivalCover): Holy Shield over the Next icon and its two lines, every part
-    -- coloured through a health step curve so it is opaque only under the Survival share. Hidden until needed.
+-- An armed cue: only the client knows whether it is due, so every part is drawn through its colour, clear or opaque.
+local function newArmed(f)
+    local r = CreateFrame("Frame", nil, f)
+    height(r, CUE)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints(r)
+    r.bg:SetColorTexture(1, 1, 1, 1)
+    r.edge = edges(r, 0, "BORDER", 1, 1, 1, 1)
+    r.rim = r:CreateTexture(nil, "BORDER")
+    r.rim:SetColorTexture(1, 1, 1, 1)
+    r.rim:SetSize(CUE_ICON + 4, CUE_ICON + 4)
+    r.rim:SetPoint("LEFT", r, "LEFT", PAD - 2, 0)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(CUE_ICON, CUE_ICON)
+    r.icon:SetPoint("CENTER", r.rim, "CENTER")
+    r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    r.title = text(r, "body", ns.ui.C.text)
+    r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 11, 2)
+    r.title:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
+    r.sub = text(r, "small", ns.ui.C.muted)
+    r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 11, -2)
+    r.sub:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
+    return r
+end
+
+local function closePanel()
+    if not rotation or not rotation.command then return end
+    rotation.command("hide", function() end)
+    if type(FPLOptions) == "table" and FPLOptions.refresh then pcall(FPLOptions.refresh) end
+end
+
+-- The header: a click opens the preparation page out of combat, a drag moves the panel.
+local function newHeader(f, ui)
+    local h = CreateFrame("Button", nil, f)
+    h:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    h:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+    height(h, HEAD)
+    h:RegisterForDrag("LeftButton")
+    h:SetScript("OnDragStart", function() local fn = f:GetScript("OnDragStart"); if fn then fn(f) end end)
+    h:SetScript("OnDragStop", function() local fn = f:GetScript("OnDragStop"); if fn then fn(f) end end)
+    h:SetScript("OnClick", function()
+        if not InCombatLockdown() then ns.ui.open("prep") end
+    end)
+    h:SetScript("OnEnter", function()
+        if V.updateGrip then V.updateGrip() end
+        if InCombatLockdown() or not GameTooltip then return end
+        GameTooltip:SetOwner(h, "ANCHOR_TOP")
+        GameTooltip:SetText("Click to open Preparation")
+        GameTooltip:Show()
+    end)
+    h:SetScript("OnLeave", function()
+        if V.updateGrip then V.updateGrip() end
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    local close = CreateFrame("Button", nil, h)
+    close:SetSize(20, 20)
+    close:SetPoint("RIGHT", h, "RIGHT", -6, 0)
+    close:SetScript("OnClick", closePanel)
+    local x = ns.ui.glyph(close, "close", 11, ns.ui.C.muted)
+    x:SetPoint("CENTER", close, "CENTER")
+    close:SetScript("OnEnter", function() x:SetColor(ns.ui.C.title) end)
+    close:SetScript("OnLeave", function() x:SetColor(ns.ui.C.muted) end)
+    ui.head, ui.close = h, close
+    ui.guard = ns.ui.glyph(h, "guard", 17, ns.ui.C.gold)
+    ui.guard:SetPoint("LEFT", h, "LEFT", PAD, 0)
+    ui.header = text(h, "label", ns.ui.C.gold)
+    ui.header:SetPoint("LEFT", ui.guard, "RIGHT", 7, 0)
+    ui.header:SetText(HEADER)
+    ui.badgeText = text(h, "small", ns.ui.C.muted)
+    ui.badgeText:SetJustifyH("RIGHT")
+    ui.badgeText:SetPoint("RIGHT", close, "LEFT", -3, 0)
+end
+
+-- The Survival cover (rotation.survivalCover): Holy Shield over the action band, every part coloured through a health
+-- step curve so it is opaque only under the Survival share. Hidden until needed.
+local function newCover(f, ui)
     local cover = CreateFrame("Frame", nil, f)
-    cover:SetFrameLevel((f:GetFrameLevel() or 0) + 5)
-    cover:SetPoint("TOPLEFT", ui.icon, "TOPLEFT", -2, 2)
-    cover:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -PAD + 2, -31 - ICON - 2)
+    cover:SetFrameLevel((f:GetFrameLevel() or 0) + 60)          -- above the icon's glow
+    cover:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -HEAD - 1)
+    cover:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, -HEAD - HERO)
     ui.coverBg = cover:CreateTexture(nil, "BACKGROUND")
     ui.coverBg:SetAllPoints(cover)
     ui.coverBg:SetColorTexture(1, 1, 1, 1)
     ui.coverBg:SetVertexColor(1, 1, 1, 0)
     ui.coverIcon = cover:CreateTexture(nil, "ARTWORK")
     ui.coverIcon:SetSize(ICON, ICON)
-    ui.coverIcon:SetPoint("TOPLEFT", cover, "TOPLEFT", 2, -2)
+    ui.coverIcon:SetPoint("CENTER", ui.icon, "CENTER")
     ui.coverIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     ui.coverIcon:SetVertexColor(1, 1, 1, 0)
-    ui.coverText = text(cover, "GameFontHighlightLarge")
-    ui.coverText:SetPoint("TOPLEFT", ui.coverIcon, "TOPRIGHT", 8, -3)
-    ui.coverText:SetPoint("RIGHT", cover, "RIGHT", -2, 0)
-    ui.coverText:SetWordWrap(false)
+    ui.coverText = text(cover, "title", ns.ui.C.title)
+    ui.coverText:SetPoint("LEFT", ui.coverIcon, "RIGHT", 14, 0)
+    ui.coverText:SetPoint("RIGHT", cover, "RIGHT", -PAD, 0)
     ui.coverText:SetTextColor(1, 1, 1, 0)
-    ui.coverSub = text(cover, "GameFontHighlightSmall")
+    ui.coverGoal = text(cover, "label", ns.ui.C.bad)
+    ui.coverGoal:SetPoint("BOTTOMLEFT", ui.coverText, "TOPLEFT", 0, 2)
+    ui.coverGoal:SetText("SURVIVE")
+    ui.coverGoal:SetTextColor(1, 1, 1, 0)
+    ui.coverSub = text(cover, "small", ns.ui.C.muted)
     ui.coverSub:SetPoint("TOPLEFT", ui.coverText, "BOTTOMLEFT", 0, -3)
-    ui.coverSub:SetPoint("RIGHT", cover, "RIGHT", -2, 0)
-    ui.coverSub:SetWordWrap(false)
     ui.coverSub:SetTextColor(1, 1, 1, 0)
     ui.cover = cover
     cover:Hide()
-    ui.name = text(f, "GameFontHighlightLarge")
-    ui.name:SetWordWrap(false)
-    ui.sub = text(f, "GameFontHighlightSmall")
-    ui.sub:SetTextColor(rgb(C.sub))
-    ui.sub:SetWordWrap(false)
-    ui.seps[2] = separator(f)
-    ui.seps[3] = separator(f)
+end
 
+-- Draws the panel on Rotation.lua's frame and hides its plain text.
+function V.attach(frame, legacy)
+    V.frame, V.legacy, V.last = frame, legacy, nil
+    local f, UI = frame, ns.ui
+    local C = UI.C
+    local ui = { rows = {}, notes = {}, cues = {}, armed = {}, seps = {} }
+    ui.theme = { accent = {}, bg = {}, edge = {} }
+    V.ui = ui            -- set first, so detach can hide whatever was made if a later call raises
+    f:SetWidth(AUTO_W)
+    V.width = AUTO_W
+    ui.bg = f:CreateTexture(nil, "BACKGROUND")
+    ui.bg:SetAllPoints(f)
+    ui.bg:SetColorTexture(rgba(C.panel))
+    -- A bright line, a dark one and a fainter one outside it, as on the addon's windows.
+    ui.edge = edges(f, 0, "BORDER", rgba(C.edge))
+    ui.inner = edges(f, -1, "BORDER", rgba(C.dark))
+    for _, t in ipairs(edges(f, -2, "BORDER", rgba(C.inner))) do ui.inner[#ui.inner + 1] = t end
+    ui.bar = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    ui.bar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    ui.bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, -HEAD)
+    ui.warm, ui.clear = { C.gold[1], C.gold[2], C.gold[3], 0.16 }, { C.gold[1], C.gold[2], C.gold[3], 0 }
+    ui.wash = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    ui.wash:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -HEAD - 1)
+    ui.wash:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, -HEAD - HERO)
+    newHeader(f, ui)
+    ui.headSep = separator(f)
+
+    ui.icon = UI.icon(f, ICON)
+    ui.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -HEAD - (HERO - ICON) / 2)
+    ui.glow = UI.glow(ui.icon)
+    ui.idle = UI.glyph(f, "guard", ICON - 6, C.gold)       -- in place of the icon when there is nothing to press
+    ui.idle:SetPoint("CENTER", ui.icon, "CENTER")
+    ui.pair = UI.icon(f, PAIR)
+    ui.pair:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -HEAD - (HERO - PAIR) / 2)
+    ui.pairGlow = UI.glow(ui.pair)
+    ui.pair:Hide()
+    ui.goal = text(f, "label", C.gold)
+    ui.goal:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ICON + 14, -HEAD - 8)
+    ui.name = text(f, "title", C.title)
+    ui.name:SetPoint("TOPLEFT", ui.goal, "BOTTOMLEFT", 0, -2)
+    ui.sub = text(f, "small", C.muted)
+    ui.sub:SetPoint("TOPLEFT", ui.name, "BOTTOMLEFT", 0, -2)
+    -- The Judgement's name, or the enemy to use the action on. Its line is always free, so nothing moves for it.
+    ui.extra = text(f, "small", C.gold)
+    ui.extra:SetPoint("TOPLEFT", ui.sub, "BOTTOMLEFT", 0, -2)
+
+    ui.stripSep = separator(f)
+    ui.strip = text(f, "small", C.muted)
+    ui.strip:SetText("Likely next")
+    ui.next2 = UI.icon(f, STRIP_ICON)
+    ui.arrow = UI.glyph(f, "right", 10, C.muted)
+    ui.next1 = UI.icon(f, STRIP_ICON)
+    ui.rowSep, ui.noteSep = separator(f), separator(f)
+    newCover(f, ui)
     ui.grip = V.grip(f)
 
     for _, part in pairs(legacy or {}) do
@@ -366,7 +427,6 @@ function V.attach(frame, legacy)
     end
     -- Font replacers can load after the panel: measure again whenever it is shown.
     if f.HookScript then f:HookScript("OnShow", function() V.last = nil end) end
-    V.ui = ui
 end
 
 local rotationSettings = R0.savedSettings or function() return {} end
@@ -465,46 +525,45 @@ function V.detach()
     V.ui, V.last = nil, nil
 end
 
-function V.badge(profile, why, count)
-    if why == "default" then return "Count unknown" end
-    if why == "inferred" then return "Trash (count unknown)" end
-    local s
-    if profile.kind == "boss" then s = "Single boss"
-    elseif profile.min == 1 and profile.max == 1 then return "Single trash"
-    elseif profile.min and profile.max and profile.min == profile.max then
-        s = profile.min .. (profile.min == 1 and " mob" or " mobs")
-    elseif profile.min and profile.max then
-        s = (profile.max >= 99 and profile.min .. "+" or profile.min .. "-" .. profile.max) .. " mobs"
-    else s = tostring(profile.label) end
-    if why == "auto" and type(count) == "number" and count > 0 then s = s .. " (" .. count .. ")" end
-    return s
-end
-
--- One curve per share and colour, built once; false when the client lacks curves.
-local coverCurves = {}
-local function coverCurve(share, key, r, g, b)
-    local byShare = coverCurves[share]
-    if not byShare then byShare = {}; coverCurves[share] = byShare end
-    if byShare[key] == nil then
-        local R = rotation
-        local make = R and R.workarounds and R.workarounds.stepCurve
-        byShare[key] = make and make(share, r, g, b) or false
+-- The enemy count beside the header, or the pull size when the count isn't known.
+function V.badge(profile, why, count, uncertain)
+    if why == "default" or why == "inferred" then return "Count unknown" end
+    if why == "auto" and type(count) == "number" and count > 0 and profile.kind ~= "boss" then
+        if uncertain and count == 1 then return "1 seen, count uncertain" end
+        return count .. (count == 1 and " enemy" or " enemies") .. (uncertain and "?" or "")
     end
-    return byShare[key]
+    if profile.kind == "boss" then return "Boss" end
+    if not (profile.min and profile.max) then return tostring(profile.label) end
+    if profile.max >= 99 then return profile.min .. "+ enemies" end
+    if profile.min == profile.max then return profile.min .. (profile.min == 1 and " enemy" or " enemies") end
+    return profile.min .. "-" .. profile.max .. " enemies"
 end
 
-local function healthColor(c)
-    return UnitHealthPercent("player", true, c):GetRGBA()
+-- One curve per share, white under it and clear above it; false when the client lacks curves.
+local coverCurves = {}
+local function coverCurve(share)
+    if coverCurves[share] == nil then
+        local make = rotation and rotation.workarounds and rotation.workarounds.stepCurve
+        coverCurves[share] = make and make(share, 1, 1, 1) or false
+    end
+    return coverCurves[share]
 end
 
-local function paintIcon(ui, white)
-    ui.coverIcon:SetVertexColor(healthColor(white))
+local function coverAlpha(curve)
+    local _, _, _, alpha = UnitHealthPercent("player", true, curve):GetRGBA()
+    return alpha
 end
 
-local function paintText(ui, white, sub, panel)
-    ui.coverText:SetTextColor(healthColor(white))
-    ui.coverSub:SetTextColor(healthColor(sub))
-    ui.coverBg:SetVertexColor(healthColor(panel))
+local function paintIcon(ui, curve)
+    ui.coverIcon:SetVertexColor(1, 1, 1, coverAlpha(curve))
+end
+
+local function paintText(ui, curve)
+    local alpha, C = coverAlpha(curve), ns.ui.C
+    ui.coverText:SetTextColor(C.title[1], C.title[2], C.title[3], alpha)
+    ui.coverGoal:SetTextColor(C.bad[1], C.bad[2], C.bad[3], alpha)
+    ui.coverSub:SetTextColor(C.muted[1], C.muted[2], C.muted[3], alpha)
+    ui.coverBg:SetVertexColor(C.panel[1], C.panel[2], C.panel[3], alpha)
 end
 
 -- Colours the Survival cover from the client's health percentage; runs on each draw and on every change of your
@@ -513,33 +572,142 @@ function V.paintSurvival()
     local ui, share = V.ui, V.survivalShare
     if not ui or not ui.cover then return end
     if not share then ui.cover:Hide(); return end
-    local white = coverCurve(share, "white", 1, 1, 1)
-    if not white or not pcall(paintIcon, ui, white) then
+    local curve = coverCurve(share)
+    if not curve or not pcall(paintIcon, ui, curve) then
         ui.cover:Hide()
         return
     end
-    local panel, sub = coverCurve(share, "panel", 0.05, 0.05, 0.06), coverCurve(share, "sub", rgb(C.sub))
-    local okText = panel and sub and pcall(paintText, ui, white, sub, panel)
-    if not okText then
+    V.survivalText = pcall(paintText, ui, curve)
+    if not V.survivalText then
         ui.coverText:SetTextColor(1, 1, 1, 0)
+        ui.coverGoal:SetTextColor(1, 1, 1, 0)
         ui.coverSub:SetTextColor(1, 1, 1, 0)
         ui.coverBg:SetVertexColor(1, 1, 1, 0)
     end
-    V.survivalText = okText and true or false
     ui.cover:Show()
 end
 
-local function setGlow(ui, on)
-    ui.glowOn = on                                  -- for the change check, which runs on every refresh
-    ui.glow:SetShown(on)
-    ui.glowHolder:SetShown(on)
-    local style = type(rotation) == "table" and rotation.glow_style or "proc"
-    if on and style ~= ui.glowStyle then
-        ui.glowStyle = style
-        local c = C.glow[style] or C.glow.proc
-        ui.glow:SetVertexColor(c[1], c[2], c[3], 0.9)
-        for _, t in ipairs(ui.glowEdge) do t:SetColorTexture(c[1], c[2], c[3], 1) end
+-- Cues ---------------------------------------------------------------------------------------------------
+-- Emergency.lua, ItemCues.lua and RotationCues.lua offer cues here; the panel decides where they go.
+
+local offers, keys = {}, {}     -- key -> the panel's copy of a cue; every key ever offered, in the order of arrival
+V.offers, V.revision = offers, 0
+
+local function redraw()
+    V.revision = V.revision + 1
+    if rotation then rotation.dirty = true end
+end
+
+local function paintBox(r, cue)
+    local red, green, blue, alpha = cue.color:GetRGBA()
+    r.rim:SetVertexColor(red, green, blue, alpha)
+    if cue.white then r.icon:SetVertexColor(cue.white:GetRGBA()) else r.icon:SetVertexColor(1, 1, 1, alpha) end
+end
+
+local function paintWords(r, cue)
+    local red, green, blue, alpha = cue.color:GetRGBA()
+    local C = ns.ui.C
+    r.title:SetTextColor(red, green, blue, alpha)
+    r.sub:SetTextColor(C.muted[1], C.muted[2], C.muted[3], alpha)
+    r.bg:SetVertexColor(C.panel[1], C.panel[2], C.panel[3], alpha)
+    for i = 1, 4 do r.edge[i]:SetVertexColor(red, green, blue, alpha) end
+end
+
+-- Runs on each change of your health or mana while a cue is armed. The icon alone shows when the client refuses a
+-- hidden colour on text, and nothing when it refuses it on textures.
+local function paintArmed(r, cue)
+    if not pcall(paintBox, r, cue) then r:Hide(); return end
+    if not pcall(paintWords, r, cue) then
+        r.title:SetTextColor(1, 1, 1, 0)
+        r.sub:SetTextColor(1, 1, 1, 0)
+        r.bg:SetVertexColor(1, 1, 1, 0)
+        for i = 1, 4 do r.edge[i]:SetVertexColor(1, 1, 1, 0) end
     end
+end
+
+-- Puts a cue on the panel, or takes it away (nil). The caller may reuse its table: the panel keeps a copy, and an offer
+-- that changes nothing redraws nothing.
+function V.offer(key, cue)
+    local mine = offers[key]
+    if not cue then
+        if mine and mine.on then mine.on = false; redraw() end
+        return
+    end
+    if not mine then
+        mine = { key = key }
+        offers[key], keys[#keys + 1] = mine, key
+    end
+    local armed, order = cue.color ~= nil, cue.order or 100
+    local changed = not mine.on or mine.kind ~= cue.kind or mine.icon ~= cue.icon or mine.title ~= cue.title
+        or mine.sub ~= cue.sub or mine.order ~= order or mine.armed ~= armed
+    mine.on, mine.kind, mine.icon, mine.title, mine.sub, mine.order = true, cue.kind, cue.icon, cue.title, cue.sub, order
+    mine.armed, mine.color, mine.white = armed, cue.color, cue.white
+    if changed then redraw() elseif armed and mine.row then paintArmed(mine.row, mine) end
+end
+
+-- A new colour for an armed cue.
+function V.recolor(key, color, white)
+    local mine = offers[key]
+    if not mine or not mine.on or not mine.armed or not color then return end
+    mine.color, mine.white = color, white
+    if mine.row then paintArmed(mine.row, mine) end
+end
+
+local function paintExtra(ui)
+    local pair, name = V.pairName, V.focusName
+    if pair and name and V.pairIsItem then ui.extra:SetText("On " .. name .. ", + " .. pair)   -- the enemy is the cast's
+    elseif pair and name then ui.extra:SetText("+ " .. pair .. " on " .. name)
+    elseif pair then ui.extra:SetText("+ " .. pair)
+    elseif name then ui.extra:SetText("On " .. name)
+    else ui.extra:SetText("") end
+end
+
+-- The enemy to use the action on, when the caller knows its name; nil clears it.
+function V.focus(name)
+    if name ~= nil and (secret(name) or type(name) ~= "string") then name = nil end
+    if name == V.focusName then return end
+    V.focusName = name
+    if V.ui and V.ui.extra then
+        paintExtra(V.ui)
+        redraw()                            -- a long name can widen the panel
+    end
+end
+
+local function before(a, b)
+    if a.kind ~= b.kind then return a.kind == "red" end
+    return a.order < b.order
+end
+
+local SHOWN, ARMED = {}, {}
+local function insert(list, cue)
+    local i = #list
+    while i > 0 and before(cue, list[i]) do list[i + 1] = list[i]; i = i - 1 end
+    list[i + 1] = cue
+end
+
+-- Fills SHOWN (one red, then up to two blue) and ARMED (the top one first), and returns the gold cue.
+local function chooseCues()
+    for i = #SHOWN, 1, -1 do SHOWN[i] = nil end
+    for i = #ARMED, 1, -1 do ARMED[i] = nil end
+    local gold
+    for _, key in ipairs(keys) do
+        local cue = offers[key]
+        cue.row = nil
+        if not cue.on then -- taken away
+        elseif cue.kind == "gold" then if not gold or cue.order < gold.order then gold = cue end
+        elseif cue.armed then insert(ARMED, cue)
+        else insert(SHOWN, cue) end
+    end
+    local reds, blues, n = 0, 0, 0
+    for i = 1, #SHOWN do
+        local cue = SHOWN[i]
+        SHOWN[i] = nil
+        local fits
+        if cue.kind == "red" then reds = reds + 1; fits = reds == 1
+        else blues = blues + 1; fits = blues <= 2 end
+        if fits then n = n + 1; SHOWN[n] = cue end
+    end
+    return gold
 end
 
 function V.prepLine(e)
@@ -568,21 +736,18 @@ end
 -- when their contents change. No allocation here.
 local function same(st, last)
     if V.missing then return false end
-    -- The glow colour follows the action bars' style, which can change without the state changing.
-    local ui = V.ui
-    if ui and ui.glowOn and ui.glowStyle ~= (type(rotation) == "table" and rotation.glow_style or "proc") then
-        return false
-    end
-    if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
+    if not last or V.drawnRevision ~= V.revision or st.empty ~= last.empty or st.profile ~= last.profile
+        or st.why ~= last.why or st.pull ~= last.pull
         or st.casting ~= last.casting or st.opening ~= last.opening or st.pair ~= last.pair or st.fury ~= last.fury
-        or st.advisor ~= last.advisor or st.budget ~= last.budget or st.lead ~= last.lead
-        or st.preview ~= last.preview or st.timers ~= last.timers
+        or st.objective ~= last.objective or st.reason ~= last.reason or st.history ~= last.history
+        or st.budget ~= last.budget or st.lead ~= last.lead or st.upcoming ~= last.upcoming
+        or st.preview ~= last.preview or st.preview2 ~= last.preview2 or st.timers ~= last.timers
         or st.uncertain ~= last.uncertain or st.count ~= last.count or st.groundRank ~= last.groundRank
         or st.groundKey ~= last.groundKey or st.blockedKey ~= last.blockedKey or st.groundHelp ~= last.groundHelp
         or st.left ~= last.left or st.mode ~= last.mode
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.auraSizes ~= last.auraSizes
-        or st.seals ~= last.seals or st.eui ~= last.eui
+        or st.seals ~= last.seals or st.eui ~= last.eui or st.tips ~= last.tips
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent
         or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff
@@ -622,9 +787,18 @@ local function remember(st)
     V.last = last
 end
 
--- A render finishes before the next begins. Reuse the priority cells when the count changes.
-local ROWS, NOTES, CELLS, TIMERS, ORDER, EMPTY = {}, {}, {}, {}, {}, {}
+-- A render finishes before the next begins, so its lists are reused.
+local ROWS, NOTES, CELLS, LINES, TIMERS, ORDER, EMPTY = {}, {}, {}, {}, {}, {}, {}
 local sortPrep
+
+local function addNote(kind, left, right)
+    local n = #NOTES + 1
+    local line = LINES[n]
+    if not line then line = {}; LINES[n] = line end
+    line[1], line[2], line[3] = kind, left, right
+    NOTES[n] = line
+    return line
+end
 
 local function prepFirst(i, j)
     local a, b = tonumber(sortPrep[i].value), tonumber(sortPrep[j].value)
@@ -638,143 +812,162 @@ local function idOf(spells, name)
     return rule and rule.spell_id or name
 end
 
+-- "if not burning" -> "If not burning", once per text.
+local SENTENCES = setmetatable({}, { __index = function(t, s)
+    local out = s:gsub("^%l", string.upper)
+    t[s] = out
+    return out
+end })
+
+local GOALS = { threat = "HOLD THREAT", speed = "DEAL DAMAGE", sustain = "SAVE MANA", survival = "SURVIVE" }
+local MODES = { ["Build threat"] = "BUILD THREAT", ["Recover threat"] = "RECOVER THREAT", ["Save mana"] = "SAVE MANA" }
+
+-- A framed icon with the game's tooltip for the spell; its picture comes from our cache.
+local function setIcon(icon, spell)
+    icon.spell = spell
+    icon:SetTexture(iconOf(spell))
+end
+
+local function showHero(ui, spell, goal, name, sub, glowing)
+    ui.icon:SetShown(spell ~= nil)
+    ui.idle:SetShown(spell == nil)
+    if spell then setIcon(ui.icon, spell) end
+    ui.glow:Set(glowing and "gold" or nil)
+    V.glowing = glowing and true or false
+    ui.goal:SetText(goal)
+    ui.name:SetText(name)
+    ui.sub:SetText(sub or "")
+end
+
 local function showAction(st, ui)
     local profile, when, spells = st.profile, st.when or EMPTY, st.spells or EMPTY
-    local badge = V.badge(profile, st.why, st.count)
-    if st.uncertain then badge = st.count == 1 and "1 seen (count uncertain)" or badge .. "?" end
-    ui.badgeText:SetText(badge)
+    ui.badgeText:SetText(V.badge(profile, st.why, st.count, st.uncertain))
     -- A boss profile names its boss in the header, so several boss lists can be told apart.
-    ui.header:SetText(profile.kind == "boss" and not profile.generic and profile.label and tostring(profile.label):upper() or V.HEADER)
-    -- A guessed pull size is dimmer.
-    ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
-    ui.badge:Show()
-    ui.icon:SetDesaturated(false)
+    ui.header:SetText(profile.kind == "boss" and not profile.generic and profile.label and tostring(profile.label):upper() or HEADER)
     V.action = nil                                          -- the ability the icon recommends, for RotationCues.lua
+    local pick, suggested = st.pick, false
     if st.casting then
-        ui.icon:SetTexture(iconOf(idOf(spells, st.casting)))
-        setGlow(ui, false)
-        ui.name:SetText(st.casting)
-        ui.sub:SetText("Casting")
+        showHero(ui, idOf(spells, st.casting), "CASTING", st.casting)
     elseif st.fury then
         V.action = "Righteous Fury"
-        ui.icon:SetTexture(iconOf("Righteous Fury"))
-        setGlow(ui, true)
-        ui.name:SetText("Righteous Fury")
-        ui.sub:SetText((st.fury == "pull" and "Missing since the pull began" or "Before the pull")
-            .. (st.pick and (", then " .. st.pick) or ""))
+        local after = pick and ("Then " .. pick) or ""
+        showHero(ui, "Righteous Fury", st.fury == "pull" and "BUFF MISSING" or "BEFORE THE PULL", "Righteous Fury", after, true)
     elseif st.opening then
-        V.action = st.pick
-        ui.icon:SetTexture(iconOf(st.pick and idOf(spells, st.pick) or ATTACK_ID))
-        setGlow(ui, st.pick ~= nil)
-        ui.name:SetText(st.pick or "Wait")
-        ui.sub:SetText(st.opening)
+        V.action = pick
+        showHero(ui, pick and idOf(spells, pick), "BEFORE THE PULL", pick or "Wait",
+            st.opening == "Before the pull" and "No seal is up" or st.opening, pick ~= nil)
     elseif st.buffs and #st.buffs > 0 then
         V.action = st.buffs[1]
-        ui.icon:SetTexture(iconOf(st.buffs[1]))
-        setGlow(ui, false)
-        -- One buff on the name line (two would not fit beside the icon); the rest on the line below.
-        ui.name:SetText(st.buffs[1])
-        ui.sub:SetText("Before the pull" .. (#st.buffs > 1
-            and (", then " .. table.concat(st.buffs, ", ", 2)) or ""))
+        showHero(ui, st.buffs[1], "BEFORE THE PULL", st.buffs[1],
+            #st.buffs > 1 and "Then " .. table.concat(st.buffs, ", ", 2) or "")
     elseif st.lost then
-        ui.icon:SetTexture(QUESTION)
-        ui.icon:SetDesaturated(true)
-        setGlow(ui, false)
-        ui.name:SetText("Casts hidden in combat")
-        ui.sub:SetText("Follow the list below")
-    elseif st.pick then
-        V.action = st.pick
-        ui.icon:SetTexture(iconOf(idOf(spells, st.pick)))
-        setGlow(ui, true)
-        ui.name:SetText(st.pick .. (st.pick == "Consecration" and st.groundRank and " (Rank " .. st.groundRank .. ")" or ""))
-        ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or when[st.pick] or ""))
+        showHero(ui, nil, "ROTATION", "Casts hidden", "Follow the list below")
+    elseif pick then
+        V.action, suggested = pick, true
+        local goal = st.pull and (MODES[st.mode] or pick == "Seal of Wisdom" and "RECOVER MANA" or GOALS[st.objective]) or "NEXT"
+        showHero(ui, idOf(spells, pick), goal, pick,
+            pick == "Consecration" and st.groundRank and "Rank " .. st.groundRank .. "   " .. (st.reason or SENTENCES[when[pick] or ""])
+            or st.reason or SENTENCES[when[pick] or ""], true)
     else
-        ui.icon:SetTexture(iconOf(ATTACK_ID))
-        setGlow(ui, false)
-        ui.name:SetText("Melee")
-        ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or "Nothing else is ready"))
-    end
-    local R = rotation
-    local share = R and R.LOW_HEALTH
-    if st.survival and share and not (st.casting or st.fury or st.opening or st.lost
-        or (st.buffs and #st.buffs > 0)) then
-        V.survivalShare = share
-        ui.coverIcon:SetTexture(iconOf(idOf(spells, st.survival)))
-        ui.coverText:SetText(st.survival)
-        ui.coverSub:SetText(string.format("Survival   health under %d%%", math.floor(share * 100 + 0.5)))
-    else
-        V.survivalShare = nil
-    end
-    if st.pair then
-        local rank = st.pair == "Consecration" and st.groundRank
-        ui.name:SetText(ui.name:GetText() .. " + " .. st.pair .. (rank and " (Rank " .. rank .. ")" or ""))
-    end
-end
-
--- The PC's dungeon tips (pipeline/dungeon_tips.py) as one line per mob: its name, then everything the tips say about
--- it. The player sees a mob and looks up its name, so a mob that is in several lists gets one line. Mobs to open on come
--- first, then the ones Exorcism hits, then the casters, each in the PC's order.
-local TIP_LISTS = { { "long", "Crusader + Judgement" }, { "exorcism", "Exorcism" }, { "mana", "caster" } }
-local function dungeonMobs(tips, notes)
-    local byName = {}
-    for _, list in ipairs(TIP_LISTS) do
-        for _, name in ipairs(tips[list[1]] or EMPTY) do
-            local line = byName[name]
-            if line then line[3] = line[3] .. ", " .. list[2]
-            else
-                if next(byName) == nil then notes[#notes + 1] = { "label", "Mobs in this dungeon" } end
-                line = { "mob", name, list[2] }
-                byName[name], notes[#notes + 1] = line, line
-            end
-        end
-    end
-end
-
-local function fillRows(st, ui, rows, notes)
-    local profile, when, spells = st.profile, st.when or EMPTY, st.spells or EMPTY
-    -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
-    if st.taunt then notes[#notes + 1] = { "taunt", st.taunt } end
-    if st.rebuff then notes[#notes + 1] = { "aura", "Rebuff: " .. st.rebuff } end
-    if st.because and not st.compact then notes[#notes + 1] = { "why", st.because } end
-    if st.advisor then
-        ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
-        if st.preview then notes[#notes + 1] = { "aura", st.preview } end
-        if st.lead then notes[#notes + 1] = { "mana", st.lead } end
-        if st.budget and not st.compact then notes[#notes + 1] = { "mana", st.budget } end
+        suggested = true
+        showHero(ui, nil, st.pull and (MODES[st.mode] or GOALS[st.objective]) or "NEXT", "Wait",
+            st.reason and "Auto attack. " .. st.reason or "Auto attack")
     end
     if st.groundHelp then
         ui.sub:SetText(st.groundHelp)
     elseif st.blockedKey then
         ui.sub:SetText(st.groundKey .. "-click Consecration  " .. st.blockedKey .. " is bound elsewhere")
     elseif st.groundKey then
-        ui.sub:SetText("Hold " .. st.groundKey .. " for Consecration  " .. (ui.sub:GetText() or ""))
+        ui.sub:SetText("Hold " .. st.groundKey .. " for Consecration" .. (st.groundRank and "  Rank " .. st.groundRank or ""))
     end
-    local timers = TIMERS
-    for name in pairs(timers) do timers[name] = nil end
-    for name, seconds in (st.timers or ""):gmatch("([^|=]+)=(%d+)") do timers[name] = seconds .. "s" end
-    V.priorityCount = math.min(8, #(profile.priority or EMPTY))
-    local most = st.rows or 8
-    for n, name in ipairs(profile.priority or EMPTY) do
-        if n > most then break end
-        local cell = CELLS[n]
-        if not cell then cell = {}; CELLS[n] = cell end
-        cell.n, cell.name, cell.icon = n, name, iconOf(idOf(spells, name))
-        cell.cond = timers[name] or (not st.compact and when[name] or "")
-        cell.on = (name == st.pick or name == st.pair) and not st.lost
-        rows[n] = cell
+    local share = rotation and rotation.LOW_HEALTH
+    if st.survival and share and suggested then
+        V.survivalShare = share
+        ui.coverIcon:SetTexture(iconOf(idOf(spells, st.survival)))
+        ui.coverText:SetText(st.survival)
+        ui.coverSub:SetText(string.format("Health under %d%%", math.floor(share * 100 + 0.5)))
+    else
+        V.survivalShare = nil
     end
-    -- The aura to switch to, when the PC tables pick one that isn't up. Kept in compact mode: it's an action.
+end
+
+-- The Judgement suggested with the cast, or an item to use now, on the right of the action band.
+local function showPair(st, ui, gold)
+    local name
+    if st.pair then
+        name = st.pair
+        setIcon(ui.pair, idOf(st.spells or EMPTY, name))
+        if name == "Consecration" and st.groundRank then name = "Consecration (Rank " .. st.groundRank .. ")" end
+    elseif gold and not st.casting and not st.empty then
+        name, ui.pair.spell = gold.title, nil
+        ui.pair:SetTexture(gold.icon)
+    end
+    V.pairName, V.pairIsItem = name, name ~= nil and not st.pair
+    ui.pair:SetShown(name ~= nil)
+    ui.pairGlow:Set(name and "gold" or nil)
+    paintExtra(ui)
+end
+
+-- The PC's dungeon tips (pipeline/dungeon_tips.py) as one line per mob: its name, then everything the tips say about
+-- it. The player sees a mob and looks up its name, so a mob that is in several lists gets one line. Mobs to open on come
+-- first, then the ones Exorcism hits, then the casters, each in the PC's order.
+local TIP_LISTS = { { "long", "Crusader + Judgement" }, { "exorcism", "Exorcism" }, { "mana", "caster" } }
+local function dungeonMobs(tips)
+    local byName = {}
+    for _, list in ipairs(TIP_LISTS) do
+        for _, name in ipairs(tips[list[1]] or EMPTY) do
+            local line = byName[name]
+            if line then line[3] = line[3] .. ", " .. list[2]
+            else
+                if next(byName) == nil then addNote("label", "Mobs in this dungeon") end
+                byName[name] = addNote("mob", name, list[2])
+            end
+        end
+    end
+end
+
+local function fillRows(st)
+    local profile, when, spells, rows = st.profile, st.when or EMPTY, st.spells or EMPTY, ROWS
+    local detail = not st.compact
+    -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
+    if st.taunt then addNote("taunt", st.taunt) end
+    if st.rebuff then addNote("aura", "Rebuff: " .. st.rebuff) end
+    if detail then
+        if st.because then
+            addNote("why", st.because .. (st.history and " (" .. st.history .. " kills)" or "")
+                .. (st.left and "   ~" .. st.left .. "s left" or ""))
+        end
+        if st.lead then addNote("mana", st.lead) end
+        if st.budget then addNote("mana", st.budget) end
+    end
+    -- The compact panel shows the list only when the addon can't follow your casts and the list is all there is.
+    if detail or st.lost then
+        local timers = TIMERS
+        for name in pairs(timers) do timers[name] = nil end
+        for name, seconds in (st.timers or ""):gmatch("([^|=]+)=(%d+)") do timers[name] = seconds .. "s" end
+        V.priorityCount = math.min(8, #(profile.priority or EMPTY))
+        for n, name in ipairs(profile.priority or EMPTY) do
+            if n > (st.rows or 8) then break end
+            local cell = CELLS[n]
+            if not cell then cell = {}; CELLS[n] = cell end
+            cell.n, cell.name, cell.icon = n, name, iconOf(idOf(spells, name))
+            cell.cond = timers[name] or (detail and when[name] or "")
+            cell.on = (name == st.pick or name == st.pair) and not st.lost
+            rows[n] = cell
+        end
+    end
+    -- The aura to switch to, when the PC tables pick one that isn't up.
     if st.aura and st.aura ~= st.aura_running then
-        notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
-            .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
+        addNote("aura", "Aura: " .. short(st.aura)
+            .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)"))
     end
     -- Before a pull, the aura for each pull size when they differ: a change in combat costs a global cooldown.
-    if st.auraSizes then notes[#notes + 1] = { "aura", "Aura by pull size: " .. st.auraSizes } end
+    if st.auraSizes then addNote("aura", "Aura by pull size: " .. st.auraSizes) end
     -- Before a dungeon pull, the seal to open with for each pull size.
-    if st.seals then notes[#notes + 1] = { "aura", "Seal before a pull: " .. st.seals } end
-    -- The next planned talent while a point is unspent, out of combat. Kept in compact mode: it's an action.
-    if st.talent then notes[#notes + 1] = { "talent", "Talent point: " .. tostring(st.talent) } end
-    if st.tips then dungeonMobs(st.tips, notes) end
+    if st.seals then addNote("aura", "Seal before a pull: " .. st.seals) end
+    -- The next planned talent while a point is unspent, out of combat.
+    if st.talent then addNote("talent", "Talent point: " .. tostring(st.talent)) end
+    if st.tips then dungeonMobs(st.tips) end
     -- Show only carried items. Keep the original order for equal or unknown values.
     local prep = st.prep
     if prep and #prep > 0 then
@@ -790,44 +983,110 @@ local function fillRows(st, ui, rows, notes)
             local limit = tonumber(rotationSettings().prepRows) or #order
             V.prepCount, V.prepShown = #order, math.min(#order, math.max(1, math.floor(limit)))
             local hidden = #order - V.prepShown
-            local heading = hidden > 0 and ("Prep (+" .. hidden .. " more)") or "Prep"
-            notes[#notes + 1] = { "label", heading }
-            for k = 1, V.prepShown do
-                notes[#notes + 1] = { "prep", V.prepLine(prep[order[k]]) }
-            end
+            addNote("label", hidden > 0 and ("Prep (+" .. hidden .. " more)") or "Prep")
+            for k = 1, V.prepShown do addNote("prep", V.prepLine(prep[order[k]])) end
         end
     end
-    -- Compact mode leaves out the conditions (above) and the other notes.
-    if not st.compact then
-        if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
+    if detail then
+        if profile.reserve_shield then addNote("mana", "Keep enough mana for Holy Shield.") end
         if profile.lower_ranks and #profile.lower_ranks > 0 then
-            notes[#notes + 1] = { "mana", "Low mana: use a lower Consecration rank." }
+            addNote("mana", "Low mana: use a lower Consecration rank.")
         end
         local new = st.new or EMPTY
         if #new > 0 then
-            notes[#notes + 1] = { "new", "New, not ranked yet: "
-                .. table.concat(new, ", ", 1, math.min(#new, 3)) .. (#new > 3 and ", ..." or "") }
+            addNote("new", "New, not ranked yet: "
+                .. table.concat(new, ", ", 1, math.min(#new, 3)) .. (#new > 3 and ", ..." or ""))
         end
     end
 end
 
-local function placeRows(ui, f, rows, gold)
-    placeSeparator(ui.seps[2], f, -31 - ICON - 7)
-    local y = -31 - ICON - 13
+-- "Likely next". In a pull the band stays, empty when nothing else is ready, so the panel doesn't change height.
+local function placeStrip(st, ui, f, y)
+    local on = st.pull and st.upcoming and not st.lost and not st.empty or false
+    ui.strip:SetShown(on)
+    ui.stripSep:SetShown(on)
+    local one, two = on and st.preview or nil, on and st.preview2 or nil
+    ui.next1:SetShown(one ~= nil)
+    ui.next2:SetShown(two ~= nil)
+    ui.arrow:SetShown(two ~= nil)
+    if not on then return y end
+    local spells = st.spells or EMPTY
+    placeSeparator(ui.stripSep, f, y)
+    local middle = y - STRIP / 2
+    ui.strip:ClearAllPoints()
+    ui.strip:SetPoint("LEFT", f, "TOPLEFT", PAD, middle)
+    -- The first one keeps its place whether or not a second follows.
+    ui.next2:ClearAllPoints()
+    ui.next2:SetPoint("RIGHT", f, "TOPRIGHT", -PAD, middle)
+    ui.arrow:ClearAllPoints()
+    ui.arrow:SetPoint("RIGHT", ui.next2, "LEFT", -8, 0)
+    ui.next1:ClearAllPoints()
+    ui.next1:SetPoint("RIGHT", ui.arrow, "LEFT", -8, 0)
+    if one then setIcon(ui.next1, idOf(spells, one)) end
+    if two then setIcon(ui.next2, idOf(spells, two)) end
+    return y - STRIP
+end
+
+-- The cues Lua knows to be due, a band each. Returns the new y and where the armed cues go: over the first blue band.
+local function placeCues(ui, f, y)
+    local C, over = ns.ui.C, nil
+    for i, cue in ipairs(SHOWN) do
+        local r = ui.cues[i] or newCue(f)
+        ui.cues[i] = r
+        if cue.kind ~= "red" and not over then over = y end
+        placeCue(r, f, y)
+        r.icon:SetTexture(cue.icon)
+        r.title:SetText(cue.title)
+        r.title:SetTextColor(rgb(cue.kind == "red" and C.bad or C.blue))
+        r.sub:SetText(cue.sub or "")
+        y = y - CUE
+    end
+    for i = #SHOWN + 1, #ui.cues do showRow(ui.cues[i], false) end
+    return y, over
+end
+
+-- The armed cues in one place, the most urgent on top. With no blue band they hang below the panel, so they cover
+-- nothing and nothing moves when one appears.
+local function placeArmed(ui, f, over)
+    local base = (f:GetFrameLevel() or 0) + 70
+    for i, cue in ipairs(ARMED) do
+        local r = ui.armed[i] or newArmed(f)
+        ui.armed[i] = r
+        cue.row = r
+        r:SetFrameLevel(base + 2 * (#ARMED - i))
+        r:ClearAllPoints()
+        local corner = over and "TOP" or "BOTTOM"
+        r:SetPoint("TOPLEFT", f, corner .. "LEFT", 0, over or -3)
+        r:SetPoint("TOPRIGHT", f, corner .. "RIGHT", 0, over or -3)
+        r.icon:SetTexture(cue.icon or QUESTION)
+        r.title:SetText(cue.title)
+        r.sub:SetText(cue.sub or "")
+        r:Show()
+        paintArmed(r, cue)
+    end
+    for i = #ARMED + 1, #ui.armed do ui.armed[i]:Hide() end
+end
+
+local function placeRows(ui, f, rows, gold, y)
+    ui.rowSep:SetShown(#rows > 0)
+    if #rows > 0 then
+        placeSeparator(ui.rowSep, f, y)
+        y = y - 7
+    end
+    local C = ns.ui.C
     for i, data in ipairs(rows) do
-        local r = ui.rows[i] or newRow(f, ui.theme.enabled and gold)
-        ui.rows[i] = r
+        local r = ui.rows[i]
+        if not r then
+            r = newRow(f)
+            r.bar:SetColorTexture(gold[1], gold[2], gold[3], 0.16)
+            ui.rows[i] = r
+        end
         placeRow(r, f, y)
         showRow(r, true)
         r.bar:SetShown(data.on)
         -- Brightness as well as the bar, for colour-blind players.
-        if data.on then
-            r.name:SetTextColor(rgb(C.nextName))
-            r.num:SetTextColor(rgb(gold))
-        else
-            r.name:SetTextColor(rgb(C.name))
-            r.num:SetTextColor(rgb(ui.theme.enabled and gold or C.num))
-        end
+        r.name:SetTextColor(rgb(data.on and C.title or C.muted))
+        r.num:SetTextColor(rgb(data.on and gold or C.muted))
         r.num:SetText(data.n .. ".")
         r.icon:SetTexture(data.icon)
         r.name:SetText(data.name)
@@ -839,17 +1098,21 @@ local function placeRows(ui, f, rows, gold)
 end
 
 local function fitWidth(ui, f, rows, notes, st)
-    -- Width: the widest line of each part, at least the player's own width (settings.width) and MIN_W.
+    -- Width: the widest line of each part, at least the player's own width (settings.width).
     local nameW, condW = 0, 0
     for i = 1, #rows do
         nameW = math.max(nameW, measure(ui.rows[i].name))
         condW = math.max(condW, measure(ui.rows[i].cond))
     end
-    local fixed = PAD + 14 + ROW_ICON + 5 + PAD            -- left edge to the name, and the right padding
+    local fixed = PAD + 12 + ROW_ICON + 5 + PAD            -- left edge to the name, and the right padding
     local gap = condW > 0 and 6 or 0
     local want = fixed + nameW + gap + condW
-    want = math.max(want, PAD + ICON + 8 + math.max(measure(ui.name), measure(ui.sub)) + PAD)
-    want = math.max(want, PAD + measure(ui.header) + 16 + measure(ui.badgeText) + 10 + PAD)
+    local left, right = PAD + ICON + 14, PAD + (V.pairName and PAIR + 14 or 0)
+    want = math.max(want, left + math.max(measure(ui.name), measure(ui.sub), measure(ui.extra)) + right)
+    want = math.max(want, PAD + 17 + 7 + measure(ui.header) + 16 + measure(ui.badgeText) + 30)
+    for i = 1, #SHOWN do
+        want = math.max(want, PAD + CUE_ICON + 11 + math.max(measure(ui.cues[i].title), measure(ui.cues[i].sub)) + PAD)
+    end
     for i, note in ipairs(notes) do
         local n = ui.notes[i] or newNote(f)
         ui.notes[i] = n
@@ -857,7 +1120,9 @@ local function fitWidth(ui, f, rows, notes, st)
         n.right:SetText(note[3] or "")
         want = math.max(want, PAD + 10 + measure(n.text) + (note[3] and COLUMN_GAP + measure(n.right) or 0) + PAD)
     end
-    local width = math.min(MAX_W, math.max(want, tonumber(st.width) or 0, MIN_W))
+    local width = math.min(MAX_W, math.max(want, tonumber(st.width) or AUTO_W, MIN_W))
+    -- In a pull the panel only grows, so its right edge doesn't follow each new spell name.
+    if st.pull then width = math.max(width, V.pullWidth or 0); V.pullWidth = width else V.pullWidth = nil end
     if ui.grip and ui.grip.dragging then width = V.width end   -- the grip owns the width while it's held
     if width ~= V.width then
         holdTopLeft(f)
@@ -865,6 +1130,11 @@ local function fitWidth(ui, f, rows, notes, st)
         f:SetWidth(width)
         V.width = width
     end
+    -- Past MAX_W the action's lines are cut with "...".
+    local room = V.width - left - right
+    ui.name:SetWidth(room)
+    ui.sub:SetWidth(room)
+    ui.extra:SetWidth(room)
     -- Conditions take what the names leave; only past MAX_W does that cut one.
     local condRoom = math.max(0, V.width - fixed - nameW - gap)
     for i = 1, #rows do
@@ -880,13 +1150,13 @@ local function textHeight(fs)
 end
 
 local function placeNotes(ui, f, notes, gold, y)
+    ui.noteSep:SetShown(#notes > 0)
     if #notes > 0 then
-        y = y - 3
-        placeSeparator(ui.seps[3], f, y)
-        y = y - 6
-    else
-        ui.seps[3]:Hide()
+        y = #ROWS > 0 and y - 4 or y
+        placeSeparator(ui.noteSep, f, y)
+        y = y - 8
     end
+    local C = ns.ui.C
     for i, note in ipairs(notes) do
         local n = ui.notes[i]
         -- A mob's name keeps its width and the right column wraps in what is left.
@@ -900,82 +1170,78 @@ local function placeNotes(ui, f, notes, gold, y)
             n.right:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, y)
         end
         n.text:ClearAllPoints()
-        n.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 10, y)
+        local label = note[1] == "label"
+        n.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + (label and 1 or 10), y)
         n.text:Show()
-        if note[1] == "label" then
-            -- A section label: gold (or the accent), no dot.
-            n.dot:Hide()
-            n.text:SetTextColor(rgb(gold))
-        else
-            local c = (note[1] == "aura" or note[1] == "mob") and gold or C.notes[note[1]]
+        n.dot:SetShown(not label)
+        n.text:SetTextColor(rgb(label and gold or C.text))
+        if not label then
+            local c = C[DOTS[note[1]]] or gold
             n.dot:SetColorTexture(c[1], c[2], c[3], 1)
             n.dot:ClearAllPoints()
-            n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
-            n.dot:Show()
-            n.text:SetTextColor(rgb(C.note))
+            n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, y - 4)
         end
         y = y - math.max(12, textHeight(n.text), note[3] and textHeight(n.right) or 0) - 3
     end
-    for i = #notes + 1, #ui.notes do
-        ui.notes[i].dot:Hide()
-        ui.notes[i].text:Hide()
-        ui.notes[i].right:Hide()
-    end
-    f:SetHeight(-y + PAD - 2)
+    for i = #notes + 1, #ui.notes do showRow(ui.notes[i], false) end
+    if #notes > 0 or #ROWS > 0 then y = y - 6 end
+    f:SetHeight(-y + 1)
 end
 
--- st is { empty = true } or { profile, why, count, pick, lost, buffs, spells, new, when, ... } from Rotation.lua.
+-- What the last draw put on the panel, refilled in place: for the grip and the tests.
+local DRAWN = {}
+
+-- st is { empty = true } or { profile, why, count, pick, lost, buffs, spells, new, when, ... } from RotationPanel.lua.
 function V.render(st)
     local ui, f = V.ui, V.frame
     if not ui then return end
     if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
     V.missing = nil                                         -- iconOf sets it again if an icon is still missing
     -- Read each draw, so a font changed in EllesmereUI shows at the next change here.
-    local path, flags = euiFont(st.eui)
-    if path ~= V.fontPath or (path and flags ~= V.fontFlags) then V.applyFont(path, flags) end
+    ns.ui.restyle()
     local gold = panelStyle(ui, st.eui)
-    ui.header:SetTextColor(rgb(gold))
     remember(st)
+    V.drawnRevision = V.revision
     V.drawn = (V.drawn or 0) + 1
     V.survivalShare, V.action = nil, nil
-    if ui.bronze and ui.bronze.header then ui.seps[1]:Hide()
-    else placeSeparator(ui.seps[1], f, -24) end
-    ui.icon:ClearAllPoints()
-    ui.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -31)
-    ui.name:ClearAllPoints()
-    ui.name:SetPoint("TOPLEFT", ui.icon, "TOPRIGHT", 8, -3)
-    ui.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -34)
-    ui.sub:ClearAllPoints()
-    ui.sub:SetPoint("TOPLEFT", ui.name, "BOTTOMLEFT", 0, -3)
-    ui.sub:SetPoint("TOPRIGHT", ui.name, "BOTTOMRIGHT", 0, -3)
+    -- EllesmereUI's bronze header brings its own rule and band.
+    local bronze = ui.bronze and ui.bronze.header and true or false
+    ui.bar:SetShown(not bronze)
+    if bronze then ui.headSep:Hide() else placeSeparator(ui.headSep, f, -HEAD) end
     local rows, notes = ROWS, NOTES
     for i = #rows, 1, -1 do rows[i] = nil end
     for i = #notes, 1, -1 do notes[i] = nil end
     V.prepCount, V.prepShown, V.priorityCount = 0, 0, 0
 
+    local companion = chooseCues()
     if st.empty then
         ui.badgeText:SetText("")
-        ui.badge:Hide()
-        ui.icon:SetTexture(QUESTION)
-        ui.icon:SetDesaturated(true)
-        setGlow(ui, false)
-        ui.name:SetText("No rotation data installed")
-        ui.sub:SetText("Rebuild the rotation on your PC, then /reload.")
+        ui.header:SetText(HEADER)
+        showHero(ui, nil, "SETUP", "No rotation data", "Rebuild the rotation on your PC, then /reload.")
     else
         showAction(st, ui)
-        fillRows(st, ui, rows, notes)
+        fillRows(st)
     end
-    local y = placeRows(ui, f, rows, gold)
+    showPair(st, ui, companion)
+    local over
+    local y = placeStrip(st, ui, f, -HEAD - HERO)
+    y, over = placeCues(ui, f, y)
+    y = placeRows(ui, f, rows, gold, y)
     fitWidth(ui, f, rows, notes, st)
     placeNotes(ui, f, notes, gold, y)
+    placeArmed(ui, f, over)
     if V.missing then
         V.retries = (V.retries or 0) + 1
         if V.retries >= RETRIES then V.missing = nil end      -- stop until the spellbook changes
     else
         V.retries = 0
     end
-    V.state = { badge = ui.badgeText:GetText(), name = ui.name:GetText(), sub = ui.sub:GetText(),
-        glow = ui.glow:IsShown(), rows = rows, notes = notes, survival = V.survivalShare and st.survival or nil }
+    local s = DRAWN
+    s.badge, s.goal, s.name, s.sub, s.pair = ui.badgeText:GetText(), ui.goal:GetText(), ui.name:GetText(), ui.sub:GetText(), V.pairName
+    s.glow, s.rows, s.notes, s.cues, s.armed = V.glowing, rows, notes, SHOWN, ARMED
+    s.next1, s.next2 = ui.next1:IsShown() and st.preview or nil, ui.next2:IsShown() and st.preview2 or nil
+    s.survival = V.survivalShare and st.survival or nil
+    V.state = s
     V.paintSurvival()
 end
 

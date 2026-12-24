@@ -9,16 +9,20 @@ import unittest
 from harness import ADDON_DIR
 from test_rotation_display import CORE_FILES, HIDDEN_COOLDOWNS, ROTATION, Base
 
-VIEW = os.path.join(ADDON_DIR, "RotationFrame.lua")
+VIEW = [os.path.join(ADDON_DIR, name) for name in ("UIKit.lua", "UIGlyphs.lua", "UIGlow.lua", "RotationFrame.lua")]
 
 
 class StyledBase(Base):
+    COMPACT = False
+
     def start(self, prelude="", data=True, level=None, unverified=True):
         from harness import Game
-        self.g = Game(addon_files=[*CORE_FILES, *ROTATION, VIEW], prelude=prelude, unverified=unverified)
+        self.g = Game(addon_files=[*CORE_FILES, *ROTATION, *VIEW], prelude=prelude, unverified=unverified)
         if data:
             self.install(level)
         self.g.login()
+        if not self.COMPACT:
+            self.g.slash("/fpl rotation compact")       # the ability list and the detail notes, off by default
         return self.g
 
     def state(self):
@@ -148,7 +152,7 @@ class StyledDisplay(StyledBase):
         self.assertTrue(self.state().glow)
         g.lua.execute('UnitCastingInfo = function() return "Hammer of Wrath" end')
         st = self.state()
-        self.assertEqual((st.name, st.sub), ("Hammer of Wrath", "Casting"))
+        self.assertEqual((st.name, st.goal), ("Hammer of Wrath", "CASTING"))
         self.assertFalse(st.glow)
         self.assertFalse(any(st.rows[i].on for i in range(1, len(st.rows) + 1)))
         g.lua.execute('UnitCastingInfo = nil; UnitChannelInfo = function() return "First Aid" end')
@@ -161,7 +165,7 @@ class StyledDisplay(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
         self.assertEqual(self.state().name, "Seal of Fury")                # before the pull with no seal up
-        self.assertEqual(self.state().sub, "if no seal is up")
+        self.assertEqual(self.state().sub, "If no seal is up")
         self.assertEqual(self.state().badge, "Count unknown")              # a guess until a pull is seen
         for name in ("Seal of Fury", "Judgement", "Swift Judgement"):
             self.cast(name)
@@ -171,7 +175,7 @@ class StyledDisplay(StyledBase):
         self.assertFalse(self.shown(rot.ui.title))
         self.assertFalse(self.shown(rot.ui.lines[1]))
         self.assertEqual(st.name, "Consecration")
-        self.assertEqual(st.sub, "if not burning")
+        self.assertEqual(st.sub, "If not burning")
         self.assertTrue(st.glow)
         rows = [st.rows[i] for i in range(1, len(st.rows) + 1)]
         self.assertEqual([r.name for r in rows][:3], ["Judgement", "Swift Judgement", "Consecration"])
@@ -194,17 +198,17 @@ class StyledDisplay(StyledBase):
     def test_badges(self):
         view = self.start().ns.rotationView
         lua = self.g.lua
-        cases = {"{ kind = 'boss', label = 'X' }": "Single boss", "{ kind = 'pack', min = 1, max = 1 }": "Single trash",
-                 "{ kind = 'pack', min = 2, max = 4 }": "2-4 mobs", "{ kind = 'pack', min = 5, max = 99 }": "5+ mobs"}
+        cases = {"{ kind = 'boss', label = 'X' }": "Boss", "{ kind = 'pack', min = 1, max = 1 }": "1 enemy",
+                 "{ kind = 'pack', min = 2, max = 4 }": "2-4 enemies", "{ kind = 'pack', min = 5, max = 99 }": "5+ enemies"}
         for profile, want in cases.items():
             self.assertEqual(view.badge(lua.eval(profile), "auto"), want)
         self.assertEqual(view.badge(lua.eval("{ kind = 'boss' }"), "default"), "Count unknown")
         # The counted attackers follow only in auto mode.
         pack = lua.eval("{ kind = 'pack', min = 2, max = 4 }")
-        self.assertEqual(view.badge(pack, "auto", 3), "2-4 mobs (3)")
+        self.assertEqual(view.badge(pack, "auto", 3), "3 enemies")
         self.assertEqual(view.badge(pack, "default", 3), "Count unknown")
-        self.assertEqual(view.badge(pack, "chosen", 3), "2-4 mobs")
-        self.assertEqual(view.badge(pack, "auto", 0), "2-4 mobs")
+        self.assertEqual(view.badge(pack, "chosen", 3), "2-4 enemies")
+        self.assertEqual(view.badge(pack, "auto", 0), "2-4 enemies")
 
     TARGET_PLATE = """
         local same = UnitIsUnit
@@ -218,10 +222,10 @@ class StyledDisplay(StyledBase):
         g.setTarget({})
         g.enter_combat()
         self.show_plates(1)
-        self.assertEqual(self.state().badge, "Single trash")
+        self.assertEqual(self.state().badge, "1 enemy")
         g.lua.execute('UnitIsUnit = function() return false end')
         g.advance(0.6)
-        self.assertEqual(self.state().badge, "2-4 mobs (2)")
+        self.assertEqual(self.state().badge, "2 enemies")
         g.lua.execute("""
             local threat = UnitDetailedThreatSituation
             UnitDetailedThreatSituation = function(who,unit)
@@ -233,10 +237,10 @@ class StyledDisplay(StyledBase):
             UnitIsUnit = function(a,b) return a == "nameplate1target" and b == "player" end
         """)
         g.advance(0.6)
-        self.assertEqual(self.state().badge, "2-4 mobs (2)")
+        self.assertEqual(self.state().badge, "2 enemies")
         g.lua.execute('UnitIsUnit = function() return false end; IsInGroup = function() return true end')
         g.advance(0.6)
-        self.assertEqual(self.state().badge, "1 seen (count uncertain)")
+        self.assertEqual(self.state().badge, "1 seen, count uncertain")
         self.assertEqual(g.errors, [])
 
     def show_plates(self, count):
@@ -252,15 +256,15 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         self.show_plates(3)
         g.advance(0.2)
-        self.assertEqual(self.state().badge, "2-4 mobs (3)")
+        self.assertEqual(self.state().badge, "3 enemies")
         self.show_plates(4)                # a new count is drawn
         g.advance(0.2)
-        self.assertEqual(self.state().badge, "2-4 mobs (4)")
+        self.assertEqual(self.state().badge, "4 enemies")
         g.leave_combat()
         g.advance(1.5)
-        self.assertEqual(self.state().badge, "2-4 mobs (4)")           # the last pull's count stays
+        self.assertEqual(self.state().badge, "4 enemies")           # the last pull's count stays
         g.slash("/fpl rotation 2-4")
-        self.assertEqual(self.state().badge, "2-4 mobs")
+        self.assertEqual(self.state().badge, "2-4 enemies")
         # With a chosen size the count isn't shown, so a new count doesn't redraw.
         g.enter_combat()
         g.advance(0.2)
@@ -279,7 +283,7 @@ class StyledDisplay(StyledBase):
             rotation.pull.attackers = count
             rotation.refresh()
             state = g.ns.rotationView.state
-            self.assertEqual(state.badge, "Single trash" if count == 1 else f"2-4 mobs ({count})")
+            self.assertEqual(state.badge, "1 enemy" if count == 1 else f"{count} enemies")
             expected = "1 attacker" if count == 1 else f"{count} attackers"
             self.assertIn(expected, [n[2] for n in state.notes.values()])
 
@@ -360,7 +364,7 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         r = g.ns.rotation.R
         self.assertEqual(self.state().name, "Seal of Fury")
-        self.assertIn("Recover threat", self.state().sub)
+        self.assertIn("RECOVER THREAT", self.state().goal)
         self.cast("Seal of Fury")
         self.assertEqual(self.state().name, "Judgement")
         self.cast("Judgement")
@@ -383,7 +387,7 @@ class StyledDisplay(StyledBase):
         r = g.ns.rotation.R
         for amount in ("nil", "0", 'Mock.secret("number", "threat")'):
             g.lua.execute(f"threatAmount, otherTanking = {amount}, true")
-            self.assertIn("Recover threat", self.state().sub)
+            self.assertIn("RECOVER THREAT", self.state().goal)
             self.assertIsNone(r.pull.group)
         for change in ("otherTanking = nil", "otherTanking = false", 'otherTanking = Mock.secret("boolean", true)',
                        "tanking = nil", "tanking = true", 'tanking = Mock.secret("boolean", false)',
@@ -411,14 +415,14 @@ class StyledDisplay(StyledBase):
         self.assertEqual(r.mode, "Save mana")
         g.G.tanking, g.G.enemyID = False, None
         g.setTarget({"name": "Second"})
-        self.assertIn("Recover threat", self.state().sub)
+        self.assertIn("RECOVER THREAT", self.state().goal)
         self.assertIsNone(r.pull.group)
         g.clearTarget()
-        self.assertNotIn("Recover threat", self.state().sub)
+        self.assertNotIn("RECOVER THREAT", self.state().goal)
         g.G.tanking = True
         g.G.enemyID = ""
         g.setTarget({"name": "Third"})
-        self.assertNotIn("Recover threat", self.state().sub)
+        self.assertNotIn("RECOVER THREAT", self.state().goal)
         g.advance(4)
         self.assertIsNone(r.mode)
         self.assertIsNone(r.pull.group)
@@ -448,7 +452,7 @@ class StyledDisplay(StyledBase):
         self.assertFalse(any("Target it" in note for note in self.notes()))
         self.cast("Holy Shield")
         self.assertEqual(self.state().name, "Seal of Fury")
-        self.assertIn("Recover threat", self.state().sub)
+        self.assertIn("RECOVER THREAT", self.state().goal)
         self.assertFalse(any("Target it" in note for note in self.notes()))
         g.G.tanking = True
         g.fire("UNIT_THREAT_SITUATION_UPDATE", "player")
@@ -474,7 +478,7 @@ class StyledDisplay(StyledBase):
                 for change in ("regain", "clear", "switch", "lose"):
                     with self.subTest(spell=spell, hidden=hidden, change=change):
                         g = self.party_with_loose_enemy(hidden, tanking=change == "lose")
-                        self.assertEqual("Recover threat" in self.state().sub, change != "lose")
+                        self.assertEqual("RECOVER THREAT" in self.state().goal, change != "lose")
                         g.lua.execute(f'{api} = function() return "{spell}" end')
                         self.assertEqual(self.state().name, spell)
                         g.G.tanking = change != "lose"
@@ -488,11 +492,11 @@ class StyledDisplay(StyledBase):
                             g.fire("UNIT_THREAT_SITUATION_UPDATE", "player")
                         g.advance(6 if spell == "First Aid" else .6)
                         st = self.state()
-                        self.assertEqual((st.name, st.sub), (spell, "Casting"))
+                        self.assertEqual((st.name, st.goal), (spell, "CASTING"))
                         self.assertTrue(any("Target it" in n[2] for n in st.notes.values()))
                         g.lua.execute(f"{api} = nil")
                         st = self.state()
-                        self.assertEqual("Recover threat" in st.sub, change == "lose")
+                        self.assertEqual("RECOVER THREAT" in st.goal, change == "lose")
                         self.assertEqual(any("Target it" in n[2] for n in st.notes.values()), change != "lose")
                         self.assertEqual(g.errors, [])
 
@@ -500,19 +504,19 @@ class StyledDisplay(StyledBase):
         g = self.party_with_loose_enemy(hidden=True, tanking=False)
         g.lua.execute("C_Spell.IsSpellUsable = function() return false, true end")
         st = self.state()
-        self.assertEqual((st.name, st.sub), ("Melee", "Recover threat"))
+        self.assertEqual((st.name, st.goal), ("Wait", "RECOVER THREAT"))
         self.assertFalse(any("Target it" in n[2] for n in st.notes.values()))
         g.lua.execute('UnitChannelInfo = function() return "First Aid" end')
         self.assertTrue(any("Target it" in note for note in self.notes()))
         g.lua.execute("UnitChannelInfo = nil")
-        self.assertIn("Recover threat", self.state().sub)
+        self.assertIn("RECOVER THREAT", self.state().goal)
         self.assertFalse(any("Target it" in note for note in self.notes()))
         g.ns.rotation.R.lost = True
-        self.assertEqual(self.state().name, "Casts hidden in combat")
+        self.assertEqual(self.state().name, "Casts hidden")
         self.assertFalse(any("Target it" in note for note in self.notes()))
         g.leave_combat()
         g.setTarget({"classification": "worldboss"})
-        self.assertNotIn("Recover threat", self.state().sub)
+        self.assertNotIn("RECOVER THREAT", self.state().goal)
         self.assertFalse(any("Target it" in note for note in self.notes()))
         self.assertEqual(g.errors, [])
 
@@ -566,7 +570,7 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         self.show_plates(3)
         g.advance(0.2)
-        self.assertEqual(self.state().badge, "2-4 mobs (3)")
+        self.assertEqual(self.state().badge, "3 enemies")
         g.leave_combat()
         g.advance(1.5)
         g.lua.execute("TestPlates = {}")
@@ -574,10 +578,10 @@ class StyledDisplay(StyledBase):
         g.advance(0.2)
         self.assertNotIn("(3)", self.state().badge)
         g.lua.execute("Mock.addon.rotation.R.pull.boss = true")
-        self.assertEqual(self.state().badge, "Single boss")
+        self.assertEqual(self.state().badge, "Boss")
         self.show_plates(3)
         g.advance(0.2)
-        self.assertEqual(self.state().badge, "2-4 mobs (3)")
+        self.assertEqual(self.state().badge, "3 enemies")
 
     # The data side fills Mock.addon.rotation.R.prep in each buff check (R.checkBuffs) and clears it in combat. These
     # tests
@@ -780,7 +784,7 @@ class StyledDisplay(StyledBase):
         g.setTarget(dict(name="Ghamoo-ra", classification="elite", guid="Creature-0-6827-48-11712-4887-00001"))
         st = self.state()
         self.assertEqual(st.name, "Righteous Fury")
-        self.assertEqual(st.sub, "Before the pull, then Seal of the Crusader")
+        self.assertEqual(st.sub, "Then Seal of the Crusader")
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
         self.assertEqual(self.state().name, "Seal of the Crusader")
         g.removeAura(25780)
@@ -789,7 +793,8 @@ class StyledDisplay(StyledBase):
         # a pull that began without it keeps it on the Next line until it is cast
         st = self.state()
         self.assertEqual(st.name, "Righteous Fury")
-        self.assertTrue(st.sub.startswith("Missing since the pull began, then "), st.sub)
+        self.assertTrue(st.sub.startswith("Then "), st.sub)
+        self.assertEqual(st.goal, "BUFF MISSING")
         notes = [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
         self.assertNotIn("Rebuff: Righteous Fury", notes)
         g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 25780)
@@ -873,7 +878,7 @@ class StyledDisplay(StyledBase):
         g.setTarget({})
         g.enter_combat()
         self.cast("Seal of Fury")
-        self.assertEqual(self.state().name, "Judgement + Consecration (Rank 1)")
+        self.assertEqual((self.state().name, self.state().pair), ("Consecration", "Judgement"))
         self.assertEqual(g.ns.rotation.R.groundID, 26573)
         self.assertIn("Hold SHIFT for Consecration", self.state().sub)
         self.assertEqual(g.ns.rotation.R.pull.reads.ground_button, "matched")
@@ -961,25 +966,25 @@ class StyledDisplay(StyledBase):
                          classification="worldboss"))
         g.enter_combat()
         # Auto keeps Threat solo against a much lower enemy (switch_thresholds.py: Speed costs mana for no time).
-        self.assertIn("Threat", self.state().sub)
-        self.assertIn("4 kills", self.state().sub)
+        self.assertEqual(self.state().goal, "HOLD THREAT")
+        self.assertTrue(any("(4 kills)" in n for n in self.notes()), self.notes())
         g.slash("/fpl rotation objective speed")
-        self.assertIn("Speed", self.state().sub)
+        self.assertEqual(self.state().goal, "DEAL DAMAGE")
         self.assertEqual(self.state().name, "Holy Strike")
-        self.assertIn("Then Seal of Fury, Judgement", self.notes())
+        self.assertEqual(self.state().next1, "Seal of Fury")
         self.assertTrue(any("Reserve 200" in n for n in self.notes()))
         speed = int(g.ns.rotation.R.budget.split()[3])
         g.slash("/fpl rotation objective sustain")
-        self.assertIn("Sustain", self.state().sub)
+        self.assertEqual(self.state().goal, "SAVE MANA")
         sustain = int(g.ns.rotation.R.budget.split()[3])
         self.assertGreater(sustain - speed, 100)
         g.slash("/fpl rotation objective auto")
         g.lua.execute("UnitPower = function() return 150 end")
-        self.assertIn("Sustain", self.state().sub)
+        self.assertEqual(self.state().goal, "SAVE MANA")
         g.slash("/fpl rotation objective survival")
         self.assertEqual(self.state().name, "Holy Shield")
         g.slash("/fpl rotation objective threat")
-        self.assertIn("Threat", self.state().sub)
+        self.assertEqual(self.state().goal, "HOLD THREAT")
         self.assertIsNone(g.ns.rotation.R.pull.error)
         g.leave_combat()
         self.assertEqual(g.G.FPLRotationDB.accuracy[1].planMana.observed, 150)
@@ -1013,14 +1018,14 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         g.ns.rotation.R.lost = True
         st = self.state()
-        self.assertEqual(st.name, "Casts hidden in combat")
+        self.assertEqual(st.name, "Casts hidden")
         self.assertFalse(st.glow)
         self.assertFalse(any(st.rows[i].on for i in range(1, len(st.rows) + 1)))
 
     def test_no_data(self):
         g = self.start(data=False)
         g.lua.execute("Mock.addon.rotation.R.rebuild = function() return nil end; Mock.addon.rotation.R.d = nil")
-        self.assertEqual(self.state().name, "No rotation data installed")
+        self.assertEqual(self.state().name, "No rotation data")
 
     def test_lock_and_scale(self):
         g = self.start()
@@ -1073,15 +1078,7 @@ class StyledDisplay(StyledBase):
         lua = g.lua
         self.state()
         self.assertEqual(self.g.ns.rotationView.state.badge, "Count unknown")
-        self.assertLess(lua.eval("(Mock.addon.rotationView.ui.badgeText:GetTextColor())"), 0.6)   # a guess is dimmer
-        self.assertEqual(g.ns.rotationView.ui.glowStyle, "proc")                         # gold, like the flipbook
-        g.slash("/fpl rotation 2-4")
-        self.state()
-        self.assertGreater(lua.eval("(Mock.addon.rotationView.ui.badgeText:GetTextColor())"), 0.9)
-        # The action bars fell back to the green outline: the panel's glow turns green too.
-        lua.execute("Mock.addon.rotation.R.glow_style = 'outline'")              # no state change needed
-        self.state()
-        self.assertEqual(g.ns.rotationView.ui.glowStyle, "outline")
+        self.assertTrue(self.state().glow)
         # Conditions take their text's width (the mock's 6 px a letter); the name fills the rest of the row.
         widths = lua.eval("(function() local t = {} for i, r in ipairs(Mock.addon.rotationView.ui.rows) do "
                           "if r.cond:IsShown() then t[i] = r.cond:GetWidth() - #r.cond:GetText() * 6 end end "
@@ -1133,7 +1130,7 @@ class StyledDisplay(StyledBase):
         self.assertEqual(self.state().name, "Seal of Fury")           # a new pick is drawn
         self.assertEqual(view.drawn, drawn + 1)
         g.slash("/fpl rotation 5+")
-        self.assertEqual(self.state().badge, "5+ mobs")               # so is another profile
+        self.assertEqual(self.state().badge, "5+ enemies")               # so is another profile
         self.assertEqual(view.drawn, drawn + 2)
 
     def test_icons_are_read_once_until_the_spellbook_changes(self):
@@ -1187,7 +1184,7 @@ class StyledDisplay(StyledBase):
         self.assertEqual(g.lua.eval("Mock.addon.rotationView.ui.header:GetText()"), "GAHZ'RILLA")
         g.slash("/fpl rotation 2-4")
         self.state()
-        self.assertEqual(g.lua.eval("Mock.addon.rotationView.ui.header:GetText()"), "ROTATION")
+        self.assertEqual(g.lua.eval("Mock.addon.rotationView.ui.header:GetText()"), "PROTECTION")
 
     def test_an_error_in_attach_hides_what_it_made(self):
         g = self.start("""
@@ -1214,19 +1211,17 @@ class StyledDisplay(StyledBase):
         self.assertTrue(any(st.rows[i].cond != "" for i in range(1, full + 1)))
         g.slash("/fpl rotation compact")
         st = self.state()
-        self.assertEqual(len(st.rows), full)
-        self.assertTrue(all(st.rows[i].cond == "" for i in range(1, full + 1)))
-        self.assertEqual(len(st.notes), 0)
+        self.assertEqual((len(st.rows), len(st.notes)), (0, 0))         # the next actions only
+        g.slash("/fpl rotation compact")
         g.slash("/fpl rotation rows 4")
         st = self.state()
         self.assertEqual(len(st.rows), 4)
         g.slash("/fpl rotation rows 9")                                 # refused
         self.assertEqual(g.G.FPLRotationDB.settings.rows, 4)
-        g.slash("/fpl rotation compact")
         g.slash("/fpl rotation rows 8")
         self.assertEqual(len(self.state().rows), full)
 
-    def test_pixel_snapping_and_shadow_fallback(self):
+    def test_pixel_snapping(self):
         g = self.start("""
             FPLTestSnapped = 0
             PixelUtil = { SetPoint = function(r, ...) FPLTestSnapped = FPLTestSnapped + 1; r:SetPoint(...) end,
@@ -1234,26 +1229,6 @@ class StyledDisplay(StyledBase):
         """)
         self.state()
         self.assertGreater(g.G.FPLTestSnapped, 8)
-        # A font string without a shadow (offset 0, 0) gets one; one with a shadow keeps it.
-        g.lua.execute("""
-            FPLTestShadows = {}
-            local function panel(offset)
-                local f = CreateFrame("Frame", nil, UIParent)
-                local create = f.CreateFontString
-                f.CreateFontString = function(self, ...)
-                    local fs = create(self, ...)
-                    fs.GetShadowOffset = function() return offset, -offset end
-                    fs.SetShadowOffset = function(_, x, y) FPLTestShadows[#FPLTestShadows + 1] = x end
-                    return fs
-                end
-                return f
-            end
-            Mock.addon.rotationView.attach(panel(1), {})
-            FPLTestWithShadow = #FPLTestShadows
-            Mock.addon.rotationView.attach(panel(0), {})
-        """)
-        self.assertEqual(g.G.FPLTestWithShadow, 0)
-        self.assertGreater(len(g.G.FPLTestShadows), 0)
 
     def room(self, g):
         """Each shown row's name width and the width the row leaves it."""
@@ -1451,19 +1426,19 @@ class StyledDisplay(StyledBase):
         self.assertTrue(g.lua.eval("Owner == Mock.addon.rotationView.frame and Ring.host:GetParent() == Owner"))
         self.assertEqual(g.G.Ring.kind, "heavy")
         self.assertEqual(g.lua.eval("Ring.host:GetScale()"), .9)
-        self.assertFalse(any(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.seps[1])))
+        self.assertFalse(any(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.headSep)))
         self.assertEqual(ui.bronze.header.GetTexture(ui.bronze.header), 123)
         self.assertEqual(ui.bronze.body.GetPoint(ui.bronze.body)[3:], (3, -3))
         g.slash("/fpl rotation compact")
         g.slash("/fpl rotation width 370")
         self.assertFalse(len(self.state().notes))
         self.assertGreaterEqual(g.lua.eval("Owner:GetWidth()"), 370)
-        self.assertFalse(self.shown(ui.seps[1]))
+        self.assertFalse(self.shown(ui.headSep))
         self.assertEqual((g.G.Rings, g.G.Reads), (1, 1))
         heavy = ui.bronze
         g.slash("/fpl rotation eui")
         self.state()
-        self.assertTrue(all(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.seps[1])))
+        self.assertTrue(all(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.headSep)))
         self.assertFalse(any(self.shown(t) for t in (heavy.host, heavy.header, heavy.body)))
         g.slash("/fpl rotation eui")
         self.state()
@@ -1483,7 +1458,7 @@ class StyledDisplay(StyledBase):
                 self.assertEqual(g.G.Ring.kind, expected)
                 ui = g.ns.rotationView.ui
                 self.assertEqual(ui.bronze.body.GetPoint(ui.bronze.body)[3:], (2.75, -2.75))
-                self.assertTrue(self.shown(ui.seps[1]))
+                self.assertTrue(self.shown(ui.headSep))
                 self.assertEqual(g.errors, [])
 
     def test_forever_unavailable(self):
@@ -1494,8 +1469,8 @@ class StyledDisplay(StyledBase):
                 g.slash("/fpl rotation eui")
                 self.state()
                 ui = g.ns.rotationView.ui
-                self.assertTrue(all(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.seps[1])))
-                self.assertEqual(ui.edge[1].GetTexture(ui.edge[1])[1], 0)
+                self.assertTrue(all(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.headSep)))
+                self.assertEqual(ui.edge[1].GetTexture(ui.edge[1])[1], 0.671)
                 self.assertEqual(g.errors, [])
 
     def test_panel_theme(self):
@@ -1510,18 +1485,17 @@ class StyledDisplay(StyledBase):
 
         def colors():
             return [g.lua.eval(ui + part + ":GetTexture()[1]") for part in
-                    ("bg", "edge[1]", "inner[1]", "seps[1]", "badge", "rows[1].bar")]
+                    ("bg", "edge[1]", "headSep", "bar", "rows[1].bar")]
 
         default = colors()
         g.slash("/fpl rotation eui")
         self.state()
-        self.assertEqual(colors(), [0.2, 0.3, 0.1, 0.1, 0.1, 0.1])
+        self.assertEqual(colors(), [0.2, 0.3, 0.1, 0.1, 0.1])
         self.assertEqual(g.lua.eval(ui + "edge[1]:GetTexture()[4]"), 0.7)
         self.assertEqual(g.lua.eval("(" + ui + "name:GetTextColor())"), 0.1)
-        self.assertEqual(g.lua.eval("(" + ui + "rows[1].num:GetTextColor())"), 0.1)
         g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; Mock.addon.rotationView.last = nil")
         self.state()
-        self.assertEqual(colors(), [0.2, 0.3, 0.9, 0.9, 0.9, 0.9])
+        self.assertEqual(colors(), [0.2, 0.3, 0.9, 0.9, 0.9])
         g.slash("/fpl rotation eui")
         self.state()
         self.assertEqual(colors(), default)
@@ -1536,11 +1510,12 @@ class StyledDisplay(StyledBase):
         g.setTarget({})
         self.state()
         header = "Mock.addon.rotationView.ui.header"
-        fonts = lambda: dict(g.lua.eval("""(function() local t = {} for i, e in ipairs(Mock.addon.rotationView.fonts) do
-            local path, size = e[1]:GetFont() t[i] = path .. "@" .. tostring(size) end return t end)()""").items())
+        fonts = lambda: dict(g.lua.eval("""(function() local t, ui = {}, Mock.addon.rotationView.ui
+            for i, fs in ipairs({ ui.header, ui.name, ui.sub, ui.rows[1].name, ui.rows[1].num }) do
+            local path, size = fs:GetFont() t[i] = path .. "@" .. tostring(size) end return t end)()""").items())
         before = fonts()
         self.assertGreater(len(set(f.split("@")[1] for f in before.values())), 1, before)   # several sizes in use
-        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)   # off by default: gold
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.863, places=2)   # off by default: gold
         g.slash("/fpl rotation eui")
         self.state()
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.1, places=2)
@@ -1570,9 +1545,8 @@ class StyledDisplay(StyledBase):
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.9, places=2)
         g.slash("/fpl rotation eui")
         self.state()
-        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)
-        self.assertTrue(g.lua.eval(header + ":GetFontObject() == GameFontNormalSmall"))
-        # Off again, every font string reports its GameFont object's font and size.
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.863, places=2)
+        # Off again, every font string has the game's font at its size.
         after = fonts()
         self.assertEqual({i: after[i] for i in before}, before)
 
@@ -1580,12 +1554,206 @@ class StyledDisplay(StyledBase):
         g = self.start()
         g.slash("/fpl rotation eui")
         self.state()
-        self.assertAlmostEqual(g.lua.eval("(Mock.addon.rotationView.ui.header:GetTextColor())"), 0.79, places=2)
+        self.assertAlmostEqual(g.lua.eval("(Mock.addon.rotationView.ui.header:GetTextColor())"), 0.863, places=2)
 
     def test_no_missing_widget_methods(self):
         g = self.start()
         self.state()
         self.assertEqual([w for w in g.warnings if "has no method or field" in w], [])
+
+
+class CombatPanel(StyledBase):
+    """What the panel shows since the redesign: the action, the Judgement beside it, "Likely next" and the cues."""
+    COMPACT = True
+
+    def pull(self, *priority):
+        """A pull with every cost known and, when given, this ability order."""
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.G.FPLTestOrder = g.to_lua(list(priority)) if priority else None
+        g.lua.execute("""
+            for _, rule in pairs(FPLRotationData.spells) do rule.cost = 10 end
+            UnitPower = function() return 1000 end
+            C_Spell.IsSpellUsable = function() return true, false end
+            Mock.addon.rotation.R.rebuild()
+            order = function(list)
+                for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do
+                    p.priority = list or p.priority
+                    p.variants = { threat = p, survival = p, sustain = p, speed = p }
+                end
+            end
+            order(FPLTestOrder)
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        return g
+
+    def offer(self, key, **cue):
+        armed = cue.pop("alpha", None)
+        table = self.g.to_lua({"icon": "Interface\\Icons\\Test", **cue})
+        if armed is not None:
+            table["color"] = self.color(armed)
+        self.g.ns.rotationView.offer(key, table)
+
+    def color(self, alpha):
+        return self.g.lua.eval("CreateColor(1, 0.3, 0.2, %s)" % alpha)
+
+    def titles(self, field):
+        return [cue.title for cue in self.state()[field].values()]
+
+    def test_compact_becomes_the_look_once_and_the_players_later_choice_stays(self):
+        g = self.start()
+        g.setTarget({})
+        self.assertEqual(len(self.state().rows), 0)
+        g.slash("/fpl rotation compact")
+        self.assertGreater(len(self.state().rows), 0)
+        saved = g.G.FPLRotationDB.settings
+        self.assertEqual((saved.compact, saved.layout), (False, 2))
+        from harness import Game
+        for settings, compact in (("compact = false", True), ("compact = false, layout = 2", False)):
+            with self.subTest(settings=settings):
+                again = Game(addon_files=[*CORE_FILES, *ROTATION, *VIEW], prelude=(
+                    "FPLRotationDB = { settings = { shown = true, %s } }" % settings), unverified=True)
+                self.g = again
+                self.install(None)
+                again.login()
+                self.state()
+                self.assertEqual(again.G.FPLRotationDB.settings.compact, compact)
+
+    def test_the_cast_is_big_and_the_judgement_beside_it_in_either_order(self):
+        g = self.pull()
+        g.lua.execute("""
+            glowed = {}
+            Mock.addon.rotation.R.glow = function(names, kinds)
+                glowed = {}
+                for _, name in ipairs(names or {}) do glowed[name] = kinds[name] end
+            end
+        """)
+        for order in (["Holy Strike", "Judgement"], ["Judgement", "Holy Strike"]):
+            with self.subTest(order=order):
+                g.G.order(g.to_lua(order))
+                st = self.state()
+                self.assertEqual((st.name, st.pair), ("Holy Strike", "Judgement"))
+                self.assertEqual(g.ns.rotationView.ui.extra.GetText(g.ns.rotationView.ui.extra), "+ Judgement")
+                self.assertEqual((g.G.glowed["Holy Strike"], g.G.glowed["Judgement"]), ("gold", "gold"))
+        self.assertEqual(g.errors, [])
+
+    def test_likely_next_names_two_casts_and_no_judgement(self):
+        g = self.pull("Consecration", "Judgement", "Holy Shield", "Swift Judgement", "Holy Strike")
+        st = self.state()
+        self.assertEqual((st.name, st.next1, st.next2), ("Consecration", "Holy Shield", "Holy Strike"))
+        ui = g.ns.rotationView.ui
+        self.assertTrue(self.shown(ui.strip))
+        height = g.ns.rotationView.frame.GetHeight(g.ns.rotationView.frame)
+        g.G.FPLRotationDB.settings.upcoming = False
+        st = self.state()
+        self.assertEqual((st.next1, st.next2, self.shown(ui.strip)), (None, None, False))
+        self.assertLess(g.ns.rotationView.frame.GetHeight(g.ns.rotationView.frame), height)
+        self.assertEqual(g.errors, [])
+
+    def test_the_panel_shows_one_red_cue_then_two_blue_ones(self):
+        g = self.pull()
+        self.offer("a", kind="blue", title="Blue three", order=3)
+        self.offer("b", kind="blue", title="Blue one", order=1)
+        self.offer("c", kind="red", title="Red two", order=2)
+        self.offer("d", kind="blue", title="Blue two", order=2)
+        self.offer("e", kind="red", title="Red one", order=1)
+        self.assertEqual(self.titles("cues"), ["Red one", "Blue one", "Blue two"])
+        g.ns.rotationView.offer("e", None)
+        g.ns.rotationView.offer("b", None)
+        self.assertEqual(self.titles("cues"), ["Red two", "Blue two", "Blue three"])
+        for key in "acd":
+            g.ns.rotationView.offer(key, None)
+        self.assertEqual(self.titles("cues"), [])
+        self.assertFalse(self.shown(g.ns.rotationView.ui.cues[1].title))
+        self.assertEqual(g.errors, [])
+
+    def test_an_offer_that_changes_nothing_draws_nothing(self):
+        g = self.pull()
+        view = g.ns.rotationView
+        self.offer("a", kind="blue", title="Test Gem", sub="Ready")
+        self.state()
+        drawn, revision = view.drawn, view.revision
+        self.offer("a", kind="blue", title="Test Gem", sub="Ready")
+        view.offer("never offered", None)
+        self.state()
+        self.assertEqual((view.drawn, view.revision), (drawn, revision))
+        self.offer("a", kind="blue", title="Test Gem", sub="4 in bags")
+        self.state()
+        self.assertEqual(view.drawn, drawn + 1)
+
+    def test_a_gold_cue_stands_beside_the_action_only_without_a_judgement(self):
+        g = self.pull("Holy Strike")
+        self.offer("gem", kind="gold", title="Test Gem")
+        st = self.state()
+        self.assertEqual((st.name, st.pair, len(st.cues)), ("Holy Strike", "Test Gem", 0))
+        ui = g.ns.rotationView.ui
+        g.ns.rotationView.focus("Test Ogre")                    # the enemy belongs to the cast, not to the item
+        self.state()
+        self.assertEqual(ui.extra.GetText(ui.extra), "On Test Ogre, + Test Gem")
+        g.G.order(g.to_lua(["Holy Strike", "Judgement"]))
+        self.assertEqual(self.state().pair, "Judgement")
+        self.assertEqual(ui.extra.GetText(ui.extra), "+ Judgement on Test Ogre")
+        self.assertEqual(g.errors, [])
+
+    def test_armed_cues_share_one_place_and_move_nothing(self):
+        g = self.pull()
+        self.state()
+        view = g.ns.rotationView
+        height = view.frame.GetHeight(view.frame)
+        self.offer("mana", kind="blue", title="Mana potion", order=1, alpha=0)
+        self.offer("health", kind="red", title="Healing potion", order=2, alpha=0)
+        self.assertEqual(self.titles("armed"), ["Healing potion", "Mana potion"])
+        self.assertEqual(self.titles("cues"), [])
+        self.assertEqual(view.frame.GetHeight(view.frame), height)
+        first, second = view.ui.armed[1], view.ui.armed[2]
+        self.assertGreater(first.GetFrameLevel(first), second.GetFrameLevel(second))
+        self.assertEqual(first.GetPoint(first, 1)[2:], second.GetPoint(second, 1)[2:])
+
+        def alphas():
+            return g.lua.eval("""(function() local r, s = Mock.addon.rotationView.ui.armed[1], Mock.F.state
+                local _, _, _, words = r.title:GetTextColor()
+                return s[r.icon].vertex[4] .. " " .. words .. " " .. s[r.bg].vertex[4] end)()""")
+
+        self.assertEqual(alphas().replace(".0", ""), "0 0 0")
+        drawn = view.drawn
+        view.recolor("health", self.color(1))                   # the client's answer changed: no new layout
+        self.assertEqual(alphas().replace(".0", ""), "1 1 1")
+        self.assertEqual(view.drawn, drawn)
+        # A blue cue that is due gives the armed ones its place.
+        self.offer("gem", kind="blue", title="Test Gem")
+        self.state()
+        self.assertEqual(first.GetPoint(first, 1)[2], "TOPLEFT")
+        self.assertEqual(g.errors, [])
+
+    def test_the_action_names_the_enemy_it_is_for_only_when_the_name_is_readable(self):
+        g = self.pull()
+        self.state()
+        view = g.ns.rotationView
+        text = lambda: view.ui.extra.GetText(view.ui.extra) or ""
+        view.focus("Test Ogre")
+        self.state()
+        self.assertTrue(text().endswith("n Test Ogre"), text())
+        view.focus(g.secret("string", "name"))
+        self.state()
+        self.assertNotIn("Ogre", text())
+        self.assertEqual(g.errors, [])
+
+    def test_the_header_opens_preparation_only_out_of_combat_and_the_cross_hides_the_panel(self):
+        g = self.start()
+        self.state()
+        g.lua.execute("opened = {}; Mock.addon.ui.open = function(name) opened[#opened + 1] = name end")
+        ui = g.ns.rotationView.ui
+        click = lambda b: b.GetScript(b, "OnClick")(b, "LeftButton")
+        g.enter_combat()
+        click(ui.head)
+        self.assertEqual(len(g.G.opened), 0)
+        g.leave_combat()
+        click(ui.head)
+        self.assertEqual(list(g.G.opened.values()), ["prep"])
+        click(ui.close)
+        self.assertFalse(self.shown(g.ns.rotationView.frame))
+        self.assertEqual(g.errors, [])
 
 
 if __name__ == "__main__":

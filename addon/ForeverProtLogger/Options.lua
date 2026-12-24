@@ -77,7 +77,7 @@ O.CONTROLS = {
         "Use EllesmereUI's font and colours. Match the Forever border of Damage Meters or Chat when available.", false,
         function() return rotationSettings().eui == true end,
         function(v) if (rotationSettings().eui == true) ~= v then rotation("eui") end end },
-    { "check", "compact", "Compact", "Shows the next actions only. Turn off for the ability list and details.", false,
+    { "check", "compact", "Compact", "Shows the next actions only. Turn off for the ability list and details.", true,
         function() return rotationSettings().compact == true end,
         function(v) if (rotationSettings().compact == true) ~= v then rotation("compact") end end },
     { "check", "upcoming", "Upcoming actions", "Shows the two abilities that likely follow the next one.", true,

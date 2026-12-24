@@ -10,7 +10,8 @@ import unittest
 from harness import ADDON_DIR, Game
 from test_rotation_display import CORE_FILES, HIDDEN_COOLDOWNS, ROTATION, Base
 
-EXTRA = [os.path.join(ADDON_DIR, f) for f in ("Workarounds.lua", "Emergency.lua", "RotationFrame.lua")]
+EXTRA = [os.path.join(ADDON_DIR, f) for f in ("Workarounds.lua", "UIKit.lua", "UIGlyphs.lua", "UIGlow.lua", "Emergency.lua",
+                                                 "RotationFrame.lua")]
 
 SETUP = """
     Mock.allowSyntheticEvents()
@@ -76,7 +77,7 @@ class SurvivalCover(Base):
         self.assertEqual(self.health(0.9), 0)
         self.assertEqual(self.health(0.45), 1)
         ui = self.g.ns.rotationView.ui
-        self.assertEqual(ui.coverSub.GetText(ui.coverSub), "Survival   health under 50%")
+        self.assertEqual(ui.coverSub.GetText(ui.coverSub), "Health under 50%")
         self.assertEqual(self.health(0.6), 0)
 
     def test_hidden_health_cover_stays_available_during_threat_recovery(self):

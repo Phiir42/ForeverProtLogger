@@ -131,7 +131,7 @@ class TargetGating(StyledBase):
         g.setTarget({})
         g.enter_combat()
         self.cast("Seal of Fury")
-        self.assertEqual(self.state().name, "Judgement + Consecration")
+        self.assertEqual((self.state().name, self.state().pair), ("Consecration", "Judgement"))
         g.G.targetDead = True
         self.assertTrue(g.lua.eval('UnitCanAttack("player", "target")'))
         self.assertEqual(self.state().name, "Consecration")
@@ -140,5 +140,5 @@ class TargetGating(StyledBase):
         self.assertIsNone(g.ns.rotation.R.pull.attackers)
         g.lua.execute('targetDead = Mock.secret("boolean", "death")')
         g.setTarget({"guid": "Creature-0-1-0-1-100-B"})
-        self.assertEqual(self.state().name, "Judgement + Consecration")
+        self.assertEqual((self.state().name, self.state().pair), ("Consecration", "Judgement"))
         self.assertEqual(g.errors, [])
