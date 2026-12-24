@@ -57,6 +57,9 @@
   five seconds. `/fpl targetmark off` turns the marks off.
 - The note "Not on you" becomes "On your healer" when that is where the enemy is. In dungeons it shows only for the healer,
   and only if the game lets the addon read who holds an enemy there.
+- In a pull, the highlight asks for Seal of Fury 1.5 seconds before it runs out, at its place in the order. Until now it
+  waited until no seal was up, and the seal was then missing for about four seconds each time. In the simulator a renewal
+  that late costs 0.5% more survival cost and 0.5% threat. Outside a pull nothing changes.
 - While the panel says "Wait" on a living target, "Likely next" shows the ability that will be ready first. It used to be
   empty then, which is about 30% of your time in combat.
 - The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about

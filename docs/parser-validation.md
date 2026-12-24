@@ -39,7 +39,8 @@ Too late and too rarely right for a cue (164 pulls, 9 to 18 December).
 
 **Seal of Fury.** A Judgement does not use it up: it ended within 0.3 s of one in 20 of 2,332 cases. It was renewed before it
 ran out in 583 of 1,186 casts early and in 10 of 174 recently. Since the panel arrived it asks for the seal once none is up,
-and the seal then stayed away for a median of 4.1 s.
+and the seal then stayed away for a median of 4.1 s. The panel now asks 1.5 s before the end (`R.RENEW_FURY`). That
+the panel caused the change is likely from its date, 8 to 11 December, and not proven.
 
 | Change to every group order, whole runs in which damage can end a fight (`research/whole_kills.py`, 8 runs, 48 trials) | Survival cost | Net threat |
 |---|---:|---:|

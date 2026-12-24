@@ -414,7 +414,8 @@ local function openingBand(power, cap)
 end
 
 -- When the advice can next change with no event: the earliest end of a cooldown read this refresh, less the
--- 0.1 s by which onCooldown counts a spell as ready early, or of the seal, Holy Shield or Consecration.
+-- 0.1 s by which onCooldown counts a spell as ready early, or of the seal, Holy Shield or Consecration. Seal of Fury
+-- already counts R.RENEW_FURY before its end.
 local function nextDue()
     local now, due = GetTime(), nil
     for _, ready in pairs(COOLDOWNS) do
@@ -424,6 +425,7 @@ local function nextDue()
     local c = R.casts
     if c then
         local at = c.seal
+        if at and c.seal_name == FURY and at - R.RENEW_FURY > now then at = at - R.RENEW_FURY end
         if at and at > now and (not due or at < due) then due = at end
         at = c.shield
         if at and at > now and (not due or at < due) then due = at end
