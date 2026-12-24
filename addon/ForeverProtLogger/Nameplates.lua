@@ -3,7 +3,7 @@
 -- Judgements is ready (straying in RotationProfile.lua, "Not on you" in RotationPanel.lua). The mark needs that enemy to
 -- be the only one, because with several the advice does not say which. It goes by the nameplate's unit, never by a name.
 -- Inside dungeons the client hides your threat on nameplates, so no enemy is known there and the gold mark doesn't show.
--- The second half of this file marks the healer's enemies, in dungeons too.
+-- The second half of this file marks the enemies on your party there.
 -- The mark is our own frame anchored to the nameplate. The nameplate itself is never changed, and nothing is targeted.
 local _, ns = ...
 local L = type(ns) == "table" and ns.rotation
@@ -13,6 +13,7 @@ local M = {}
 R.targetMark = M
 
 local JUDGEMENTS = { "Swift Judgement", "Judgement" }
+local PARTY = { "party1", "party2", "party3", "party4" }
 local SIZE, GAP = 18, 2
 local RECOVER = "Recover threat"        -- the mode in which the advice is to stay on this target
 
@@ -83,7 +84,7 @@ local function judging(name) return name == JUDGEMENTS[1] or name == JUDGEMENTS[
 -- RotationCues.lua calls this after each refresh with what the panel shows, or nil while it is hidden.
 function M.update(st)
     local p = R.pull
-    R.healerMark.allow(st and p and not R.lost)
+    R.partyMark.allow(st and p and not R.lost)
     local unit = st and p and not R.lost and L.settings().target_mark ~= false and R.mode ~= RECOVER and p.looseUnit or nil
     if not unit or not judgementReady(GetTime()) then
         if M.unit or M.name then M.clear() end
@@ -104,21 +105,23 @@ function M.update(st)
     focus((judging(st.pick) or judging(st.pair)) and soleName(unit) or nil)
 end
 
--- The healer's enemies ------------------------------------------------------------------------------------------------
--- A red mark at the left of each nameplate whose enemy attacks your healer, with the spell that brings it back: a ready
--- Judgement while Seal of Fury is up, Seal of Fury while it isn't, and no spell while both Judgements cool down.
+-- Enemies on your party, in dungeons too ------------------------------------------------------------------------------
+-- A mark at the left of each nameplate whose enemy attacks a party member, with the spell that brings it back: a ready
+-- Judgement while Seal of Fury is up, Seal of Fury while it isn't. Red is an enemy on your healer and stays while both
+-- Judgements cool down, then without a spell. Gold is one on another member. It shows only in dungeons, where the mark
+-- above can't, and only while a Judgement is ready.
 -- A Judgement of Fury brings 98% of loose enemies back with their next swing, and any other hit 18% (config/facts.yaml,
--- threat.taunt). In four dungeon visits of 14 to 18 December 2026 an enemy that had been on the healer for 1 s
--- stayed for a median of 7 s more, and Chris went for 15% of them within 5 s.
--- In a dungeon the client hides from Lua whether the healer holds an enemy, but takes the hidden answer in
--- SetAlphaFromBoolean and draws the mark by it. So every nameplate gets a mark, the client shows the right ones, and the
--- addon never learns which. Display only: nothing is targeted or cast.
-local H = { marks = {} }
-R.healerMark = H
+-- threat.taunt). In four dungeon visits of 14 to 18 December 2026 an enemy that had been on the healer for 1 s stayed for
+-- a median of 7 s more, and Chris went for 15% of them within 5 s (parser validation, "Enemies on the party").
+-- In a dungeon the client hides from Lua who holds an enemy, but takes the hidden answer in SetAlphaFromBoolean and in
+-- C_CurveUtil.EvaluateColorValueFromBoolean, and draws the mark by it. So the client shows the right marks and the addon
+-- never learns which. Display only: nothing is targeted or cast.
+local H = { healer = {}, others = {} }          -- per kind: nameplate unit -> its mark
+R.partyMark = H
 local secret, FURY = L.secret, L.FURY
 
-local function hide(unit)
-    local f = H.marks[unit]
+local function hide(marks, unit)
+    local f = marks[unit]
     if f and f.plate then
         f.plate = nil
         f:Hide()
@@ -126,7 +129,8 @@ local function hide(unit)
 end
 
 function H.clear()
-    for unit in pairs(H.marks) do hide(unit) end
+    for unit in pairs(H.healer) do hide(H.healer, unit) end
+    for unit in pairs(H.others) do hide(H.others, unit) end
 end
 
 -- Marks may show only while the panel does. RotationCues.lua reports the panel after each refresh.
@@ -135,24 +139,42 @@ function H.allow(on)
     if not H.on then H.clear() end
 end
 
-local function healerMark(unit)
-    local f = H.marks[unit]
+local function markOf(marks, unit)
+    local f = marks[unit]
     if f then return f end
     local UI = ns.ui
     if not (UI and UI.glyph) then return end
     f = CreateFrame("Frame", nil, UIParent)
-    if type(f.SetAlphaFromBoolean) ~= "function" then return end
     f:SetSize(2 * SIZE, SIZE)
     f:SetFrameStrata("LOW")
-    f.glyph = UI.glyph(f, "right", SIZE, UI.C and UI.C.bad)
+    f.glyph = UI.glyph(f, "right", SIZE, UI.C and (marks == H.healer and UI.C.bad or UI.C.gold))
     f.glyph:SetPoint("RIGHT", f, "RIGHT")
     f.icon = f:CreateTexture(nil, "ARTWORK")
     f.icon:SetSize(SIZE, SIZE)
     f.icon:SetPoint("LEFT", f, "LEFT")
     f:Hide()
-    H.marks[unit] = f
+    marks[unit] = f
     return f
 end
+
+-- Puts a mark at the nameplate. `draw` gives it the alpha from the client's answer; without its function none shows.
+local function place(marks, unit, icon, draw, answer)
+    local plate = plateOf(unit)
+    local f = plate and markOf(marks, unit)
+    if not (f and pcall(draw, f, answer)) then return hide(marks, unit) end
+    if plate ~= f.plate then
+        f.plate = plate
+        f:ClearAllPoints()
+        f:SetPoint("RIGHT", plate, "LEFT", -GAP, 0)
+        f:Show()
+    end
+    if icon ~= f.shown then
+        f.shown = icon
+        f.icon:SetTexture(icon)
+    end
+end
+local function byAnswer(f, answer) f:SetAlphaFromBoolean(answer) end
+local function byAlpha(f, alpha) f:SetAlpha(alpha) end
 
 -- The icon of the next cast that brings an enemy back, or nil while there is none.
 local function taunt(now)
@@ -170,35 +192,45 @@ local function taunt(now)
     return H.icon
 end
 
+-- Whether a party member holds the enemy: true or a hidden answer, else nil.
+local function holds(member, unit)
+    local ok, answer = pcall(UnitDetailedThreatSituation, member, unit)
+    if ok and (secret(answer) or answer == true) then return answer end
+end
+
+-- The alpha of a gold mark: 1 when any member but the healer holds the enemy. At most one member does, and the client
+-- takes a hidden alpha as the value for "no", so the answers chain. nil when no member is on the enemy's threat list.
+local function othersAlpha(unit, healer, evaluate)
+    local alpha, found = 0, false           -- a hidden alpha can't be tested, so `found` says whether there is one
+    for i = 1, 4 do
+        local member = PARTY[i]
+        if member ~= healer then
+            local answer = holds(member, unit)
+            if secret(answer) or answer then alpha, found = evaluate(answer, 1, alpha), true end
+        end
+    end
+    if found then return alpha end
+end
+
 -- From R.sample, twice a second in a pull.
 function H.tick(now)
-    local healer = H.on and R.pull and L.settings().target_mark ~= false and R.healerOf(R.pull)
-    if not healer then H.clear(); return end
-    local icon = taunt(now)
+    local p = R.pull
+    if not (H.on and p) or L.settings().target_mark == false or call("raid", IsInRaid) ~= false then H.clear(); return end
+    local healer, icon = R.healerOf(p), taunt(now)
+    local evaluate = p.instance and icon and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
     for unit in pairs(R.plates) do
-        local ok, holds = pcall(UnitDetailedThreatSituation, healer, unit)
-        local f
-        if ok and (secret(holds) or holds == true) then
-            local plate = plateOf(unit)
-            f = plate and healerMark(unit)
-            if f then
-                if plate ~= f.plate then
-                    f.plate = plate
-                    f:ClearAllPoints()
-                    f:SetPoint("RIGHT", plate, "LEFT", -GAP, 0)
-                end
-                if icon ~= f.shown then
-                    f.shown = icon
-                    f.icon:SetTexture(icon)
-                end
-                if pcall(f.SetAlphaFromBoolean, f, holds) then f:Show() else f = nil end
-            end
-        end
-        if not f then hide(unit) end
+        local answer = healer and holds(healer, unit)
+        if secret(answer) or answer then place(H.healer, unit, icon, byAnswer, answer) else hide(H.healer, unit) end
+        local ok, alpha
+        if evaluate then ok, alpha = pcall(othersAlpha, unit, healer, evaluate) end
+        if ok and (secret(alpha) or alpha) then place(H.others, unit, icon, byAlpha, alpha) else hide(H.others, unit) end
     end
 end
 
 -- The client gives a removed nameplate to another enemy.
 local events = CreateFrame("Frame")
 pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_REMOVED")
-events:SetScript("OnEvent", function(_, _, unit) hide(unit) end)
+events:SetScript("OnEvent", function(_, _, unit)
+    hide(H.healer, unit)
+    hide(H.others, unit)
+end)

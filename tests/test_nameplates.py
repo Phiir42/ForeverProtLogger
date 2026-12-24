@@ -175,6 +175,12 @@ HEALER = """
         if a:find("^nameplate%dtarget$") then return Mock.secret("boolean", "same") end
         return same(a, b)
     end
+    -- As the client: a hidden answer gives a hidden value, and so does a hidden value for "no".
+    C_CurveUtil = { EvaluateColorValueFromBoolean = function(v, yes, no)
+        if Mock.secretLabel(v) == "yes" then return Mock.secret("number", "yes") end
+        if Mock.secretLabel(v) == "no" then return Mock.secret("number", Mock.secretLabel(no) or "no") end
+        return v and yes or no
+    end }
     Ready = { ["Judgement"] = true, ["Swift Judgement"] = true }
     Mock.addon.rotation.R.emergency.ready = function(name) return Ready[name] == true end
     C_Spell.GetSpellTexture = function(id)
@@ -183,8 +189,8 @@ HEALER = """
 """
 
 
-class HealerMark(Plates):
-    """The red marks on the healer's enemies, with every answer hidden as in a dungeon."""
+class PartyMarks(Plates):
+    """The red and gold marks on enemies that attack the party, with every answer hidden as in a dungeon."""
 
     def fight(self, prelude=""):
         g = super().fight()
@@ -203,11 +209,11 @@ class HealerMark(Plates):
             self.g.lua.execute(f"TestHolder.nameplate{i} = " + (f'"{unit}"' if unit else "nil"))
         self.g.advance(0.6)
 
-    def drawn(self):
+    def drawn(self, kind="healer"):
         """What the client draws: plate -> the spell on its mark, for the marks whose hidden answer is yes."""
         found = self.g.lua.eval("""(function()
             local out = {}
-            for unit, f in pairs(Mock.addon.rotation.R.healerMark.marks) do
+            for unit, f in pairs(Mock.addon.rotation.R.partyMark.%s) do
                 local alpha = f:GetAlpha()
                 if f:IsShown() and (Mock.secretLabel(alpha) == "yes" or alpha == 1) then
                     local _, plate = f:GetPoint(1)
@@ -215,7 +221,7 @@ class HealerMark(Plates):
                 end
             end
             return out
-        end)()""")
+        end)()""" % kind)
         return dict(found.items())
 
     def test_the_client_draws_the_mark_from_the_hidden_answer(self):
@@ -223,6 +229,7 @@ class HealerMark(Plates):
         self.assertEqual(self.drawn(), {})
         self.hold("player", "party2", "party1")                     # party1 is not the healer
         self.assertEqual(self.drawn(), {"nameplate2": "Judgement"})
+        self.assertEqual(self.drawn("others"), {"nameplate3": "Judgement"})
         self.hold("party2", "party2", "player")
         self.assertEqual(self.drawn(), {"nameplate1": "Judgement", "nameplate2": "Judgement"})
         g.fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
@@ -241,19 +248,34 @@ class HealerMark(Plates):
         g.advance(0.6)
         self.assertEqual(self.drawn(), {"nameplate2": "Seal of Fury"})
         g.lua.execute('Ready["Swift Judgement"] = false')
-        g.advance(0.6)
+        self.hold("player", "party2", "party1")
         self.assertEqual(self.drawn(), {"nameplate2": "none"})
+        self.assertEqual(self.drawn("others"), {})                  # gold only while a Judgement is ready
 
     def test_the_only_priest_heals_when_nobody_has_the_role(self):
         self.fight("TestRoles = {}")
         self.hold("party1", "party2", "player")
         self.assertEqual(self.drawn(), {"nameplate1": "Judgement"})
 
-    def test_no_healer_no_mark(self):
+    def test_without_a_known_healer_every_mark_is_gold(self):
         self.fight('TestRoles = {}; UnitClass = function() return "Class", "MAGE" end')
         self.hold("party1", "party2", "player")
         self.assertEqual(self.drawn(), {})
+        self.assertEqual(self.drawn("others"), {"nameplate1": "Judgement", "nameplate2": "Judgement"})
         self.assertIsNone(self.g.ns.rotation.R.pull.loose)
+
+    def test_a_client_without_the_drawing_calls_shows_no_mark(self):
+        self.fight("""
+            C_CurveUtil = nil
+            local create = CreateFrame
+            CreateFrame = function(...)
+                local f = create(...)
+                f.SetAlphaFromBoolean = function() error("no such method") end
+                return f
+            end
+        """)
+        self.hold("party1", "party2", "player")
+        self.assertEqual((self.drawn(), self.drawn("others")), ({}, {}))
 
     def test_the_switch_and_the_hidden_panel_take_the_marks_away(self):
         g = self.fight()

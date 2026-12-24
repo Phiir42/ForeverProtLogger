@@ -35,9 +35,10 @@ what the saves showed for them, are in the archive's
   panel, and gold or blue on its button. It clears after the use.
 - [ ] **Nameplate mark.** Outdoors in a group, the gold mark sits over the enemy that attacks a party member and leaves
   with its nameplate. It is not expected inside dungeons, where the client hides the readings.
-- [ ] **Healer mark.** In a dungeon, a red arrow with a spell's icon sits at the left of each nameplate whose enemy attacks your
-  healer, and only there. The icon is Judgement or Swift Judgement with Seal of Fury up, Seal of Fury without it, and none
-  while both cool down. If every nameplate has one, or none ever does, say so.
+- [ ] **Marks on the party's enemies.** In a dungeon, an arrow with a spell's icon sits at the left of each nameplate whose
+  enemy attacks a party member, and only there: red for the healer, gold for the others. The icon is Judgement or Swift
+  Judgement with Seal of Fury up and Seal of Fury without it. While both cool down only the red arrow stays, without an
+  icon. If every nameplate has an arrow, or none ever does, say so.
 - [ ] **Stun cue.** With Hammer of Justice ready and a caster in reach, a blue row, a blue button and a blue mark over the
   caster's nameplate show during its cast and leave with it. In a dungeon too.
 - [ ] **Service health.** After a /reload, the minimap button's icon has its normal colour and its tooltip shows no

@@ -8,6 +8,49 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Enemies on the party, taunts and Seal of Fury, 24 December 2026
+
+What brings a lost enemy back, what does a mark on it gain, and does Seal of Fury lapse? 49 logs of 7 November to 22
+December 2026; "early" is up to 13 December (970 grouped pulls, 22 visits), "recent" is 14 to 18 December (207 pulls, 4
+visits). An enemy counts from its first swing at a party member. Pets are left out. The scripts are on the desktop in
+`inputs/local-comparisons/combat/threat`.
+
+| One second after an enemy turned to someone else | Healer, early | Healer, recent | Others, early | Others, recent |
+|---|---:|---:|---:|---:|
+| Moments per visit | 13.0 | 13.8 | 64.7 | 69.2 |
+| It stays this much longer if you leave it, median | 4.5 s | 7.1 s | 5.1 s | 4.6 s |
+| Damage to the victim in at most 20 s | 148 | 497 | 203 | 361 |
+| The same swings on you | 79 | 181 | 125 | 166 |
+| It dies within 3 s | 4% | 5% | 13% | 18% |
+| You went for it within 5 s | 42% | 15% | 45% | 31% |
+| A taunt was possible at once (Judgement ready, Seal of Fury up, within 10 yards) | 19% | 18% | 21% | 19% |
+
+**Attacking them, in the party replay** ([method](../research/docs/party-sim.md)), as the difference from the control of
+"Attacking loose enemies" below. Going only for the healer's enemies takes 0.6% (development) and 0.7% (held out) off the
+damage to all teammates and adds 0.2% to yours. Going for every loose enemy takes off 3.6% and 3.1% and adds 1.1% and 0.7%.
+No plan shows a saving in deaths. Moving only the Judgements shows nothing measurable.
+
+**After the taunt.** In the first 3 s none of 59 taunted enemies hit someone else (early 2 of 491). At 3 to 6 s 9% did early
+and 21% recently (8 of 39), and at 6 to 10 s 13% and 38% (10 of 26). Hitting the enemy again within 5 s made no clear difference.
+
+**The client's warning.** Your target's threat status falls to 2 (on you, but someone has more threat) before a loss in 20 of
+43 cases, and at least 1 s before it in 9. Of the targets at status 2, 14% are lost within 3 s, against 2.1% at status 3.
+Too late and too rarely right for a cue (164 pulls, 9 to 18 December).
+
+**Seal of Fury.** A Judgement does not use it up: it ended within 0.3 s of one in 20 of 2,332 cases. It was renewed before it
+ran out in 583 of 1,186 casts early and in 10 of 174 recently. Since the panel arrived it asks for the seal once none is up,
+and the seal then stayed away for a median of 4.1 s.
+
+| Change to every group order, whole runs in which damage can end a fight (`research/whole_kills.py`, 8 runs, 48 trials) | Survival cost | Net threat |
+|---|---:|---:|
+| Renewed 1.5 s before it runs out | -0.05 ± 0.05% | -0.06 ± 0.06% |
+| Renewed 2 s after it ran out | +0.34 ± 0.22% | -0.34 ± 0.24% |
+| Renewed 4.4 s after it ran out | +0.53 ± 0.37% | -0.52 ± 0.46% |
+| No Swift Judgement, kept for lost enemies | +0.25 ± 0.23% | -1.87 ± 1.05% |
+| Seal of Fury right after Swift Judgement in the order | +0.02 ± 0.14% | -0.24 ± 0.24% |
+
+The errors are two standard errors over the runs. Windows of 3 and 5 s cost threat (24 trials).
+
 ## Health of creatures not yet met, 24 December 2026
 
 **What was wrong.** 94 creatures of Scholomance, Dire Maul and Stratholme had no health in `config/dungeon_npcs.txt`. The
