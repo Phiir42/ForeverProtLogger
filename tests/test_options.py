@@ -73,8 +73,8 @@ class Options(unittest.TestCase):
             "shown", "fade", "locked", "scale", "eui", "compact", "prep", "talents", "rows", "width", "objective",
             "profile", "buttons", "emergency", "health_potion", "mana_potion",
             "use_items", "cleanse_overlay", "autolog", "threat", "armor_warning",
-            "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 23)
+            "minimap", "debug", "upcoming", "item_tooltips", "review_popup")))
+        self.assertEqual(g.G.FPLTestInitializers, 26)
         self.assertTrue(self.get("prep"))                              # the Prep checkbox turns it off and on
         self.set("prep", False)
         self.assertIs(g.G.FPLRotationDB.settings.prep, False)

@@ -1,0 +1,158 @@
+"""The rotation reference (RotationView.lua) and the settings window (SettingsView.lua) in the mock client. How the
+windows look in the game is not covered here."""
+import unittest
+
+from harness import Game
+from test_options import MINIMAP_STUB, SETTINGS_STUB
+from test_rotation_display import Base
+
+CRUSADER, FURY = "Seal of the Crusader", "Seal of Fury"
+
+
+class Views(Base):
+    def start(self, prelude="", data=True, change=""):
+        self.g = Game(prelude=SETTINGS_STUB + MINIMAP_STUB + prelude)
+        if data:
+            self.install()
+            self.g.lua.execute("local d = FPLRotationData; local boss, one, few, many = unpack(d.profiles)\n" + change)
+        self.g.login()
+        self.assertEqual(self.g.errors, [])
+        return self.g
+
+    def rows(self, call, key):
+        rows = self.g.ns.reference[call](key)
+        return [(rows[i].spell, rows[i].note) for i in range(1, len(rows) + 1)]
+
+    def names(self, call, key):
+        return [name for name, _ in self.rows(call, key)]
+
+    def shown(self, name):
+        page = self.g.ns[name].frame
+        return bool(page and page.IsShown(page))
+
+
+class Reference(Views):
+    TABLES = """
+        boss.generic, boss.opening = true, { seal = "Seal of the Crusader" }
+        boss.priority = { "Judgement", "Seal of Fury", "Swift Judgement", "Holy Shield" }
+        few.priority = { "Judgement", "Swift Judgement", "Holy Shield", "Hammer of Wrath", "Seal of Fury", "Holy Strike" }
+        d.prepull_bands = { ["1 attacker"] = "Seal of the Crusader", ["2-4 attackers"] = "Seal of the Crusader",
+                            ["5+ attackers"] = "Seal of Fury" }
+        d.plans = { ["5+ attackers"] = { sustain = { priority = { "Holy Shield", "Judgement" } } } }
+    """
+
+    def test_scenarios_name_each_pull_size_and_leave_out_a_boss_with_adds(self):
+        self.start(change=self.TABLES)
+        rows = self.g.ns.reference.scenarios()
+        self.assertEqual([(rows[i].key, rows[i].available) for i in range(1, len(rows) + 1)],
+                         [("1", True), ("2-4", True), ("5+", True), ("boss", True), ("boss_adds", False)])
+        self.assertEqual(self.rows("opening", "boss_adds"), [])
+        self.assertEqual(self.rows("priority", "boss_adds"), [])
+
+    def test_opening_is_the_seal_then_judgement_then_the_order(self):
+        self.start(change=self.TABLES)
+        opening = self.rows("opening", "2-4")
+        self.assertEqual(opening[:2], [(CRUSADER, "Before the pull"), ("Judgement", "On the pull")])
+        # The Crusader debuff is up after the first Judgement, so Swift Judgement waits for Fury as in the live display.
+        self.assertEqual([name for name, _ in opening],
+                         [CRUSADER, "Judgement", "Holy Shield", FURY, "Swift Judgement", "Holy Strike"])
+        self.assertEqual(self.names("opening", "boss"),
+                         [CRUSADER, "Judgement", FURY, "Swift Judgement", "Holy Shield"])
+        many = self.names("opening", "5+")
+        self.assertEqual(many[:3], [FURY, "Judgement", "Swift Judgement"])       # Fury is up already
+        self.assertEqual(many.count(FURY), 1)
+        self.assertNotIn("Hammer of Wrath", many)                                # no target is under 20% yet
+
+    def test_order_follows_the_tables_and_the_chosen_objective(self):
+        g = self.start(change=self.TABLES + 'few.exorcism = "early"; d.spells.Exorcism = { cooldown = 15, gcd = true, '
+                                            'spell_id = C_Spell.GetSpellInfo("Exorcism").spellID }')
+        self.assertEqual(self.names("priority", "2-4"), ["Judgement", "Swift Judgement", "Holy Shield",
+                                                         "Hammer of Wrath", FURY, "Holy Strike", "Exorcism"])
+        self.assertEqual(self.rows("priority", "2-4")[-1][1], "Undead and Demons only, early in the order")
+        auto = self.names("priority", "5+")
+        g.slash("/fpl rotation objective sustain")
+        self.assertEqual(self.names("priority", "5+")[:2], ["Holy Shield", "Judgement"])
+        self.assertNotEqual(self.names("priority", "5+"), auto)
+        self.assertEqual(self.names("priority", "boss")[0], "Judgement")       # no Sustain plan: its own order
+
+    def test_page_opens_on_a_pull_size_without_changing_the_live_one(self):
+        g = self.start(change=self.TABLES)
+        self.assertIsNone(g.ns.rotationPage.frame)                             # nothing is built at login
+        g.ns.ui.open("rotation", "boss")
+        self.assertTrue(self.shown("rotationPage"))
+        page = g.ns.rotationPage.frame
+        self.assertEqual(page.tabs.selected, 4)
+        for key in ("1", "2-4", "5+", "boss_adds"):
+            g.ns.ui.open("rotation", key)
+        self.assertIn("no order for a boss with adds", page.note.GetText(page.note))
+        self.assertEqual(g.G.FPLRotationDB.settings.profile, "auto")
+        self.assertEqual(g.errors, [])
+
+    def test_built_in_orders_without_a_pc_table(self):
+        g = self.start(data=False)
+        self.assertEqual(self.names("opening", "5+")[:2], [FURY, "Judgement"])
+        g.ns.ui.open("rotation")
+        page = g.ns.rotationPage.frame
+        self.assertEqual(page.count.GetText(page.count), "Built-in orders")
+
+
+class SettingsWindow(Views):
+    def test_options_and_the_minimap_open_the_window(self):
+        g = self.start(data=False)
+        self.assertIsNone(g.ns.settingsPage.frame)
+        g.slash("/fpl options")
+        self.assertTrue(self.shown("settingsPage"))
+        self.assertIsNone(g.G.FPLTestOpened)
+        page = g.ns.settingsPage.frame
+        page.Hide(page)
+        g.G.FPLLauncher.click("LeftButton")
+        self.assertTrue(self.shown("settingsPage"))
+        g.G.FPLOptions.openPage()                                              # the complete page stays reachable
+        self.assertEqual(g.G.FPLTestOpened, 42)
+
+    def test_window_shows_and_changes_the_same_settings(self):
+        g = self.start(data=False)
+        g.ns.ui.open("settings")
+        page = g.ns.settingsPage.frame
+        self.assertEqual(len(page.checks), 9)
+        g.slash("/fpl rotation emergency")
+        self.assertIs(g.G.FPLRotationDB.settings.emergency, False)
+        g.slash("/fpl autolog instance")
+        self.assertEqual(g.errors, [])
+
+    def test_switches_are_on_until_turned_off(self):
+        g = self.start(data=False)
+        for command, key in (("upcoming", "upcoming"), ("tooltips", "item_tooltips"), ("review auto", "review_popup")):
+            with self.subTest(setting=key):
+                self.assertTrue(g.G.FPLOptions.on(key))
+                g.slash("/fpl %s off" % command)
+                self.assertIs(g.G.FPLRotationDB.settings[key], False)
+                g.slash("/fpl %s off" % command)
+                self.assertIs(g.G.FPLRotationDB.settings[key], False)
+                g.slash("/fpl " + command)
+                self.assertTrue(g.G.FPLOptions.on(key))
+        self.assertIn("on|off", g.slash("/fpl tooltips maybe")[-1])
+        self.assertTrue(g.G.FPLRotationDB.settings.shown)
+
+    def test_status_reports_only_what_is_installed(self):
+        g = self.start(data=False)
+        g.ns.ui.open("settings")
+        page = g.ns.settingsPage.frame
+
+        def text(part):
+            return part.GetText(part)
+        self.assertEqual(text(page.advice.sub), "None installed")
+        self.assertIn("Nothing from your PC yet", text(page.problems))
+        self.assertFalse(page.openReview.IsShown(page.openReview))
+        g.lua.execute("""
+            FPLGearScores = { snapshot_id = 5 }
+            FPLRunReview = { id = "a", zone = "Test Cavern", lines = { "x" } }
+        """)
+        g.ns.settingsPage.refresh()
+        self.assertEqual(text(page.advice.sub), "Scores from snapshot #5")
+        self.assertEqual(text(page.review.sub), "Available: Test Cavern")
+        self.assertTrue(page.openReview.IsShown(page.openReview))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -25,8 +25,11 @@ function Cmd.help()
     print("  /fpl gear list              bag and bank gear: wear, keep (when) or sell")
     print("  /fpl armor [on|off]         warn on cloth, leather and mail in tooltips (now "
         .. (DB.settings.armor_warning == false and "off" or "on") .. ")")
+    print("  /fpl tooltips [on|off]      scores and comparisons in item tooltips")
     print("  /fpl rotation [help]        show or hide the rotation panel")
+    print("  /fpl upcoming [on|off]      the two likely next abilities on the rotation panel")
     print("  /fpl review                 the review of your last dungeon run")
+    print("  /fpl review auto [on|off]   let a new review open by itself")
     print("  /fpl options                settings (also Esc > Options > AddOns)")
     print("  /fpl minimap [on|off]       show or hide the minimap button")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
@@ -269,6 +272,14 @@ function Cmd.run(msg)
         local R = ns.rotation and ns.rotation.R
         if type(R) == "table" then R.command(args[2], U.say, args[3])
         else U.say("the rotation panel (Rotation.lua) is not installed") end
+    elseif cmd == "upcoming" or cmd == "tooltips" or (cmd == "review" and args[2] == "auto") then
+        local key = cmd == "upcoming" and "upcoming" or cmd == "tooltips" and "item_tooltips" or "review_popup"
+        local value = args[cmd == "review" and 3 or 2]
+        if value ~= nil and value ~= "on" and value ~= "off" then
+            U.say("/fpl " .. (cmd == "review" and "review auto" or cmd) .. " on|off"); return
+        end
+        if type(FPLOptions) == "table" then FPLOptions.set(key, value and value == "on", U.say)
+        else U.say("the settings page (Options.lua) is not installed") end
     elseif cmd == "review" then
         local RV = ns.runReview
         if not (RV and RV.show()) then
