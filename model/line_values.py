@@ -16,8 +16,10 @@ _known: dict = {}
 
 
 def addon_key(line):
-    """A line as the game prints it: without Wowhead's "(Proc chance: ...)" tail, single spaces."""
+    """A line as the game prints it: without Wowhead's "(Proc chance: ...)" tail or the "(15s cooldown)" that a
+    candidate list adds for the model, single spaces."""
     line = item_effects.WOWHEAD_TAIL.sub("", line.strip())
+    line = item_effects.INLINE_COOLDOWN.sub("", line)
     return re.sub(r"\s+", " ", line).strip()
 
 

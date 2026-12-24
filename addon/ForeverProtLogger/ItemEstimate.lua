@@ -253,6 +253,9 @@ local function cooldownOf(t)
 end
 
 local function readEffect(t, id, cache)
+    -- Steady healing: the PC's item catalog holds it as a stat (HP5), so no saved line value names it.
+    local regen = tonumber(t:match("^Equip: Restores (%d+) [Hh]ealth per 5 sec%.?$"))
+    if regen then return { kind = "regen", trigger = "equip", amount = regen, cooldown = 0, sd = 0, known = true } end
     local cd
     cd, t = cooldownOf(t)
     local trigger, chance, rest
@@ -453,6 +456,11 @@ local function effectValue(e, profile, cache, stats)
         else fear = threat * (per or 0) end
     end
     if e.kind == "fear" then return fear, fearOk, fear, "no fear threat weight" end
+    if e.kind == "regen" then
+        local per = tonumber(w["Use healing per s"])
+        if not per then return 0, false, 0, "no effect weight" end
+        return e.amount / 5 * per, true, e.amount / 5 * per
+    end
     if e.kind == "stats" then
         local up, worth = effectUptime(e, r, d), 0
         for _, stat in ipairs(e.stats) do

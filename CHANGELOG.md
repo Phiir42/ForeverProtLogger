@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- For an item that is not in the score table, the tooltip now counts "Restores 12 Health per 5 sec" (about 7 Stamina's
+  worth) and the mana that armor such as the Zealot Plate restores when you are struck. Both counted as nothing.
 - Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
   Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
   (was 56). No order changes at level 54; gear scores move as you near level 60.
