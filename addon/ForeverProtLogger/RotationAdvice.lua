@@ -728,8 +728,14 @@ end
 -- R.pick's working state. It is kept here, not in locals of R.pick, so that `choose` and `affordable` are built
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
 local pkProfile, pkD, pkNow, pkFree, pkCasts, pkPriority
-local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
+local pkMana, pkSeal, pkEnding, pkDebuff, pkTarget, pkDesired, pkUrgent
 local pkUsed = {}
+
+-- In a pull, Seal of Fury comes up in its place of the order this many seconds before the running one ends. Named only once
+-- none was up, it stayed away for a median of 4.1 s (174 renewals in four dungeon visits, 14 to 18 December 2026). In whole
+-- simulated runs a renewal 1.5 s early costs nothing measurable, one 4.4 s late costs 0.5% more survival cost and 0.5% threat,
+-- and windows of 3 s and more lose threat to the extra casts (parser validation, "Enemies on the party").
+R.RENEW_FURY = 1.5
 
 local function affordable(rule)
     return rule and (not pkMana or not rule.cost or rule.cost <= pkMana) and usable(rule) ~= false
@@ -756,7 +762,8 @@ local function choose(preview, paired, keep, first)
         if not skip and onCooldown(name, rule, pkNow, at) then skip = true end
         if not skip then
             if SEALS[name] then
-                skip = (pkDesired and name ~= pkDesired) or pkSeal == name or (name == FURY and pkSeal ~= nil and pkDebuff ~= pkSeal)
+                skip = (pkDesired and name ~= pkDesired) or pkSeal == name and not pkEnding
+                    or (name == FURY and pkSeal ~= nil and pkSeal ~= FURY and pkDebuff ~= pkSeal)
                     or (name ~= FURY and pkDebuff == name)
             elseif name == JUDGE or name == SWIFT then
                 skip = pkSeal == nil or (pkSeal ~= FURY and (pkDebuff == pkSeal or pkUrgent))
@@ -876,7 +883,7 @@ local function nextCasts(profile, d, now, c, forced)
         for _ = 1, 4 do
             pkUsed[name] = true
             if pkMana and rule.cost then pkMana = pkMana - rule.cost end
-            if SEALS[name] then pkSeal = name end
+            if SEALS[name] then pkSeal, pkEnding = name, false end
             if (name == JUDGE or name == SWIFT) and pkSeal ~= FURY then pkDebuff = pkSeal end
             name, rule = choose(true)
             if not name then break end
@@ -914,6 +921,7 @@ function R.pick(profile, d, now)
     if not plainNumber(pkMana) or pkMana < 0 then pkMana = nil end
     local c = R.casts
     pkSeal = c.seal and c.seal > now and c.seal_name or nil
+    pkEnding = R.pull and pkSeal == FURY and c.seal - math.max(now, c.free or 0) <= R.RENEW_FURY or false
     pkDebuff = judgedSeal(now)
     pkTarget = hasTarget()
     R.left = pkTarget and R.lifetime(now) or nil
