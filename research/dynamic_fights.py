@@ -151,8 +151,9 @@ class _Fight(ps.Pull):
 
 def _play(case, enc, orders, reaction, casts):
     if casts is None:
-        # A finite target makes Hammer of Wrath usable by Auto. Do not also force it at the logged time.
-        chosen = {name for policy in pd.advice_policy(orders, case).p.values() for name in policy.order}
+        # The advice decides about Hammer of Wrath, and leaves it out of every group order. A finite target makes it
+        # usable by an order that has it, so his own cast is never forced at its logged time.
+        chosen = {ps.HAMMER} | {name for policy in pd.advice_policy(orders, case).p.values() for name in policy.order}
         casts_to_keep = [c for c in case.unmodeled_casts(case.setup.spells) if c[1] not in chosen]
     else:
         casts_to_keep = casts

@@ -511,7 +511,7 @@ def work(world, job):
     """About how long a job takes, for the order in which jobs start: enemy seconds times trials."""
     cases = (changed(world, job.kind, job.band, job.assumption, job.x) if job.assumption
              else world.bands[job.band].cases)
-    trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.HAMMER_BLOCKS * le.HAMMER_RUNS,
+    trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.CHECK_BLOCKS * le.CHECK_RUNS,
               "order": ORDER_BLOCKS * auras.BLOCK_RUNS * len(order_keys(world.bands[job.band])),
               "gear": flip_gear.RUNS * (1 + len(world.gear.swaps)) if world.gear else 0}[job.kind]
     if job.kind == "gear" and not job.assumption:

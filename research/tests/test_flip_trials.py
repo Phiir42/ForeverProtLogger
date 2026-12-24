@@ -248,12 +248,12 @@ class Sizes(unittest.TestCase):
             found = ft.play(self.w, ft.Job("seal", PACK, "enemies", x))
             total = sum(weight for weight, *_ in pulls)
             self.assertAlmostEqual(found["weight"], total)
-            for k in range(le.HAMMER_BLOCKS):
+            for k in range(le.CHECK_BLOCKS):
                 gain = cost = 0.
                 for i, (weight, (sheet, enc, start), key) in enumerate(pulls):
-                    seed = 232 * 7000 + (k * len(pulls) + i) * le.HAMMER_RUNS
+                    seed = 232 * 7000 + (k * len(pulls) + i) * le.CHECK_RUNS
                     fury, crusader = (le.measure([(1., (sheet, enc, replace(start, seal=seal)))], key, MANA_VALUE,
-                                                 le.HAMMER_RUNS, seed) for seal in (ps.FURY, ps.CRUSADER))
+                                                 le.CHECK_RUNS, seed) for seal in (ps.FURY, ps.CRUSADER))
                     net = [r["value"] * r["seconds"] for r in (fury, crusader)]
                     gain += weight * (net[1] - net[0]) / total
                     cost += weight * (crusader["survival"] - fury["survival"]) / total
