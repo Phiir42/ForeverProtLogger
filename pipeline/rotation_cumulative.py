@@ -168,7 +168,18 @@ def history_sessions(path, guid):
     kinds = enemy_observations.load_kinds(path.with_name("enemy-kinds.json"), guid)
     enemy_observations.mark(archive["sessions"], kinds=kinds)
     kill_records.repair_wins(archive["sessions"])
+    mark_rests(archive["sessions"])
     return archive["sessions"]
+
+
+def mark_rests(sessions):
+    """Give each recorded row `rest`: the seconds from the end of the pull before it in the same dungeon visit to its
+    start. The first pull of a visit gets none. Projected rows keep the rest of the row they are built from."""
+    for session in sessions.values():
+        rows = sorted((r for r in session["rows"] if r.get("t0") is not None), key=lambda r: r["t0"])
+        for a, b in zip(rows, rows[1:]):
+            if a.get("t1") is not None and a.get("zone") == b.get("zone"):
+                b["rest"] = max(0.0, b["t0"] - a["t1"])
 
 
 def planning_sessions(path, guid):
@@ -219,6 +230,8 @@ def pull_shape(row, start):
     shape = dict(seconds=row["seconds"], mobs=max(1, min(MAX_MOBS, round(alive(row)))),
                  start=min(1.0, fraction if fraction is not None else 1.0),
                  other_hits=tuple(map(tuple, row.get("other_hits", ()))))
+    if row.get("rest") is not None:
+        shape["rest"] = row["rest"]
     shift = row.get("level_shift") or 0
     # A boss pull's profile label names its boss or bosses ("A + B"); other labels name no enemy.
     shape["bosses"] = tuple(n for n in (row.get("profile") or "").split(" + ") if n)

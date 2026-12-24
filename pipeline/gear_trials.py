@@ -8,6 +8,7 @@ from pipeline import enemy_lifetimes
 from pipeline import live_encounters
 from pipeline import sampling_errors
 from model.item_lines import EYE_HIT
+from model.pull_rules import FIVE_SECONDS, SPIRIT_LEAD, regen
 
 ps, rt = replay.ps, replay.theory
 
@@ -33,6 +34,20 @@ def changed(setup, delta, step):
         c[key] += step * delta.get("AP", 0) * (c.get("W_SPEED") or c["SPEED"]) / 14
     return replace(setup, char=c, values=a,
                    table=ps.formula_table(c["LEVEL"], c["HIT"], c["CRIT"], c["EXP"]))
+
+
+def rested(start, before, after, rest):
+    """The start of a pull played with the sheet `after`, where `start` was recorded with `before`. What the change adds
+    to mana regeneration also ran for the `rest` seconds between the last pull and this one, Spirit's part only outside
+    the five-second rule, counted from the end of the last pull. A pull that opened with full mana opens full again.
+    The simulator discards what does not fit. A visit's first pull (rest None) had no such time."""
+    (always, spirit), (more, more_spirit) = regen(before), regen(after)
+    rest = rest or 0.0
+    outside = max(0.0, rest - (FIVE_SECONDS - SPIRIT_LEAD))
+    extra = (more - always) * rest + (more_spirit - spirit) * outside
+    if start.mana >= before.char["MANA"]:
+        extra += max(0.0, after.char["MANA"] - before.char["MANA"])
+    return replace(start, item_mana=start.item_mana + extra) if extra else start
 
 
 def block_measurement(ch, base, fight, summary, choice, runs):
@@ -447,7 +462,10 @@ def _weights_from(ch, summary, base, order, cases, runs, play, without=None):
             if not amount:
                 points.append((0.,) * (3 + len(OUTCOMES)))
                 continue
-            trials = [(w, (changed(case, delta, amount), enc, start)) for w, (case, enc, start) in cases]
+            trials = []
+            for (w, (case, enc, start)), shape in zip(cases, summary["shapes"]):
+                sheet = changed(case, delta, amount)
+                trials.append((w, (sheet, enc, rested(start, case, sheet, shape.get("rest")))))
             result = play(trials)
             if result["survival"] <= 0:
                 return None
