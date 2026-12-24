@@ -377,14 +377,15 @@ def summary(weights, rows, base):
     return out
 
 
-def run(world, steps, scenarios, groups, runs, potion, workers, say=print):
-    """{band: {scenario: {option: summary}}}"""
+def run(world, steps, scenarios, groups, runs, potion, workers, say=print, only=()):
+    """{band: {scenario: {option: summary}}}. only: play the options whose titles contain one of these."""
     out = {}
     pool = (ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) if workers > 1 else None)
     try:
         for name, band in world.bands.items():
             weights = [w for w, _ in band.cases]
-            todo = options(band, groups, steps[name])
+            todo = [o for k, o in enumerate(options(band, groups, steps[name]))
+                    if not k or not only or any(text in o.title for text in only)]
             out[name] = dict(pulls=len(band.cases), aura=band.aura, order=band.key, scenarios={})
             for trouble in scenarios:
                 found = {}
@@ -461,6 +462,8 @@ def main(argv=None):
     p.add_argument("--runs", type=int, default=8)
     p.add_argument("--scenarios", nargs="+", choices=list(BY_KEY))
     p.add_argument("--groups", nargs="*", default=["play", "stats", "cues"], choices=["play", "stats", "cues"])
+    p.add_argument("--only", nargs="+", default=(), help="play only the options whose titles contain one of these")
+    p.add_argument("--reaction", type=float, help="seconds until you press a cue, in every scenario")
     p.add_argument("--ladder", action="store_true", help="play the reserve ladders in place of the scenarios")
     p.add_argument("--stat-scale", type=float, default=3.)
     p.add_argument("--potion", type=float, default=POTION_HEAL)
@@ -471,8 +474,11 @@ def main(argv=None):
     if a.bands:
         world = replace(world, bands={k: v for k, v in world.bands.items() if k in a.bands})
     scenarios = ladder() if a.ladder else tuple(BY_KEY[k] for k in a.scenarios) if a.scenarios else SCENARIOS
+    if a.reaction is not None:
+        scenarios = tuple(replace(s, reaction=a.reaction) for s in scenarios)
     steps = scaled(stat_steps(files, world), a.stat_scale)
-    found = run(world, steps, scenarios, a.groups, a.runs, a.potion, a.workers or sim_pool.workers())
+    found = run(world, steps, scenarios, a.groups, a.runs, a.potion, a.workers or sim_pool.workers(),
+                only=a.only)
     doc = dict(level=world.level, runs=a.runs, bands=found, titles={s.key: s.title for s in scenarios}, gaps=world.gaps)
     if a.print_json:
         print("JSON " + json.dumps(doc, default=str))
