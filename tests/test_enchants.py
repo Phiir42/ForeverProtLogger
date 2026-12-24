@@ -72,6 +72,29 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(enchants.enchant_part(records["item:0:805"])["weapon_damage"], 4)
         self.assertTrue(enchants.enchant_part(records["item:0:463"])["spike"])
 
+    def test_the_list_holds_what_a_paladin_can_get(self):
+        by_id = {r["id"]: r for r in enchants.load_catalog()}
+        for eid in (2583, 2589, 2605, 2622, 7603):  # Warrior only, Warlock only, Zul'Gurub, Ahn'Qiraj, unreleased
+            self.assertNotIn(eid, by_id)
+        self.assertEqual(by_id[1503]["stats"], {"Health": 150})
+        self.assertEqual(by_id[1504]["stats"], {"Armor": 125})
+        self.assertEqual(by_id[2545]["stats"], {"Dodge (1%)": 1})
+
+    def test_other_classes_and_later_phases_are_left_out(self):
+        stats = [0] * 40
+        stats[2] = 10
+        row = dict(effectId=1, spellId=1, name="Sigil", type=1, phase=1, unitStats=dict(stats=stats))
+        self.assertTrue(enchant_catalog.wanted(row))
+        self.assertTrue(enchant_catalog.wanted(dict(row, classAllowlist=[2])))
+        self.assertFalse(enchant_catalog.wanted(dict(row, classAllowlist=[1])))
+        self.assertFalse(enchant_catalog.wanted(dict(row, phase=2)))
+
+    def test_a_kit_waits_for_its_character_level(self):
+        links = [{r["link"] for r in enchants.catalog_records(level)} for level in (54, 60)]
+        self.assertNotIn("item:0:8719", links[0])       # Wild Leather Armor Kit: "Requires Level 60"
+        self.assertIn("item:0:8490", links[0])          # Rugged Armor Kit, which the Wild kit must not hide
+        self.assertIn("item:0:8719", links[1])
+
     def test_dominated_stat_enchants_are_dropped(self):
         rows = [dict(id=1, spells=["a"], slots=[9], stats={"Stamina": 7}, name="+7 Stamina"),
                 dict(id=2, spells=["b"], slots=[9, 17], stats={"Stamina": 9}, name="+9 Stamina"),
