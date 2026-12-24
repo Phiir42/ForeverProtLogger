@@ -104,40 +104,54 @@ function E.active(now)
     return out
 end
 
-local function overlayOf(button)
-    local t = E.overlays[button]
-    if t then return t end
+-- A clear colour layer on our own child frame of a button, above the glow's. ItemCues.lua makes its layers with it too.
+function E.newOverlay(button)
     local f = CreateFrame("Frame", nil, button)
     f:SetAllPoints(button)
     f:SetFrameLevel((button:GetFrameLevel() or 0) + 41)
-    t = f:CreateTexture(nil, "OVERLAY")
+    local t = f:CreateTexture(nil, "OVERLAY")
     t:SetAllPoints(f)
     t:SetColorTexture(1, 1, 1, 1)
     t:SetBlendMode("ADD")
     t:SetVertexColor(1, 0.1, 0.1, 0)
-    E.overlays[button] = t
+    return t
+end
+
+local function overlayOf(button)
+    local t = E.overlays[button]
+    if not t then
+        t = E.newOverlay(button)
+        E.overlays[button] = t
+    end
     return t
 end
 
 -- Which buttons carry a cue and with which curve: worked out again on casts, cooldown changes, group and bar
--- changes. A button without a cue now is cleared.
+-- changes. A button without a cue now is cleared. The recorder (R.cue) hears which cues a button carries: the client
+-- alone knows whether your health was under the share, so a cue is "armed", not seen.
 E.want = {}
+local ARMED, CARRIED = {}, {}
+for _, rung in ipairs(E.RUNGS) do ARMED[rung.name] = "armed " .. rung.name end
 function E.refresh(now)
     now = now or GetTime()
     local want = E.want
     for button in pairs(want) do want[button] = nil end
+    for name in pairs(CARRIED) do CARRIED[name] = nil end
     local s = settings()
     if s.emergency ~= false and s.buttons ~= false then
         local map = R.buttonMap and R.buttonMap() or {}
         for name, share in pairs(E.active(now)) do
             local c = curve(share)
-            for _, button in ipairs(c and map[name] or {}) do want[button] = c end
+            for _, button in ipairs(c and map[name] or {}) do want[button], CARRIED[name] = c, true end
         end
     end
     for button, t in pairs(E.overlays) do
         if not want[button] then t:SetVertexColor(1, 0.1, 0.1, 0) end
     end
     E.color()
+    if R.cue then
+        for name, key in pairs(ARMED) do R.cue(key, CARRIED[name] == true) end
+    end
 end
 
 local function paint(t, c)
