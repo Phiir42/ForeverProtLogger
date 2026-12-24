@@ -8,6 +8,36 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Health of creatures not yet met, 24 December 2026
+
+**What was wrong.** 122 creatures in `config/dungeon_npcs.txt` had no health: all of Scholomance and Dire Maul, all of
+Maraudon but one, and six in Stratholme. The projection gave them the health of a recorded enemy moved to their level, so bosses and weak
+trash came out alike. The ten-player Upper Blackrock Spire also supplied trash to five-player pulls, and some of its guards
+counted as bosses because of their health.
+
+**What the health is.** Each blank now holds the middle of `MinLevelHealth` and `MaxLevelHealth` in the cmangos classic
+world database (Full_DB z2815). Wowhead's Forever pages show the same numbers: the median ratio is 1.015, and 294 of 325
+creatures with both are within 2.5%. Logged health is 1.30 times the classic value (median of 140 creatures in 12 dungeons,
+78 of them within 2% of that ratio). From level 35 up, 41 of 57 are within 2%.
+
+| Projected before, over classic x 1.30 | Median | 10th percentile | 90th percentile |
+|---|---:|---:|---:|
+| Dire Maul trash | 0.95 | 0.49 | 1.39 |
+| Dire Maul bosses | 0.92 | 0.46 | 2.12 |
+| Scholomance trash | 1.13 | 0.59 | 1.38 |
+| Scholomance bosses | 0.77 | 0.50 | 1.44 |
+
+**What changed in the projection.** A creature placed more than once in its dungeon is trash whatever its health, and the 27
+creatures of the Upper Spire are left out. The rest of the Spire is lower in level (median 56, was 58), so Lower
+Blackrock Spire now counts from level 54, where the Spire began to count at 56.
+
+**Effect on the advice** (level 54 character and dungeon history of 24 December, measured before and after with the same
+seeds, without the recorded logs). No ability order changed for 1, 2-4 or 5 or more attackers or for single bosses, the
+best aura stayed the same for the three pull sizes, and no item score changed sign beyond its margin. The six replacement scores
+moved by 1.5 points at most and the 53 enchants by 3.5 at most (median 0.1 to 0.2). For the same character raised to level
+60 the orders are also unchanged. Single stat values at 60 move more, because they depend on which projected pulls are
+drawn: a boss or 5+ score from level 56 on is less certain than its printed margin, which covers only the seeds.
+
 ## Hits that roll weapon procs, 24 December 2026
 
 The averaged gear model counted your white swings, their Seal of Fury hits and Holy Strike, and left out the attacks that

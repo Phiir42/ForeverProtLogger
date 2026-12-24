@@ -77,6 +77,30 @@ class Catalog(unittest.TestCase):
         bosses = {c["name"] for c in catalog["Scholomance"] if c["boss"]}
         self.assertIn("Darkmaster Gandling", bosses)
 
+    def test_creatures_of_the_classic_dungeons_have_a_health(self):
+        catalog = up.load_catalog()
+        for dungeon in ("Dire Maul", "Scholomance", "Stratholme", "Maraudon"):
+            self.assertEqual([c["name"] for c in catalog[dungeon] if not c["hp"]], [], dungeon)
+
+    def test_trash_placed_many_times_is_not_a_boss(self):
+        trash = [dict(id=i, name=f"Guard {i}", elite=True, boss=False, hp=7000, spawns=9.0) for i in range(4)]
+        big = dict(id=9, name="Construct", elite=True, boss=False, hp=15000, spawns=12.0)
+        named = dict(id=10, name="Wing boss", elite=True, boss=False, hp=15000, spawns=1.0)
+        self.assertEqual(up.bosses([*trash, big, named]), [named])
+        spire = {c["name"] for c in up.bosses(up.load_catalog()["Blackrock Spire"])}
+        self.assertNotIn("Rage Talon Dragon Guard", spire)
+        self.assertIn("Overlord Wyrmthalak", spire)
+
+    def test_five_player_pulls_leave_out_the_ten_player_spire(self):
+        catalog = up.load_catalog()
+        spire = catalog["Blackrock Spire"]
+        self.assertEqual(up.UPPER_SPIRE - {c["name"] for c in spire}, set())
+        fit = up.hp_fit(catalog, KINDS)
+        out = up.project("Blackrock Spire", spire, [("s", row(t0=float(i))) for i in range(60)], KINDS, fit)
+        met = {e["name"] for r in out["rows"] for e in r["enemies"]}
+        self.assertEqual(met & up.UPPER_SPIRE, set())
+        self.assertIn("Bloodaxe Veteran", {c["name"] for c in spire} - up.UPPER_SPIRE)
+
     def test_parses_lines_and_names_bosses(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "npcs.txt"

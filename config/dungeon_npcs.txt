@@ -1,14 +1,18 @@
 # Hostile creatures of level 40 to 63 listed on Wowhead's WoW Forever zone pages, read 2026-12-14 for
 # pipeline/upcoming_dungeons.py: every elite, and the ordinary creatures with 1,000 health or more whose pages were
-# read (none for Dire Maul, Scholomance and Blackmaw Hold; Maraudon's two without health). One creature per line:
-# zone id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) |
-# boss flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health
-# is lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the
-# script scales it. Scholomance's bosses carry no flag on Wowhead and are named in BOSS_NAMES. The Shaper's Terrace
-# lists no creatures. Alcaz Prison's zone page (read 2026-12-15) lists its creatures without levels, health or boss
-# flags, so its levels are a judgement: the guides give 48 to 53 for the dungeon, and the boss drops' item levels run
-# 52 (Ca'zass, Wrex) to 55 (Blazeroar), about three above the boss in the other dungeons. Its bosses are flagged here
-# from the Wowhead and Icy Veins guides; Zarla Ober (255707, not on the zone page) is Blazeroar's first phase. Its ordinary creatures (Hawk, Black Dragon Whelp, Zombie Troll of Zum'rah)
+# read (none for Dire Maul, Scholomance and Blackmaw Hold; Maraudon's two without health). One creature per line: zone
+# id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) | boss
+# flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health is
+# lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the script
+# scales it. The health of 122 creatures whose pages were not read (all of Scholomance, Dire Maul and Maraudon but
+# one, six in Stratholme) is the middle of MinLevelHealth and MaxLevelHealth in the cmangos classic world database
+# (Full_DB z2815), which is within 2% of Wowhead's on the typical creature that has both, filled in on 2026-12-24
+# (docs/parser-validation.md, "Health of creatures not yet met"). Scholomance's bosses carry no flag on Wowhead and
+# are named in BOSS_NAMES. The Shaper's Terrace lists no creatures. Alcaz Prison's zone page (read 2026-12-15) lists
+# its creatures without levels, health or boss flags, so its levels are a judgement: the guides give 48 to 53 for the
+# dungeon, and the boss drops' item levels run 52 (Ca'zass, Wrex) to 55 (Blazeroar), about three above the boss in the
+# other dungeons. Its bosses are flagged here from the Wowhead and Icy Veins guides; Zarla Ober (255707, not on the
+# zone page) is Blazeroar's first phase. Its ordinary creatures (Hawk, Black Dragon Whelp, Zombie Troll of Zum'rah)
 # are pets and quest summons and are left out.
 zone|id|name|min|max|cls|boss|hp
 1176|5648|Sandfury Shadowcaster|43|44|1|0|3741
@@ -293,127 +297,127 @@ zone|id|name|min|max|cls|boss|hp
 2017|11032|Malor the Zealous|60|60|1|1|17094
 2017|11043|Crimson Monk|58|60|1|0|9156
 2017|11058|Ezra Grimm|61|61|1|1|28296
-2017|11082|Stratholme Courier|57|57|1|1|
-2017|11120|Crimson Hammersmith|60|60|1|1|
-2017|11121|Black Guard Swordsmith|61|62|1|1|
-2017|11142|Undead Postman|57|58|1|0|
-2017|11143|Postmaster Malown|60|60|1|1|
-2017|14684|Balzaphon|60|60|1|0|
-2057|1853|Darkmaster Gandling|61|61|1|0|
-2057|10432|Vectus|60|60|1|0|
-2057|10433|Marduk Blackpool|58|58|1|0|
-2057|10469|Scholomance Adept|58|59|1|0|
-2057|10470|Scholomance Neophyte|57|58|1|0|
-2057|10471|Scholomance Acolyte|57|58|1|0|
-2057|10472|Scholomance Occultist|58|59|1|0|
-2057|10476|Scholomance Necrolyte|57|58|1|0|
-2057|10477|Scholomance Necromancer|58|59|1|0|
-2057|10478|Splintered Skeleton|59|60|1|0|
-2057|10486|Risen Warrior|59|61|1|0|
-2057|10487|Risen Protector|58|60|1|0|
-2057|10488|Risen Construct|58|61|1|0|
-2057|10489|Risen Guard|57|59|1|0|
-2057|10491|Risen Bonewarder|58|59|1|0|
-2057|10495|Diseased Ghoul|58|59|1|0|
-2057|10498|Spectral Tutor|58|60|1|0|
-2057|10499|Spectral Researcher|58|60|1|0|
-2057|10500|Spectral Teacher|58|61|1|0|
-2057|10502|Lady Illucia Barov|60|60|1|0|
-2057|10503|Jandice Barov|61|61|1|0|
-2057|10504|Lord Alexei Barov|60|60|1|0|
-2057|10505|Instructor Malicia|60|60|1|0|
-2057|10506|Kirtonos the Herald|60|60|1|0|
-2057|10507|The Ravenian|60|60|1|0|
-2057|10508|Ras Frostwhisper|62|62|1|0|
-2057|10901|Lorekeeper Polkelt|60|60|1|0|
-2057|11257|Scholomance Handler|59|60|1|0|
-2057|11261|Doctor Theolen Krastinov|60|60|1|0|
-2057|11551|Necrofiend|58|60|1|0|
-2057|11582|Scholomance Dark Summoner|58|59|1|0|
-2057|11622|Rattlegore|61|61|1|0|
-2057|14512|Corrupted Spirit|59|60|1|0|
-2057|14513|Malicious Spirit|59|60|1|0|
-2057|16118|Kormok|60|60|1|0|
-2100|11784|Theradrim Guardian|47|48|1|0|
-2100|11790|Putridus Satyr|43|44|1|0|
-2100|11791|Putridus Trickster|44|45|1|0|
-2100|11792|Putridus Shadowstalker|42|44|1|0|
-2100|11793|Celebrian Dryad|45|46|1|0|
-2100|11794|Sister of Celebrian|46|47|1|0|
-2100|12201|Princess Theradras|51|51|1|1|
-2100|12203|Landslide|50|50|1|1|
-2100|12206|Primordial Behemoth|48|49|1|0|
-2100|12207|Thessala Hydra|46|47|1|0|
-2100|12219|Barbed Lasher|44|45|1|0|
-2100|12220|Constrictor Vine|45|46|1|0|
-2100|12221|Noxious Slime|46|47|1|0|
-2100|12222|Creeping Sludge|45|46|1|0|
-2100|12223|Cavern Lurker|45|46|1|0|
-2100|12224|Cavern Shambler|46|47|1|0|
-2100|12225|Celebras the Cursed|49|49|1|1|
+2017|11082|Stratholme Courier|57|57|1|1|12528
+2017|11120|Crimson Hammersmith|60|60|1|1|15260
+2017|11121|Black Guard Swordsmith|61|62|1|1|9572
+2017|11142|Undead Postman|57|58|1|0|7068
+2017|11143|Postmaster Malown|60|60|1|1|15873
+2017|14684|Balzaphon|60|60|1|0|14652
+2057|1853|Darkmaster Gandling|61|61|1|0|50300
+2057|10432|Vectus|60|60|1|0|24420
+2057|10433|Marduk Blackpool|58|58|1|0|22970
+2057|10469|Scholomance Adept|58|59|1|0|6999
+2057|10470|Scholomance Neophyte|57|58|1|0|5938
+2057|10471|Scholomance Acolyte|57|58|1|0|6786
+2057|10472|Scholomance Occultist|58|59|1|0|6999
+2057|10476|Scholomance Necrolyte|57|58|1|0|6786
+2057|10477|Scholomance Necromancer|58|59|1|0|6999
+2057|10478|Splintered Skeleton|59|60|1|0|9020
+2057|10486|Risen Warrior|59|61|1|0|15262
+2057|10487|Risen Protector|58|60|1|0|7108
+2057|10488|Risen Construct|58|61|1|0|15038
+2057|10489|Risen Guard|57|59|1|0|8618
+2057|10491|Risen Bonewarder|58|59|1|0|6999
+2057|10495|Diseased Ghoul|58|59|1|0|8748
+2057|10498|Spectral Tutor|58|60|1|0|7108
+2057|10499|Spectral Researcher|58|60|1|0|7108
+2057|10500|Spectral Teacher|58|61|1|0|7218
+2057|10502|Lady Illucia Barov|60|60|1|0|26862
+2057|10503|Jandice Barov|61|61|1|0|30180
+2057|10504|Lord Alexei Barov|60|60|1|0|27468
+2057|10505|Instructor Malicia|60|60|1|0|34188
+2057|10506|Kirtonos the Herald|60|60|1|0|29304
+2057|10507|The Ravenian|60|60|1|0|36624
+2057|10508|Ras Frostwhisper|62|62|1|0|33670
+2057|10901|Lorekeeper Polkelt|60|60|1|0|27468
+2057|11257|Scholomance Handler|59|60|1|0|7216
+2057|11261|Doctor Theolen Krastinov|60|60|1|0|30520
+2057|11551|Necrofiend|58|60|1|0|8884
+2057|11582|Scholomance Dark Summoner|58|59|1|0|6999
+2057|11622|Rattlegore|61|61|1|0|30180
+2057|14512|Corrupted Spirit|59|60|1|0|9020
+2057|14513|Malicious Spirit|59|60|1|0|9020
+2057|16118|Kormok|60|60|1|0|35542
+2100|11784|Theradrim Guardian|47|48|1|0|6078
+2100|11790|Putridus Satyr|43|44|1|0|5247
+2100|11791|Putridus Trickster|44|45|1|0|5346
+2100|11792|Putridus Shadowstalker|42|44|1|0|5050
+2100|11793|Celebrian Dryad|45|46|1|0|4520
+2100|11794|Sister of Celebrian|46|47|1|0|5757
+2100|12201|Princess Theradras|51|51|1|1|22920
+2100|12203|Landslide|50|50|1|1|15505
+2100|12206|Primordial Behemoth|48|49|1|0|12600
+2100|12207|Thessala Hydra|46|47|1|0|10750
+2100|12219|Barbed Lasher|44|45|1|0|8168
+2100|12220|Constrictor Vine|45|46|1|0|5650
+2100|12221|Noxious Slime|46|47|1|0|4886
+2100|12222|Creeping Sludge|45|46|1|0|5650
+2100|12223|Cavern Lurker|45|46|1|0|5650
+2100|12224|Cavern Shambler|46|47|1|0|4690
+2100|12225|Celebras the Cursed|49|49|1|1|13680
 2100|12236|Lord Vyletongue|47|47|1|1|14925
-2100|12237|Meshlok the Harvester|48|48|2|1|
-2100|12258|Razorlash|48|48|1|1|
-2100|13141|Deeprot Stomper|43|44|1|0|
-2100|13142|Deeprot Tangler|44|45|1|0|
-2100|13282|Noxxion|48|48|1|1|
-2100|13323|Subterranean Diemetradon|46|48|1|0|
-2100|13533|Spewed Larva|45|47|1|0|
-2100|13596|Rotgrip|50|50|1|1|
-2100|13601|Tinkerer Gizlock|50|50|1|1|
-2557|11441|Gordok Brute|57|58|1|0|
-2557|11444|Gordok Mage-Lord|57|58|1|0|
-2557|11445|Gordok Captain|59|60|1|0|
-2557|11446|Gordok Spirit|60|60|1|0|
-2557|11448|Gordok Warlock|59|60|1|0|
-2557|11450|Gordok Reaver|58|61|1|0|
-2557|11451|Wildspawn Satyr|55|56|1|0|
-2557|11452|Wildspawn Rogue|56|57|1|0|
-2557|11453|Wildspawn Trickster|56|57|1|0|
-2557|11454|Wildspawn Betrayer|55|56|1|0|
-2557|11455|Wildspawn Felsworn|55|56|1|0|
-2557|11456|Wildspawn Shadowstalker|56|56|1|0|
-2557|11457|Wildspawn Hellcaller|56|57|1|0|
-2557|11458|Petrified Treant|57|59|1|0|
-2557|11459|Ironbark Protector|57|59|1|0|
-2557|11461|Warpwood Guardian|57|58|1|0|
-2557|11462|Warpwood Treant|54|55|1|0|
-2557|11464|Warpwood Tangler|55|56|1|0|
-2557|11465|Warpwood Stomper|57|58|1|0|
-2557|11466|Highborne Summoner|55|55|1|0|
-2557|11467|Tsu'zee|59|59|1|1|
-2557|11469|Eldreth Seether|58|59|1|0|
-2557|11470|Eldreth Sorcerer|58|59|1|0|
-2557|11471|Eldreth Apparition|57|58|1|0|
-2557|11472|Eldreth Spirit|57|58|1|0|
-2557|11473|Eldreth Spectre|58|59|1|0|
-2557|11475|Eldreth Phantasm|58|59|1|0|
-2557|11480|Arcane Aberration|59|60|1|0|
-2557|11483|Mana Remnant|57|59|1|0|
-2557|11484|Residual Monstrosity|59|60|1|0|
-2557|11486|Prince Tortheldrin|61|61|1|1|
-2557|11487|Magister Kalendris|60|60|1|1|
-2557|11488|Illyanna Ravenoak|60|60|1|1|
-2557|11489|Tendris Warpwood|60|60|1|1|
-2557|11490|Zevrim Thornhoof|57|57|1|1|
-2557|11492|Alzzin the Wildshaper|58|58|1|1|
-2557|11496|Immol'thar|61|61|1|1|
-2557|11501|King Gordok|62|62|1|1|
-2557|13021|Warpwood Crusher|56|56|1|0|
-2557|13196|Phase Lasher|54|55|1|0|
-2557|13197|Fel Lash|56|56|1|0|
-2557|13280|Hydrospawn|57|57|1|1|
-2557|13285|Death Lash|57|58|1|0|
-2557|14303|Petrified Guardian|57|59|1|0|
-2557|14308|Ferra|60|60|1|1|
-2557|14324|Cho'Rush the Observer|60|60|1|1|
-2557|14325|Captain Kromcrush|61|61|1|1|
-2557|14327|Lethtendris|57|57|1|1|
-2557|14349|Pimgib|56|56|1|1|
-2557|14351|Gordok Bushwacker|58|59|1|0|
-2557|14398|Eldreth Darter|58|59|1|0|
-2557|14399|Arcane Torrent|59|60|1|0|
-2557|14506|Lord Hel'nurath|62|62|1|1|
+2100|12237|Meshlok the Harvester|48|48|2|1|6186
+2100|12258|Razorlash|48|48|1|1|13403
+2100|13141|Deeprot Stomper|43|44|1|0|5247
+2100|13142|Deeprot Tangler|44|45|1|0|5445
+2100|13282|Noxxion|48|48|1|1|14434
+2100|13323|Subterranean Diemetradon|46|48|1|0|5972
+2100|13533|Spewed Larva|45|47|1|0|5757
+2100|13596|Rotgrip|50|50|1|1|15505
+2100|13601|Tinkerer Gizlock|50|50|1|1|17720
+2557|11441|Gordok Brute|57|58|1|0|14138
+2557|11444|Gordok Mage-Lord|57|58|1|0|9898
+2557|11445|Gordok Captain|59|60|1|0|14433
+2557|11446|Gordok Spirit|60|60|1|0|1
+2557|11448|Gordok Warlock|59|60|1|0|10522
+2557|11450|Gordok Reaver|58|61|1|0|14580
+2557|11451|Wildspawn Satyr|55|56|1|0|7970
+2557|11452|Wildspawn Rogue|56|57|1|0|8224
+2557|11453|Wildspawn Trickster|56|57|1|0|6579
+2557|11454|Wildspawn Betrayer|55|56|1|0|7970
+2557|11455|Wildspawn Felsworn|55|56|1|0|5578
+2557|11456|Wildspawn Shadowstalker|56|56|1|0|8097
+2557|11457|Wildspawn Hellcaller|56|57|1|0|6579
+2557|11458|Petrified Treant|57|59|1|0|8618
+2557|11459|Ironbark Protector|57|59|1|0|17235
+2557|11461|Warpwood Guardian|57|58|1|0|6786
+2557|11462|Warpwood Treant|54|55|1|0|7720
+2557|11464|Warpwood Tangler|55|56|1|0|6375
+2557|11465|Warpwood Stomper|57|58|1|0|8482
+2557|11466|Highborne Summoner|55|55|1|0|523
+2557|11467|Tsu'zee|59|59|1|1|17766
+2557|11469|Eldreth Seether|58|59|1|0|8748
+2557|11470|Eldreth Sorcerer|58|59|1|0|6999
+2557|11471|Eldreth Apparition|57|58|1|0|6786
+2557|11472|Eldreth Spirit|57|58|1|0|8482
+2557|11473|Eldreth Spectre|58|59|1|0|6999
+2557|11475|Eldreth Phantasm|58|59|1|0|8748
+2557|11480|Arcane Aberration|59|60|1|0|7216
+2557|11483|Mana Remnant|57|59|1|0|6894
+2557|11484|Residual Monstrosity|59|60|1|0|14433
+2557|11486|Prince Tortheldrin|61|61|1|1|30980
+2557|11487|Magister Kalendris|60|60|1|1|20757
+2557|11488|Illyanna Ravenoak|60|60|1|1|17094
+2557|11489|Tendris Warpwood|60|60|1|1|33572
+2557|11490|Zevrim Thornhoof|57|57|1|1|22272
+2557|11492|Alzzin the Wildshaper|58|58|1|1|32158
+2557|11496|Immol'thar|61|61|1|1|37728
+2557|11501|King Gordok|62|62|1|1|28714
+2557|13021|Warpwood Crusher|56|56|1|0|16194
+2557|13196|Phase Lasher|54|55|1|0|15441
+2557|13197|Fel Lash|56|56|1|0|12954
+2557|13280|Hydrospawn|57|57|1|1|22270
+2557|13285|Death Lash|57|58|1|0|16965
+2557|14303|Petrified Guardian|57|59|1|0|7181
+2557|14308|Ferra|60|60|1|1|15260
+2557|14324|Cho'Rush the Observer|60|60|1|1|19536
+2557|14325|Captain Kromcrush|61|61|1|1|28296
+2557|14327|Lethtendris|57|57|1|1|17816
+2557|14349|Pimgib|56|56|1|1|6477
+2557|14351|Gordok Bushwacker|58|59|1|0|14580
+2557|14398|Eldreth Darter|58|59|1|0|6999
+2557|14399|Arcane Torrent|59|60|1|0|16838
+2557|14506|Lord Hel'nurath|62|62|1|1|31080
 16554|247237|Blackmaw Berserker|55|57|1|0|
 16554|250023|Blackmaw Thrall|55|57|1|0|
 16554|250027|Blackmaw Headhunter|55|57|1|0|
@@ -475,8 +479,8 @@ zone|id|name|min|max|cls|boss|hp
 2017|10955|Summoned Water Elemental|55|56|0|0|1350
 2017|11030|Mindless Undead|56|57|0|0|1114
 2017|11054|Crimson Rifleman|60|60|0|0|3052
-2100|11783|Theradrim Shardling|46|46|0|0|
-2100|11789|Deep Borer|46|48|0|0|
+2100|11783|Theradrim Shardling|46|46|0|0|1919
+2100|11789|Deep Borer|46|48|0|0|1990
 16620|255262|Alcaz Chaplain|49|51|1|0|
 16620|255267|Slavering Hound|49|50|1|0|
 16620|255271|Defias Truthfinder|49|51|1|0|
