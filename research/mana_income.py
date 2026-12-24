@@ -3,13 +3,14 @@
     python -m research.mana_income [--last 8] [--trials 20] [--sit FILE]
 
 The gear scores play every pull from the same opening mana whatever you wear, so Spirit and mana per 5 s earn nothing
-between pulls there. This plays the last recorded runs with the installed advice twice for each change: every pull
-from its recorded opening, and with the mana carried from pull to pull. Mana left at the end of a pull is reported
-beside the first, since the scores give it a price. --sit names a file of "epoch seconds, mana" lines: extra mana
+between pulls unless the opening is moved (gear_trials.rested). This plays the last recorded runs with the installed
+advice three ways for each change: every pull from its recorded opening ("one"), from the opening that
+gear_trials.rested gives ("rested"), and with the mana carried from pull to pull ("carried"). The last column adds
+--price threat for each mana left at the end of the pulls to the first two, as the scores do, to compare them with the
+threat of the carried run, where the next pull has spent it. --sit names a file of "epoch seconds, mana" lines: extra mana
 that a rest between two pulls would have restored (research/cannibalize.py writes one). Prints Markdown.
 """
 import argparse
-import functools
 import json
 import math
 import multiprocessing
@@ -47,10 +48,10 @@ def stepped(setup, name, amount):
 class Income(rm.Chain):
     """A chain with other setups or with extra mana between pulls, anchored to the chain of the recorded ones."""
 
-    def __init__(self, plain, setups=None, extra=0.0, rests=()):
+    def __init__(self, plain, setups=None, extra=0.0, rests=(), rested=False):
         super().__init__(plain.cases, plain.links, plain.outside)
         self.plain, self.extra = plain, extra
-        self.rests = rests
+        self.rests, self.rested = rests, rested
         if setups:
             self.cases = [replace(c, setup=s) for c, s in zip(self.cases, setups)]
 
@@ -64,6 +65,10 @@ class Income(rm.Chain):
                               tuple(link.between) + tuple((max(t, carry.ended), m) for t, m in rests), link.at,
                               self.outside)
             mana += now - self.plain.gap(i, ref)
+        elif self.rested:
+            before = None if i in self.first else self.links[i - 1]
+            rest = max(0.0, self.links[i].at - before.at - before.seconds) if before else None
+            mana += gear_trials.rested(case.start, self.plain.cases[i].setup, case.setup, rest).item_mana
         return min(top, max(0.0, mana + self.extra)), 0.0
 
 
@@ -84,7 +89,8 @@ def study(job):
     def results(chain):
         policies = {i: ms.strategy_policy("advice", None, orders, chain.cases[i], run.reaction) for i in engaged}
         out = {}
-        for mode, anchor in (("one", None), ("carried", yours)):
+        for mode, anchor in (("one", None), ("rested", None), ("carried", yours)):
+            chain.rested = mode == "rested"
             played = play(chain, policies, anchor)
             totals = rm.totals(played, chain.cases)
             for t, row in zip(totals, played):
@@ -122,15 +128,15 @@ def pair(rows, arm, mode, key):
     return total, 2 * math.sqrt(var), base
 
 
-def report(rows):
+def report(rows, price):
     done = [r for r in rows if "arms" in r]
     out = [f"{len(done)} runs, {sum(r['pulls'] for r in done)} pulls, "
            f"mean gap {statistics.fmean(g for r in done for g in r['gaps']):.1f} s, "
            f"regeneration outside the five-second rule {statistics.fmean(r['mps'] for r in done):.1f} mana/s", "",
-           "| Change | Played | Survival cost | Threat | Damage | Mana left, sum | Opening, points | Under 30% |",
-           "|---|---|---:|---:|---:|---:|---:|---:|"]
+           "| Change | Played | Survival cost | Threat | Damage | Mana left, sum | Opening, points | Under 30% | Value |",
+           "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for arm in done[0]["arms"]:
-        for mode in ("one", "carried"):
+        for mode in ("one", "rested", "carried"):
             cells = []
             for key in ("survival", "threat", "dealt"):
                 d, e, b = pair(done, arm, mode, key)
@@ -140,7 +146,9 @@ def report(rows):
             left, _, _ = pair(done, arm, mode, "left")
             opened = statistics.fmean(t["open"] for r in done for t in r["arms"][arm][mode])
             low = sum(statistics.fmean(t["low"] for t in r["arms"][arm][mode]) for r in done)
-            out.append(f"| {arm} | {mode} | {' | '.join(cells)} | {left:+,.0f} | {100 * opened:.1f} | {low:.1f} |")
+            value = pair(done, arm, mode, "threat")[0] + (price * left if mode != "carried" else 0.0)
+            out.append(f"| {arm} | {mode} | {' | '.join(cells)} | {left:+,.0f} | {100 * opened:.1f} | {low:.1f} | "
+                       f"{value:+,.0f} |")
     out += ["", "Per run, carried: survival cost and threat against the base", ""]
     for r in done:
         cells = []
@@ -160,6 +168,7 @@ def main():
     ap.add_argument("--trials", type=int, default=20)
     ap.add_argument("--before", default="2026-12-22T12:00", help="leave out runs that start then or later")
     ap.add_argument("--sit", type=Path)
+    ap.add_argument("--price", type=float, default=2.25, help="threat a mana left is worth (the build's mana_value)")
     ap.add_argument("--work", type=Path, default=rp.WORK)
     ap.add_argument("--print-rows", action="store_true")
     args = ap.parse_args()
@@ -173,7 +182,7 @@ def main():
     jobs = [(r, args.work, save, args.trials, rests) for r in runs]
     with ProcessPoolExecutor(sim_pool.workers(), mp_context=multiprocessing.get_context("spawn")) as pool:
         rows = list(pool.map(study, jobs))
-    print(report(rows))
+    print(report(rows, args.price))
     if args.print_rows:
         print("ROWS " + json.dumps(rows))
 
