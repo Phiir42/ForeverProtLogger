@@ -5,7 +5,7 @@
 Prints aggregates without player names. A chance is a gap between two pulls of one dungeon visit in which the spell was
 off cooldown for CHANNEL_S seconds, your mana was short, and an enemy that can be eaten had died in the last pulls near
 you. The log shows neither creature types nor whether you could see a corpse, so the kinds that can be
-eaten are read from --edible (research/data/edible.txt). Without that file every enemy counts and is listed.
+eaten (Humanoid and Undead) are read from --edible. Without that file every enemy counts and is listed.
 """
 import argparse
 import datetime as dt
