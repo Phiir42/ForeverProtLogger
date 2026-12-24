@@ -17,6 +17,68 @@ swings struck you and 18.4 of them were blocked. The tooltip's chances on those 
 1.5 seconds between gains from blocks, give 8.2. For a character of level 54 the model now has 59, 69 and 82 hits a
 minute against 1, 3 and 6 attackers, where it had 54 for each.
 
+## Pulls that go wrong, 24 December 2026
+
+`research/adversity.py` at 6cf3a72b (snapshot 321, near-level pulls, 8 trials each) plays recorded pulls with trouble and
+compares the installed advice with the other aura, other orders, more of one stat and other cue shares on the same dice.
+± is two standard errors over pulls.
+
+| Trouble | Deaths per 100, 5+ attackers | Without the cues | Deaths per 100, single boss |
+|---|---:|---:|---:|
+| none | 0.15 | +0.5 ± 0.5 | 0.0 |
+| healer dead from a random moment | 3.2 | +17.6 ± 7.0 | 2.4 |
+| healer away for 8 s | 0.1 | +1.7 ± 1.3 | 0.0 |
+| hits 35% harder | 0.7 | +3.0 ± 2.2 | 0.0 |
+| half as many enemies again | 1.2 | +5.5 ± 3.3 | 0.1 |
+| more enemies, 20% harder hits, healer away for 8 s, Bulwark spent | 7.7 | +15.8 ± 5.9 | 3.4 |
+
+With four attackers or fewer, only the last trouble kills more than 0.2 in 100 (1.4 with 2-4 attackers). No aura or order
+beats the installed one under any trouble with 5 or more attackers or a boss (with 2-4, "Consecration last" leads in all ten, as
+it does without trouble, but whole runs keep the installed order). Per step tested, 30 Stamina and 30 block value
+lower the survival cost most under all ten. Enemies have to hit about twice as hard before deaths reach 2 in 100 (5+: 2.2,
+boss: 4.3), and from there Stamina helps most (at 2.5 times and 5+: -3.6 ± 2.4 deaths).
+
+What the logs show (948 healed near-level pulls, 7 November to 22 December 2026, 8 deaths): the healer died in 4 and was
+silenced or controlled in 28. Enemies took 60% of the healer's health or more in 12, and you died in 5 of those against 3
+of the other 936. All three deaths in pulls of 12 or more enemies were among them (3 of 6 against 0 of 44). That is an
+association on few pulls, and [attacking loose enemies](#attacking-loose-enemies) saved no one measurably in the party replay.
+Since the Bulwark cue came at 70% health on 15 December, you pressed it in 16 of 18 pulls that called for it, after a median
+1.5 s. Before any cue it was 67 of 216, after 7.5 s.
+
+## The Lay on Hands cue over whole visits, 24 December 2026
+
+`research/emergency_visits.py` at 76d5c403 plays the 8 near-level visits (357 pulls) with every installed cue, cooldowns
+carried, cues answered after 1.5 s, and plays each of the 205 pulls with 5 or more enemies or a boss again with trouble.
+48 trials in two sets of dice, changes in deaths per 100 pulls against the cue at 20% health, ± two standard errors over the 8
+visits. The row for 30% is the second set alone (32 trials).
+
+| Cue under | Healer dead | Adds, 20% harder hits, healer away for 8 s | Lay on Hands ready |
+|---|---:|---:|---:|
+| 25% | +0.12 ± 0.07 | -1.07 ± 0.98 | 91 to 93% |
+| 30% | +1.22 ± 1.03 | -1.38 ± 1.41 | 80% |
+
+Without trouble deaths don't change. With an answer after 0.5 s, 25% gains nothing (-0.17 ± 0.18 and +0.29 ± 0.35 with the
+healer dead). The gain is small, rests mostly on one visit and depends on a reaction time measured on Bulwark, so the cue
+stays at 20%. A pull played alone, with Lay on Hands always ready, wrongly favors 40%.
+
+## Waits for a heal, 24 December 2026
+
+`research/healer_waits.py` at 953e7c27, 908 pulls healed by the usual healer, recorded damage, 40 runs a pull. The simulated
+healer keeps one drawn threshold until its next direct heal. Under 60% health it leaves 8 s or more without a heal in 74.1
+pulls, and the logs show 39. The other ways start heals at a rate per second for each share of missing health, fitted on the same
+pulls. The continuous ranked probability score (CRPS) of lowest health is lower for a better forecast.
+
+| Healer | CRPS less the installed one's | Pulls under 20%, logged 28 | Deaths, logged 6 | Waits of 8 s, logged 39 |
+|---|---:|---:|---:|---:|
+| installed | | 42.0 | 7.4 | 74.1 |
+| rate per second | +0.05 ± 0.23 | 47.5 | 23.4 | 29.4 |
+| rate, with chained heals | -0.02 ± 0.21 | 48.4 | 24.7 | 35.6 |
+| the same with more regular waits (shape 2) | -0.01 ± 0.22 | 39.9 | 21.5 | 17.2 |
+
+Fitted before 1 December, the rates predict the 332 later pulls better (-0.37 ± 0.20), but over all pulls none does, and all
+predict three times the deaths. The healer model stays. On the 36 pulls of 18 December, which it was not fitted on, its bias in
+lowest health is -0.2 points and 78% of the logged values lie in its 5th to 95th percentile.
+
 ## Enemy armor by level, 24 December 2026
 
 **What was wrong.** An enemy whose armor no log gives took 50.4 a level less 217, a line through values at levels 20 and 41.

@@ -452,9 +452,9 @@ def policy(pull, index, orders, rules, spends, watch=None, left=None):
     return Watch(base, rules, spends, watch=watch, **args) if watch else Planner(base, rules, spends, **args)
 
 
-def play_pull(pull, start, planner, seed):
-    """One pull on one seed: its Outcome and the carried_runs.Carry it leaves."""
-    sim = ps.Pull(pull.setup, pull.encounter, start, planner, pull.casts, seed)
+def play_pull(pull, start, planner, seed, made=ps.Pull):
+    """One pull on one seed: its Outcome and the carried_runs.Carry it leaves. made: the class that plays it."""
+    sim = made(pull.setup, pull.encounter, start, planner, pull.casts, seed)
     result = sim.run()
     planner.finish(sim)
     hp, enc = pull.setup.char["HP"], pull.encounter
