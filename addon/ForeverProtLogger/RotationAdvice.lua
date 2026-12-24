@@ -833,12 +833,13 @@ local function awaited()
     for _, name in ipairs(pkPriority) do
         local rule = pkD.spells[name]
         local judge = name == JUDGE or name == SWIFT
-        if rule and not SEALS[name] and name ~= HAMMER and not (judge and pkSeal ~= FURY)
+        if rule and (not SEALS[name] or name == FURY) and name ~= HAMMER and not (judge and pkSeal ~= FURY)
             and not (pkProfile.leave and COSTLY[name]) and usable(rule) ~= false then
             local _, wait = onCooldown(name, rule, pkNow)
             local ready = pkNow + wait
             if name == SHIELD then ready = math.max(ready, pkCasts.shield or 0)
-            elseif name == GROUND then ready = math.max(ready, pkCasts.ground or 0) end
+            elseif name == GROUND then ready = math.max(ready, pkCasts.ground or 0)
+            elseif name == FURY then ready = pkSeal and pkCasts.seal or 0 end       -- due when the running seal ends
             if ready > pkNow and (not at or ready < at - 0.1) then first, at = name, ready end
         end
     end

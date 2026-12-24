@@ -103,6 +103,9 @@ class IconTiming(Base):
         self.cooling("Holy Shield", 4)
         self.pick(*order)
         self.assertEqual(self.R.preview, "Holy Shield")
+        self.R.casts.seal = g.lua.eval("GetTime()") + 2       # Seal of Fury runs out before that
+        self.pick(*order, "Seal of Fury")
+        self.assertEqual(self.R.preview, "Seal of Fury")
         self.R.casts.shield = g.lua.eval("GetTime()") + 9     # it still runs
         self.R.casts.seal = None                             # and no Seal is up to judge
         self.pick(*order)
