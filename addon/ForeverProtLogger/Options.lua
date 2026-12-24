@@ -41,8 +41,8 @@ local function main(key)
     return FPLSettings.get(key)
 end
 
--- The switches that no other file writes, by their key in the panel's saved settings: on unless saved as false. Read by
--- the combat display (upcoming), the nameplate mark (target_mark), the item tooltips (item_tooltips) and the run review (review_popup).
+-- The switches that no other file writes, by their key in the panel's saved settings: on unless saved as false. The
+-- combat display reads upcoming, Nameplates.lua target_mark, ItemScores.lua item_tooltips and RunReview.lua review_popup.
 local SWITCHES = { upcoming = "likely next abilities", target_mark = "mark on the enemy to switch to",
     item_tooltips = "item comparisons in tooltips", review_popup = "run review opening by itself" }
 
