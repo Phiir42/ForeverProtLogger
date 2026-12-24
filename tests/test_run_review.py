@@ -89,6 +89,28 @@ class Review(unittest.TestCase):
         self.assertEqual(t["deaths"], 1)
         self.assertTrue(t["lines"][0].startswith("You died on pull 4 of 4 (a boss)"))
 
+    def test_the_page_gets_each_pull_its_shares_and_the_steps(self):
+        t = rr.review(run_row())
+        self.assertEqual([p.get("low") for p in t["series"]], [80, 31, 50, 70])
+        self.assertEqual(t["series"][1], dict(what="11 attackers", low=31, why=(
+            "Enemies attacked your healer, Holy Shield was up for 20% of the swings at you, you opened it at 20% mana.")))
+        self.assertEqual((t["shield"], t["mana"], t["minutes"]), (0.4, 0.5, 3))
+        self.assertEqual(t["steps"], [dict(
+            spell="Holy Shield", title="Cast Holy Shield more often", where="5+ attacker pulls (2)",
+            text="Per pull: Holy Shield 2.0 more and Consecration 1.0 fewer. "
+                 "In the replay: lowest health +7 pts, damage taken -10%, threat +12%.")])
+
+    def test_values_the_log_lacks_stay_out_of_the_page(self):
+        row = run_row()
+        for p in row["pulls"]:
+            p["play"] = None
+        row["pulls"][0]["log_values"]["lowest"] = None
+        row["pulls"][1]["log_values"]["lowest"] = 0.0
+        t = rr.review(row)
+        self.assertNotIn("shield", t)
+        self.assertNotIn("mana", t)
+        self.assertEqual(t["series"][:2], [dict(what="3 attackers"), dict(what="11 attackers", low=0, died=True)])
+
     def test_no_tip_when_the_advice_did_no_better(self):
         row = run_row()
         for p in row["pulls"]:
@@ -140,10 +162,14 @@ class InGame(unittest.TestCase):
         g = self.game()
         f = self.window(g)
         self.assertTrue(f.IsShown(f))
-        self.assertEqual(f.title.GetText(f.title), "Maraudon, 16 December: 4 pulls")
-        body = f.body.GetText(f.body)
-        self.assertIn("- Lowest health 31% on pull 2 of 4", body)
-        self.assertIn("Next time", body)
+        self.assertEqual(f.hero.title.GetText(f.hero.title), "Maraudon")
+        self.assertEqual(f.hero.sub.GetText(f.hero.sub), "4 pulls  \u00b7  3 min")
+        self.assertEqual(f.pullName.GetText(f.pullName), "Pull 2 of 4, 11 attackers")      # the lowest one
+        self.assertEqual(f.pullLow.GetText(f.pullLow), "31% health")
+        self.assertIn("Enemies attacked your healer", f.pullWhy.GetText(f.pullWhy))
+        self.assertEqual(f.shield.value.GetText(f.shield.value), "40%")
+        step = f.steps.rows[1]
+        self.assertEqual(step.title.GetText(step.title), "Cast Holy Shield more often")
         self.assertEqual(g.G.FPLRotationDB.review_seen, "2026-12-16T19:47:14 Maraudon")
         self.assertEqual(g.chat, [])                                   # silent
         f.Hide(f)
@@ -152,6 +178,32 @@ class InGame(unittest.TestCase):
         g.slash("/fpl review")
         self.assertTrue(f.IsShown(f))
         self.assertEqual(g.errors, [])
+
+    def test_picking_a_bar_shows_that_pull(self):
+        g = self.game()
+        f = self.window(g)
+        f.bars[4].Click(f.bars[4])
+        self.assertEqual(f.pullName.GetText(f.pullName), "Pull 4 of 4, a boss")
+        self.assertEqual(f.pullLow.GetText(f.pullLow), "70% health")
+
+    def test_a_table_from_before_the_page_shows_its_sentences(self):
+        table = rr.review(run_row())
+        for key in ("series", "steps", "shield", "mana", "minutes"):
+            table.pop(key)
+        with tempfile.TemporaryDirectory() as folder:
+            data = rr.write(table, Path(folder)).read_text(encoding="utf-8")
+        g = Game(prelude=data).login()
+        f = self.window(g)
+        self.assertIn("Lowest health 31% on pull 2 of 4", f.plain.GetText(f.plain))
+        self.assertIn("cast Holy Shield 2.0 more", f.steps.rows[1].text.GetText(f.steps.rows[1].text))
+        self.assertFalse(f.chart.IsShown(f.chart))
+        self.assertEqual(g.errors, [])
+
+    def test_the_setting_keeps_it_from_opening_by_itself(self):
+        g = self.game(sv="FPLRotationDB = { settings = { review_popup = false } }")
+        self.assertIsNone(self.window(g))
+        g.slash("/fpl review")
+        self.assertTrue(self.window(g).IsShown(self.window(g)))
 
     def test_seen_before_stays_closed(self):
         g = self.game(sv="FPLRotationDB = { review_seen = '2026-12-16T19:47:14 Maraudon' }")
