@@ -19,7 +19,10 @@ change or new gear. `--inputs`, `--sv` and `--rotation` name other files. `FPL_S
 | Flag | Meaning |
 |---|---|
 | `--pause 20 300` | seconds between two fights. Each value gets its own advice |
-| `--drink`, `--food` | mana and health a second while you sit. Set them to what you carry |
+| `--sizes 1 2 3 4` | also compares fighting that many enemies at once with fighting them one after the other |
+| `--drink`, `--food` | mana and health a second while you sit. The defaults are Moonberry Juice and Spotted Yellowtail |
+
+With three pauses and six sizes it takes about an hour with four processes.
 
 ## What it plays
 
@@ -32,9 +35,11 @@ your damage. Elites are left out by their health. The character is your sheet wi
 Fortitude.
 
 The search starts from the installed orders for 1 and for 2-4 attackers. It changes one thing at a time: leaving out,
-adding or moving an ability, the seal, the opening seal, the aura, and when you eat and drink. Then it tries each
-item in your bags and bank in place of the worn one, on the same routes. Whole items are compared, with their
-procs and any damaging use. Stats that come and go count at their average.
+adding or moving an ability, the seal, the opening seal, the aura, the blessing on yourself, the mana that
+Consecration and Hammer of Wrath must leave, and when you eat, drink and use Cannibalize. Seal of Righteousness and
+the blessings take their values from your tooltips. Then it tries each item in your bags and bank in place of the worn
+one, on the same routes. Whole items are compared, with their procs and any damaging use. Stats that come and go count
+at their average.
 
 ## The reserve and the margin
 
@@ -49,11 +54,18 @@ route are judgements, written at the top of the module.
 
 ## What it can't tell
 
-- Outdoor fights near your level against 2 or 3 enemies have not been recorded whole, so nothing checks the pack results.
-  In 9 near-level fights against one enemy the simulator's kill time was 23.2 s against 23.9 s in the log, and the
-  damage taken was 15% low.
-- Seal of Righteousness, Seal of Command, a two-hander without a shield, other blessings, healing yourself, enemies that
-  flee, casters and elites are not modelled.
+- Only one complete outdoor fight near your level against 2 enemies has been recorded, so nothing checks the pack results
+  there. 111 solo fights of 9 to 18 December 2026 against enemies at least 6 levels below you were replayed with the
+  casts you made. The simulated fights were 1.6 s (6%) longer than the logged ones, with 1 to 9 enemies alike, and you
+  took 14% less damage. The tool therefore makes every enemy hit 16% harder. That matches the damage in 8 fights
+  near your level, and closes a third of the gap in the 111.
+- You have not used Seal of Righteousness since it changed in December. Its damage comes from the tooltip. Four other
+  paladins with one-handed weapons hit close to that, three about 40% harder. Whether its hits set off your weapon
+  enchant is unknown. The tool assumes they do, as Seal of Fury's do.
+- The seconds between the enemies of a group (5) and the share of fights that leave a corpse for Cannibalize (half) are
+  assumptions.
+- Seal of Command, a two-hander without a shield, healing yourself, enemies that flee, casters and elites are not
+  modelled.
 - An item is refused, with the reason, when it changes how many pieces of a set you wear or has an effect the
   simulator lacks. Resistances are ignored. Items are compared without their enchants, and a weapon swap keeps the worn
   weapon's enchant.
