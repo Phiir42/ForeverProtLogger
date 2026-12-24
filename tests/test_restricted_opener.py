@@ -136,7 +136,7 @@ class RestrictedOpener(StyledBase):
         fury = "Seal of Fury"
         g = self.between_pulls((CRUSADER, CRUSADER, fury))
         glowed = []
-        g.ns.rotation.R.glow = lambda names=None: glowed.append(list(names.values()) if names else [])
+        g.ns.rotation.R.glow = lambda names=None, kinds=None: glowed.append(list(names.values()) if names else [])
         g.lua.execute('Mock.setInstance("Maraudon")')
         state = self.state()
         self.assertEqual((state.name, state.sub), (CRUSADER, "Before a pull: Crusader 1-4 and bosses, Fury 5+"))
@@ -164,9 +164,9 @@ class RestrictedOpener(StyledBase):
     def test_outside_a_dungeon_a_missing_seal_is_on_the_panel_without_a_bar_glow(self):
         g = self.between_pulls((CRUSADER, CRUSADER, "Seal of Fury"))
         glowed = []
-        g.ns.rotation.R.glow = lambda names=None: glowed.append(list(names.values()) if names else [])
+        g.ns.rotation.R.glow = lambda names=None, kinds=None: glowed.append(list(names.values()) if names else [])
         state = self.state()
-        self.assertEqual((state.name, state.sub), ("Seal of Fury", "Before the pull"))
+        self.assertEqual((state.name, state.sub), ("Seal of Fury", "No seal is up"))
         self.assertNotIn("Seal of Fury", glowed[-1])
         self.assertEqual(g.errors, [])
 
@@ -180,7 +180,7 @@ class RestrictedOpener(StyledBase):
         # Righteous Fury multiplies all of the player's threat, so it keeps the icon.
         g.ns.rotation.R.buffs = lambda *_: g.to_lua(["Righteous Fury", "Blessing of Kings"])
         state = self.state()
-        self.assertEqual((state.name, state.sub), ("Righteous Fury", "Before the pull, then " + CRUSADER))
+        self.assertEqual((state.name, state.sub), ("Righteous Fury", "Then " + CRUSADER))
         self.assertEqual(g.errors, [])
 
     def test_the_seal_line_covers_tables_that_split_only_on_bosses_or_never_pick_crusader(self):
@@ -414,7 +414,8 @@ class RestrictedOpener(StyledBase):
         g.setTarget({})
         g.enter_combat()
         self.cast("Seal of Fury")
-        self.assertEqual(self.state().name, "Judgement + Holy Shield")
+        st = self.state()
+        self.assertEqual((st.name, st.pair), ("Holy Shield", "Judgement"))
         g.G.power = 199
         self.assertEqual(self.state().name, "Judgement")
         self.assertEqual(g.errors, [])

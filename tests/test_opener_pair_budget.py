@@ -22,12 +22,16 @@ class PairBudget(StyledBase):
         self.cast("Seal of Fury")
         return g
 
+    def both(self):
+        state = self.state()
+        return state.name, state.pair
+
     def test_hidden_balance_does_not_prove_a_second_paid_cast(self):
         g = self.combat()
         self.assertEqual(self.state().name, "Judgement")
         self.assertIsNone(g.ns.rotation.R.pair)
         self.cast("Judgement")
-        self.assertEqual(self.state().name, "Swift Judgement + Consecration")
+        self.assertEqual(self.both(), ("Consecration", "Swift Judgement"))
         self.assertEqual(g.errors, [])
 
     def test_paid_global_can_still_pair_with_free_swift(self):
@@ -37,9 +41,9 @@ class PairBudget(StyledBase):
                 p.priority = {"Holy Strike", "Judgement", "Swift Judgement"}
             end
         """)
-        self.assertEqual(self.state().name, "Holy Strike + Swift Judgement")
+        self.assertEqual(self.both(), ("Holy Strike", "Swift Judgement"))
         g.G.balance = 215
-        self.assertEqual(self.state().name, "Holy Strike + Judgement")
+        self.assertEqual(self.both(), ("Holy Strike", "Judgement"))
         g.G.balance = 214
-        self.assertEqual(self.state().name, "Holy Strike + Swift Judgement")
+        self.assertEqual(self.both(), ("Holy Strike", "Swift Judgement"))
         self.assertEqual(g.errors, [])

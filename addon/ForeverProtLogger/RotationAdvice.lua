@@ -711,7 +711,7 @@ end
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
 local pkProfile, pkD, pkNow, pkCasts, pkPriority
 local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
-local pkUsed, nextNames = {}, {}
+local pkUsed = {}
 
 local function affordable(rule)
     return rule and (not pkMana or not rule.cost or rule.cost <= pkMana) and usable(rule) ~= false
@@ -816,20 +816,22 @@ local function nextCasts(profile, d, now, c, forced)
             pkMana = original and original - second.cost or nil
         else pkMana = original end
     end
-    -- Preview only currently ready follow-ups. Never advance real cooldowns or assume future mana returns.
+    -- Preview only currently ready follow-ups. Never advance real cooldowns or assume future mana returns. The panel
+    -- shows the next casts that spend a global cooldown; a Judgement between them only changes what is ready after it.
     if pick and R.active then
-        nextNames[1], nextNames[2] = nil, nil
-        local name = pick
-        for i = 1, 2 do
+        local name, shown = pick, 0
+        for _ = 1, 4 do
             pkUsed[name] = true
             if pkMana and rule.cost then pkMana = pkMana - rule.cost end
             if SEALS[name] then pkSeal = name end
             if (name == JUDGE or name == SWIFT) and pkSeal ~= FURY then pkDebuff = pkSeal end
             name, rule = choose(true)
             if not name then break end
-            nextNames[i] = name .. (name == GROUND and rule.rank and " (Rank " .. rule.rank .. ")" or "")
+            if rule.gcd ~= false then
+                shown = shown + 1
+                if shown == 1 then R.preview = name else R.preview2 = name; break end
+            end
         end
-        if #nextNames > 0 then R.preview = "Then " .. table.concat(nextNames, ", ") end
     end
     return pick
 end
@@ -853,8 +855,8 @@ end
 
 function R.pick(profile, d, now)
     R.groundRank, R.groundID, R.pair = nil, nil, nil
-    R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.preview, R.reason = nil, nil, nil, nil, nil, nil, nil, nil
-    R.cause = nil
+    R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.reason = nil, nil, nil, nil, nil, nil, nil
+    R.preview, R.preview2, R.cause = nil, nil, nil
     pkMana = R.pull and call("advisor_mana", UnitPower, "player", 0)
     if not plainNumber(pkMana) or pkMana < 0 then pkMana = nil end
     local c = R.casts

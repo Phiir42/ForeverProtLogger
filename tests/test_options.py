@@ -121,7 +121,7 @@ class Options(unittest.TestCase):
         self.assertEqual(self.get("objective"), "sustain")
         self.set("profile", "5+")
         self.assertEqual(self.get("profile"), "5+")
-        self.assertEqual(g.ns.rotationView.state.badge, "5+ mobs")
+        self.assertEqual(g.ns.rotationView.state.badge, "5+ enemies")
 
         self.set("buttons", False)
         self.assertFalse(g.G.FPLRotationDB.settings.buttons)
