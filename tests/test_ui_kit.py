@@ -47,7 +47,7 @@ class UiKit(unittest.TestCase):
         """)
         self.assertFalse(self.lua("return W:IsShown()"))
         self.assertTrue(self.lua("return UI.toggle('test', 7)"))
-        self.assertEqual(self.lua("return W:IsShown(), Opened, W.title:GetText()"), (True, 7, "A PAGE"))
+        self.assertEqual(self.lua("return W:IsShown(), Opened, W.title:GetText()"), (True, 7, "A page"))
         self.assertTrue(self.lua("""
             for _, name in ipairs(UISpecialFrames) do if name == "FPLWindowtest" then return true end end"""))
         self.lua("""

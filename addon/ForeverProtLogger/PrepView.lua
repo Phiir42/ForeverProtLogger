@@ -13,7 +13,6 @@ local plainNumber, plainString, secret = L.plainNumber, L.plainString, L.secret
 local W, PAD, GAP = 820, 20, 22
 local COL = (W - 8 - 2 * PAD - 2 * GAP) / 2     -- a column's content, with GAP on both sides of the divider
 local WHITE, MUTED = { 1, 1, 1 }, { 0.73, 0.72, 0.71 }
-local DARK = { 0.06, 0.05, 0.05, 0.85 }
 local SIZES = { body = 15, small = 13, number = 13 }
 local SWAPS = 5                             -- the equipment page lists the rest
 -- The rotation objective in the settings, as the gear tables name it (GOALS in ItemScores.lua).
@@ -167,13 +166,6 @@ local function label(row, role, colour, wrap)
     t:SetWordWrap(wrap == true)
     return t
 end
--- List rows keep their index when refreshed.
-local function stripe(row, i)
-    if i % 2 == 1 and not row.stripe then
-        row.stripe = UI.fill(row, "BACKGROUND", { 0.02, 0.02, 0.02, 0.22 })
-        row.stripe:SetAllPoints(row)
-    end
-end
 local function colour(text, c) text:SetTextColor(c[1], c[2], c[3], c[4] or 1) end
 
 -- An icon, a name with a line under it, and a word on the right.
@@ -199,7 +191,6 @@ local function height(text, least)
 end
 
 local function swapRow(row, s, i)
-    stripe(row, i)
     local to, from = s.to or {}, s.from or {}
     row.icon:SetItem(to.link)
     row.name:SetText(to.name or "?")
@@ -215,7 +206,6 @@ local function swapRow(row, s, i)
 end
 
 local function buffRow(row, b, i)
-    stripe(row, i)
     row.icon:SetSpell(b.id or b.name)
     row.name:SetText(b.name)
     colour(row.name, WHITE)
@@ -245,7 +235,6 @@ end
 
 local STATE = { hidden = "Hidden", away = "Too far away", offline = "Offline" }
 local function paintMember(row, m, i)
-    stripe(row, i)
     local class = m.class and type(RAID_CLASS_COLORS) == "table" and RAID_CLASS_COLORS[m.class]
     local r, g, b = 0.9, 0.87, 0.82
     if type(class) == "table" and plainNumber(class.r) then r, g, b = class.r, class.g, class.b end
@@ -286,7 +275,6 @@ local function castRow(list)
     return row
 end
 local function paintCast(row, c, i)
-    stripe(row, i)
     local known = R.book and R.book[c.spell]
     row.number:SetText(i)
     row.icon:SetSpell(known and known.spell_id or c.spell)
@@ -343,10 +331,6 @@ local function block(parent, glyph, title, make)
     local b = CreateFrame("Frame", nil, parent)
     b:SetWidth(COL)
     b.head = UI.section(b, glyph, title)
-    UI.optionsText(b.head.text, 13)
-    colour(b.head.text, MUTED)
-    b.head.glyph:SetColor(MUTED)
-    b.head.rule:SetColorTexture(1, 1, 1, 0.09)
     b.head:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
     b.head:SetPoint("RIGHT", b, "RIGHT", 0, 0)
     b.list = UI.list(b, make)
@@ -376,13 +360,7 @@ local function pickScenario(i)
     P.fit()
 end
 
--- Use only the centre of the options texture. Its edges include the sidebar and window controls.
 local function skin(win)
-    local e = UI.elles()
-    local path = e and plainString(e.MEDIA_PATH) and e.MEDIA_PATH .. "backgrounds\\eui-bg-forever-compressed.png"
-    for _, t in ipairs({ win.grain, win.header.grain }) do
-        t:SetShown(path and t:SetTexture(path) ~= false or false)
-    end
     local screen = UIParent:GetWidth()
     if plainNumber(screen) and screen > 0 then win:SetScale(math.min(1, screen / (W + 24))) end
     P.refresh()
@@ -391,25 +369,11 @@ end
 local function banner(win)
     local h = win.header
     win.skin.bg:SetColorTexture(0.11, 0.10, 0.095, 1)
-    win.grain = win:CreateTexture(nil, "BACKGROUND", nil, -7)
-    win.grain:SetAllPoints(win)
-    win.grain:SetTexCoord(0.28, 0.80, 0.26, 0.80)
-    win.grain:SetAlpha(0.82)
-    win.footer.fill:SetColorTexture(0.05, 0.04, 0.04, 0.55)
-    h.fill:Hide()
     h.width = W - 8
-    h.grain = h:CreateTexture(nil, "BACKGROUND", nil, -3)
-    h.grain:SetAllPoints(h)
-    h.grain:SetTexCoord(0.28, 0.80, 0.09, 0.204)
     h.art = h:CreateTexture(nil, "BACKGROUND", nil, -2)
     h.art:SetAllPoints(h)
     h.art:SetAlpha(0.46)
     h.art:Hide()
-    local glow = h:CreateTexture(nil, "BACKGROUND", nil, -1)
-    glow:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT")
-    glow:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT")
-    glow:SetHeight(32)
-    UI.gradient(glow, { 0.25, 0.69, 0.81, 0.24 }, { 0.25, 0.69, 0.81, 0 })
     local crest = UI.glyph(h, "guard", 42, UI.C.gold)
     crest:SetPoint("LEFT", h, "LEFT", PAD, 0)
     win.title:ClearAllPoints()
@@ -422,12 +386,8 @@ local function banner(win)
     win.close:ClearAllPoints()
     win.close:SetPoint("TOPRIGHT", h, "TOPRIGHT", -12, -12)
     win.close:SetSize(32, 32)
-    UI.edges(win.close, 0, 1, UI.C.inner)
-    UI.fill(win.close, "BACKGROUND", DARK):SetAllPoints(win.close)
     P.menu = UI.menu(h, choices, P.chosen, P.choose)
     P.menu:SetPoint("RIGHT", h, "RIGHT", -64, 0)
-    P.menu.fill:Hide()
-    UI.fill(P.menu, "BACKGROUND", DARK):SetAllPoints(P.menu)
     UI.optionsText(P.menu.text, 14)
     colour(P.menu.text, WHITE)
     P.menu.text:SetWidth(220)
@@ -464,8 +424,6 @@ local function build()
     rule:SetPoint("BOTTOM", body, "BOTTOMLEFT", PAD + COL + GAP, 0)
     win:SetFooter(58)
     P.bag = UI.button(win.footer, "Consumables", P.openConsumables)
-    P.bag.fill:Hide()
-    UI.fill(P.bag, "BACKGROUND", DARK):SetAllPoints(P.bag)
     UI.optionsText(P.bag.text, 14)
     P.bag:SetSize(144, 36)
     UI.glyph(P.bag, "flask", 16, UI.C.gold):SetPoint("LEFT", P.bag, "LEFT", 10, 0)
@@ -557,7 +515,6 @@ function P.drawOpening()
         -- The rotation page's names, shortened to fit a column.
         for i, s in ipairs(list) do labels[i] = s.label:gsub(" enemies$", ""):gsub(" with ", " + ") end
         P.tabs = UI.tabs(b, labels, pickScenario)
-        P.tabs.flat, P.tabs.activeColor = true, WHITE
         local width = COL / #labels
         for i, tab in ipairs(P.tabs.tabs) do
             tab:ClearAllPoints()

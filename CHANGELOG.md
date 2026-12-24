@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.160 (2026-12-24)
+
+- Preparation again follows the chamfered border selected in EllesmereUI. The other windows and the combat
+  panel use the same typeface and texture. Change Match EllesmereUI style in Display under `/fpl options`.
+
 ## 0.5.159 (2026-12-24)
 
 - Preparation uses a wider two-column layout with a named dungeon selector, shaded rows and a larger title.

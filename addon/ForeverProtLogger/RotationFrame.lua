@@ -102,7 +102,7 @@ local function placeSeparator(t, f, y)
 end
 
 local function text(parent, role, color)
-    local fs = ns.ui.text(parent, role, color)
+    local fs = ns.ui.text(parent, role, color, true)
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(false)
     return fs
@@ -172,6 +172,7 @@ local function panelStyle(ui, on)
         if theme.enabled ~= (accent ~= nil) and ns.rotationBorder then
             ns.rotationBorder(ui, V.frame, e)
         end
+        UI.paintGrain(ui.grain, e)
         theme.enabled = accent ~= nil
         ui.bg:SetColorTexture(rgba(theme.bg))
         for _, t in ipairs(ui.edge) do t:SetColorTexture(rgba(theme.edge)) end
@@ -375,7 +376,9 @@ function V.attach(frame, legacy)
     V.ui = ui            -- set first, so detach can hide whatever was made if a later call raises
     f:SetWidth(AUTO_W)
     V.width = AUTO_W
-    ui.bg = f:CreateTexture(nil, "BACKGROUND")
+    ui.grain = ns.ui.grain(f)
+    ui.grain:SetAlpha(0.60)
+    ui.bg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
     ui.bg:SetAllPoints(f)
     ui.bg:SetColorTexture(rgba(C.panel))
     -- A bright line, a dark one and a fainter one outside it, as on the addon's windows.

@@ -5,18 +5,20 @@ local _, ns = ...
 local UI = {}
 ns.ui = UI
 
+local MUTED = { 0.73, 0.72, 0.71 }
+local DARK = { 0.06, 0.05, 0.05, 0.85 }
 local C = {
     panel = { 0.075, 0.071, 0.063, 0.97 }, bar = { 0.129, 0.106, 0.082, 1 }, barTop = { 0.216, 0.169, 0.129, 1 },
     dark = { 0.047, 0.035, 0.027, 1 }, edge = { 0.671, 0.514, 0.365, 1 }, inner = { 0.451, 0.349, 0.247, 1 },
     line = { 1, 1, 1, 0.10 }, rule = { 0.44, 0.32, 0.22, 0.58 }, foot = { 0.129, 0.106, 0.086, 1 },
-    gold = { 0.863, 0.667, 0.486, 1 }, title = { 1, 0.945, 0.82, 1 }, text = { 0.93, 0.90, 0.86, 1 },
+    gold = { 0.863, 0.667, 0.486, 1 }, title = { 1, 1, 1, 1 }, text = { 0.96, 0.96, 0.95, 1 },
     muted = { 0.714, 0.686, 0.651, 1 }, ok = { 0.514, 0.863, 0.710, 1 }, todo = { 1, 0.773, 0.459, 1 },
     bad = { 1, 0.576, 0.518, 1 }, blue = { 0.588, 0.773, 1, 1 }, item = { 0.529, 0.749, 0.992, 1 },
     button = { 0.188, 0.137, 0.098, 1 }, buttonTop = { 0.263, 0.192, 0.137, 1 }, buttonText = { 0.949, 0.831, 0.698, 1 },
 }
 UI.C = C
 UI.PAD = 18                     -- the pages' left and right margin
-local HEADER, BORDER = 38, 4
+local HEADER, BORDER = 60, 4
 local MAX_SHARE = 0.86          -- of the screen's height; a longer page scrolls
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -73,7 +75,7 @@ end
 
 local function dress(fs)
     -- The options window uses EllesmereUI's own face, even with a different combat font.
-    if not (fs.optionsFace and UI.optionsFace and fs:SetFont(UI.optionsFace, fs.size, "")) then
+    if not (UI.optionsFace and fs:SetFont(UI.optionsFace, fs.size, "")) then
         fs:SetFont(UI.face, fs.size, UI.flags)
     end
     fs:SetShadowOffset(1, -1)
@@ -81,7 +83,7 @@ local function dress(fs)
 end
 
 function UI.optionsText(fs, size)
-    fs.optionsFace, fs.size = true, size
+    fs.size = size
     dress(fs)
     return fs
 end
@@ -98,10 +100,11 @@ function UI.restyle()
     for _, fs in ipairs(strings) do dress(fs) end
 end
 
-function UI.text(parent, role, color)
+local PAGE_SIZE = { body = 14, small = 12.5, label = 12, head = 16, title = 22 }
+function UI.text(parent, role, color, compact)
     if not UI.face then UI.restyle() end
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    fs.size = ROLES[role] or ROLES.body
+    fs.size = (not compact and PAGE_SIZE[role]) or ROLES[role] or ROLES.body
     fs:SetJustifyH("LEFT")
     dress(fs)
     fs:SetTextColor(rgba(color or (role == "label" and C.gold) or (role == "small" and C.muted)
@@ -161,7 +164,7 @@ function UI.button(parent, text, fn)
     local b = CreateFrame("Button", nil, parent)
     b.fill = b:CreateTexture(nil, "BACKGROUND")
     b.fill:SetAllPoints(b)
-    UI.gradient(b.fill, C.button, C.buttonTop)
+    b.fill:SetColorTexture(rgba(DARK))
     UI.edges(b, 0, 1, C.inner)
     b.over = UI.fill(b, "HIGHLIGHT", { 1, 0.85, 0.6, 0.10 })
     b.over:SetAllPoints(b)
@@ -320,7 +323,7 @@ local function layout(w)
 end
 
 local windowMethods = {}
-function windowMethods.SetTitle(w, s) w.title:SetText((s:upper())) end
+function windowMethods.SetTitle(w, s) w.title:SetText(s) end
 function windowMethods.SetCount(w, s) w.count:SetText(s or "") end
 function windowMethods.SetBodyHeight(w, h) w.bodyHeight = h; layout(w) end
 function windowMethods.SetFooter(w, h)
@@ -343,9 +346,40 @@ function windowMethods.ScrollTo(w, offset)
         w.thumb:SetPoint("TOPRIGHT", w.scroll, "TOPRIGHT", -2, -(shown - size) * w.offset / most)
     end
 end
+-- The centre of the options texture excludes the sidebar and window controls.
+-- Keep the square fill four units inside the rim, clear of both sizes of corner cut.
+function UI.grain(parent)
+    local t = parent:CreateTexture(nil, "BACKGROUND", nil, -5)
+    t:SetPoint("TOPLEFT", parent, "TOPLEFT", BORDER, -BORDER)
+    t:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -BORDER, BORDER)
+    t:SetTexCoord(0.28, 0.80, 0.26, 0.80)
+    t:SetAlpha(0.82)
+    t:Hide()
+    return t
+end
+
+function UI.paintGrain(t, e)
+    local path = e and UI.plain(e.MEDIA_PATH, "string") and e.MEDIA_PATH .. "backgrounds\\eui-bg-forever-compressed.png"
+    t:SetShown(path and t:SetTexture(path) ~= false or false)
+end
+
+local function applySkin(w)
+    local e = UI.elles()
+    if ns.rotationBorder then pcall(ns.rotationBorder, w.skin, w, e) end
+    UI.paintGrain(w.grain, e)
+    UI.paintGrain(w.header.grain, e)
+end
+
+function UI.refreshWindows()
+    UI.restyle()
+    for _, w in pairs(windows) do
+        if w:IsShown() then applySkin(w) end
+    end
+end
+
 function windowMethods.Open(w, arg)
     UI.restyle()
-    if ns.rotationBorder and not w.banner then pcall(ns.rotationBorder, w.skin, w, UI.elles()) end
+    applySkin(w)
     if not w:IsShown() then w:ScrollTo(0) end
     w:Show()
     w:Raise()
@@ -373,16 +407,22 @@ function UI.window(key, o)
     skin.inner = UI.edges(w, 2, 1, C.edge)
     for _, t in ipairs(UI.edges(w, 3, 1, C.inner)) do skin.inner[#skin.inner + 1] = t end
     w.skin = skin
+    skin.bg:SetColorTexture(0.11, 0.10, 0.095, 1)
+    w.grain = UI.grain(w)
 
     local header = CreateFrame("Frame", nil, w)
     header:SetPoint("TOPLEFT", w, "TOPLEFT", BORDER, -BORDER)
     header:SetPoint("TOPRIGHT", w, "TOPRIGHT", -BORDER, -BORDER)
-    w.banner = o.banner
     header:SetHeight(o.banner or HEADER)
-    header.fill = header:CreateTexture(nil, "BACKGROUND")
-    header.fill:SetAllPoints(header)
-    UI.gradient(header.fill, C.bar, C.barTop)
-    local rule = UI.fill(header, "BORDER", C.inner)
+    header.grain = header:CreateTexture(nil, "BACKGROUND", nil, -3)
+    header.grain:SetAllPoints(header)
+    header.grain:SetTexCoord(0.28, 0.80, 0.09, 0.204)
+    local glow = header:CreateTexture(nil, "BACKGROUND", nil, -1)
+    glow:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT")
+    glow:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT")
+    glow:SetHeight(32)
+    UI.gradient(glow, { 0.25, 0.69, 0.81, 0.24 }, { 0.25, 0.69, 0.81, 0 })
+    local rule = UI.fill(header, "BORDER", { 0.4, 0.75, 0.85, 0.48 })
     rule:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT")
     rule:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT")
     rule:SetHeight(1)
@@ -393,15 +433,17 @@ function UI.window(key, o)
     w.header = header
     local left = UI.PAD - BORDER
     if o.glyph and UI.glyph then
-        w.glyph = UI.glyph(header, o.glyph, 17, C.gold)
+        w.glyph = UI.glyph(header, o.glyph, 26, C.gold)
         w.glyph:SetPoint("LEFT", header, "LEFT", left, 0)
-        left = left + 25
+        left = left + 38
     end
-    w.title = UI.text(header, "body", C.gold)
+    w.title = UI.optionsText(UI.text(header, "title", C.title), o.width < 500 and 20 or 24)
     w.title:SetPoint("LEFT", header, "LEFT", left, 0)
     w.close = CreateFrame("Button", nil, header)
-    w.close:SetSize(26, 26)
-    w.close:SetPoint("RIGHT", header, "RIGHT", -6, 0)
+    w.close:SetSize(32, 32)
+    UI.edges(w.close, 0, 1, C.inner)
+    UI.fill(w.close, "BACKGROUND", DARK):SetAllPoints(w.close)
+    w.close:SetPoint("RIGHT", header, "RIGHT", -12, 0)
     if UI.glyph then
         w.close.glyph = UI.glyph(w.close, "close", 13, C.muted)
         w.close.glyph:SetPoint("CENTER", w.close, "CENTER")
@@ -427,8 +469,7 @@ function UI.window(key, o)
     w.footer = CreateFrame("Frame", nil, w)
     w.footer:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", BORDER, BORDER)
     w.footer:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -BORDER, BORDER)
-    w.footer.fill = UI.fill(w.footer, "BACKGROUND", C.foot)
-    w.footer.fill:SetAllPoints(w.footer)
+    UI.fill(w.footer, "BACKGROUND", { 0.05, 0.04, 0.04, 0.55 }):SetAllPoints(w.footer)
     local line = UI.fill(w.footer, "BORDER", C.inner)
     line:SetPoint("TOPLEFT", w.footer, "TOPLEFT")
     line:SetPoint("TOPRIGHT", w.footer, "TOPRIGHT")
@@ -511,7 +552,7 @@ function UI.hero(w, height, glyph)
     h:SetHeight(height)
     h.base = h:CreateTexture(nil, "BACKGROUND", nil, -3)
     h.base:SetAllPoints(h)
-    UI.gradient(h.base, { 0.10, 0.082, 0.063, 1 }, { 0.22, 0.165, 0.12, 1 })
+    UI.gradient(h.base, { 0.10, 0.09, 0.08, 0.35 }, { 0.22, 0.19, 0.16, 0.30 })
     h.art = h:CreateTexture(nil, "BACKGROUND", nil, -2)
     h.art:SetAllPoints(h)
     h.art:Hide()
@@ -547,16 +588,15 @@ function UI.section(parent, glyph, text)
     s:SetHeight(28)
     local left = 0
     if glyph and UI.glyph then
-        s.glyph = UI.glyph(s, glyph, 16, C.gold)
+        s.glyph = UI.glyph(s, glyph, 16, MUTED)
         s.glyph:SetPoint("LEFT", s, "LEFT", 0, 2)
         left = 23
     end
-    s.text = UI.text(s, "body", C.gold)
+    s.text = UI.optionsText(UI.text(s, "body", MUTED), 13)
     s.text:SetPoint("LEFT", s, "LEFT", left, 2)
     s.SetText = function(self, label) self.text:SetText((label:upper())) end
     s:SetText(text or "")
-    local rule = UI.fill(s, "BORDER", C.rule)
-    s.rule = rule
+    local rule = UI.fill(s, "BORDER", C.line)
     rule:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT")
     rule:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT")
     rule:SetHeight(1)
@@ -576,8 +616,7 @@ local function selectTab(t, i)
     t.selected = i
     for k, b in ipairs(t.tabs) do
         b.under:SetShown(k == i)
-        b.soft:SetShown(k == i and not t.flat)
-        b.text:SetTextColor(rgba(k == i and (t.activeColor or C.title) or C.muted))
+        b.text:SetTextColor(rgba(k == i and C.title or C.muted))
     end
 end
 
@@ -595,9 +634,6 @@ function UI.tabs(parent, labels, onPick)
         b:SetSize(width, 30)
         b:SetPoint("LEFT", t, "LEFT", x, 0)
         x = x + width
-        b.soft = b:CreateTexture(nil, "BACKGROUND")
-        b.soft:SetAllPoints(b)
-        UI.gradient(b.soft, { 0.733, 0.506, 0.263, 0.20 }, { 0.733, 0.506, 0.263, 0 })
         b.under = UI.fill(b, "ARTWORK", C.gold)
         b.under:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT")
         b.under:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT")
@@ -617,25 +653,32 @@ function UI.check(parent, text, sub, get, set)
     local c = CreateFrame("Button", nil, parent)
     c:SetHeight(sub and 40 or 26)
     c.box = CreateFrame("Frame", nil, c)
-    c.box:SetSize(17, 17)
-    c.box:SetPoint("LEFT", c, "LEFT", 1, 0)
+    c.box:SetSize(31, 18)
+    c.box:SetPoint("RIGHT", c, "RIGHT", -5, 0)
     UI.fill(c.box, "BACKGROUND", C.dark):SetAllPoints(c.box)
     UI.edges(c.box, 0, 1, C.inner)
     if UI.glyph then
         c.mark = UI.glyph(c.box, "check", 14, C.gold)
-        c.mark:SetPoint("CENTER", c.box, "CENTER")
+        c.mark:SetPoint("RIGHT", c.box, "RIGHT", -2, 0)
+        c.offMark = UI.fill(c.box, "ARTWORK", MUTED)
+        c.offMark:SetSize(10, 2)
+        c.offMark:SetPoint("LEFT", c.box, "LEFT", 4, 0)
     end
     c.text = UI.text(c, "body")
-    c.text:SetPoint("LEFT", c.box, "RIGHT", 10, sub and 8 or 0)
+    c.text:SetPoint("LEFT", c, "LEFT", 6, sub and 8 or 0)
+    c.text:SetPoint("RIGHT", c.box, "LEFT", -6, sub and 8 or 0)
+    c.text:SetWordWrap(false)
     c.text:SetText(text)
     if sub then
         c.sub = UI.text(c, "small")
         c.sub:SetPoint("TOPLEFT", c.text, "BOTTOMLEFT", 0, -3)
+        c.sub:SetPoint("TOPRIGHT", c.text, "BOTTOMRIGHT", 0, -3)
+        c.sub:SetWordWrap(false)
         c.sub:SetText(sub)
     end
     c.Refresh = function(self)
         self.on = get() and true or false
-        if self.mark then self.mark:SetShown(self.on) end
+        if self.mark then self.mark:SetShown(self.on); self.offMark:SetShown(not self.on) end
     end
     c:SetScript("OnClick", function(self)
         set(not self.on)
@@ -738,6 +781,7 @@ local function fillList(l, items, paint)
         local row = rows[i]
         if not row then
             row = l.make(l)
+            if i % 2 == 1 then UI.fill(row, "BACKGROUND", { 0.02, 0.02, 0.02, 0.22 }, -7):SetAllPoints(row) end
             rows[i] = row
         end
         row:ClearAllPoints()

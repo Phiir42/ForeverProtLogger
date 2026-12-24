@@ -7,7 +7,7 @@ if not UI or type(O) ~= "table" then return end
 
 local W = 780
 local GAP, ICON = 22, 32
-local LEFT, RIGHT = 536, 356       -- the height of each column, without the problem lines
+local LEFT, RIGHT = 578, 356       -- the height of each column, without the problem lines
 local V = {}
 ns.settingsPage = V
 local win
@@ -26,6 +26,7 @@ local DISPLAY = {
     { "item_tooltips", "Item comparisons", "Add advice to equipment tooltips." },
     { "review_popup", "Run review", "Show once after a new report arrives." },
     { "minimap", "Minimap button", "Left-click for settings. Right-click for rotation." },
+    { "eui", "Match EllesmereUI style", "Use its font, texture and meter or chat border." },
 }
 
 local function sayNote(text) win.message:SetText(text or "") end
@@ -38,6 +39,9 @@ local function checks(rows, parent, anchor, width)
             local box = UI.check(parent, row[2], row[3], get, function(v) set(v); O.refresh() end)
             box:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
             box:SetWidth(width)
+            if #win.checks % 2 == 0 then
+                UI.fill(box, "BACKGROUND", { 0.02, 0.02, 0.02, 0.22 }):SetAllPoints(box)
+            end
             win.checks[#win.checks + 1] = box
             anchor = box
         end

@@ -40,6 +40,30 @@ class Interface(unittest.TestCase):
     def shown(self, page):
         return self.g.lua.eval("(function() local w = _G['FPLWindow%s'] return w ~= nil and w:IsShown() end)()" % page)
 
+    def test_all_pages_follow_the_border_setting_including_preparation(self):
+        from test_rotation_frame import StyledDisplay
+
+        g = self.start(StyledDisplay.BRONZE)
+        g.lua.execute('EllesmereUI.EXPRESSWAY = "Highway.ttf"; EllesmereUI.MEDIA_PATH = "media/"')
+        g.slash("/fpl rotation eui")
+        for command, page in PAGES.items():
+            g.slash(command)
+            w = g.G["FPLWindow" + page]
+            self.assertIsNotNone(w.skin.bronze, page)
+            self.assertEqual(w.title.GetFont(w.title)[0], "Highway.ttf")
+            self.assertFalse(w.skin.bg.IsShown(w.skin.bg))
+            self.assertTrue(w.grain.IsShown(w.grain))
+            self.assertEqual(w.grain.GetPoint(w.grain)[3:], (4, -4))
+        box = g.ns.settingsPage.frame.checks[11]
+        self.assertTrue(box.on)
+        for expected in (False, True):
+            box.GetScript(box, "OnClick")(box)
+            for page in PAGES.values():
+                w = g.G["FPLWindow" + page]
+                self.assertEqual(w.skin.bronze is not None, expected)
+                self.assertEqual(w.grain.IsShown(w.grain), expected)
+                self.assertEqual(w.skin.bg.IsShown(w.skin.bg), not expected)
+
     def test_login_builds_no_window(self):
         self.start()
         self.g.advance(30)
