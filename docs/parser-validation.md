@@ -8,6 +8,28 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Drinks between pulls in carried runs, 24 December 2026
+
+A run played with your mana carried takes each opening from the gap before it (`carried_runs.gap_mana`). The combat log
+shows no drink, so the mana of a drink was spread over every gap of the run as a steady gain (`fit_outside`). Openings
+show which gaps held one. Of 257 gaps in the dungeon runs of 1 to 18 December where neither reading was at maximum mana,
+245 opened at most 0.09 of maximum mana above the gap model and 12 between 0.20 and 0.71. Those 12 followed pulls that
+ended at 1 to 44% mana. `attach_between` now puts that mana in its own gap.
+
+Opening mana of the carried runs that held a drink, your casts replayed, model minus log (8 to 12 trials):
+
+| Run | Pulls | Drinks | Mean, before | Mean, after | Mean absolute error, before | After |
+|---|---:|---:|---:|---:|---:|---:|
+| Krol'dok, 6 December | 56 | 5 | -71 | -55 | 268 | 145 |
+| Krol'dok, 8 December | 39 | 3 | -222 | -256 | 316 | 264 |
+| Maraudon, 14 December | 84 | 3 | -61 | -38 | 168 | 129 |
+| Alcaz Prison, 15 December | 36 | 1 | +112 | +154 | 279 | 238 |
+
+The mean moved away from the log in two of the four. The size of the drink is read from the opening that the check
+compares with, so the smaller error shows that a steady gain was the wrong shape, not that later runs are predicted
+better. Runs without a drink don't change. What remains comes from inside the pulls: over 289 pulls of 11 runs the
+replay ends 31 mana lower than the log on average, with a mean absolute error of 106.
+
 ## Hits that roll weapon procs, 24 December 2026
 
 The averaged gear model counted your white swings, their Seal of Fury hits and Holy Strike, and left out the attacks that

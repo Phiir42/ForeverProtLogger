@@ -4,8 +4,8 @@ next (whole_runs.py, run_orders.py).
 Mana: the first pull opens at its recorded mana. Each later pull opens at what the pull before it left, plus
 out-of-combat regeneration over the gap (pull_rules.regen: MP5 and Mana Spring always, Spirit once five seconds have
 passed since the last spend), plus your logged mana changes between the two pulls (seals, blessings, Righteous
-Fury, Cleanse, a pre-pull Consecration, Cannibalize) and the run's fitted outside gains (fit_outside). No drinking is
-added: Chris pulls on low mana and climbs back with Wisdom. Cooldowns: whatever a pull's casts leave cooling down
+Fury, Cleanse, a pre-pull Consecration, Cannibalize), the drinks its openings show (DRINK_SHARE) and the run's fitted
+outside gains (fit_outside). No other drinking is added: Chris pulls on low mana and climbs back with Wisdom. Cooldowns: whatever a pull's casts leave cooling down
 (Pull.ready), worn item procs' internal cooldowns (Pull.item_ready) and Forbearance carry over, less the gap.
 Health, seal, Holy Shield and Consecration at the start stay as recorded.
 """
@@ -262,15 +262,25 @@ def own_mana(path, guid):
     return out
 
 
+# The log records neither the Drink aura nor its mana, so an opening this share of maximum mana above what the gap
+# explains is read as a drink. Of 257 gaps in the dungeon runs of 1 to 18 December 2026, 245 openings lay at most 0.09
+# above the gap model and 12 between 0.20 and 0.71. Those 12 followed pulls that ended at 1 to 44% mana.
+DRINK_SHARE = 0.15
+
+
 def attach_between(pulls, changes):
     """Each pull's `between`: your recorded mana changes (own_mana) after the previous pull of its zone ended and
-    before it began."""
+    before it began, and the mana of a drink in that gap (DRINK_SHARE)."""
     last = {}
     for p in sorted(pulls, key=lambda p: p.at):
         since = last.get(p.zone, p.at - RUN_BREAK_S)
         p.between = tuple(c for c in changes if since < c[0] < p.at)
         p.spent_before = max((t for t, c in changes if c < 0 and t <= since), default=-math.inf)
         last[p.zone] = p.at + p.seconds
+    for run in split_runs(pulls):
+        for p, check in zip(run, gap_check(run)):
+            if check and check[0] - check[1] > DRINK_SHARE * p.setup.char["MANA"]:
+                p.between += ((p.at, check[0] - check[1]),)
 
 
 def whole_run_picks(path, installed):
