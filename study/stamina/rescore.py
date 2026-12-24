@@ -8,13 +8,15 @@ from dataclasses import replace
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent)); import desk
 desk.ap.add_argument("--charge", type=Path); desk.ap.add_argument("--bands", nargs="+")
+desk.ap.add_argument("--carry", type=Path, help="{band: bars carried into the next pull per bar still missing}: every trial starts with that much health missing")
+desk.ap.add_argument("--rows", type=Path, nargs="*", default=[], help="name=rows.pkl of other rows steps, which a charge names in its rows field"); desk.ap.add_argument("--inv", type=Path, help="inv.txt of q4's inv.py: treat every item he ever owned as owned")
 SHOW = ("Stamina", "Armor", "Block value", "Defense", "Dodge (1%)", "Parry (1%)", "Block (1%)", "Strength", "Agility", "Intellect", "Attack power", "Spell power", "Hit (1%)")
 
 def measurements(a): ev = json.loads(a.meas[0].read_text(encoding="utf-8")); return ev.get("measurements", ev)
 
 def rows(a, C):
     from pipeline import live_encounters as le, gear_trials as gt, rotation_cumulative as rc, enemy_lifetimes as el, sim_pool, pull_replay as replay
-    ev = measurements(a); cum = ev["cumulative"]; ch = gt.rt.Character(C["data"], C["db"], C["consts"]); w = rc.weigh(C["sessions"], ch.char["LEVEL"]); _, bands = le.orders(ch, C["sessions"], cum); OUT = {}
+    ev = measurements(a); cum = ev["cumulative"]; carry = json.loads(a.carry.read_text(encoding="utf-8")) if a.carry else {}; ch = gt.rt.Character(C["data"], C["db"], C["consts"]); w = rc.weigh(C["sessions"], ch.char["LEVEL"]); _, bands = le.orders(ch, C["sessions"], cum); OUT = {}
     for k in a.offsets or [0]:
         desk.seeded(k); kept = []; real = sim_pool.simulate_many
         def many(trials):
@@ -29,14 +31,18 @@ def rows(a, C):
                 return [st.fmean(st.fmean(x[i] for x in R) for R in z) for i in range(3)]
             def play(trials, ky=key):
                 kept.clear(); sim_pool.simulate_many = many
-                try: row = le.measure(trials, ky, cum["mana_value"], a.runs, 0)
+                try:
+                    row = le.measure(trials, ky, cum["mana_value"], a.runs, 0)
+                    if carry.get(b):      # play again, opening as this trial's own pulls leave him: the same health, whatever his maximum
+                        owe = carry[b] * ends(kept[-1])[0] * hp; row = le.measure([(x, (z, e, replace(y, health=max(1., z.char["HP"] - owe)))) for x, (z, e, y) in trials], ky, cum["mana_value"], a.runs, 0)
                 except ValueError as e: made.append(e); raise
                 finally: sim_pool.simulate_many = real
                 net, gross, healed = ends(kept[-1]); row = dict(row, net=net, gross=gross, healed=healed); made.append(row); return row
             W = gt._weights_from(ch, s, base, key, cases, a.runs, play)
-            low = {}
+            low, keep_c = {}, carry; carry = {}
             for d in (0., .05, .1, .2):      # what a pull costs when it starts with health missing
                 low[d] = play([(x, (z, e, replace(y, health=hp * (1 - d)))) for x, (z, e, y) in cases]); made.pop()
+            carry = keep_c
             OUT[k, b] = dict(made=made, low=low, hp=hp, step=ch.model.stat_steps(base.char, {}, base.talents, base.values)["Stamina"]); r = made[0]
             print(f"seed set {k} {b}: {len(made)} trials {time.time() - t0:.0f} s; cost {r['survival']:.3f} pools, healer {r['healer_mana']:.3f}, ends missing {r['gross']:.1%}, after heals under way {r['net']:.1%}; pools per bar healed in the pull {r['healer_mana'] / max(1e-9, r['healed']):.3f}")
             base0 = low[0.]; print("    starting with less health:", {d: dict(cost=round((q["survival"] - base0["survival"]) / d, 3), healer=round((q["healer_mana"] - base0["healer_mana"]) / d, 3), left=round((q["net"] - base0["net"]) / d, 3)) for d, q in low.items() if d}, "per bar", flush=True)
@@ -63,9 +69,9 @@ def tables(a, C):
     from pipeline import inventory_verdicts as iv, gear_plan as gp
     from pipeline.recordings import item_key
     from model import gear_sets as gs
-    OUT = pickle.load(open(a.out / "rows.pkl", "rb")); ev = measurements(a); Q = {"now": {}, **json.loads(a.charge.read_text(encoding="utf-8"))}; ks = sorted({k for k, _ in OUT}); RES = {}
+    MADE = {"": pickle.load(open(a.out / "rows.pkl", "rb")), **{str(x).partition("=")[0]: pickle.load(open(str(x).partition("=")[2], "rb")) for x in a.rows}}; OUT = MADE[""]; ev = measurements(a); Q = {"now": {}, **json.loads(a.charge.read_text(encoding="utf-8"))}; ks = sorted(set.intersection(*({k for k, _ in o} for o in MADE.values()))); RES = {}
     for n, c in Q.items():
-        W = charged(a, C, OUT, c); base = {(k, b): OUT[k, b]["made"][0] for k, b in OUT}
+        OUT = MADE[c.get("rows", "")]; W = charged(a, C, OUT, c); base = {(k, b): OUT[k, b]["made"][0] for k, b in OUT}
         print(f"\n### {n} {c}")
         for b in ev["weights"]:
             z = [W[k, b] for k in ks if W.get((k, b))]
@@ -84,6 +90,23 @@ def tables(a, C):
                 auras={b: (w.get("auras"), w.get("stamina_log_cost"), w.get("scale")) for b, w in e2["weights"].items()})
         pickle.dump(RES, open(a.out / "tables.pkl", "wb")); print("   tables built", len(ks), flush=True)
     report(a)
+
+def owned_before(a, C):
+    """Treat every item he owned in an earlier snapshot as owned now (from q4's sets.py)."""
+    from pipeline import score_tables, defense_observations as dfo
+    have = {str(r.get("item_id")) for w in ("equipped", "bags", "bank") for r in C["data"]["items"].get(w) or []}; lvl = C["data"]["snapshot"]["level"]; add = []
+    for l in open(a.inv, encoding="utf-8"):
+        if not l.startswith("REC "): continue
+        r = json.loads(l[4:])["r"]; loc = r.get("equip_loc")
+        if str(r.get("item_id")) in have or (r.get("req_level") or 0) > lvl or loc in ("INVTYPE_2HWEAPON", "INVTYPE_HOLDABLE", "INVTYPE_BODY", "INVTYPE_TABARD") or r.get("item_id") == 5199: continue
+        if r.get("subclass") in ("Cloth", "Leather") and loc != "INVTYPE_CLOAK": continue
+        r = dict(r, slot=None, usable=True, where="bags"); r.pop("worn", None); add.append(r)
+    print("added from earlier snapshots", len(add), [r["name"] for r in add]); real = score_tables.saved_character
+    def more(data, db, consts):
+        snap, rec, tal = real(data, db, consts); x = [dict(r) for r in add]
+        dfo.satchel({"bags": x}, data.get("defense_calibration", {})); dfo.item_procs({"bags": x}, data.get("defense_calibration", {}))
+        return snap, dict(rec, bags=[*(rec.get("bags") or []), *x]), tal
+    score_tables.saved_character = more
 
 def report(a, C=None):
     RES = pickle.load(open(a.out / "tables.pkl", "rb")); N = list(dict.fromkeys(n for n, _ in RES)); ks = sorted({k for _, k in RES}); short = lambda d: {q[:12]: v for q, v in d.items()}
@@ -126,4 +149,6 @@ def report(a, C=None):
     print("\nRetribution against Devotion per band (survival, threat; Stamina units, threat unweighted)"); [print("  ", n, {b: x[0] for b, x in RES[n, ks[0]]["auras"].items()}) for n in N]
 
 if __name__ == "__main__":
-    a = desk.ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True); globals()[a.step](a, None if a.step == "report" else desk.setup(a))
+    a = desk.ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True); C = None if a.step == "report" else desk.setup(a)
+    if a.inv and C: owned_before(a, C)
+    globals()[a.step](a, C)
