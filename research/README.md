@@ -32,7 +32,7 @@ Only the row that says so changed the addon. All are from December 2026, near le
 | What would one different cast have changed? | A viewer for one run. The answer depends on the run. | [`dungeon_replay`](docs/dungeon-replay.md), [pull request 485](https://github.com/Phiir42/ForeverProtLogger/pull/485) |
 | Which blessing is best on you? | Kings. Might costs 3.8 to 8.6% more survival by pull size and Wisdom 3.5 to 10.1%. Over whole runs Wisdom gives 3.5% more threat and still costs 4.7% more survival. 5% more damage from the rest of the group saves 0.8 to 3.2% of the cost. | [`blessings`](blessings.py), [record](../docs/parser-validation.md#blessings-for-the-party-24-december-2026) |
 | What should you wear and press when you play alone? | A tool to run on request for the current character and gear. At level 54, alone: Retribution in every fight and no Hammer of Justice. With 20 s between fights, that saves 3.8 ± 0.4% of the time spent fighting and sitting. After long pauses, Consecration last (then Hammer of Wrath on one enemy) as well makes a fight 21% shorter, 18.1 s against 22.9 s. No owned item was better than the worn one. Packs are simulated only. | [`solo_play`](docs/solo-play.md), `46940b7a` |
-| Which casts belong before the pull, and which order fits a boss with adds? | Changed the addon. Holy Shield 1.5 s before every pull makes 1.3 ± 0.2% more threat for no more survival cost, in all 8 runs. Consecration before the pull costs 1.9 ± 0.3% threat. A boss with adds plays best on the boss or the 5+ order. [Details](#casts-before-the-pull-and-the-order-for-each-number-of-enemies) | `whole_openers` (whole runs), `openers` (one pull at a time), `101001f3` |
+| Which casts belong before the pull, and which order fits a boss with adds? | Changed the addon. Holy Shield 1.5 s before every pull makes 1.3 ± 0.2% more threat for no more survival cost, in all 8 runs. Consecration before the pull costs 1.9 ± 0.3% threat. A boss with adds plays best on the boss or the 5+ order. [Details](#casts-before-the-pull-and-the-order-for-each-number-of-enemies) | `whole_openers` (whole runs), `openers` (one pull at a time), `101001f3`, [pull request 553](https://github.com/Phiir42/ForeverProtLogger/pull/553) |
 | How far are the installed orders from the best next cast? | One pull at a time, choosing each cast by playing every option to the end 16 times saves 5.5 ± 4.5% of the survival cost with 1 enemy, 2.4 ± 1.1% with 2-4 and 0.6 ± 2.1% on a boss alone. With 2-4 nearly all of it is Consecration, whose mana is missed later in whole runs. | `best_casts`, `274eec4e` |
 
 ## Checks behind values the advice uses
@@ -90,6 +90,11 @@ showed: the order of the number of enemies on you now. Changes are in percent of
 One pull at a time, Consecration last with 2-4 enemies looked best (3.3 ± 0.7% less survival cost, 12.3 ± 2.1% more net
 threat). It empties the mana of the pulls after it, which open with 20% less. The replay never casts Hammer of Justice.
 The errors cover the dice, not the difference between runs.
+
+`--study orders` plays every candidate of `run_orders.py` only while the addon shows its band, and `--study ranks` tries
+lower ranks of Consecration. None beats the installed orders (`85ed1242`). The nearest is a boss without Consecration:
+0.38 ± 0.27% less survival cost, not clear in the earlier half of the runs, and 0.67 ± 0.08% less threat. Rank 1 to 3 in
+place of the full rank with 5 or more enemies loses 2.7 to 5.2% threat and saves no survival cost.
 
 ### Fight length with your casts
 
