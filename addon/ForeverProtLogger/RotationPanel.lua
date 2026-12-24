@@ -317,7 +317,8 @@ local function opener(profile, d, now, buffs)
     local mana = call("opener_mana", UnitPower, "player", 0)
     local points = profile.opening and profile.opening.by_mana
     local active = R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
-    if single and active == FURY then name = FURY end
+    -- Alone Seal of the Crusader goes on before every pull, as in the simulated fights, also over a running Seal of Fury.
+    if single and active == FURY and not profile.solo then name = FURY end
     if points and active == FURY then
         name, points = FURY, profile.opening.with_fury
     elseif points and active == CRUSADER and d.spells[active] then

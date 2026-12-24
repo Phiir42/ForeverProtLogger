@@ -12,7 +12,9 @@ local judgedSeal = L.judgedSeal
 
 local JUDGEMENTS = { JUDGE, SWIFT }
 local EXORCISM, HOLY_WRATH = L.EXORCISM, L.HOLY_WRATH
-local COSTLY = { [GROUND] = true, [HAMMER] = true }         -- RotationSolo.lua says when they are worth it alone
+-- RotationSolo.lua says when these are worth their mana alone. Exorcism was not in that study and costs two thirds of
+-- Consecration, so it follows the same rule.
+local COSTLY = { [GROUND] = true, [HAMMER] = true, [EXORCISM] = true }
 
 -- Exorcism damages only Undead and Demon targets (rank 4 tooltip, spell 10312). UnitCreatureType returns the
 -- client's localized name; the English names are the ones the Forever client's saves showed.

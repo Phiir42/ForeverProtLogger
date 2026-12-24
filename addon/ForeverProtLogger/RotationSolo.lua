@@ -14,13 +14,16 @@ R.soloPlay = S
 
 -- Simulated on 24 December 2026 at level 54 (snapshot 324) with research/solo_play.py: twelve fights in a row against
 -- outdoor enemies up to three levels below you, mana, health and cooldowns carried along (research/docs/solo-play.md).
--- Not confirmed by recorded fights played this way.
+-- Not confirmed by recorded fights played this way. Between 2 and 4 enemies these orders are faster than the installed one,
+-- also when enemies hit 1.3 and 1.6 times as hard, and no less safe overall (the same page has the deaths).
 S.ORDERS = {
     ["1 attacker"] = { CRUSADER, JUDGE, SWIFT, SHIELD, STRIKE, FURY, GROUND, HAMMER },
     ["2-4 attackers"] = { CRUSADER, JUDGE, SWIFT, SHIELD, STRIKE, FURY, GROUND },
 }
 -- Consecration and Hammer of Wrath are worth their mana only while this share of your maximum is left after the cast.
-S.LEAVE = { ["1 attacker"] = 0.30, ["2-4 attackers"] = 0.30 }
+-- Against 30%, 40% saves 0.4 s a fight on one enemy and 0.5 s on two with 20 s between fights. With 60 s, and against 3 or
+-- 4 enemies, the two are within 0.3 s or can't be told apart.
+S.LEAVE = { ["1 attacker"] = 0.40, ["2-4 attackers"] = 0.40 }
 S.AURA = "Retribution Aura"
 -- The study has no elites. The recorded fights it was checked on were against enemies this many or more levels below you,
 -- so an elite nearer to your level keeps the installed order.
@@ -44,7 +47,8 @@ local function strongElite()
 end
 
 -- The solo copy of each installed pack profile it replaces. It keeps the label, so records name the pull size as before.
--- Orders for 5 or more enemies and for bosses have no solo copy: the study found no safe way to fight five alone.
+-- Orders for 5 or more enemies and for bosses have no solo copy: alone against five, about one
+-- simulated fight in twenty ends in death with either order.
 function S.build(profiles, spells)
     local out = {}
     for _, profile in ipairs(profiles) do
@@ -71,7 +75,7 @@ end
 
 -- The mana share above which the costly spell of `rule` may be cast: the share to leave and the spell's own cost.
 -- The client hides your mana, so this share goes to the client, which draws the cue above it.
-local COST_SHARE = 0.12         -- of maximum mana, Consecration at level 54, for when a price or the maximum can't be read
+local COST_SHARE = 0.17         -- of maximum mana, Consecration at level 54, for when a price or the maximum can't be read
 local lastCap
 local function price(rule)
     if plainNumber(rule.cost) then return rule.cost end

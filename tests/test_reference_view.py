@@ -107,7 +107,7 @@ class Reference(Views):
         self.assertEqual(self.names("opening", "solo"),
                          [CRUSADER, "Judgement", "Holy Shield", "Holy Strike", FURY, "Swift Judgement", "Consecration"])
         order = dict(self.rows("priority", "solo"))
-        self.assertEqual(order["Consecration"], "AoE damage, mana above 40%")
+        self.assertEqual(order["Consecration"], "AoE damage, mana above 50%")
         self.assertNotIn("Hammer of Justice", order)
 
     def test_built_in_orders_without_a_pc_table(self):

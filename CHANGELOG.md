@@ -28,6 +28,13 @@
 
 ## 0.5.161 (2026-12-24)
 
+- When you have no group, the highlight follows an order made for playing alone, and the panel's header reads SOLO: Seal of
+  the Crusader before each pull, Judgement, Holy Shield, Holy Strike, and Seal of Fury. Consecration and Hammer of Wrath show
+  only while 40% of your mana would be left after the cast. In the simulation a fight near your level and the
+  drinking after it take 9% less time with 20 seconds between pulls and 22% less with a minute. No recorded fight confirms
+  that yet.
+  Advice in a group, on bosses, and against five or more enemies is unchanged.
+- The rotation reference has a Solo page, which also says how many enemies are safe alone.
 - On a boss with adds, the highlight now keeps the boss order, which has Consecration, until five or more enemies are on
   you. It used to change to the 2-4 order, which has none. In the replay of your recorded runs that makes 8% more threat in
   those pulls and costs your healer nothing extra.

@@ -133,6 +133,19 @@ class Solo(Base):
         self.g.lua.execute("enemies = 3")
         self.assertEqual(self.shown(), ("Wait", None, "SOLO"))
 
+    def test_exorcism_waits_for_mana_like_the_other_costly_spells(self):
+        self.begin('''
+            UnitCreatureType = function() return "Undead" end
+            R.d.spells.Exorcism = { spell_id = 10312, cooldown = 15, gcd = true, cost = 250 }
+            for _, p in pairs(R.d.solo) do p.exorcism = "early" end
+        ''')
+        self.g.enter_combat()
+        self.spend(CRUSADER)
+        self.assertEqual(self.shown()[0], "Judgement")
+        self.spend("Judgement", FURY, "Swift Judgement", "Holy Shield", "Holy Strike")
+        self.assertEqual(self.shown(), ("Wait", "Exorcism", "SOLO"))
+        self.assertEqual([self.mana(x) for x in (.66, .64)], [1, 0])
+
     def test_the_button_lights_up_with_the_mana_only(self):
         self.begin("""
             local ground = C_Spell.GetSpellInfo("Consecration").spellID
@@ -232,6 +245,13 @@ class Solo(Base):
         self.g.lua.execute("healthShare = 0.4")
         self.g.ns.rotationView.paintCover()
         self.assertEqual(self.g.lua.eval("coverAlpha()"), 1)
+
+    def test_crusader_goes_on_over_a_running_seal_of_fury_alone(self):
+        g = self.begin()
+        self.cast(FURY)
+        self.assertEqual(self.shown()[0], CRUSADER)
+        g.lua.execute("inGroup = true")
+        self.assertNotEqual(self.shown()[0], CRUSADER)
 
     def test_retribution_is_the_aura_between_pulls_alone(self):
         g = self.begin("""

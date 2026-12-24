@@ -124,6 +124,12 @@ function REF.opening(key)
     return out
 end
 
+-- Alone a costly spell also needs mana (RotationSolo.lua).
+local function noteOf(profile, d, name, note)
+    if not (profile.solo and L.COSTLY[name]) then return note end
+    return string.format("%s, mana above %d%%", note, L.R.soloPlay.share(profile, d.spells[name]) * 100 + 0.5)
+end
+
 -- The order during the fight, in the same shape, with the condition of each ability.
 function REF.priority(key)
     local d, out = tables(), {}
@@ -131,17 +137,15 @@ function REF.priority(key)
     if not profile then return out end
     local listed = {}
     for _, name in ipairs((orderOf(profile))) do
-        local note = CONDITION[name] or PURPOSE[name] or ""
-        if profile.solo and L.COSTLY[name] then
-            note = string.format("%s, mana above %d%%", note, L.R.soloPlay.share(profile, d.spells[name]) * 100 + 0.5)
-        end
-        out[#out + 1] = { spell = name, note = note }
+        out[#out + 1] = { spell = name, note = noteOf(profile, d, name, CONDITION[name] or PURPOSE[name] or "") }
         listed[name] = true
     end
     for _, name in ipairs({ EXORCISM, HOLY_WRATH }) do
         local place = profile[name == EXORCISM and "exorcism" or "holy_wrath"]
         if place and not listed[name] and d.spells[name] then
-            out[#out + 1] = { spell = name, note = PURPOSE[name] .. (PLACE[place] and ", " .. PLACE[place] or "") }
+            local note = noteOf(profile, d, name, PURPOSE[name])
+            if not profile.solo and PLACE[place] then note = note .. ", " .. PLACE[place] end
+            out[#out + 1] = { spell = name, note = note }
         end
     end
     return out
@@ -188,8 +192,10 @@ end
 local function footnote(key, available, goal)
     if not available then return "No rotation available for this pull size yet." end
     if key == "solo" then
-        return "The live highlight follows this order by itself when you are not in a group. Against 2-4 enemies it leaves "
-            .. "out Hammer of Wrath. With five or more, a boss, or an elite near your level, it follows the group order."
+        return "The live highlight follows this order when you are not in a group. Against 2-4 enemies it leaves out Hammer "
+            .. "of Wrath. With five or more, a boss, or an elite near your level, it follows the group order. In the "
+            .. "simulation two enemies near your level are safe even when a third joins. Three are safe only if they don't "
+            .. "hit harder than usual, and four or more can kill you."
     end
     local objectives = L.objectives or {}
     return (goal ~= "auto" and "Your current goal is " .. (objectives[goal] or goal) .. ". " or "")
