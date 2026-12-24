@@ -95,7 +95,11 @@ class PullInit(PullState):
         self.runners = {i for i, m in enumerate(encounter.mobs)
                         if m.name in FLEE_RATES and m.hp and m.leave is None and not m.boss
                         and random_stream(seed, "flee", i).random() < FLEE_RATES[m.name]}
-        self.rng_out = random_stream(seed, "out")
+        # One for each kind of attack, and one per enemy for Consecration: a change that adds, drops or moves one cast
+        # then leaves the rolls of every other attack as they were.
+        self.rng_white, self.rng_seal_hit, self.rng_judge, self.rng_strike, self.rng_hammer, self.rng_justice = (
+            random_stream(seed, name) for name in ("white", "seal hit", "judge", "strike", "hammer", "justice"))
+        self.rng_ground = [random_stream(seed, "ground", i) for i in range(len(encounter.mobs))]
         self.rng_extra = random_stream(seed, "extra attack")
         self.rng_env = random_stream(seed, "env")
         # Its own stream: a character with the racial meets the same swing and spell rolls as one without.

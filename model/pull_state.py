@@ -48,7 +48,13 @@ if TYPE_CHECKING:
         rng_mob: list[Random]
         rng_behind: list[Random]
         rng_env: Random
-        rng_out: Random
+        rng_white: Random
+        rng_seal_hit: Random
+        rng_judge: Random
+        rng_strike: Random
+        rng_hammer: Random
+        rng_justice: Random
+        rng_ground: list[Random]
         rng_extra: Random
         rng_heal: Random
         rng_grave: Random

@@ -87,14 +87,17 @@ class HealerState:
     "free", amount). With `attacked` set, enemies attack the healer for the whole pull (Healer.attacked_share)."""
 
     def __init__(self, healer: Healer, max_hp: float, rng: Random, attacked: bool = False) -> None:
-        self.h, self.max_hp, self.rng = healer, max_hp, rng
+        self.h, self.max_hp = healer, max_hp
+        # One stream for each kind of decision. A heal that comes earlier or later under other gear then leaves the
+        # sizes and thresholds of the heals after it as they were.
+        self.rng, self.rng_hot, self.rng_mend, self.rng_elsewhere = (Random(rng.getrandbits(64)) for _ in range(4))
         self.attacked = attacked
         self.elsewhere = 0          # Direct heals decided on but spent on the attacked healer or others
         self.heal_hp = healer.reference_hp or max_hp
         self.busy = 0.0
         self.hot_end = -math.inf
         self._next_heal()
-        self.hot_at = draw_quantile(healer.hot_deficit, rng) if healer.hot_deficit and healer.hot > 0 else math.inf
+        self.hot_at = draw_quantile(healer.hot_deficit, self.rng_hot) if healer.hot_deficit and healer.hot > 0 else math.inf
         self.mana = 0.0
         self.casts = dict(heal=0, hot=0)
         self.recent: deque[tuple[float, float]] = deque()
@@ -110,7 +113,7 @@ class HealerState:
     def took(self, now: float, amount: float) -> None:
         if self.h.mend > 0:
             if self.mend_ready is None:
-                self.mend_ready = now + draw_quantile(self.h.mend_first, self.rng)
+                self.mend_ready = now + draw_quantile(self.h.mend_first, self.rng_mend)
             if now + EPS >= self.mend_ready:
                 self.mend_due = True
         if self.h.lookback > 0:
@@ -130,7 +133,7 @@ class HealerState:
         mended: list[tuple[float, str, float]] = []
         if self.mend_due:
             self.mend_due = False
-            self.mend_ready = now + MEND_DELAY + draw_quantile(self.h.mend_gap, self.rng)
+            self.mend_ready = now + MEND_DELAY + draw_quantile(self.h.mend_gap, self.rng_mend)
             self.mends += 1
             mended = [(now + MEND_DELAY, "heal", self.h.mend * self.heal_hp)]
         return mended + self._decide(now, health)
@@ -144,8 +147,8 @@ class HealerState:
             size = self.size
             self._next_heal()
             if self.hot_at == math.inf and h.hot_deficit and h.hot > 0:
-                self.hot_at = draw_quantile(h.hot_deficit, self.rng)
-            if self.attacked and self.rng.random() >= h.attacked_share:
+                self.hot_at = draw_quantile(h.hot_deficit, self.rng_hot)
+            if self.attacked and self.rng_elsewhere.random() >= h.attacked_share:
                 # The cast goes elsewhere; a wake when it ends, so a heal that is due then is not left until the
                 # next hit. Its mana is not counted as spent on you.
                 self.elsewhere += 1
@@ -154,13 +157,13 @@ class HealerState:
             self.casts["heal"] += 1
             return [(self.busy, "heal", size * self.heal_hp)]
         if missing >= self.hot_at and now + EPS >= self.hot_end:
-            if self.rng.random() >= h.hot_chance:
+            if self.rng_hot.random() >= h.hot_chance:
                 # Passed over until the healer's next direct heal.
                 self.hot_at = math.inf
                 return []
             self.busy = now + HEALER_GCD
             self.hot_end = now + HOT_TICKS * HOT_EVERY
-            self.hot_at = draw_quantile(h.hot_deficit, self.rng)
+            self.hot_at = draw_quantile(h.hot_deficit, self.rng_hot)
             self.mana += h.hot_mana
             self.casts["hot"] += 1
             tick = h.hot * self.heal_hp / HOT_TICKS
