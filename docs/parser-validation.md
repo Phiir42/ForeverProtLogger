@@ -8,6 +8,56 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Forecasts and replays against the logged pulls, 24 December 2026
+
+Does the simulator predict fights from what was known before them, and would the measured errors change advice? Code
+c2e7ec61, logs of 12 November to 22 December 2026 (before noon). No run was held out for today's model: Sunken Temple, the
+last one, was used in later fits. The marks were fixed before the results. Ranges are 95% and ± is two standard errors. The
+scripts are on the desktop in `inputs/local-comparisons/combat/predict`.
+
+**The character sheet against enemy swings.** 15,492 melee swings from the front in 613 pulls, 9 to 22 December, enemies at
+most 2 levels above the character, sheet from the last addon snapshot before the swing.
+
+| | Forecast over logged |
+|---|---:|
+| Miss, dodge and parry | 1.02 (0.99 to 1.05) |
+| Block chance | 1.07 (1.05 to 1.10) |
+| Hit after armor, without Iron Creed | 1.01 |
+| Points a partial block takes off (58 to 95) | 1.00 |
+| Critical hits | 1.00 (0.92 to 1.11) |
+
+Blocks are too many only while Redoubt is up. On 8,533 swings with the facing seen less than 1 s before, Redoubt adds
+27.0 ± 1.1 points and Holy Shield 30.5 ± 2.0. At level 52 and above Redoubt adds 27.9 ± 1.7, inside the 27 to 33 that
+`block.redoubt` allows, so the value stays at 30.
+
+**A coming run.** 16 runs, 57 groups of 5 or more pulls of one size, each forecast from evidence cut at its start. The mean
+absolute log error of the damage taken a second was 0.267 for the planner, 0.272 for the last run's average and 0.330 for
+the weighted average of earlier runs. The planner is 2% better than the last run's average (29% better to 37% worse),
+and the mark was 10%. In December the simulator itself, given the real pulls and casts, accounted for 0.065. The recorded
+pulls in the plan matched the next run, and the projected dungeons brought enemies about 3 levels higher that hit 16% harder.
+
+**Chris's level in old sessions.** `rotation_cumulative.weigh` estimates 47, 50, 50 and 51 for the runs of 14, 15, 16 and 18
+December, where the talent points show 49 to 50, 51 to 52, 52 and 53 to 54. With the true level the error is 3% smaller
+(18% smaller to 19% larger): 22% smaller in December and 9% larger in November. No order, opening seal, aura or item
+verdict changes. The estimate stays.
+
+**One-enemy pulls.** The build's planning pull takes 598 damage and 29 recorded pulls played with the same advice take 325,
+against 334 logged. Hits grow by 4.6% for each enemy level, but the damage that gets through grows by about 10%: a block takes
+off a fixed number of points, and the character avoids and blocks fewer swings of a higher enemy. The estimated level adds 12% to the planning pull.
+
+**Chris's own casts.** Replayed with the logged enemies, swing times and hit sizes, 444 pulls of 8 runs give 5,227 damage
+taken a pull against 5,150 logged with 5 or more enemies, and 2,476 against 2,388 with 2 to 4. Logged healing changed by
+0.71 (0.46 to 0.90) of the simulated amount.
+
+This does not show that the advice would lower his damage. Regressing the logged damage on the simulated advice and on the
+simulated difference between his casts and the advice gives a slope near 1 whatever the simulator says about the advice,
+because the two add up to the replay of his casts: with Holy Shield's bonus halved in the simulator the slope stayed at
+0.87. Don't use that regression to judge advice. Seal of Fury's absorb has support in the logs: 1.37 (0.84 to 2.06) of the
+modeled size.
+
+**All corrections at once.** With the true level, damage 14% lower, Redoubt at 27 points and the healer's response at 0.71,
+no order, opening seal, aura or Wear, Keep or Sell verdict changes, nor with pulls 31% shorter instead of the lower damage.
+
 ## Enemies on the party, taunts and Seal of Fury, 24 December 2026
 
 What brings a lost enemy back, what does a mark on it gain, and does Seal of Fury lapse? 49 logs of 7 November to 22
