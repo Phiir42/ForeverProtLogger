@@ -12,6 +12,8 @@
   their own use, and the Libram of Hope from Dire Maul.
 - With Fiery Weapon on your weapon, slower weapons score higher and faster ones lower than before: the enchant
   procs 6 times a minute at any weapon speed.
+- Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
+  Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
 
 ## 0.5.161 (2026-12-24)
 

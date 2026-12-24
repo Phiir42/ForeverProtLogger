@@ -31,6 +31,22 @@ class SimPool(unittest.TestCase):
         self.assertEqual([len(r) for r in pooled], [7, 5])
         self.assertEqual(pooled, serial)
 
+    def test_the_longest_pieces_start_first(self):
+        sent = []
+
+        class Pool:
+            def map(self, work, jobs):
+                sent.extend(jobs)
+                return map(work, jobs)
+        serial = [ps.simulate(s, e, st, p, c, runs=runs, seed=seed) for s, e, st, p, c, runs, seed in calls()]
+        with patch.object(os, "environ", dict(os.environ, FPL_SIM_WORKERS="2")), \
+                patch.object(sim_pool, "MIN_PARALLEL_RUNS", 1), patch.object(sim_pool, "_get_pool", return_value=Pool()):
+            pooled = sim_pool.simulate_many(calls()[::-1])
+        self.assertEqual(pooled, serial[::-1])
+        enemies = [job[6] * (1 + len(job[1].mobs)) for job in sent]
+        self.assertGreater(len(set(enemies)), 1)
+        self.assertEqual(enemies, sorted(enemies, reverse=True))
+
     def test_one_worker_runs_in_this_process(self):
         with patch.object(os, "environ", dict(os.environ, FPL_SIM_WORKERS="1")), \
                 patch.object(sim_pool, "_get_pool", side_effect=AssertionError("pool used")):
