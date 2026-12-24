@@ -221,6 +221,63 @@ Without trouble deaths don't change. With an answer after 0.5 s, 25% gains nothi
 healer dead). The gain is small, rests mostly on one visit and depends on a reaction time measured on Bulwark, so the cue
 stays at 20%. A pull played alone, with Lay on Hands always ready, wrongly favors 40%.
 
+## Emergency cues that follow the pull, 24 December 2026
+
+`python -m research.emergency_visits --kits` on the visits of the section above, every one of the 205 big pulls also played with five troubles
+(healer dead, hits 35% harder, half as many enemies again, those with harder hits and the healer away for 8 s, and twice as many
+enemies with the healer away). 13 changed cues were screened with 8 trials. The best was then played again on new dice (32 trials, 9b796be5),
+with the pass marks written down before: fewer deaths beyond two standard errors over the 8 visits in one of the last two troubles, no
+other trouble worse, at most 0.2% more cost, and the same sign when you answer after 0.5 and 3 s. Changes in deaths per 100 pulls:
+
+| Lay on Hands under | You press after | Healer dead | Harder hits, more enemies, healer away | Twice the enemies, healer away | All five |
+|---|---:|---:|---:|---:|---:|
+| 30% with 8+ enemies, else 20% | 0.5 s | +0.39 ± 0.72 | -0.01 ± 0.32 | +0.16 ± 0.36 | +0.11 ± 0.23 |
+| | 1.5 s | +0.18 ± 0.32 | -1.59 ± 1.25 | -1.78 ± 1.40 | -0.85 ± 0.80 |
+| | 3 s | -0.44 ± 0.59 | -1.16 ± 1.03 | -1.90 ± 1.32 | -0.92 ± 0.93 |
+| 25% always | 0.5 s | +0.48 ± 0.41 | -0.11 ± 0.16 | +0.01 ± 0.17 | +0.08 ± 0.09 |
+| | 1.5 s | +0.17 ± 0.13 | -1.03 ± 1.03 | -1.12 ± 1.02 | -0.56 ± 0.64 |
+| | 3 s | -1.38 ± 1.12 | -0.91 ± 0.89 | -1.08 ± 0.81 | -0.85 ± 0.80 |
+
+Neither passes, because nothing is gained at 0.5 s. One visit holds two thirds of the deaths and half of the saving. Your median answer to
+the Bulwark cue is 1.4 s (17 presses). **How fast you answer matters more than the share:** with today's cues the five troubles end in 1.65
+deaths per 100 pulls after 0.5 s, 2.86 after 1.5 s and 4.82 after 3 s.
+
+Templar's Bulwark under 50% has fewer deaths in the screening (-0.57 ± 0.28 over pulls) and costs 0.61 ± 0.28 pools of the healer's
+mana a visit (2.2%), so it fails. Under 85% has no fewer deaths. The healing potion under 40 or 50% with 8 or more enemies (32 trials,
+0629ebd1) changes nothing: -0.03 ± 0.06 and -0.02 ± 0.04 over the five troubles.
+
+**Against the logs**, 948 healed near-level pulls to 22 December, 33 of them bad (lowest health under 20% or a death), health as it was
+logged, a press 1.4 s after the cue, a cooldown of 20 minutes. This says when a press would come and not what follows.
+
+| Lay on Hands under | Presses | Bad pulls with a press by the lowest point | Bad pulls in which it is still cooling | Presses in pulls never under 20% |
+|---|---:|---:|---:|---:|
+| 20% | 10 | 7 | 3 | 0 |
+| 25% | 19 | 10 | 6 | 3 |
+| 30% with 8+ enemies | 13 | 8 | 4 | 2 |
+| 30% | 22 | 12 | 8 | 5 |
+
+The first three press before the same 3 of the 8 deaths, 30% before 2. In 7 bad pulls your own Lay on Hands landed within a second after
+the lowest point, so the log can't show whether the 20% cue would have held long enough there.
+
+## Warning of a bad pull, 24 December 2026
+
+The same 948 pulls. Rules were chosen on the 787 pulls before 14 December (28 bad) and read once on the 161 later ones (5 bad, 3 of them
+deaths). The mark to pass was half of the bad pulls warned with one warning in four right. No rule passes.
+
+| Sign | Bad pulls warned in time / pulls warned, before 14 December | From 14 December | Median time before health falls under 35% |
+|---|---:|---:|---:|
+| 12 or more enemies on you at once | 0 / 7 | 2 / 7 | |
+| 6 or more at once | 15 / 170 | 4 / 68 | 13.8 s |
+| a teammate has died | 2 / 5 | 0 / 2 | 2.0 s |
+| 3 or more hits on the healer in a second (hidden in the game) | 4 / 17 | 2 / 5 | 10.8 s |
+
+The number of enemies on you at once ranks pulls fairly well (AUC 0.73 before, 0.81 after), but 3.5% of pulls are bad, so nearly
+every warning is false. Your health and mana, the healer's mana, enemy level and spent cooldowns at the start rank them hardly better than chance.
+
+From the last fall under 30% to the lowest point takes a median 2.2 s in bad pulls. In the worst 1.5 s of a bad pull you lose 26 to 28% of
+your health. In the 8 deaths a healing potion was carried and usable in 6 at the last fall under 30%, and Lay on Hands in 2.
+Silence or a stun held a press that another button could have replaced in 2 bad pulls, too few to change a cue.
+
 ## Waits for a heal, 24 December 2026
 
 `research/healer_waits.py` at 953e7c27, 908 pulls healed by the usual healer, recorded damage, 40 runs a pull. The simulated
