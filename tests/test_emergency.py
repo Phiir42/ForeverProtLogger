@@ -36,6 +36,10 @@ SETUP = """
     end
     inGroup = false
     function IsInGroup() return inGroup end
+    -- What the panel is given (RotationFrame.lua: V.offer and V.recolor).
+    offered = {}
+    Mock.addon.rotationView.offer = function(key, cue) offered[key] = cue end
+    Mock.addon.rotationView.recolor = function(key, color, white) offered[key].color = color end
     testButtons = {}
     local function button(name)
         local b = CreateFrame("Button", nil, UIParent)
@@ -47,9 +51,19 @@ SETUP = """
                   ["Holy Light"] = button("Holy Light") }
     Mock.addon.rotation.R.buttonMap = function() return map end
     function alphaOf(name)
-        local t = Mock.addon.rotation.R.emergency.overlays[testButtons[name]]
-        if not t then return 0 end
-        return Mock.F.state[t].vertex[4]
+        return redOf(testButtons[name])
+    end
+    -- The alpha of the red highlight over a button, 0 without one.
+    function redOf(button)
+        local g = Mock.addon.rotation.R.glows[button]
+        local red = g and g:IsShown() and g.layers.red
+        if not (red and red:IsShown()) then return 0 end
+        return Mock.F.state[red.tex].vertex[4]
+    end
+    -- The alpha of the panel's row for the spell, 0 without one.
+    function rowOf(name)
+        local cue = offered["emergency " .. name]
+        return cue and cue.color.a or 0
     end
 """
 
@@ -59,7 +73,8 @@ class EmergencyCues(unittest.TestCase):
         self.g = Game().login()
         self.g.lua.execute(SETUP)
         self.e = self.g.ns.rotation.R.emergency
-        self.e.refresh()
+        self.g.lua.execute("""Mock.addon.rotation.R.emergency.events:RegisterEvent("PLAYER_REGEN_DISABLED")""")
+        self.g.enter_combat()
 
     def tearDown(self):
         self.assertEqual(self.g.errors, [])
@@ -86,6 +101,37 @@ class EmergencyCues(unittest.TestCase):
         self.assertEqual(self.alpha("Lay on Hands"), 0)
         self.health(0.15)
         self.assertEqual(self.alpha("Lay on Hands"), 1)
+
+    def test_the_panel_shows_the_same_cues_with_the_most_urgent_first(self):
+        self.health(0.65)
+        row = self.g.lua.eval
+        self.assertEqual(row("""rowOf("Templar's Bulwark")"""), 1)
+        self.assertEqual(row("""rowOf("Lay on Hands")"""), 0)
+        self.health(0.15)
+        self.assertEqual(row("""rowOf("Lay on Hands")"""), 1)
+        self.assertEqual(row("""offered["emergency Lay on Hands"].kind"""), "red")
+        self.assertEqual(row("""offered["emergency Lay on Hands"].sub"""), "Health under 20%")
+        self.assertTrue(row("""offered["emergency Lay on Hands"].order < offered["emergency Templar's Bulwark"].order"""))
+        self.cool("Lay on Hands")
+        self.assertIsNone(row("""offered["emergency Lay on Hands"]"""))
+
+    def test_nothing_shows_outside_a_pull(self):
+        self.health(0.3)
+        self.assertEqual(self.alpha("Templar's Bulwark"), 1)
+        self.g.leave_combat()
+        self.assertEqual(self.alpha("Templar's Bulwark"), 0)
+        self.assertEqual(len(dict(self.g.G.offered.items())), 0)
+
+    def test_red_hides_a_gold_highlight_only_while_it_shows(self):
+        self.health(0.9)
+        self.g.lua.execute("""
+            button = testButtons["Templar's Bulwark"]
+            Mock.addon.rotation.R.light(button, "advice", "gold")
+            function gold() return Mock.F.state[Mock.addon.rotation.R.glows[button].layers.gold.tex].vertex[4] end
+        """)
+        self.assertEqual((self.alpha("Templar's Bulwark"), self.g.lua.eval("gold()")), (0, 1))
+        self.health(0.5)
+        self.assertEqual((self.alpha("Templar's Bulwark"), self.g.lua.eval("gold()")), (1, 0))
 
     def test_holy_light_waits_for_bulwark_and_lay_on_hands(self):
         self.health(0.4)
@@ -124,8 +170,11 @@ class EmergencyCues(unittest.TestCase):
         # Divine Shield waits for Lay on Hands and Holy Light for both others.
         self.assertEqual(armed, {"armed Templar's Bulwark": True, "armed Lay on Hands": True,
                                  "armed Divine Shield": False, "armed Holy Light": False})
-        # Ready but on no button: the player can't have seen it.
+        # Ready but on no button: the panel still shows it, and with the panel hidden the player can't have seen it.
         self.g.lua.execute("""Mock.addon.rotation.R.buttonMap()["Lay on Hands"] = nil""")
+        self.e.refresh()
+        self.assertTrue(self.g.G.armed["armed Lay on Hands"])
+        self.g.slash("/fpl rotation hide")
         self.e.refresh()
         self.assertFalse(self.g.G.armed["armed Lay on Hands"])
 

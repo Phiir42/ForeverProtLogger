@@ -35,7 +35,7 @@ end
 -- built once and the unit records are reused: the count runs twice a second in a pull.
 local units, byGUID, records = {}, {}, {}     -- units seen this count, by position and by GUID; records to reuse
 local unitCount = 0
-local known, uncertain, party, loose, looseName
+local known, uncertain, party, loose, looseName, looseUnit
 -- The read names per source ("plate_dead" and so on), joined once.
 local KIND = {}
 for _, source in ipairs({ "plate", "target", "party_target" }) do
@@ -60,6 +60,7 @@ local function straying(unit)
     for i = 1, party do
         if call("loose_victim", UnitIsUnit, TARGET_OF[unit], PARTY[i]) == true then
             loose = loose + 1
+            looseUnit = unit
             local name = call("loose_name", UnitName, unit)
             if loose == 1 and plainString(name) then looseName = name end
             return
@@ -164,7 +165,7 @@ local function engaged(exists, alive)
     unitCount, known, uncertain = 0, false, false
     party = call("raid", IsInRaid) == false and call("party_size", GetNumSubgroupMembers)
     if not plainNumber(party) or party < 1 or party > 4 then party = nil end
-    loose, looseName = 0, nil
+    loose, looseName, looseUnit = 0, nil, nil
     if party then askVictims(R.pull, GetTime()) end
 
     for unit in pairs(R.plates) do
@@ -188,6 +189,7 @@ local function engaged(exists, alive)
     R.pull.uncertain = uncertain
     R.pull.partial = R.pull.partial or uncertain
     R.pull.loose, R.pull.looseName = loose > 0 and loose or nil, loose == 1 and looseName or nil
+    R.pull.looseUnit = loose == 1 and looseUnit or nil          -- its nameplate, for the mark (Nameplates.lua)
     if loose > 0 then note("loose", looseName and "named" or "counted") end
     if count > 1 then R.pull.hadPack = true end
     if uncertain then note("count_source", "partial") end

@@ -81,6 +81,22 @@ class CleanseOverlay(unittest.TestCase):
         self.assertEqual(g.G.FPLRotationDB.workarounds.cleanse_overlay.dressed, 15)
         self.assertTrue(self.holder_on())
 
+    def test_a_slot_has_the_effects_colour_inside_a_blue_frame(self):
+        g = self.start()
+        colours = g.lua.eval("""(function()
+            local out = {}
+            for _, t in ipairs({ Mock.F.state[containers[1].slots[2].frame].regions }) do
+                for _, r in ipairs(t) do
+                    local c = Mock.F.state[r].texture
+                    out[#out + 1] = c[1] .. " " .. c[2] .. " " .. c[3] .. " " .. c[4]
+                end
+            end
+            return table.concat(out, "|")
+        end)()""").split("|")
+        self.assertEqual(colours[0], "0 0.706 0.286 0.5")           # Poison: the icon stays readable under it
+        blue = g.ns.ui.GLOW.blue
+        self.assertEqual([[float(x) for x in c.split()] for c in colours[1:]], [[blue[1], blue[2], blue[3], 1]] * 4)
+
     def test_nothing_touches_a_slot_after_setup(self):
         g = self.start()
         g.lua.execute(CLOSE)

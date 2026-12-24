@@ -354,96 +354,50 @@ end
 
 R.buttonMap = buttonsByName
 
--- The retail proc highlight: a looping flipbook of the client's "UI-HUD-ActionBar-Proc-Loop-Flipbook" atlas
--- (6 x 5 frames, one second a loop), drawn 1.4 times the button's size as Blizzard and EllesmereUI draw it.
--- Nil when the client lacks the atlas or flipbook animations.
-local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
-local function procGlow(g)
-    if C_Texture and type(C_Texture.GetAtlasInfo) == "function" and not C_Texture.GetAtlasInfo(PROC_ATLAS) then
-        return nil
-    end
-    local tex = g:CreateTexture(nil, "OVERLAY")
-    tex:SetPoint("CENTER", g, "CENTER")
-    if tex:SetAtlas(PROC_ATLAS) == false then return nil end
-    local group = tex:CreateAnimationGroup()
-    group:SetLooping("REPEAT")
-    local flip = group:CreateAnimation("FlipBook")
-    flip:SetFlipBookRows(6)
-    flip:SetFlipBookColumns(5)
-    flip:SetFlipBookFrames(30)
-    flip:SetFlipBookFrameWidth(0)
-    flip:SetFlipBookFrameHeight(0)
-    flip:SetDuration(1)
-    g.tex, g.anim = tex, group
-    return true
-end
-
--- All four edges are inside the button so a clipped animation still has a visible cue.
-local function outline(g)
-    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 3 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 3 },
-        { "TOPLEFT", "BOTTOMLEFT", 3, nil }, { "TOPRIGHT", "BOTTOMRIGHT", 3, nil } }) do
-        local t = g:CreateTexture(nil, "OVERLAY")
-        t:SetColorTexture(0.25, 1, 0.38, 0.95)
-        t:SetPoint(edge[1], g, edge[1])
-        t:SetPoint(edge[2], g, edge[2])
-        if edge[3] then t:SetWidth(edge[3]) else t:SetHeight(edge[4]) end
-    end
-end
-
--- Our own child frame on the button, above the bar addon's borders (EllesmereUI raises them by up to 30 levels).
-local function glowOf(button)
+-- One animated highlight per button (UIGlow.lua), shared by everything that marks a button. Two callers say what Lua
+-- knows, each in its own field: `advice` for the rotation (R.glow) and `item` for potions and worn items
+-- (ItemCues.lua). Gold wins over blue. The red cues that hang on hidden health or mana are armed on the same highlight
+-- by Emergency.lua and ItemCues.lua, and win over both while the client shows them.
+local BAR_LEVEL = 40            -- frame levels above the button: EllesmereUI raises its borders by up to 30
+function R.glowOf(button)
     local g = R.glows[button]
     if g then return g end
-    g = CreateFrame("Frame", nil, button)
-    g:SetAllPoints(button)
-    g:SetFrameLevel((button:GetFrameLevel() or 0) + 40)
-    local ok, made = pcall(procGlow, g)
-    if ok and made then
-        R.glow_style = "proc"
-    else
-        if not ok then R.glow_error = tostring(made) end
-        if g.tex then g.tex:Hide() end
-        g.tex, g.anim = nil, nil
-        outline(g)
-        R.glow_style = R.glow_style or "outline"
-    end
-    g:Hide()
-    R.glows[button] = g
-    return g
+    local UI = ns.ui
+    if not (UI and UI.glow) then return end
+    local ok, made = pcall(UI.glow, button, nil, BAR_LEVEL)
+    if not ok or not made then R.glow_error = tostring(made); return end
+    R.glows[button] = made
+    return made
 end
 
-local function showGlow(button, key)
-    local g = glowOf(button)
-    if type(key) == "string" then
+-- `kind` is "gold", "blue" or nil. The same answer again costs one comparison.
+function R.light(button, owner, kind)
+    local g = R.glows[button] or kind and R.glowOf(button)
+    if not g or g[owner] == kind then return end
+    g[owner] = kind
+    local a, b = g.advice, g.item
+    g:Set((a == "gold" or b == "gold") and "gold" or a or b)
+    R.glow_style = ns.ui.glowStyle or R.glow_style
+end
+
+-- The words over a highlight: the key of a macro's Consecration rank, or the pull sizes of a seal.
+local function label(g, text)
+    if type(text) == "string" then
         if not g.modifier then
-            g.modifier = g:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            local top = CreateFrame("Frame", nil, g)            -- over the highlight's own three layers
+            top:SetAllPoints(g)
+            top:SetFrameLevel((g:GetFrameLevel() or 0) + 4)
+            g.modifier = top:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             g.modifier:SetPoint("CENTER", g, "CENTER", 0, 0)
             g.modifier:SetShadowColor(0, 0, 0, 1)
             g.modifier:SetShadowOffset(1, -1)
         end
-        g.modifier:SetText(key)
+        g.modifier:SetText(text)
         g.modifier:Show()
     elseif g.modifier then g.modifier:Hide() end
-    if g.tex and not g:IsShown() then
-        local w, h = button:GetSize()
-        w, h = plainNumber(w) and w > 0 and w or 36, plainNumber(h) and h > 0 and h or 36
-        g.tex:SetSize(w * 1.4, h * 1.4)
-    end
-    if not g:IsShown() then
-        g:Show()
-        if g.anim then g.anim:Play() end
-    end
 end
 
-local function hideGlow(g)
-    if g:IsShown() then
-        g:Hide()
-        if g.anim then g.anim:Stop() end
-    end
-end
-
--- Outline the buttons holding `name` and clear the rest.
-local ONE, WANT, EMPTY = {}, {}, {}
+local ONE, WANT, KIND, EMPTY = {}, {}, {}, {}
 -- The self-check (SelfCheck.lua): read each highlighted button's slot again and count a button whose slot now holds
 -- another spell. A slot that reads as nothing (an unresolved macro, a secret value) is not counted.
 local requested = {}
@@ -465,13 +419,15 @@ local function verifyGlows(want, names)
     R.selfCheck.glowResult(checked, wrong, detail)
 end
 
-function R.glow(names)
+-- Lights the buttons holding `names` and clears the rest. `kinds[name]` is "blue" for something to consider and "gold",
+-- the default, for what to press now.
+function R.glow(names, kinds)
     R.groundMatch, R.blockedKey, R.groundHelp = nil, nil, nil
     if type(names) ~= "table" then ONE[1] = names; names = ONE end
     local on = settings().buttons ~= false and L.frame and L.frame:IsShown()
     local want = WANT
     local ground, modifier, conflict
-    for button in pairs(want) do want[button] = nil end
+    for button in pairs(want) do want[button], KIND[button] = nil, nil end
     -- Read slots before combat and after bar changes. With no requested
     -- highlights, the next request can check the age of the existing map.
     if on and (names[1] or not R.bar or R.slots_changed or R.bars_changed) then
@@ -493,6 +449,7 @@ function R.glow(names)
                 elseif not top or (R.bar_ids or {})[button] == top then
                     want[button] = R.glowLabels and R.glowLabels[name] or true
                 end
+                if want[button] and KIND[button] ~= "gold" then KIND[button] = kinds and kinds[name] or "gold" end
                 if name == GROUND and want[button] then
                     ground = "matched"
                     if type(want[button]) == "string" then
@@ -522,10 +479,14 @@ function R.glow(names)
         end
     end
     for button, g in pairs(R.glows) do
-        if not want[button] then hideGlow(g) end
+        if not want[button] then
+            R.light(button, "advice", nil)
+            label(g, nil)
+        end
     end
     for button, key in pairs(want) do
-        showGlow(button, key)
+        R.light(button, "advice", KIND[button])
+        if R.glows[button] then label(R.glows[button], key) end
         local ranks = R.groundModifiers and R.groundModifiers[button]
         if ranks then
             local plain = ranks.normal and not ranks[R.d.spells[GROUND].spell_id] and ("rank " .. ranks.normal) or "full"
@@ -644,7 +605,7 @@ function R.checkButtons(say, key)
         end
     end
     local shown = 0
-    for _, g in pairs(R.glows) do if g:IsShown() then shown = shown + 1 end end
+    for _, g in pairs(R.glows) do if g.kind then shown = shown + 1 end end
     add(string.format("Highlight: %s. Made: %d, shown: %d, setting: %s, frame shown: %s, last error: %s",
         R.glow_style or "none yet",
         (function() local c = 0; for _ in pairs(R.glows) do c = c + 1 end; return c end)(), shown,

@@ -1,6 +1,8 @@
--- ForeverProtLogger: when to drink an emergency potion or use a worn item. The item's action bar button takes a tint
--- and its icon appears over the panel's top edge, only while the item is ready and the moment is worth it. Red is a
--- health potion, blue a mana potion or an item that restores mana, green any other worn item. The client hides your
+-- ForeverProtLogger: when to drink an emergency potion or use a worn item. The item's action bar button takes a
+-- highlight and the panel shows its icon, only while the item is ready and the moment is worth it. Red is a health
+-- potion. Gold is a worn item to use now: its rule below says so and it costs no global cooldown, so it goes with the
+-- cast the panel shows. Blue is something to consider: a mana potion, an item that restores mana, an item that is only
+-- ready, or one that would take the global cooldown or a place that another gold item has. The client hides your
 -- health and mana in combat, so those cues are coloured by the client on a step curve, as in Emergency.lua. The other
 -- worn items go by the number of enemies on you, which dungeons leave readable. Display only: nothing is used.
 local _, ns = ...
@@ -62,8 +64,6 @@ I.CROWD, I.HOLD, I.BOSS_WAIT = 5, 2, 5
 -- A judgement: half of the maximum leaves room for the restore, and pulls that end near it are common.
 I.GEAR_MANA_SHARE = 0.50
 
-local TINT = { health = { 1, 0.1, 0.1 }, mana = { 0.15, 0.4, 1 }, gear = { 0.2, 0.9, 0.35 } }
-local ICON, GAP = 26, 6
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local MANA = 0          -- Enum.PowerType.Mana
 
@@ -74,7 +74,10 @@ I.cues = cues
 local function cueFor(id, name, kind, share)
     local cue = ALL[id .. kind]
     if not cue then
-        cue = { id = id, kind = kind, share = share, recordKey = (share and "armed " or "button ") .. name }
+        -- The panel's row (V.offer) as well. A lower order comes first: health before mana by the share, then worn items.
+        cue = { id = id, source = kind, share = share, kind = kind == "health" and "red" or "blue", title = name,
+            order = share and share * 100, key = "item " .. id,
+            recordKey = (share and "armed " or "button ") .. name }
         ALL[id .. kind] = cue
     end
     return cue
@@ -94,7 +97,13 @@ local function learn(cue)
         local _, spell = read(lib("GetItemSpell"), cue.id)
         cue.spell = plainNumber(spell) and spell or nil
     end
-    if not cue.icon then cue.icon = read(lib("GetItemIconByID"), cue.id) end
+    if not cue.image then cue.image = read(lib("GetItemIconByID"), cue.id) end
+    cue.icon = cue.image or QUESTION
+    -- The second result of the base cooldown is the global cooldown that the use takes. Unknown counts as one.
+    if cue.source == "gear" and cue.free == nil and cue.spell then
+        local _, gcd = read(GetSpellBaseCooldown, cue.spell)
+        if plainNumber(gcd) then cue.free = gcd == 0 end
+    end
 end
 
 local carried = {}      -- the last readable count of each potion
@@ -109,13 +118,23 @@ local function potion(kind)
     end
 end
 
+local MANA_LOW, READY = string.format("Mana under %d%%", I.GEAR_MANA_SHARE * 100), "Ready to use"
+local GROUPED, BOSS = "Enemies grouped", "Boss fight"
 -- Reads the bags and the worn items again: after a change of either or of a setting, and at the start of a pull.
 function I.gather()
     for i = #cues, 1, -1 do cues[i] = nil end
     local s = settings()
     if s.health_potion ~= false then cues[1] = potion("health") end
     if s.mana_potion == true then cues[#cues + 1] = potion("mana") end
-    for i = 1, #cues do cues[i].seconds, cues[i].group = POTION_SECONDS, "potion" end
+    for i = 1, #cues do
+        local cue = cues[i]
+        cue.seconds, cue.group = POTION_SECONDS, "potion"
+        if cue.count ~= carried[cue.id] then
+            cue.count = carried[cue.id]
+            cue.sub = string.format("%s under %d%%, %d in bags", cue.source == "health" and "Health" or "Mana",
+                math.floor(cue.share * 100 + 0.5), cue.count)
+        end
+    end
     if s.use_items ~= false then
         for slot = 1, 18 do
             local id = read(GetInventoryItemID, "player", slot)
@@ -124,6 +143,7 @@ function I.gather()
                 local mana = item.rule == "mana"
                 local cue = cueFor(id, item.name, mana and "mana" or "gear", mana and I.GEAR_MANA_SHARE or nil)
                 cue.seconds, cue.group, cue.rule = item.seconds, id, item.rule
+                cue.sub, cue.order = mana and MANA_LOW or READY, (mana and cue.share * 100 or 60) + slot / 100
                 cues[#cues + 1] = cue
             end
         end
@@ -146,7 +166,7 @@ local function ready(cue, now)
 end
 
 -- Since when at least this many enemies have been on you, in the pull `pull`.
-local since = {}
+local since, LIMITS = {}, { 2, I.CROWD }
 local function held(n, now)
     return since[n] ~= nil and now - since[n] >= I.HOLD
 end
@@ -154,7 +174,7 @@ local function count(now)
     local p = R.pull
     if since.pull ~= p then since.pull, since[2], since[I.CROWD] = p, nil, nil end
     local n = p and p.attackers or 0
-    for _, limit in ipairs({ 2, I.CROWD }) do
+    for _, limit in ipairs(LIMITS) do
         since[limit] = n >= limit and (since[limit] or now) or nil
     end
     return n
@@ -167,107 +187,93 @@ local function worth(cue, now, attackers)
     return held(I.CROWD, now) or R.pull.boss == true and attackers > 0 and now - R.pull.began >= I.BOSS_WAIT
 end
 
--- Curves -------------------------------------------------------------------------------------------------
-
-local curves = {}
-I.curves = curves
-local function curve(share, color)
-    local row = curves[color] or {}
-    curves[color] = row
-    if row[share] == nil then
-        local make = R.workarounds and R.workarounds.stepCurve
-        row[share] = make and make(share, color[1], color[2], color[3]) or false
-    end
-    return row[share]
-end
-local WHITE = { 1, 1, 1 }
-local function clientColor(texture, cue, color)
-    local c = curve(cue.share, color)
-    local value
-    if cue.kind == "health" then value = UnitHealthPercent("player", true, c)
-    else value = UnitPowerPercent("player", MANA, false, c) end
-    texture:SetVertexColor(value:GetRGBA())
-end
--- One texture of a cue in its colour. Clear when the client gives no colour.
-local function paint(texture, cue, color)
-    if not cue.share then
-        texture:SetVertexColor(color[1], color[2], color[3], 1)
-        return
-    end
-    if pcall(clientColor, texture, cue, color) then return end
-    texture:SetVertexColor(1, 1, 1, 0)
-    note("item_cues", "no colour")
-end
-
 -- Drawing ------------------------------------------------------------------------------------------------
 
-I.icons, I.overlays, I.want = {}, {}, {}
-local function iconAt(i)
-    local f = I.icons[i]
-    if f or not L.frame then return f end
-    f = CreateFrame("Frame", nil, L.frame)
-    f:SetSize(ICON, ICON)
-    f:SetPoint("BOTTOMLEFT", L.frame, "TOPLEFT", (i - 1) * (ICON + GAP), GAP)
-    f:SetClampedToScreen(true)
-    f.rim = f:CreateTexture(nil, "BACKGROUND")
-    f.rim:SetAllPoints(f)
-    f.rim:SetColorTexture(1, 1, 1, 1)
-    f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
-    f.icon:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
-    f.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    f:Hide()
-    I.icons[i] = f
-    return f
+local function mana(curve) return UnitPowerPercent("player", MANA, false, curve) end
+local function reader(cue) return cue.source == "health" and E.health or mana end
+
+-- The buttons marked now: button -> its cue. An armed cue stands on the button's highlight until it is taken away.
+I.want, I.armed = {}, {}
+
+-- Colours what is armed now; runs on every change of your health or mana.
+function I.color()
+    for button, cue in pairs(I.armed) do
+        local g = R.glows[button]
+        if not pcall(g.Paint, g, reader(cue)) then note("item_cues", "no colour") end
+    end
+    for _, cue in ipairs(cues) do
+        if cue.share and cue.offered then E.recolor(cue.key, cue, reader(cue)) end
+    end
 end
 
--- Colours what is on now; runs on every change of your health or mana while a cue needs it.
-function I.color()
-    for i, cue in ipairs(cues) do
-        local f = cue.on and I.icons[i]
-        if f then
-            paint(f.rim, cue, TINT[cue.kind])
-            paint(f.icon, cue, WHITE)
+-- Gold for the first worn item to use now that costs no global cooldown, while the panel shows no other cast beside the
+-- main one; at most one main cast and one beside it are gold. Everything else that is not armed is blue.
+local paired, NONE = false, {}
+local function grade()
+    local taken = paired
+    for _, cue in ipairs(cues) do
+        if cue.on and not cue.share then
+            local kind = "blue"
+            note("item_gcd", cue.free == nil and "hidden" or cue.free and "none" or "takes one")
+            if not taken and cue.free and cue.rule ~= "ready" then kind, taken = "gold", true end
+            local sub = cue.rule == "ready" and READY or R.pull.boss == true and BOSS or GROUPED
+            if kind ~= cue.kind or sub ~= cue.sub then
+                E.offer(cue.key, cue, false)                -- offered again below with the new colour and line
+                cue.kind, cue.sub = kind, sub
+            end
         end
     end
-    for button, cue in pairs(I.want) do paint(I.overlays[button], cue, TINT[cue.kind]) end
+end
+
+-- Whether the panel shows a cast beside the main one. RotationCues.lua says so after each refresh.
+function I.companion(on)
+    if on == paired then return end
+    paired = on
+    if I.any then I.refresh() end
 end
 
 -- Which cues are on and where. `over` marks the end of the pull, whose event can arrive here first.
 function I.refresh(now, over)
+    if #cues == 0 and not I.any then return end
     now = now or GetTime()
-    local want, attackers = I.want, count(now)
+    local want, attackers, UI = I.want, count(now), ns.ui
     local any = false
     for _, cue in ipairs(cues) do
-        cue.on, cue.tinted = R.pull ~= nil and not over and ready(cue, now) and worth(cue, now, attackers), false
+        cue.on, cue.marked = R.pull ~= nil and not over and ready(cue, now) and worth(cue, now, attackers), false
         any = any or cue.on
     end
+    I.any = any
     for button in pairs(want) do want[button] = nil end
-    if any and settings().buttons ~= false and R.buttonMap then
+    if any then grade() end
+    if any and settings().buttons ~= false and R.buttonMap and UI then
         R.buttonMap()
         for _, cue in ipairs(cues) do
-            for _, button in ipairs(cue.on and R.itemBar[cue.id] or {}) do
-                I.overlays[button] = I.overlays[button] or E.newOverlay(button)
-                want[button], cue.tinted = cue, true
+            for _, button in ipairs(cue.on and R.itemBar[cue.id] or NONE) do want[button], cue.marked = cue, true end
+        end
+    end
+    for button in pairs(R.glows) do
+        local cue = want[button]
+        R.light(button, "item", cue and not cue.share and cue.kind or nil)
+        if I.armed[button] and I.armed[button] ~= cue then
+            R.glows[button]:Arm(nil)
+            I.armed[button] = nil
+        end
+    end
+    for button, cue in pairs(want) do
+        if not cue.share then R.light(button, "item", cue.kind)
+        elseif I.armed[button] ~= cue then
+            local g = R.glowOf(button)
+            if g then
+                g:Arm(UI.armed(cue.share, cue.kind))
+                I.armed[button] = cue
             end
         end
     end
-    for button, t in pairs(I.overlays) do
-        if not want[button] then t:SetVertexColor(1, 1, 1, 0) end
-    end
-    for i = 1, math.max(#cues, #I.icons) do
-        local cue = cues[i]
-        local f = cue and cue.on and iconAt(i) or I.icons[i]
-        if f then
-            if cue and cue.on then f.icon:SetTexture(cue.icon or QUESTION) end
-            f:SetShown(cue ~= nil and cue.on)
-        end
+    for _, cue in pairs(ALL) do
+        E.offer(cue.key, cue, cue.on, cue.share and reader(cue))
+        if R.cue then R.cue(cue.recordKey, cue.on == true and (cue.marked or E.onPanel(cue))) end
     end
     I.color()
-    if R.cue then
-        local panel = L.frame ~= nil and L.frame:IsShown()          -- the icons are on the panel
-        for _, cue in pairs(ALL) do R.cue(cue.recordKey, cue.on == true and (panel or cue.tinted)) end
-    end
 end
 
 -- From R.sample, twice a second in a pull: the count of enemies and the ends of cooldowns have no event.
