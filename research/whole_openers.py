@@ -10,7 +10,7 @@ after it. Every arm plays the same runs with the same random rolls. The inputs f
 The installed way is what the addon shows (RotationProfile.lua, R.profile): the order of the number of enemies on you
 now, and in a boss pull the boss order until five are on you. The build that picks the orders (live_encounters.refine,
 run_orders.py) plays one order from the start of a pull to its end, and the boss order in every boss pull. The arms
-"one order throughout" are that way. --orders asks instead whether the picks still win when they are played as shown: it
+"one order throughout" are that way. --study orders asks instead whether the picks still win when they are played as shown: it
 tries every candidate of run_orders.py for each band, only while that band's order is on screen.
 
 A cast before the pull is made only when its cooldown, its mana and the recorded opening allow it: a pull that he
@@ -47,6 +47,31 @@ def kind(pull):
     if pull.boss:
         return ADDS if count > 1 else BOSS
     return st.band_of_count(count)
+
+
+def rank_arms(orders, spells):
+    """arms() with a lower rank of Consecration in the places where a band is shown: instead of the full rank, or after
+    it for when the mana doesn't reach, and last in the orders that have no Consecration."""
+    out = {BASE: ({}, {})}
+    ranks = sorted(n for n, spell in spells.items() if spell.family == ps.GROUND and n != ps.GROUND)
+
+    def add(name, bands):
+        """Every band in `bands`, {band: (order, reserve)}, played wherever it is shown."""
+        out[name] = ({which: (openers.ByCount, tuple((least, bands.get(band, band)) for least, band in shown(which)))
+                      for which in KINDS}, {})
+    has = {band: orders[band]["threat"] for band in rt.KEYS if ps.GROUND in orders[band]["threat"][0]}
+    for rank in ranks:
+        instead = {band: (tuple(rank if n == ps.GROUND else n for n in order), reserve)
+                   for band, (order, reserve) in has.items()}
+        for band in instead:
+            add(f"{band}: {rank} instead of the full rank", {band: instead[band]})
+        if len(instead) > 1:
+            add(f"All of these: {rank} instead of the full rank", instead)
+        add(f"{rank} after the full rank", {band: ((*order, rank), reserve) for band, (order, reserve) in has.items()})
+        order, reserve = orders[FEW]["threat"]
+        if FEW not in has:
+            add(f"{FEW}: {rank} last", {FEW: ((*order, rank), reserve)})
+    return out
 
 
 class ByPeak(openers.ByCount):
@@ -181,7 +206,7 @@ def play(run, orders, arm, trials, seed, outside, known=None):
 
 def log_job(args):
     """The rows of one log's near runs with every arm played."""
-    template_path, sv, history_path, log, rotation, trials, by_order = args
+    template_path, sv, history_path, log, rotation, trials, study = args
     from pipeline import recorded_encounters as lsr
     from pipeline import replay_experiment as rx
     consts, data, db = rx.load_export(template_path, sv)
@@ -194,8 +219,9 @@ def log_job(args):
         if not rt.near(run, level):
             continue
         known.clear()
-        spells = dict.fromkeys(n for p in run for n in p.setup.spells)
-        tried = order_arms(orders, spells) if by_order else arms(orders)
+        spells = {name: spell for p in run for name, spell in p.setup.spells.items()}
+        tried = (order_arms(orders, spells) if study == "orders" else rank_arms(orders, spells) if study == "ranks"
+                 else arms(orders))
         levels = [p.setup.char["LEVEL"] for p in run]
         rows.append(dict(zone=run[0].zone, start=run[0].stamp, pulls=len(run), level=max(set(levels), key=levels.count),
                          template=level, kinds={which: sum(kind(p) == which for p in run) for which in KINDS},
@@ -267,7 +293,8 @@ def main():
     parser.add_argument("--report", type=Path)
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--orders", action="store_true", help="try run_orders.py's candidates, played as shown")
+    parser.add_argument("--study", choices=("openers", "orders", "ranks"), default="openers",
+                        help="orders: run_orders.py's candidates, played as shown. ranks: lower ranks of Consecration")
     parser.add_argument("logs", nargs="*", type=Path)
     args = parser.parse_args()
     if args.report:
@@ -275,7 +302,7 @@ def main():
         return
     from research import flip_trials
     files = flip_trials.find(args.inputs)
-    jobs = [(files.export, files.saved, files.history, log, files.rotation, args.runs, args.orders) for log in args.logs]
+    jobs = [(files.export, files.saved, files.history, log, files.rotation, args.runs, args.study) for log in args.logs]
     if args.workers == 1:
         rows = [row for job in jobs for row in log_job(job)]
     else:

@@ -78,6 +78,16 @@ class BossWithAdds(unittest.TestCase):
             self.assertEqual((ways[5], ways[0]), (rt.KEYS[2], rt.KEYS[0]))
             self.assertIsInstance(ways[2], tuple)
 
+    def test_a_lower_rank_takes_the_place_of_the_full_rank(self):
+        low = f"{ps.GROUND} (Rank 1)"
+        many = {name: ((ps.JUDGE, ps.GROUND, ps.STRIKE), False) for name in ORDERS[rt.KEYS[2]]}
+        spells = {**pull().setup.spells, low: ps.Spell(cost=120, cooldown=8.0, family=ps.GROUND)}
+        tried = whole_openers.rank_arms({**ORDERS, rt.KEYS[2]: many}, spells)
+        ways = dict(tried[f"{rt.KEYS[2]}: {low} instead of the full rank"][0][rt.KEYS[2]][1])
+        self.assertEqual(ways, {5: ((ps.JUDGE, low, ps.STRIKE), False), 2: rt.KEYS[1], 0: rt.KEYS[0]})
+        ways = dict(tried[f"{rt.KEYS[1]}: {low} last"][0][rt.KEYS[1]][1])
+        self.assertEqual(ways[2], ((*SAME, low), False))
+
     def test_the_peak_keeps_the_order_of_the_largest_number(self):
         said = []
         way = whole_openers.ByPeak([(least, lambda sim, least=least: said.append(least)) for least in (5, 2, 0)])
