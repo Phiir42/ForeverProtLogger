@@ -1,8 +1,9 @@
--- ForeverProtLogger: emergency cues on the action bar buttons of Templar's Bulwark, Lay on Hands, Divine Shield and
--- Holy Light while your health is under each one's share of maximum. The client hides your health in combat, so the
--- addon never reads it: the client evaluates UnitHealthPercent on a two-step color curve and the cue takes the color,
--- opaque under the share and clear from it. Which cues can show (learned, off cooldown, no Forbearance, solo) is
--- worked out from plain reads and your own casts, and only those buttons carry a cue. Display only: nothing is cast.
+-- ForeverProtLogger: emergency cues in a pull, on the action bar buttons of Templar's Bulwark, Lay on Hands, Divine
+-- Shield and Holy Light and on the panel, while your health is under each one's share of maximum. The client hides your
+-- health in combat, so the addon never reads it: the client evaluates UnitHealthPercent on a two-step color curve and
+-- the red highlight takes the color, opaque under the share and clear from it. Which cues can show (learned, off
+-- cooldown, no Forbearance, solo) is worked out from plain reads and your own casts, and only those buttons carry a cue.
+-- Display only: nothing is cast.
 local _, ns = ...
 local R = ns.rotation and ns.rotation.R
 if not R then return end
@@ -39,22 +40,58 @@ E.FORBEARANCE = { [BULWARK] = true, [SHIELD] = true, ["Divine Protection"] = tru
 -- number replaces it when readable.
 E.forbearanceSeconds = 50
 E.forbearanceUntil = 0
-E.overlays = {}
+E.armed = {}             -- button -> the share its highlight is armed with
 
 local function settings()
     local db = type(FPLRotationDB) == "table" and FPLRotationDB or {}
     return type(db.settings) == "table" and db.settings or {}
 end
 
--- One curve per share, built once. False when the client lacks curves.
+-- One curve per share and colour, built once: opaque under the share, clear from it. False when the client lacks
+-- curves. ItemCues.lua uses it too.
 local curves = {}
 E.curves = curves
-local function curve(share)
-    if curves[share] == nil then
+function E.curve(share, color)
+    local row = curves[color]
+    if not row then row = {}; curves[color] = row end
+    if row[share] == nil then
         local make = R.workarounds and R.workarounds.stepCurve
-        curves[share] = make and make(share, 1, 0.1, 0.1) or false
+        row[share] = make and make(share, color[1], color[2], color[3]) or false
     end
-    return curves[share]
+    return row[share]
+end
+E.WHITE = { 1, 1, 1 }
+function E.tint(kind)
+    local glow = ns.ui and ns.ui.GLOW
+    return glow and glow[kind] or E.WHITE
+end
+
+-- Your health on a curve, as a colour that only the client can read.
+local function health(curve) return UnitHealthPercent("player", true, curve) end
+E.health = health
+
+-- The panel's cues (RotationFrame.lua: V.offer, V.recolor). A cue is offered when it comes on and taken away when it
+-- goes, and an armed one takes its colours before the offer: its kind's colour for the frame and white for the icon.
+local function recolor(key, cue, read, update)
+    cue.color, cue.white = read(E.curve(cue.share, E.tint(cue.kind))), read(E.curve(cue.share, E.WHITE))
+    local view = ns.rotationView
+    if update and view and view.recolor then view.recolor(key, cue.color, cue.white) end
+end
+function E.recolor(key, cue, read) return pcall(recolor, key, cue, read, true) end
+
+-- `read` gives the colours of a cue with a share. A cue that the client can't colour is not offered.
+function E.offer(key, cue, on, read)
+    on = on and (not cue.share or cue.offered or pcall(recolor, key, cue, read)) or false
+    if on == (cue.offered == true) then return end
+    local view = ns.rotationView
+    if not (view and view.offer) then return end
+    cue.offered = on
+    view.offer(key, on and cue or nil)
+end
+-- Whether the player can see an offered cue.
+function E.onPanel(cue)
+    local panel = ns.rotation.frame
+    return cue.offered == true and panel ~= nil and panel:IsShown()
 end
 
 -- A spell is ready when the client's cooldown says it is not running (isActive is plain in combat on Forever,
@@ -104,49 +141,69 @@ function E.active(now)
     return out
 end
 
--- A clear colour layer on our own child frame of a button, above the glow's. ItemCues.lua makes its layers with it too.
-function E.newOverlay(button)
-    local f = CreateFrame("Frame", nil, button)
-    f:SetAllPoints(button)
-    f:SetFrameLevel((button:GetFrameLevel() or 0) + 41)
-    local t = f:CreateTexture(nil, "OVERLAY")
-    t:SetAllPoints(f)
-    t:SetColorTexture(1, 1, 1, 1)
-    t:SetBlendMode("ADD")
-    t:SetVertexColor(1, 0.1, 0.1, 0)
-    return t
+-- The panel's row for each spell, filled when the spell first comes up.
+local CUES, KEYS, ARMED, CARRIED = {}, {}, {}, {}
+E.cues = CUES
+for _, rung in ipairs(E.RUNGS) do
+    ARMED[rung.name], KEYS[rung.name] = "armed " .. rung.name, "emergency " .. rung.name
 end
-
-local function overlayOf(button)
-    local t = E.overlays[button]
-    if not t then
-        t = E.newOverlay(button)
-        E.overlays[button] = t
+local function cueOf(name, share)
+    local cue = CUES[name]
+    if not cue then
+        -- The lower the share, the more urgent: of the cues that show, the panel puts the lowest order on top. The 1
+        -- lets a potion with the same share go first.
+        cue = { kind = "red", title = name, share = share, order = share * 100 + 1,
+            sub = string.format("Health under %d%%", math.floor(share * 100 + 0.5)) }
+        CUES[name] = cue
     end
-    return t
+    if not cue.icon then
+        local ok, icon = pcall(C_Spell and C_Spell.GetSpellTexture, R.book[name].spell_id)
+        cue.icon = ok and not secret(icon) and icon or nil
+    end
+    return cue
 end
 
--- Which buttons carry a cue and with which curve: worked out again on casts, cooldown changes, group and bar
--- changes. A button without a cue now is cleared. The recorder (R.cue) hears which cues a button carries: the client
--- alone knows whether your health was under the share, so a cue is "armed", not seen.
+-- Which buttons carry a cue and with which share: worked out again on casts, cooldown changes, group and bar changes
+-- and at both ends of a pull. A button without a cue now is cleared. The recorder (R.cue) hears which cues a button or
+-- the panel carries: the client alone knows whether your health was under the share, so a cue is "armed", not seen.
+local function inCombat() return InCombatLockdown ~= nil and InCombatLockdown() == true end
+E.fighting = inCombat()
 E.want = {}
-local ARMED, CARRIED = {}, {}
-for _, rung in ipairs(E.RUNGS) do ARMED[rung.name] = "armed " .. rung.name end
+local NONE = {}
 function E.refresh(now)
     now = now or GetTime()
-    local want = E.want
+    local want, UI = E.want, ns.ui
     for button in pairs(want) do want[button] = nil end
     for name in pairs(CARRIED) do CARRIED[name] = nil end
     local s = settings()
-    if s.emergency ~= false and s.buttons ~= false then
-        local map = R.buttonMap and R.buttonMap() or {}
-        for name, share in pairs(E.active(now)) do
-            local c = curve(share)
-            for _, button in ipairs(c and map[name] or {}) do want[button], CARRIED[name] = c, true end
+    local active = E.fighting and s.emergency ~= false and UI and E.active(now) or NONE
+    if next(active) and s.buttons ~= false then
+        local map = R.buttonMap and R.buttonMap() or NONE
+        for name, share in pairs(active) do
+            for _, button in ipairs(E.curve(share, E.tint("red")) and map[name] or NONE) do
+                want[button], CARRIED[name] = share, true
+            end
         end
     end
-    for button, t in pairs(E.overlays) do
-        if not want[button] then t:SetVertexColor(1, 0.1, 0.1, 0) end
+    for button in pairs(E.armed) do
+        if not want[button] then
+            R.glowOf(button):Arm(nil)
+            E.armed[button] = nil
+        end
+    end
+    for button, share in pairs(want) do
+        local g = E.armed[button] ~= share and R.glowOf(button)
+        if g then
+            g:Arm(UI.armed(share, "red"))
+            E.armed[button] = share
+        end
+    end
+    for name, key in pairs(KEYS) do
+        local cue = active[name] and cueOf(name, active[name]) or CUES[name]
+        if cue then
+            E.offer(key, cue, active[name] ~= nil, health)
+            if E.onPanel(cue) then CARRIED[name] = true end
+        end
     end
     E.color()
     if R.cue then
@@ -154,20 +211,15 @@ function E.refresh(now)
     end
 end
 
-local function paint(t, c)
-    t:SetVertexColor(UnitHealthPercent("player", true, c):GetRGBA())
-end
-
 -- Colors each cue from the client's health percentage; runs on every change of your health.
 function E.color()
     local shown = 0
-    for button, c in pairs(E.want) do
-        local t = overlayOf(button)
-        if pcall(paint, t, c) then
-            shown = shown + 1
-        else
-            t:SetVertexColor(1, 0.1, 0.1, 0)
-        end
+    for button in pairs(E.armed) do
+        local g = R.glows[button]
+        if pcall(g.Paint, g, health) then shown = shown + 1 end
+    end
+    for name, cue in pairs(CUES) do
+        if cue.offered then E.recolor(KEYS[name], cue, health) end
     end
     E.shown = shown
 end
@@ -187,7 +239,7 @@ E.events = events
 pcall(events.RegisterUnitEvent, events, "UNIT_HEALTH", "player")
 pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SUCCEEDED", "player")
 for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "GROUP_ROSTER_UPDATE", "ACTIONBAR_SLOT_CHANGED",
-    "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, unit, _, spellID)
@@ -210,7 +262,10 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
         local view = R.view
         if view and view.paintSurvival then pcall(view.paintSurvival) end
         return
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        E.fighting = true
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
+        E.fighting = event == "PLAYER_ENTERING_WORLD" and inCombat()        -- a /reload in a pull sends no other event
         readForbearance()
     end
     E.refresh(now)

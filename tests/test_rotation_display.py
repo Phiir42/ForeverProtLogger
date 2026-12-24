@@ -1434,7 +1434,7 @@ class RotationDisplay(Base):
         R = g.ns.rotation.R
         glow = R.glows[g.G.ActionButton1]
         self.assertEqual(R.glow_style, "proc")                         # the retail proc flipbook, 1.4x the button
-        self.assertEqual(glow.tex.GetAtlas(glow.tex), "UI-HUD-ActionBar-Proc-Loop-Flipbook")
+        self.assertEqual(glow.layers.gold.tex.GetAtlas(glow.layers.gold.tex), "UI-HUD-ActionBar-Proc-Loop-Flipbook")
         self.assertGreater(glow.GetFrameLevel(glow), g.G.ActionButton1.GetFrameLevel(g.G.ActionButton1) + 30)
         self.cast("Consecration")
         self.assertEqual(self.glowing(), [2])                          # Seal of Fury

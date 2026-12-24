@@ -7,6 +7,7 @@
 -- the pull (negative: before it). Cue names:
 --   "next <spell>"  the panel's big icon        "pair <spell>"  the ability beside it, after the plus sign
 --   "note <kind>"   a line under the list       "button <name>" a button cue that the addon shows itself
+--   "plate loose enemy"  the mark over the nameplate of the one enemy that attacks a party member
 --   "armed <name>"  a cue that the client colours from health or mana the addon can't read. It was ready to show; the
 --                   log's health or mana at that time says whether it was visible.
 local _, ns = ...
@@ -69,6 +70,9 @@ function C.panel(st)
     R.cue("note seal before a pull", view and st.seals)
     R.cue("note aura", view and st.aura and st.aura ~= st.aura_running)
     R.cue("armed Holy Shield cover", view and view.survivalShare)
+    -- A worn item is gold only while the panel shows no other cast off the global cooldown.
+    if R.itemCues then R.itemCues.companion(key ~= nil) end
+    if R.targetMark then R.targetMark.update(view and st or nil) end
 end
 
 local function tenth(x) return math.floor(x * 10 + 0.5) / 10 end

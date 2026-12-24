@@ -1,6 +1,6 @@
--- ForeverProtLogger: a colour layer over your Cleanse button while you or a party member has an effect your Cleanse
--- (or Purify) removes: blue for Magic, green for Poison, brown for Disease. Display only: nothing is cast and the
--- button itself is never changed.
+-- ForeverProtLogger: a blue frame on your Cleanse button while you or a party member has an effect your Cleanse (or
+-- Purify) removes, and inside it the colour of the effect: blue for Magic, green for Poison, brown for Disease. Display
+-- only: nothing is cast and the button itself is never changed.
 --
 -- The client hides auras from addons in combat, so the addon never reads them. It makes one AuraContainer (client
 -- frame type, patch 12.1 API) per unit with one slot per dispel type, filter "HARMFUL" narrowed by the candidate
@@ -8,7 +8,9 @@
 -- client shows a slot exactly while such an effect is on the unit. While auras are secret the client refuses every
 -- addon write to a slot and anything parented to it, also with IsForbidden false and out of combat (Alcaz Prison, 16
 -- December 2026), so each slot gets its size and colour inside its creation callback and is never touched again.
--- Only the addon's own holder frame moves, when the Cleanse button changes, out of combat.
+-- Only the addon's own holder frame moves, when the Cleanse button changes, out of combat. For the same reason the blue
+-- is a still frame and not the animated highlight of the other cues, which has to be started and stopped, and the panel
+-- names neither the cue nor the party member: the addon never learns that a slot is shown.
 local _, ns = ...
 local R = ns.rotation and ns.rotation.R
 if not R then return end
@@ -52,6 +54,21 @@ function C.spell()
     if R.book and R.book.Purify then return "Purify" end
 end
 
+-- Our blue for "consider this" (UIGlow.lua), as four edges inside the button.
+local EDGE = 3
+local BLUE = { 0.33, 0.72, 1 }
+local function frameEdges(slot)
+    local blue = ns.ui and ns.ui.GLOW and ns.ui.GLOW.blue or BLUE
+    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT", true },
+        { "TOPRIGHT", "BOTTOMRIGHT", true } }) do
+        local t = slot:CreateTexture(nil, "OVERLAY", nil, 1)
+        t:SetColorTexture(blue[1], blue[2], blue[3], 1)
+        t:SetPoint(edge[1], slot, edge[1])
+        t:SetPoint(edge[2], slot, edge[2])
+        if edge[3] then t:SetWidth(EDGE) else t:SetHeight(EDGE) end
+    end
+end
+
 -- Size and colour for a slot; called by the client when it makes the slot frame, the one moment writes are allowed.
 local function dress(slot, container, color)
     if C.dressed[slot] then return end
@@ -61,6 +78,7 @@ local function dress(slot, container, color)
     local t = slot:CreateTexture(nil, "OVERLAY")
     t:SetAllPoints(slot)
     t:SetColorTexture(color[1], color[2], color[3], color[4])
+    frameEdges(slot)
     local r = record()
     r.dressed = (r.dressed or 0) + 1
 end
