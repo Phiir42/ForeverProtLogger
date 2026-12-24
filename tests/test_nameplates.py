@@ -11,7 +11,8 @@ import test_rotation_frame as frame
 from harness import ADDON_DIR, Game
 
 FILES = [*frame.CORE_FILES, *display.ROTATION,
-         *(os.path.join(ADDON_DIR, name) for name in ("UIGlyphs.lua", "Emergency.lua", "Nameplates.lua")), frame.VIEW]
+         *(os.path.join(ADDON_DIR, name) for name in ("UIGlyphs.lua", "Emergency.lua", "Nameplates.lua",
+                                                         "RotationFrame.lua"))]
 PLATES = """
     Plates = {}
     C_NamePlate = { GetNamePlateForUnit = function(unit) return Plates[unit] end }
