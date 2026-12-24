@@ -42,6 +42,8 @@ class ConsumableScoring(Base):
         game.lua.execute("FPLGearScores = " + generated.lua(cache))
         game.setInstance(game.to_lua({"name": cache["zone"]}))
 
+        game.ns.rotation.R.remind("kit", True)      # reminders are opt-in
+
         def reminders():
             game.advance(1.5)
             return {e[2] for e in game.ns.rotationView.state.notes.values() if e[1] == "prep"}
