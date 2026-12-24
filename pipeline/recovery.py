@@ -76,13 +76,13 @@ class Reading:
     hp_max: int | None
     x: float | None
     y: float | None
-    cost: int = 0         # the cost of this unit's own cast whose advanced block this is (its mana is after it)
+    cost: int = 0         # the cost of this unit's own cast whose advanced block this is (its mana is before payment)
 
     @property
-    def before_cast(self):
-        """Mana before the cast this reading comes from (the log's cost is before talent discounts, so this can read
-        high by a discount)."""
-        return None if self.mana is None else self.mana + self.cost
+    def after_cast(self):
+        """Mana after the cast this reading comes from. A cast's block shows the mana before it is paid. The log's cost
+        is before talent discounts, so this can read low by a discount."""
+        return None if self.mana is None else max(0, self.mana - self.cost)
 
 
 @dataclass
@@ -210,8 +210,7 @@ def scan(path, guid):
 
 def edges(readings, end, start, late=0.0):
     """(reading at the gap's end, reading at the next pull's start) with mana: the last at or before `end` + `late`
-    (and before `start`), and the first at or after `start` and at most EDGE_S after it (its mana is after that cast's
-    cost, so it reads low by at most one cost), each None when missing."""
+    (and before `start`), and the first at or after `start` and at most EDGE_S after it, each None when missing."""
     with_mana = [r for r in readings if r.mana is not None and r.mana_max]
     before = [r for r in with_mana if r.t <= min(end + late, start)]
     after = [r for r in with_mana if start <= r.t <= start + EDGE_S]
@@ -403,7 +402,7 @@ def gap_parts(gap, rates, addon=None, pool=None):
     a, b = edges(gap.you, gap.end, gap.start)
     if a is None or b is None:
         return None
-    net = b.before_cast - a.mana
+    net = b.mana - a.after_cast
     logged = sum(gap.gains.values())
     paid = [c for c in gap.casts if a.t < c[0] < b.t]
     costs = sum(c[2] for c in paid)
@@ -422,8 +421,8 @@ def gap_parts(gap, rates, addon=None, pool=None):
     return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drink["mana"],
                 drinking_low=drink["low"], drinking_high=drink["high"], drink_seconds=drink["seconds"],
                 drink_evidence=drink["evidence"], other=other,
-                capped=b.before_cast >= (b.mana_max or math.inf), seconds=b.t - a.t,
-                open_share=b.before_cast / b.mana_max, end_share=a.mana / a.mana_max)
+                capped=b.mana >= (b.mana_max or math.inf), seconds=b.t - a.t,
+                open_share=b.mana / b.mana_max, end_share=a.after_cast / a.mana_max)
 
 
 def without_drinks(opening, parts):
@@ -444,15 +443,16 @@ def without_drinks(opening, parts):
 def healer_rate(gap):
     """(mana a second between the healer's readings at the gap's edges, after their logged gains and with their
     casts' costs added back, the net change so counted, seconds, capped), or None."""
-    # The healer's last reading is often a top-off heal just after the fight; its mana is after that heal's cost.
+    # The healer's last reading is often a top-off heal just after the fight; its mana is before that heal's cost.
     a, b = edges(gap.healer_readings, gap.end, gap.start, late=EDGE_S)
     if a is None or b is None or b.t <= a.t:
         return None
-    # Only what falls strictly between the two readings: a reading's mana already includes its own cast's cost.
+    # Only what falls strictly between the two readings: after_cast takes the first reading's own cost off, and the
+    # second reading's cast isn't paid yet.
     gains = sum(n for t, n in gap.healer_gains if a.t < t < b.t)
     costs = sum(c for t, c in gap.healer_costs if a.t < t < b.t)
-    net = b.before_cast - a.mana - gains + costs
-    return net / (b.t - a.t), net, b.t - a.t, b.before_cast >= (b.mana_max or math.inf)
+    net = b.mana - a.after_cast - gains + costs
+    return net / (b.t - a.t), net, b.t - a.t, b.mana >= (b.mana_max or math.inf)
 
 
 def still_share(readings):
