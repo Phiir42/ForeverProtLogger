@@ -68,8 +68,8 @@ LOG_CALIBRATION = dict(
 )
 
 # Enemy dodge, parry and glancing against your white swings, by enemy level less yours. 9,400 swings and 1,520 Holy
-# Strikes at levels 48 to 54 (9 to 22 December 2026, your level from the saved snapshots; docs/parser-validation.md, "Your
-# attacks by enemy level"). Up to 2 levels above you, maximum likelihood lines give a dodge chance of 4.9% at
+# Strikes at levels 48 to 54 (9 to 22 December 2026, your level from the saved snapshots; docs/parser-validation.md,
+# "Your attacks by enemy level"). Up to 2 levels above you, maximum likelihood lines give a dodge chance of 4.9% at
 # equal level (95%: 4.5 to 5.7) and 0.5 a level (0.4 to 0.65), and a parry chance of 4.1% (3.7 to 4.7) and 0.4 a level
 # (0.3 to 0.5). From 3 levels above, parries follow Classic's 5% + 0.6% per skill point: 12.4% logged at 3 and 4 levels
 # (n 275), 31.0% at 5 to 9 (n 239). Every enemy 3 or more levels above was met outdoors; no dungeon boss is among them.
