@@ -48,6 +48,10 @@
 
 ## 0.5.161 (2026-12-24)
 
+- The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about
+  to be ready, the icon names it at once instead of a lower ability first. Judgement and Swift Judgement also show up about
+  a quarter of a second sooner. In a replay of 117 of your dungeon pulls, the next cast is on the icon for the whole global
+  cooldown in 82% of cases, up from 69%.
 - Hammer of Justice shows in blue while it is ready and an enemy with mana casts within its reach: a row on the panel, its
   button, and a mark over the caster's nameplate. Your own target goes first. The game hides which spell it is, so read the
   name on the cast bar. Bosses are left out, because most are immune. `/fpl stuncue off` turns it off.

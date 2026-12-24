@@ -30,6 +30,7 @@ local judgement = {
 function L.judgementNote(seal)
     return judgement[seal] or "Applies the Judgement effect of your active Seal"
 end
+local GLOBAL = 1.5       -- seconds of global cooldown; haste shortens it, so an icon timed with it is at most early
 local WHEN = {
     [CRUSADER] = "Judgement missing",
     [WISDOM] = "recover mana",
@@ -513,6 +514,8 @@ function R.onCast(unit, _, spellID)
     end
     local pair = R.pull and R.recordPair(R.pull, name, now)
     c[name] = now
+    -- When the global cooldown of this cast ends. The two spells with a cast time started theirs before now.
+    if rule.gcd ~= false and name ~= HAMMER and name ~= HOLY_WRATH then c.free = now + GLOBAL end
     if SEALS[name] then
         if R.pull then
             local hint = R.pull.holdHint
