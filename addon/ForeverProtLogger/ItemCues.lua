@@ -178,8 +178,10 @@ local function curve(share, color)
 end
 local WHITE = { 1, 1, 1 }
 local function clientColor(texture, cue, color)
-    local c, value = curve(cue.share, color), nil
-    if cue.kind == "health" then value = UnitHealthPercent("player", true, c) else value = UnitPowerPercent("player", MANA, false, c) end
+    local c = curve(cue.share, color)
+    local value
+    if cue.kind == "health" then value = UnitHealthPercent("player", true, c)
+    else value = UnitPowerPercent("player", MANA, false, c) end
     texture:SetVertexColor(value:GetRGBA())
 end
 -- One texture of a cue in its colour. Clear when the client gives no colour.
