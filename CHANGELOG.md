@@ -25,9 +25,9 @@
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
 - Enemies of dungeons you haven't recorded have the armor that creatures of their level show in your logs, about a fifth more
   than before. Your physical hits on them are about 7% smaller in the plan, which lowers its threat by 0.2 to 0.3%.
-- The Holy Shield hit that Shieldsworn adds to Holy Strike now counts its critical hits.
-- Weapon procs in gear scores also roll on Reckoning's extra attacks. A proc weapon or enchant is worth more, most of all
-  against five or more attackers.
+- The Holy Shield hit that Shieldsworn adds to Holy Strike now counts its critical hits: 0.3 to 0.9% more threat in the plan.
+- Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
+  Fiery Weapon 2 to 5, most of all against five or more attackers.
 
 ## 0.5.161 (2026-12-24)
 

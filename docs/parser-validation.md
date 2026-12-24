@@ -17,6 +17,14 @@ swings struck you and 18.4 of them were blocked. The tooltip's chances on those 
 1.5 seconds between gains from blocks, give 8.2. For a character of level 54 the model now has 59, 69 and 82 hits a
 minute against 1, 3 and 6 attackers, where it had 54 for each.
 
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop, together with the critical hits of
+Shieldsworn's Holy Shield hit). No ability order, aura or verdict on an owned item changed. 10 of 280 boss seal cells and 1
+of 40 sets did, and none of the 3,160 item scores with a margin moved by more than it. Crusader gained 2.3 (1 attacker), 3.7 (2-4), 7.5 (5+)
+and 5.2 points (bosses), and Fiery Weapon 2.4, 2.3, 4.9 and 3.0. Shieldsworn's crits alone raise simulated
+threat by 0.87 ± 0.03% (1 attacker), 0.55 ± 0.01% (2-4), 0.28 ± 0.02% (5+) and 0.40 ± 0.02% (bosses), over 10 fresh sets
+of seeds. Weapons without a proc fell by about 2 to 3 points for 5+ attackers and bosses, which is not explained; one
+build's draw of random numbers can do that.
+
 ## Pulls that go wrong, 24 December 2026
 
 `research/adversity.py` at 6cf3a72b (snapshot 321, near-level pulls, 8 trials each) plays recorded pulls with trouble and
