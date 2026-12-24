@@ -38,7 +38,8 @@ what the saves showed for them, are in the archive's
   symbols show, no text runs over an edge, windows drag and Esc closes them. In a dungeon the preparation page shows the
   zone's picture; a band without one means that the guessed file name is wrong.
 - [ ] **Preparation in a group.** In a dungeon out of combat, every member shows your blessing, or the one to cast:
-  Wisdom for the healer and Kings for the others. Tick a consumable that you carry: it appears on the panel between pulls and goes away once its effect is up.
+  Wisdom for the healer and Kings for the others. Tick a consumable that you carry: it appears on the panel
+  between pulls and goes away once its effect is up.
 - [ ] **Run review.** After a dungeon run and a /reload outside the dungeon about 35 minutes later, the review
   opens once with a bar for each pull. Clicking a bar changes the line under the bars.
 - [ ] **Cleanse overlay.** With a magic, poison or disease effect on you or a party member, in and out of combat,
