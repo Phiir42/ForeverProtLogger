@@ -109,8 +109,8 @@ class AwayHealer(HealerState):
 class TroubledPull(ps.Pull):
     """A pull in which the healer or you are out of action for a while (Trouble)."""
 
-    def __init__(self, setup, encounter, start, policy, seed, trouble, length):
-        super().__init__(setup, encounter, start, policy, (), seed)
+    def __init__(self, setup, encounter, start, policy, seed, trouble, length, casts=()):
+        super().__init__(setup, encounter, start, policy, casts, seed)
         rng = random_stream(seed, "trouble")
         self.trouble = trouble
         self.you_out = (math.inf, math.inf)

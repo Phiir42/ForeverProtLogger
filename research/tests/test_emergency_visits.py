@@ -1,0 +1,48 @@
+"""research/emergency_visits.py: the visit it plays is the planner's, and each trouble starts from the visit's state."""
+import unittest
+from unittest import mock
+
+import checkout_paths  # noqa: F401
+from test_cooldown_planner import HARD, recorded, study
+from test_cooldown_spends import SPENDS
+from research import cooldown_planner as cp, cooldown_spends as cs, emergency_visits as ev
+
+ps = cs.ps
+
+
+class Visits(unittest.TestCase):
+    def setUp(self):
+        self.study = study(recorded(1, *HARD, n=5))
+        patched = mock.patch.object(cp, "_study", self.study)
+        patched.start()
+        self.addCleanup(patched.stop)
+        ev._in_trouble.cache_clear()
+
+    def test_without_trouble_it_is_the_planners_visit(self):
+        total, branches = ev._visit((0, .2, ps.REACTION, 1))
+        theirs = cs.play(self.study.visits[0], self.study.orders, ev.rules(.2), SPENDS, 1)
+        self.assertAlmostEqual(total["cost"], sum(o.cost for o in theirs))
+        self.assertEqual(total["died"], sum(o.died for o in theirs))
+        self.assertEqual(len(branches), len(HARD) * len(ev.TROUBLES))
+
+    def test_only_lay_on_hands_moves(self):
+        for share in (.4, None):
+            mine, base = ({r.name: r for r in ev.rules(s)} for s in (share, .2))
+            hands = mine.pop(ps.LAY_ON_HANDS, None)
+            base.pop(ps.LAY_ON_HANDS)
+            self.assertEqual(mine, base)
+            self.assertEqual(hands and hands.limits, share and (share,) * 3)
+
+    def test_an_earlier_cue_is_ready_less_often(self):
+        ready = {s: sum(b[4] for k in range(4) for b in ev._visit((0, s, ps.REACTION, k))[1]) for s in (.2, .5, None)}
+        self.assertLess(ready[.5], ready[.2])
+        self.assertGreaterEqual(ready[None], ready[.2])
+
+    def test_the_report_compares_with_the_first_share(self):
+        text = "\n".join(ev.report(ev.compare(self.study, (.2, .4), (1.5,)), (.2, .4)))
+        self.assertIn("+0.00 ± 0.00", text)
+        self.assertEqual(text.count("| 40% |"), 1 + len(ev.TROUBLES))
+
+
+if __name__ == "__main__":
+    unittest.main()
