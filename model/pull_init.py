@@ -183,6 +183,7 @@ class PullInit(PullState):
         self.hp = [m.hp for m in mobs]
         self.attempt = [0] * n
         self.party_paid = [0.0] * n
+        self.group_at: list[float | None] = [None] * n     # the time _group last brought each enemy up to
         self.hp_t = [0.0] * n
         self.rate = [0.0] * n                # group damage per second on it now
         self.ver = [0] * n
@@ -202,7 +203,9 @@ class PullInit(PullState):
         self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
         self.threat = [0.0] * n
         self.group_threat = [0.0] * n
-        self.has_rival = any(m.rival is not None for m in mobs)
+        # Whether anyone else's threat is known, so that seconds above yours are counted (_group_risk).
+        self.tracks_risk = (encounter.top_threat_share > 0 or encounter.rival_tps > 0
+                            or any(m.rival is not None for m in mobs))
         self.crus_end = [0.0] * n
         self.wis_end = [m.wisdom_left for m in mobs]   # end of your Judgement of Wisdom on each enemy
         self.light_end = [0.0] * n                      # end of your Judgement of Light on each enemy
