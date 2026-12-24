@@ -88,6 +88,29 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual([n for _, n, _ in out], ["Seal of Fury", "Consecration"])
         self.assertEqual(applied, group[:1])
 
+    def test_a_seal_the_change_put_up_is_not_cast_again_until_it_ends(self):
+        # The recording has no seal, so the advice asks for one at every idle moment. The one at 2.0 s lasts to 32.0 s.
+        group = [inst("idle", None, "Seal of Fury", t) for t in (2.0, 3.5, 31.0, 32.5)]
+        out, applied = pd.apply_counted([(0.0, "Holy Shield", None)], group, TM, 60.0)
+        self.assertEqual([(t, n) for t, n, _ in out],
+                         [(0.0, "Holy Shield"), (2.0, "Seal of Fury"), (32.5, "Seal of Fury")])
+        self.assertEqual(applied, [group[0], group[3]])
+
+    def test_your_cast_stays_when_the_seal_it_would_give_way_to_is_up(self):
+        casts = [(2.0, "Holy Strike", 0), (13.0, "Holy Strike", 0)]
+        group = [inst("instead", "Holy Strike", "Seal of Fury", t, cast_index=k) for k, (t, _, _) in enumerate(casts)]
+        out, applied = pd.apply_counted(casts, group, TM, 30.0)
+        self.assertEqual([(round(t, 3), n) for t, n, _ in out],
+                         [(2.0, "Seal of Fury"), (3.5, "Holy Strike"), (13.5, "Holy Strike")])
+        self.assertEqual(applied, group[:1])
+
+    def test_a_seal_you_replaced_with_another_is_cast_again(self):
+        casts = [(5.0, "Seal of the Crusader", None)]
+        group = [inst("idle", None, "Seal of Fury", 2.0), inst("idle", None, "Seal of Fury", 8.0)]
+        out, applied = pd.apply_counted(casts, group, TM, 30.0)
+        self.assertEqual([n for _, n, _ in out], ["Seal of Fury", "Seal of the Crusader", "Seal of Fury"])
+        self.assertEqual(applied, group)
+
 
 class IdleTest(unittest.TestCase):
     def test_gap_needs_reaction_and_room_before_your_next_cast(self):
