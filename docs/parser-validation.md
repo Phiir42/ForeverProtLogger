@@ -14,8 +14,8 @@ The register holds the current values; the archived records are the history behi
 was fitted only on enemies 1 to 9 levels below you. It let Judgement miss as a melee attack, and it capped glancing blows
 at 40% of swings with one share of damage for every level.
 
-**Sample.** 49 logs of 7 November to 22 December 2026. Your level, hit and crit come from the saved snapshots, the enemy's
-level from its advanced log block. White swings at level 40 and above:
+**Sample.** The combat logs of 9 to 22 December 2026 that have a saved snapshot, at your levels 48 to 54. Your level, hit and
+crit come from the snapshot, the enemy's level from its advanced log block. White swings:
 
 | Enemy level less yours | Swings | Dodged: log, before, now | Parried: log, before, now | Glancing: log, before, now |
 |---|---:|---:|---:|---:|
@@ -32,10 +32,18 @@ on the same enemy at 0 to 4 levels above; the model had 0.84 or the log's mean f
 
 **Judgement** missed 11 of 64 enemies 3 and 4 levels above. The spell table expects 10.8 and the melee table 2.8.
 
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop). Every ability order, aura and verdict on an
+owned item stayed. Projected threat fell by 1.3% (1 attacker), 1.8% (2-4), 1.4% (5+) and 2.3% (bosses), and the survival
+cost rose by 0.5 to 1.3%. The mana-saving plan for 5+ attackers now uses Consecration Rank 3, a choice at the edge of its
+2% allowance. Of 3,160 item scores 12 moved by more than their margin. The scores for 5+ attackers shrank by about 17%,
+which coincides with another order in that band's search and is not explained further. On the seven benchmark pulls the
+bias in damage dealt went from -0.4% to 0.0%, while the typical error in lowest health went from 5.2 to 5.4 points.
+
 **Limits.** Every enemy 3 or more levels above you was met outdoors. No dungeon boss of that level is in the logs, so the
 values for the bosses of Blackrock Depths and for raids are an extension. Exorcism, Holy Wrath, Holy Shock, Hammer of
 Wrath and Touch of the Grave use Judgement's chance without evidence of their own at those levels. Judgement's lower crit
 chance varies more between days than chance allows and is unchanged.
+
 ## Blessings for the party, 24 December 2026
 
 The logs of 8 grouped runs from 5 to 19 December (340 fights, 231 minutes of fighting) hold every member's health and

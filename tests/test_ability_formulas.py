@@ -82,7 +82,7 @@ class HitTableTest(unittest.TestCase):
         self.assertAlmostEqual(t["MOB_DODGE"], 6.5)
         self.assertAlmostEqual(t["MOB_PARRY"], 14.0)
 
-    # White swings of 24 November to 22 December at level 40 and above, by enemy level less yours:
+    # White swings of 9 to 22 December at levels 48 to 54, by enemy level less yours:
     # swings, dodged, parried, glancing (docs/parser-validation.md, "Your attacks by enemy level").
     WHITE = {-7: (303, 3, 7, 0), -6: (440, 7, 11, 0), -5: (754, 16, 17, 0), -4: (1581, 53, 45, 0),
              -3: (1325, 48, 44, 0), -2: (986, 29, 27, 1), 0: (577, 39, 25, 72), 1: (408, 24, 18, 96),

@@ -129,7 +129,7 @@ facts:
   value: dodge 5% + 0.5% a level; parry 4.1% + 0.4% a level, and 5% + 3% a level from 3 levels above you
   source: logs
   confidence: A
-  evidence: 9,400 white swings and 1,520 Holy Strikes at level 40 and above, 49 logs to 22 December. Up to 2 levels
+  evidence: 9,400 white swings and 1,520 Holy Strikes at levels 48 to 54, 9 to 22 December. Up to 2 levels
     above, dodge 4.9% at equal level (95% 4.5 to 5.7) and 0.5 a level (0.4 to 0.65), parry 4.1% (3.7 to 4.7) and 0.4
     (0.3 to 0.5). At 3 and 4 levels above 6.9% and 12.4% of 275, at 5 to 9 levels 9.6% and 31.0% of 239. Every enemy
     3 or more levels above was met outdoors, so the values against dungeon bosses are confidence C.
