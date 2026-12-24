@@ -64,7 +64,8 @@ class Trouble:
 NEEDED = .70
 ANYWHERE = (0., .7)
 FOREVER = 1e6
-# Sizes are judgements until the logs give them (the desktop measurement of this study).
+# Judgements, harsher and commoner than the logs: of 948 healed pulls, the healer died in 4 and 41 had 8 s or more without
+# a heal under 60% health. Control over you lasted a median 2 s. Enemies that came later came at a median 18 to 23 s.
 SCENARIOS = (
     Trouble("ordinary", "Nothing goes wrong"),
     Trouble("late", "Healer waits for 30% more missing health", late=1.3),
