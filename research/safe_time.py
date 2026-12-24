@@ -31,6 +31,7 @@ from pathlib import Path
 import statistics
 import time
 
+from model.stat_changes import stat_steps
 from pipeline import aura_comparison as auras
 from pipeline import carried_runs, enemy_lifetimes, gear_trials, item_events, live_encounters, run_orders, run_trials
 from pipeline import score_tables, sim_pool
@@ -132,11 +133,8 @@ def dressed(pull, arm, armor, factor):
         start, mana=start.mana * sheet.char["MANA"] / pull.setup.char["MANA"]))
 
 
-_model = None
-
-
 def _steps(sheet):
-    return _model.stat_steps(sheet.char, {}, sheet.talents, sheet.values)
+    return stat_steps(sheet.char, {}, sheet.talents, sheet.values)
 
 
 def measured(result, pull, start):
@@ -238,9 +236,9 @@ def play_pairs(visit, orders, armor, factor, trials, most):
 _state = None
 
 
-def _adopt(state, model):
-    global _state, _model
-    _state, _model = state, model
+def _adopt(state):
+    global _state
+    _state = state
 
 
 def _job(job):
@@ -288,9 +286,9 @@ def study(args):
                visits=[dict(zone=v.pulls[0].zone, date=v.pulls[0].stamp[:10], level=v.level, minutes=(v.end - v.start) / 60,
                             pulls=[pull_facts(p, seen) for p, seen in zip(v.pulls, v.logged, strict=True)]) for v in kept],
                played=[])
-    _adopt(state, template.base.model)
+    _adopt(state)
     pool = ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("spawn"), initializer=_adopt,
-                               initargs=(state, template.base.model)) if args.workers > 1 else None
+                               initargs=(state,)) if args.workers > 1 else None
     try:
         for n, ((v, arm, factor), rows) in enumerate((pool.map if pool else map)(_job, jobs)):
             doc["played"].append([v, arm and arm.name, factor, rows])
