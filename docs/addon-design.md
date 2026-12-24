@@ -424,8 +424,11 @@ its colour from the client, together with a cover that clears the gold beneath i
 `tools/deploy.ps1` installs only the files that the `.toc` lists. The picture band uses the game's own loading screens, and
 a bronze band with a symbol where the zone has none.
 
-What the pages can't show, because the PC writes no such data: a blessing for each class or role, an order for a boss with
-adds, simulated opening sequences, solo gear, resistance gear to pack for a dungeon, and written dungeon notes.
+The preparation page suggests a blessing for a party member who has none of yours from a fixed order for the class and role
+(`R.memberBlessing`, facts `blessing.healer` and `blessing.others`), and leaves out one that another paladin has cast.
+
+What the pages can't show, because the PC writes no such data: an order for a boss with adds, simulated opening
+sequences, solo gear, resistance gear to pack for a dungeon, and written dungeon notes.
 
 ## Rotation display (`Rotation.lua`)
 

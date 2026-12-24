@@ -9,6 +9,8 @@
 
 ## 0.5.161 (2026-12-24)
 
+- Preparation names the blessing for each party member who has none of yours: Wisdom for healers and priests, and Kings for
+  everyone else. If another paladin has already cast that one, it names the next best.
 - New run reviews report Holy Shield coverage and explain which spells to cast more or less often.
 - Judgement hints reflect your Seal. Rotation, threat, mana, and Blessing reminders explain what to do in fewer words.
 - Selected reminders now have a gold check box. Potion reminders show when the button lights up.
