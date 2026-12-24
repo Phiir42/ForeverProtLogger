@@ -170,7 +170,10 @@ EVENT_RUNS = 40
 # With 5 or more attackers 40 runs left Stamina's value, the unit of every score, 17% off from one seed set to the next
 # (one standard deviation, 32 sets on snapshot 324) and a score of a listed item swap about 4.5 Stamina off. 80 runs
 # leave 2.3. More seeds for Stamina alone leave 3.3 and cannot change which item wins, as every item is divided by it.
-PACK_RUNS = {"5+ attackers": 80}
+# On a boss, rare deaths decide the survival cost. 40 runs left Stamina's value 19% off, and boss fights are cheap to
+# play. At 120 runs 0.23% instead of 0.70% of the clear pairs of items for one slot come out in the wrong order
+# (research/value_plans.py).
+PACK_RUNS = {"5+ attackers": 80, live_encounters.BOSS_BAND: 120}
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
