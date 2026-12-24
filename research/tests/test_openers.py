@@ -1,12 +1,14 @@
 """Casts before the pull and orders for a boss with adds (research/openers.py, research/whole_openers.py)."""
 import math
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401
 from test_pull_sim import mobs, setup
 
 from pipeline import carried_runs as wr
+from pipeline import creature_targets
 from pipeline import run_trials as rt
 from research import openers, whole_openers
 
@@ -87,6 +89,29 @@ class BossWithAdds(unittest.TestCase):
         self.assertEqual(ways, {5: ((ps.JUDGE, low, ps.STRIKE), False), 2: rt.KEYS[1], 0: rt.KEYS[0]})
         ways = dict(tried[f"{rt.KEYS[1]}: {low} last"][0][rt.KEYS[1]][1])
         self.assertEqual(ways[2], ((*SAME, low), False))
+
+    def test_exorcism_is_cast_only_in_its_arm_and_only_on_undead(self):
+        spell = ps.Spell(cost=100, cooldown=15.0, holy_range=(100, 100))
+        run = [pull(count=2), pull(at=60.0, count=3)]
+        undead = next(k for k, v in creature_targets.creature_types().items() if v == "Undead")
+        self.assertIsNone(whole_openers.with_undead(run, spell))
+        first = run[0].encounter
+        run[0].encounter = replace(first, mobs=(replace(first.mobs[0], guid=f"Creature-0-1-1-1-{undead}-0000000001"), *first.mobs[1:]))
+        typed = whole_openers.with_undead(run, spell)
+        self.assertEqual([m.creature_type for p in typed for m in p.encounter.mobs], ["Undead", *4 * [None]])
+        every = whole_openers.with_undead(run, spell, every=True)
+        self.assertEqual([m.creature_type for p in every for m in p.encounter.mobs], [*2 * ["Undead"], *3 * [None]])
+        orders, ways = whole_openers.exorcism_arms(ORDERS, {rt.KEYS[0]: "early"})
+        self.assertEqual(orders[rt.KEYS[0]]["threat"][0], (ps.JUDGE, ps.EXORCISM, ps.STRIKE))
+        name = f"{rt.KEYS[1]}: Exorcism last"
+        self.assertEqual(orders[name]["threat"][0], (*SAME, ps.EXORCISM))
+        self.assertNotIn(f"{rt.KEYS[1]}: Exorcism left out", ways)
+        # Enemies that arrive together are counted one after the other, so an early place for one enemy would cast it too.
+        orders, ways = whole_openers.exorcism_arms(ORDERS, {})
+        known = {}
+        base, last = (whole_openers.play(every, orders, ways[arm], 1, 0, (0.0, 0.0), known)[0]["all"]
+                      for arm in (whole_openers.BASE, name))
+        self.assertGreater(last["dealt"], base["dealt"])
 
     def test_the_peak_keeps_the_order_of_the_largest_number(self):
         said = []

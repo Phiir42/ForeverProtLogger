@@ -11,7 +11,10 @@ The installed way is what the addon shows (RotationProfile.lua, R.profile): the 
 now, and in a boss pull the boss order until five are on you. The build that picks the orders (live_encounters.refine,
 run_orders.py) plays one order from the start of a pull to its end, and the boss order in every boss pull. The arms
 "one order throughout" are that way. --study orders asks instead whether the picks still win when they are played as shown: it
-tries every candidate of run_orders.py for each band, only while that band's order is on screen.
+tries every candidate of run_orders.py for each band, only while that band's order is on screen. --study exorcism asks
+where Exorcism belongs in the orders for 1 and for 2-4 enemies, on the runs with Undead or Demon enemies. It is cast only
+on such a target, as in the addon. In --study exorcism-any every enemy of a pull with one of them counts as Undead, which is
+how the build compares the places (creature_targets.typed_cases, target_only).
 
 A cast before the pull is made only when its cooldown, its mana and the recorded opening allow it: a pull that he
 already opened with Holy Shield or Consecration up stays as recorded.
@@ -21,9 +24,13 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing
+from dataclasses import replace
 from pathlib import Path
 
 from pipeline import carried_runs as wr
+from pipeline import combatlog_lines
+from pipeline import creature_targets
+from pipeline import live_encounters as le
 from pipeline import run_orders
 from pipeline import run_trials as rt
 from pipeline import switch_trials as st
@@ -136,6 +143,48 @@ def arms(orders):
     return out
 
 
+def exorcism_places(path):
+    """{band: where its installed order has Exorcism} from a RotationData.lua."""
+    from pipeline import lua_data
+    profiles = lua_data.read_table(Path(path), "FPLRotationData")["profiles"]
+    return {p["label"]: p["exorcism"] for p in profiles if p.get("label") in rt.KEYS and p.get("exorcism")}
+
+
+def exorcism_arms(orders, installed):
+    """(orders, arms) for Exorcism left out, early and last (live_encounters.with_exorcism) with 1 and with 2-4 enemies.
+    The orders come back with the installed places in, and with one more name for each other place."""
+    def placed(band, place):
+        return {name: (le.with_exorcism(order, place) if place else order, reserve)
+                for name, (order, reserve) in orders[band].items()}
+    out = {**orders, **{band: placed(band, place) for band, place in installed.items()}}
+    ways = {BASE: ({}, {})}
+    for band in (ONE, FEW):
+        for place in (None, *le.EXORCISM_PLACES):
+            if place == installed.get(band):
+                continue
+            name = f"{band}: Exorcism {place or 'left out'}"
+            out[name] = placed(band, place)
+            ways[name] = ({which: (openers.ByCount, tuple((least, name if key == band else key)
+                                                          for least, key in shown(which)))
+                           for which in KINDS if band in dict(shown(which)).values()}, {})
+    return out, ways
+
+
+def with_undead(run, spell, every=False):
+    """The run with Exorcism learned and each enemy's logged type, or with every enemy of a pull that has an Undead or
+    Demon typed Undead. None for a run without any."""
+    types, out, found = creature_targets.creature_types(), [], False
+    for p in run:
+        kinds = [types.get(combatlog_lines.npc_id(m.guid or "")) for m in p.encounter.mobs]
+        some = any(k in creature_targets.UNDEAD_OR_DEMON for k in kinds)
+        found = found or some
+        mobs = tuple(replace(m, creature_type="Undead" if every and some else k)
+                     for m, k in zip(p.encounter.mobs, kinds, strict=True))
+        out.append(replace(p, encounter=replace(p.encounter, mobs=mobs),
+                           setup=replace(p.setup, spells={**p.setup.spells, ps.EXORCISM: spell})))
+    return out if found else None
+
+
 def policy(pull, orders, replaced):
     """run_trials.policy with the orders of an arm."""
     which, spells = kind(pull), pull.setup.spells
@@ -219,14 +268,22 @@ def log_job(args):
         if not rt.near(run, level):
             continue
         known.clear()
+        if study.startswith("exorcism"):
+            run = with_undead(run, le.exorcism_rule(template.base), every=study == "exorcism-any")
+            if run is None:
+                continue
         spells = {name: spell for p in run for name, spell in p.setup.spells.items()}
-        tried = (order_arms(orders, spells) if study == "orders" else rank_arms(orders, spells) if study == "ranks"
-                 else arms(orders))
+        played = orders
+        if study.startswith("exorcism"):
+            played, tried = exorcism_arms(orders, exorcism_places(rotation))
+        else:
+            tried = (order_arms(orders, spells) if study == "orders" else rank_arms(orders, spells) if study == "ranks"
+                     else arms(orders))
         levels = [p.setup.char["LEVEL"] for p in run]
         rows.append(dict(zone=run[0].zone, start=run[0].stamp, pulls=len(run), level=max(set(levels), key=levels.count),
                          template=level, kinds={which: sum(kind(p) == which for p in run) for which in KINDS},
                          up=[sum(p.start.shield_left > 0 for p in run), sum(p.start.ground_left > 0 for p in run)],
-                         played={name: play(run, orders, arm, trials, 0, outside, known)
+                         played={name: play(run, played, arm, trials, 0, outside, known)
                                  for name, arm in tried.items()}))
     return rows
 
@@ -293,8 +350,10 @@ def main():
     parser.add_argument("--report", type=Path)
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--study", choices=("openers", "orders", "ranks"), default="openers",
-                        help="orders: run_orders.py's candidates, played as shown. ranks: lower ranks of Consecration")
+    parser.add_argument("--study", default="openers",
+                        choices=("openers", "orders", "ranks", "exorcism", "exorcism-any"),
+                        help="orders: run_orders.py's candidates, played as shown. ranks: lower ranks of Consecration. "
+                             "exorcism: its places against Undead and Demons")
     parser.add_argument("logs", nargs="*", type=Path)
     args = parser.parse_args()
     if args.report:
