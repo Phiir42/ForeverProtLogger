@@ -27,6 +27,7 @@ expects.
 | `test_prep_view.py` | The preparation page (`PrepView.lua`) and the consumables checklist (`ConsumablesView.lua`) in the mock, with a made-up party and stand-ins for the gear and rotation pages' answers. |
 | `test_rotation_frame.py` | The styled rotation panel (`RotationFrame.lua`) in the mock. The mock stores what the view sets and draws nothing, so the look needs a check in game. |
 | `test_nameplates.py` | The mark on the nameplate of the one enemy that attacks a party member (`Nameplates.lua`), on nameplate frames that the test makes: when it shows, when it leaves, and when the enemy's name goes to the panel. |
+| `test_interface.py` | All addon files together: the commands and links that open the pages, in and out of combat, and the red cues on the combat panel. |
 | `test_workarounds.py` | The workaround checks (`Workarounds.lua`) in the mock: how a missing call, a hidden answer, a plain answer and an error are recorded, the counts kept during a pull, the marker and the seal sound request. The mock lacks the curve, duration-object and aura-sound calls, so the answers that matter come from the game. |
 | `test_options.py` | The settings page (`Options.lua`) and the minimap launcher (`Launcher.lua`), with a prelude standing in for the Settings API and the minimap, which the mock lacks. |
 | `test_settings_coverage.py` | Every setting on the settings page has a `/fpl` command, a control, a tooltip and a default that a fresh install reads. |

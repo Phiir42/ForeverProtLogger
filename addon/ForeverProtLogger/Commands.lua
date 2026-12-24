@@ -21,7 +21,11 @@ function Cmd.help()
     print("  /fpl reset [snapshots|pulls|all]   delete recorded data (asks first)")
     print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
-    print("  /fpl gear [goal]            balanced, survival, damage, threat or mana")
+    print("  /fpl prep                   what to change before the next pull")
+    print("  /fpl consumables            which consumables to be reminded of")
+    print("  /fpl reference              the opening and ability order for each pull size")
+    print("  /fpl gear                   suggested swaps and what to wear, keep or sell")
+    print("  /fpl gear <goal>            the sets in chat: balanced, survival, damage, threat or mana")
     print("  /fpl gear list              bag and bank gear: wear, keep (when) or sell")
     print("  /fpl armor [on|off]         warn on cloth, leather and mail in tooltips (now "
         .. (DB.settings.armor_warning == false and "off" or "on") .. ")")
@@ -243,6 +247,11 @@ function Cmd.probe(sub, sub2)
     end
 end
 
+-- Commands that open a page (ns.ui.register), by the page's name.
+Cmd.PAGES = { prep = "prep", consumables = "consumables", reference = "rotation" }
+
+local function openPage(name) return ns.ui ~= nil and ns.ui.open(name) end
+
 -- Commands that turn one of Options.lua's switches on or off, or over without a word after them.
 Cmd.SWITCHES = { upcoming = "upcoming", tooltips = "item_tooltips", targetmark = "target_mark" }
 
@@ -266,6 +275,9 @@ function Cmd.run(msg)
         elseif args[2] == "off" then DB.settings.armor_warning = false
         elseif args[2] ~= nil then U.say("/fpl armor on|off"); return end
         U.say("armor type warning in item tooltips " .. (DB.settings.armor_warning == false and "off" or "on"))
+    elseif Cmd.PAGES[cmd] then
+        if not openPage(Cmd.PAGES[cmd]) then U.say("this page can't open; /fpl errors has the reason in debug mode.") end
+    elseif cmd == "gear" and args[2] == nil and openPage("gear") then return
     elseif cmd == "gear" and args[2] == "list" then
         if type(ns.showVerdicts) == "function" then ns.showVerdicts(U.say)
         else U.say("Install ItemVerdicts.lua to see the wear/keep/sell list.") end

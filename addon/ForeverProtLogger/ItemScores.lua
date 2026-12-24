@@ -385,7 +385,7 @@ local function lineText(name, index)
     if label then return read(label.GetText, label) end
 end
 
--- Saved-set lines shown with Shift; /fpl gear lists every set.
+-- Saved-set lines shown with Shift; /fpl gear balanced lists every set.
 local MAX_SET_LINES = 4
 
 local function showSets(tooltip, uses, shift)
@@ -402,7 +402,7 @@ local function showSets(tooltip, uses, shift)
             end
         end
         if shown > MAX_SET_LINES then
-            tooltip:AddLine(string.format("%d more saved sets: /fpl gear", shown - MAX_SET_LINES), 0.6, 0.6, 0.6)
+            tooltip:AddLine(string.format("%d more saved sets: /fpl gear balanced", shown - MAX_SET_LINES), 0.6, 0.6, 0.6)
         end
     end
 end

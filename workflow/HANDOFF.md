@@ -9,11 +9,9 @@ diff, issue, or project document. Remove the entry when the work is resolved.
 
 ## Interface redesign, 24 December 2026
 
-Assigned by Chris on 24 December. The design files are private and stay on the PC. `UIKit.lua`, `UIGlyphs.lua` and
-`UIGlow.lua` hold the shared parts. The combat panel, the highlights, and the preparation, consumables, rotation,
-equipment, settings and run review pages are built on them in separate pull requests; a page file with only a header
-comment has not been merged yet. Next: merge the pages, connect them with `/fpl` commands, measure the pull scenario,
-release. Everything is checked on the mock client only until a self-check or Chris confirms it in game.
+Built, and checked on the mock client only. What to look at in game is in [in-game checks](IN_GAME_CHECKS.md). What the
+pages can't show without new work on the PC is listed under "Windows and pages" in the
+[addon design](../docs/addon-design.md); Chris has not assigned it.
 
 ## Worn slots the game can't name, 22 December 2026
 
