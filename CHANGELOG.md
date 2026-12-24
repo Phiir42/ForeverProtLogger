@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost
+  nothing and is now worth up to half a point of Stamina, mana per 5 s is worth 1.3 to
+  2.6 times what it was, and Intellect gains most on bosses and single enemies. No verdict on an item you own changes.
 - The enchants listed for a slot (Shift on a worn item) are ones a Paladin can get now. Zul'Gurub enchants for other
   classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
   +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.

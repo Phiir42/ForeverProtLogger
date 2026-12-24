@@ -70,6 +70,15 @@ class Weights(unittest.TestCase):
         self.assertEqual([r["seconds"] for _, r in rc.upcoming_dungeons.templates(sessions)], [30])
         self.assertEqual(len(sessions["a"]["rows"]), 2)
 
+    def test_a_shape_knows_the_seconds_since_the_pull_before_it(self):
+        def pull(t0, t1, zone="A"):
+            return dict(row("2–4", 45, t0=t0), t1=t1, zone=zone)
+        rows = [pull(100, 130), pull(0, 60), pull(125, 150), pull(200, 220, "B")]
+        rc.mark_rests({"a": dict(rows=rows), "b": dict(rows=[pull(500, 510)])})
+        self.assertEqual([r.get("rest") for r in rows], [40, None, 0, None])
+        self.assertEqual(rc.pull_shape(rows[0], None)["rest"], 40)
+        self.assertNotIn("rest", rc.pull_shape(rows[1], None))
+
     def test_the_history_file_gives_its_wins_repaired(self):
         hits = [[1.0, True, 40, -1], [5.0, False, 60, -1]]          # the kill took exactly the health left
         enemy = dict(id=1, name="A", hp=100, first=0.0, life=None, died=5.0, level=45, health_events=hits, heals=[],
