@@ -46,8 +46,7 @@ from model import item_effect_values
 from model import paladin_mods
 from model.guardians import GUARDIANS, summon_damage, summons_per_pull
 from model.item_products import PRODUCTS
-from model.procs import Proc
-from model.pull_rules import RECKONING_LOCKOUT
+from model.procs import RECKONING_LOCKOUT, Proc
 
 # ---------------------------------------------------------------------------
 # Reading a line

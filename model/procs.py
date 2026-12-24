@@ -2,6 +2,10 @@
 from dataclasses import dataclass
 from math import isfinite, sqrt
 
+# Seconds after an extra attack from a block in which no other block brings one (Reckoning). It is here because the
+# simulator and the averaged gear model both read it.
+RECKONING_LOCKOUT = 1.5
+
 
 @dataclass(frozen=True)
 class Proc:

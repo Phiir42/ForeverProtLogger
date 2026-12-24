@@ -8,9 +8,9 @@ import math
 from model.ability_formulas import enemy_crit, physical_share
 from model.pull_events import EV_FINISH, EV_HEALER, EV_MOB_SWING, EV_OGRE_EXPIRE, RECORDED_ARGS, EV_WAKE
 from model.pull_state import PullState
+from model.procs import RECKONING_LOCKOUT
 from model.pull_rules import (
-    DUAL_WIELD_MISS, EPS, FLASH, HEAL_CRIT, HIT_SPREAD, HOLY_LIGHT, PUSHBACK, RECKONING_LOCKOUT,
-    RECKONING_MAX, REDOUBT_BLOCKS,
+    DUAL_WIELD_MISS, EPS, FLASH, HEAL_CRIT, HIT_SPREAD, HOLY_LIGHT, PUSHBACK, RECKONING_MAX, REDOUBT_BLOCKS,
     REDOUBT_CHANCE, REDOUBT_SECONDS, TABLE_ANCHOR,
 )
 
