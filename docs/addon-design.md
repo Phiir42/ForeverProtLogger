@@ -427,7 +427,8 @@ a bronze band with a symbol where the zone has none.
 The preparation page suggests a blessing for a party member who has none of yours from a fixed order for the class and role
 (`R.memberBlessing`, facts `blessing.healer` and `blessing.others`), and leaves out one that another paladin has cast.
 
-What the pages can't show, because the PC writes no such data: an order for a boss with adds, simulated opening sequences, solo gear, resistance gear to pack for a dungeon, and written dungeon notes.
+What the pages can't show, because the PC writes no such data: an order for a boss with adds, simulated opening
+sequences, solo gear, resistance gear to pack for a dungeon, and written dungeon notes.
 
 ## Rotation display (`Rotation.lua`)
 

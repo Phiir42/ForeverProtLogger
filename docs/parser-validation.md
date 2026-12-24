@@ -26,8 +26,8 @@ Fights out of 334 (the 3 wipes left out) in which the healer fell under a share 
 
 The last fight-only row doesn't take Kings' Spirit away. In most easy fights Kings left the healer a little more mana.
 The healer never fell to a health at or below what Kings adds (0 of 334 fights), and in the 3 wipes that much more health
-was worth under a second to the healer. Wisdom is therefore at worst equal and probably halves the fights in which the healer
-runs dry. Most fights are one priest's. Where an arm reaches 0 the replay still lets the cast happen, which flatters Kings.
+was worth under a second to the healer. The two replays bracket the gain: from no difference to about half as many fights in
+which the healer runs dry. The true value lies between them, because Wisdom also works between fights. Most fights are one priest's. Where an arm reaches 0 the replay still lets the cast happen, which flatters Kings.
 
 **Damage dealers.** The same replay, fights under 10% mana with Kings and then Wisdom rank 4:
 
