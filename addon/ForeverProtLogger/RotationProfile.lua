@@ -67,6 +67,32 @@ local function straying(unit)
     end
 end
 
+-- Whether the client says which party member an enemy attacks. In a dungeon it hides your threat on nameplates, so the
+-- "Not on you" note above never shows there, and this question could replace that reading. Only the answers are
+-- counted, per nameplate: `plain`, `hidden`, `failed` (an error or no answer) and `party`, a plain yes for a member.
+local ASK_EVERY = 2                  -- seconds between looks in a pull; a judgement that bounds the cost
+local function askVictims(p, now)
+    if not p.instance or now < (p.nextAsk or 0) then return end
+    p.nextAsk = now + ASK_EVERY
+    local seen = p.victims
+    if not seen then
+        seen = { plain = 0, hidden = 0, failed = 0, party = 0 }
+        p.victims = seen
+    end
+    for unit in pairs(R.plates) do
+        if call("victim_enemy", UnitCanAttack, "player", unit) ~= false then
+            local answer = "plain"
+            for i = 1, party do
+                local ok, same = pcall(UnitIsUnit, TARGET_OF[unit], PARTY[i])
+                if not ok or type(same) ~= "boolean" and not secret(same) then answer = "failed"; break
+                elseif secret(same) then answer = "hidden"; break
+                elseif same then seen.party = seen.party + 1; break end
+            end
+            seen[answer] = seen[answer] + 1
+        end
+    end
+end
+
 local function observe(unit, source, alive)
     local kind = KIND[source]
     if not alive and call(kind.dead, UnitIsDead, unit) then return end
@@ -139,6 +165,7 @@ local function engaged(exists, alive)
     party = call("raid", IsInRaid) == false and call("party_size", GetNumSubgroupMembers)
     if not plainNumber(party) or party < 1 or party > 4 then party = nil end
     loose, looseName = 0, nil
+    if party then askVictims(R.pull, GetTime()) end
 
     for unit in pairs(R.plates) do
         -- A plate event can supply the unit even when its existence check is hidden.
