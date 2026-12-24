@@ -94,6 +94,13 @@ class Search(unittest.TestCase):
         short = dict(now=(0., .2), a=(0., .2), b=(.4, 0.), c=(.3, 0.))
         self.assertEqual(self.improve(dict(now=40., a=30., b=45., c=42.), short), ("c", ["c"]))
 
+    def test_a_costly_spell_is_also_tried_with_a_mana_floor(self):
+        found = solo.plays(solo.Play(BASE, solo.RETRIBUTION), dict.fromkeys((*BASE, ps.HAMMER)))
+        self.assertEqual(found[f"{ps.HAMMER} last"].spare, 0)
+        floored = found[f"{ps.HAMMER} last, leaving 40% mana"]
+        self.assertEqual((floored.order, floored.spare), ((*BASE, ps.HAMMER), .4))
+        self.assertFalse([k for k in found if "without" in k and "leaving" in k])
+
     def test_the_changes_to_an_order(self):
         spells = dict.fromkeys((*BASE, ps.JUSTICE, ps.HAMMER, ps.GROUND, ps.WISDOM))
         found = solo._orders((ps.JUSTICE, *BASE), spells)

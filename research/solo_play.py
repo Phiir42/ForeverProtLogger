@@ -538,6 +538,9 @@ def _orders(order, spells):
 def plays(play, spells):
     """{what changes: Play} one change away."""
     out = {k: replace(play, order=o) for k, o in _orders(play.order, spells).items()}
+    # With short pauses a costly spell pays only with a floor, so the two are tried together as well.
+    out |= {f"{k}, leaving 40% mana": replace(p, spare=.4) for k, p in [*out.items()]
+            if set(p.order) & set(COSTLY) - set(play.order) and play.spare < .4}
     if set(play.order) & set(COSTLY):
         out |= {f"Consecration and Hammer of Wrath leave {x:.0%} mana": replace(play, spare=x)
                 for x in (0., .2, .3, .4, .5, .6) if x != play.spare}
