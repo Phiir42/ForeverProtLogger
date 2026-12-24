@@ -27,6 +27,12 @@ dungeons not yet recorded and the averaged gear model.
 The rows to level 50 come from the dungeon history, those at 55 and 60 from all 49 logs to 22 December, mostly outdoors. At
 your level 54 a weapon hit on a level 56 enemy keeps 61.3% of its damage, where the line gave 65.7%.
 
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop). No ability order, aura, seal cell or verdict
+changed. Projected threat fell by 0.2 to 0.3% and the survival cost rose by 0.0 to 1.5%. On 40 fresh sets of seeds the
+threat value of weapon damage fell by 1.2 ± 0.3% for 2-4 attackers and 1.2 ± 0.8% for 5+ (one standard error). It is small
+because most planned enemies carry a logged armor. On the seven benchmark pulls, predicted from Maraudon's projection as
+if you had never been there, the error in damage dealt fell from 19.5% to 17.6% and in threat from 22.1% to 20.9%.
+
 ## Your attacks by enemy level, 24 December 2026
 
 **What was wrong.** The hit table took enemy dodge and parry as 0.51 and 0.64 of Classic's chance at every level, which
