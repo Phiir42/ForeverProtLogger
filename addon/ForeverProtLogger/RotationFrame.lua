@@ -655,7 +655,8 @@ end
 
 local function paintExtra(ui)
     local pair, name = V.pairName, V.focusName
-    if pair and name then ui.extra:SetText("+ " .. pair .. " on " .. name)
+    if pair and name and V.pairIsItem then ui.extra:SetText("On " .. name .. ", + " .. pair)   -- the enemy is the cast's
+    elseif pair and name then ui.extra:SetText("+ " .. pair .. " on " .. name)
     elseif pair then ui.extra:SetText("+ " .. pair)
     elseif name then ui.extra:SetText("On " .. name)
     else ui.extra:SetText("") end
@@ -901,7 +902,7 @@ local function showPair(st, ui, gold)
         name, ui.pair.spell = gold.title, nil
         ui.pair:SetTexture(gold.icon)
     end
-    V.pairName = name
+    V.pairName, V.pairIsItem = name, name ~= nil and not st.pair
     ui.pair:SetShown(name ~= nil)
     ui.pairGlow:Set(name and "gold" or nil)
     paintExtra(ui)

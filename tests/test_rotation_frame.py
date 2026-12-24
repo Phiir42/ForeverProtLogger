@@ -1687,8 +1687,13 @@ class CombatPanel(StyledBase):
         self.offer("gem", kind="gold", title="Test Gem")
         st = self.state()
         self.assertEqual((st.name, st.pair, len(st.cues)), ("Holy Strike", "Test Gem", 0))
+        ui = g.ns.rotationView.ui
+        g.ns.rotationView.focus("Test Ogre")                    # the enemy belongs to the cast, not to the item
+        self.state()
+        self.assertEqual(ui.extra.GetText(ui.extra), "On Test Ogre, + Test Gem")
         g.G.order(g.to_lua(["Holy Strike", "Judgement"]))
         self.assertEqual(self.state().pair, "Judgement")
+        self.assertEqual(ui.extra.GetText(ui.extra), "+ Judgement on Test Ogre")
         self.assertEqual(g.errors, [])
 
     def test_armed_cues_share_one_place_and_move_nothing(self):
