@@ -191,9 +191,8 @@ the [rotation comparison](tools/refresh.md#rotation-comparison), run `.\tools\de
 The generator fills missing pull sizes from your character export. See the
 [addon design](addon-design.md#rotation-display-rotationlua) for details.
 
-The PC compares each encounter profile with and without Hammer of Wrath last. Casting it can delay
-your next swing and prevent you from dodging, parrying or blocking. When the profile leaves it out,
-changing objectives or starting mana keeps it out.
+No group order lists Hammer of Wrath. Over whole dungeon runs in the simulator its mana and the second without avoidance
+cost slightly more than its damage saves ([study](../research/README.md#orders-with-enemies-that-die-from-damage)).
 
 ## Before the pull
 

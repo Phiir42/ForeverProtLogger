@@ -137,9 +137,9 @@ class Stun(unittest.TestCase):
             table = ps.fixed_table(dict(self.sheet.values, **{result.upper(): 100}))
             sim = ps.Pull(replace(self.sheet, table=table), enc, ps.Start(100))
             sim.now = 2
-            self.assertEqual(sim._melee_roll(0, False), "miss" if result == "own_miss" else "hit")
+            self.assertEqual(sim._melee_roll(0, False, .5), "miss" if result == "own_miss" else "hit")
             sim.now = 3
-            self.assertEqual(sim._melee_roll(0, False), result.split("_")[1])
+            self.assertEqual(sim._melee_roll(0, False, .5), result.split("_")[1])
 
     def test_only_closed_windows_match_the_target(self):
         def event(t, name, target="a", kind="DEBUFF"):

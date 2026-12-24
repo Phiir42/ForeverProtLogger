@@ -50,7 +50,7 @@ class HolyWrath(unittest.TestCase):
             stun_seconds=None)})
         without = one(no_stun, enc, policy=self.policy)
         self.assertEqual(without.counts["stuns"], 0)
-        self.assertLess(with_stun.taken["melee"], without.taken["melee"])
+        self.assertLess(with_stun.counts["swings_in"], without.counts["swings_in"])
 
     def test_swings_during_the_cast_are_never_avoided(self):
         enemies = mobs(creature_type="Undead", swing_times=(0.5, 1.0))
@@ -260,7 +260,7 @@ class HolyWrath(unittest.TestCase):
         enc = ps.Encounter(mobs=mobs(creature_type="Undead", swing_times=(0.5, 1.5, 3.0)), max_seconds=4)
         with_wrath = self.before(enc)
         without = one(self.sheet, enc)
-        self.assertLess(with_wrath.taken["melee"], without.taken["melee"])
+        self.assertLess(with_wrath.counts["swings_in"], without.counts["swings_in"])
 
 
 if __name__ == "__main__":

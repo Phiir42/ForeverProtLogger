@@ -25,9 +25,9 @@ Maraudon's 28 blanks the same way gives health within 3% of your logs for 25 of 
 Maraudon's projection got worse: damage dealt 17.6% to 23.8% too high, threat 20.9% to 27.5%, damage taken 13.1% to 30.7%.
 The forecast from earlier dungeons got better by 5 to 8 points on each. Part of the loss in damage taken is that
 Maraudon's enemies hit for 0.94 of classic, not the 1.18 projected: with 0.94 it is 8.4% (5.4% too low with the old
-health). Damage and threat stay about 6 points worse. So the health is right for each creature, but no forecast has shown
-that the pulls as a whole are closer to the game. Maraudon's blanks stay empty, because you have recorded it and its
-projection serves only this benchmark.
+health). Damage and threat stay about 6 points worse. A change of random draws alone moved these errors by up to 4 points.
+So the health is right for each creature, but no forecast has shown that the pulls as a whole are closer to the game.
+Maraudon's blanks stay empty, because you have recorded it and its projection serves only this benchmark.
 
 | Projected before, over classic x 1.30 | Median | 10th percentile | 90th percentile |
 |---|---:|---:|---:|

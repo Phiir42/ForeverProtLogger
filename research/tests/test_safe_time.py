@@ -76,7 +76,8 @@ def main(out):
         work, logs = cf.work_folder(folder, consts)
         consts["paths"] = {**consts["paths"], "combat_logs_dir": str(logs), "combat_log_archive": None}
         with mock.patch.object(fpl_common, "load_constants", lambda *_: consts):
-            st.main(["--work", str(work), "--out", out, "--workers", "1", "--trials", "2", "--harder", "1", "--only", "Stamina"])
+            st.main(["--work", str(work), "--out", out, "--workers", "1", "--trials", "16", "--harder", "1", "--only",
+                     "Stamina"])
 
 
 if __name__ == "__main__":

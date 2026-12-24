@@ -46,6 +46,19 @@ class HealerState(unittest.TestCase):
         self.assertEqual(state.casts, dict(heal=1, hot=0))
         self.assertAlmostEqual(state.mana, 0.1)
 
+    def test_a_prayer_of_mending_leaves_the_later_heals_as_they_were(self):
+        """All of the healer's draws came from one stream, so a mend one variant had more gave every later heal another
+        size and threshold, and chance no longer cancelled between two variants of a pull."""
+        healer = replace(FIXED, start_deficit=(0.2, 0.6), size=(0.1, 0.5), mend=0.05, mend_first=(0.0, 1.0),
+                         mend_gap=(1.0, 9.0))
+        plain, mended = (ps.HealerState(healer, 1000, random.Random(4)) for _ in range(2))
+        mended.took(5.0, 100)
+        mended.took(7.0, 100)
+        self.assertEqual(len(mended.act(7.0, 1000)), 1)
+        for state in (plain, mended):
+            state.act(10.0, 100)
+        self.assertEqual((plain.size, plain.heal_at), (mended.size, mended.heal_at))
+
     def test_lookback_starts_the_heal_earlier_under_steady_damage(self):
         state = ps.HealerState(replace(FIXED, lookback=2.0), 1000, random.Random(0))
         state.took(0.0, 50)

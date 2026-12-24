@@ -82,6 +82,8 @@ class EventBandPlans(unittest.TestCase):
         self.assertEqual(result["plans"]["speed"]["spend"], 120)
         self.assertEqual(result["openings"][25]["speed"]["spend"], 30)
         self.assertEqual(cases[0][1][2].mana, 25)
+        full = eo.trial_plans(cases, [((GROUND, MID, LOW), False)], 0., 0., fixed=True, openings=False)
+        self.assertEqual((full["plans"], full["openings"]), (result["plans"], {}))
 
     def test_reserve_uses_the_bigger_of_next_pull_and_shield_cost(self):
         from pipeline import event_objectives as eo

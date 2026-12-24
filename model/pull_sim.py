@@ -665,7 +665,7 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
 
     def _justice(self, i, spell, now):
         """Hammer of Justice on living enemy i without recorded stuns: it can miss or be halved."""
-        rng = self.rng_out
+        rng = self.rng_justice
         if rng.random() >= JUSTICE_MISS:
             seconds = spell.stun_seconds * (0.5 if rng.random() < JUSTICE_HALF else 1.0)
             assert self.stunned_until is not None
