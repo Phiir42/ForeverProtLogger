@@ -531,7 +531,8 @@ end
 -- The enemy count beside the header, or the pull size when the count isn't known.
 function V.badge(profile, why, count, uncertain)
     if why == "default" or why == "inferred" then return "Count unknown" end
-    if why == "auto" and type(count) == "number" and count > 0 and profile.kind ~= "boss" then
+    local fewest = profile.kind == "boss" and 2 or 1
+    if (why == "auto" or why == "boss") and type(count) == "number" and count >= fewest then
         if uncertain and count == 1 then return "1 seen, count uncertain" end
         return count .. (count == 1 and " enemy" or " enemies") .. (uncertain and "?" or "")
     end

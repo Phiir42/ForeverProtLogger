@@ -8,6 +8,54 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Blessings for the party, 24 December 2026
+
+The logs of 8 grouped runs from 5 to 19 December (340 fights, 231 minutes of fighting) hold every member's health and
+mana. Kings covered 87% of the healer's fighting time and 80 to 100% of each kind of damage dealer's.
+
+**The healer.** The logged mana was replayed with another blessing: Kings' Intellect and Spirit off, and 30 or 36 mana every
+5 seconds on. "Carried" keeps the difference from fight to fight with the logged casts and recovery, which favors
+Wisdom. "Fight only" opens every fight at the logged share of maximum, which ignores what Wisdom gives between fights.
+Fights out of 334 (the 3 wipes left out) in which the healer fell under a share of the 3,891 mana without a blessing:
+
+| Blessing | Carried, under 30% / 20% / 10% | Fight only, under 30% / 20% / 10% |
+|---|---:|---:|
+| Kings | 54 / 40 / 25 | 50 / 35 / 22 |
+| Wisdom rank 4 (30 mana) | 46 / 26 / 13 | 51 / 36 / 23 |
+| Wisdom rank 5 (36 mana) | 44 / 23 / 8 | 50 / 33 / 19 |
+
+The last fight-only row doesn't take Kings' Spirit away. In most easy fights Kings left the healer a little more mana.
+The healer never fell to a health at or below what Kings adds (0 of 334 fights), and in the 3 wipes that much more health
+was worth under a second to the healer. The two replays bracket the gain: from no difference to about half as many fights in
+which the healer runs dry. The true value lies between them, because Wisdom also works between fights. Most fights are one priest's. Where an arm reaches 0 the replay still lets the cast happen, which flatters Kings.
+
+**Damage dealers.** The same replay, fights under 10% mana with Kings and then Wisdom rank 4:
+
+| Class (fights) | Carried | Fight only | Lowest health within what Kings adds |
+|---|---:|---:|---:|
+| Hunters (237) | 43, 13 | 30, 23 | 0 |
+| Shamans (215) | 22, 0 | 22, 19 | 0 |
+| Warlock (56) | 33, 11 | 33, 32 | 2 |
+| Shadow priest (32) | 4, 0 | 2, 2 | 0 |
+| Rogues (405) | | | 0 |
+
+Might's tooltip says melee attack power. When rank 5 ended on a rogue, white hits fell by 10.0 ± 4.2 of 88, close to the
+tooltip's 83 attack power. Kings adds a rogue about 50 attack power and 1% crit, so Might rank 6 is an estimated 3% ahead in
+the rogue's own damage, or 0.7% of the group's. That is not measured.
+
+**You, and what group damage is worth** (`python -m research.blessings`, snapshot 321, level 54, history to 19 December,
+survival cost against Kings, ± two standard errors of the rolls):
+
+| Pulls | Might | Wisdom | 5% more group damage | 10% more |
+|---|---:|---:|---:|---:|
+| 1 attacker (50) | +8.6 ± 1.9% | +10.1 ± 2.2% | -3.2 ± 1.7% | -3.8 ± 1.7% |
+| 2-4 attackers (154) | +4.6 ± 1.7% | +5.0 ± 1.7% | -0.8 ± 0.1% | -2.0 ± 0.1% |
+| 5+ attackers (225) | +5.8 ± 1.1% | +5.5 ± 1.3% | -1.2 ± 0.2% | -2.5 ± 0.3% |
+| Single boss (58) | +3.8 ± 1.7% | +3.5 ± 1.7% | -1.2 ± 0.2% | -3.0 ± 0.4% |
+
+5% more group damage ends the pull 1.0 to 2.5% sooner. Over the 3 recorded runs with your own Kings on (165 pulls, mana
+carried), Wisdom rank 4 gave 3.5% more threat and cost 4.7% more survival than Kings. Might gave 0.4% and cost 6.1%.
+
 ## Wins that the kill check rejected, 24 December 2026
 
 The pull library plays a recorded pull only when each enemy has one killing blow, the last hit on it, that the replay

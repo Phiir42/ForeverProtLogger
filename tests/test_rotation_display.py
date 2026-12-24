@@ -1366,7 +1366,7 @@ class RotationDisplay(Base):
         self.assertFalse(check(3))
         self.assertEqual(g.errors, [])
 
-    def test_boss_adds_aura_follows_exact_count_and_leaves_pack_rotation_active(self):
+    def test_boss_adds_aura_follows_exact_count_and_leaves_the_boss_order_active(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + """
             Mock.allowEvents({"ENCOUNTER_START", "ENCOUNTER_END"})
             TestSlots[2] = 1032
@@ -1392,7 +1392,7 @@ class RotationDisplay(Base):
             r.dirty = True                      # R.sample marks a changed count for the next frame
             return 2 in self.buff_glow()
         self.assertTrue(check(4))
-        self.assertEqual(self.text("title", wait=False), "FPL rotation: 2-4 attackers")
+        self.assertEqual(self.text("title", wait=False), "FPL rotation: Boss (Gahz'rilla)")
         self.assertEqual(r.pull.reads.aura_source, "boss with adds")
         self.assertFalse(check(3))
         self.assertFalse(check(4, True))
@@ -2452,6 +2452,23 @@ class RotationDisplay(Base):
         g.fire("ENCOUNTER_START", 1, "Gahz'rilla", 1, 5)
         g.enter_combat()
         self.assertEqual(self.text("title"), "FPL rotation: Boss (Gahz'rilla)")
+
+    def test_a_boss_keeps_its_order_until_five_enemies_are_on_you(self):
+        g = self.start('Mock.allowEvents({ "ENCOUNTER_START" })')
+        g.setTarget({})
+        g.enter_combat()
+        g.fire("ENCOUNTER_START", 1, "Gahz'rilla", 1, 5)
+        pull = g.ns.rotation.R.pull
+        for count, label in [(1, "Boss (Gahz'rilla)"), (2, "Boss (Gahz'rilla)"), (4, "Boss (Gahz'rilla)"),
+                             (5, "5+ attackers"), (3, "Boss (Gahz'rilla)")]:
+            pull.attackers = count
+            self.assertEqual(self.text("title", wait=False), "FPL rotation: " + label)
+        pull.named, pull.encounter = None, None                # a boss that the table doesn't know
+        pull.attackers = 3
+        self.assertEqual(self.text("title", wait=False), "FPL rotation: Single boss")
+        pull.bossProfile = "Single boss"                       # the boss is dead and its adds are not
+        self.assertEqual(self.text("title", wait=False), "FPL rotation: 2-4 attackers")
+        self.assertEqual(g.errors, [])
 
     def test_attackers_are_counted_with_the_display_hidden(self):
         g = self.start(self.PLATES)

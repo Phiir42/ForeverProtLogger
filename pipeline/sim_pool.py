@@ -20,17 +20,20 @@ from pipeline import game_paths
 # A batch with fewer runs than this stays in this process: sending it costs more than it saves.
 MIN_PARALLEL_RUNS = 40
 # Pieces per worker, so that a slow piece doesn't leave the other workers idle at the end of a batch.
-PIECES_PER_WORKER = 3
+PIECES_PER_WORKER = 4
 
 _pool: ProcessPoolExecutor | None = None
 
 
-def workers() -> int:
-    """Worker processes: FPL_SIM_WORKERS, else config/local.yaml's limit, else one fewer than the CPUs, at most 8."""
+def limit() -> int | None:
+    """The number of worker processes that was asked for: FPL_SIM_WORKERS, else config/local.yaml's, else None."""
     env = os.environ.get("FPL_SIM_WORKERS")
-    if env:
-        return max(1, int(env))
-    return game_paths.workers() or max(1, min(8, (os.cpu_count() or 2) - 1))
+    return max(1, int(env)) if env else game_paths.workers()
+
+
+def workers() -> int:
+    """Worker processes: the limit, else one fewer than the CPUs, at most 8."""
+    return limit() or max(1, min(8, (os.cpu_count() or 2) - 1))
 
 
 def _get_pool(n: int) -> ProcessPoolExecutor:
@@ -59,7 +62,11 @@ def simulate_many(calls) -> list[list[ps.Result]]:
         for first in range(0, runs, size):
             pieces.append((s, e, st, p, c, seed + first, min(size, runs - first)))
             owner.append(i)
+    # The longest pieces start first, so that none of them starts last while the other workers wait. A run's time grows
+    # with its enemies (rank correlation 0.93 on 198 Maraudon pulls).
+    order = sorted(range(len(pieces)), key=lambda j: -pieces[j][6] * (1 + len(pieces[j][1].mobs)))
+    done = dict(zip(order, _get_pool(n).map(_piece, [pieces[j] for j in order])))
     out: list[list[ps.Result]] = [[] for _ in calls]
-    for i, results in zip(owner, _get_pool(n).map(_piece, pieces)):
-        out[i].extend(results)
+    for j, i in enumerate(owner):
+        out[i].extend(done[j])
     return out

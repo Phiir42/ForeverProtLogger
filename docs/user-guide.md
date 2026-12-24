@@ -22,7 +22,7 @@ Item tooltips compare a bag item or an item link with your equipped gear for eac
 | Window | How to open it | What it shows |
 |---|---|---|
 | Combat panel | `/fpl rotation`, or right-click the minimap button | The action to press now, a Judgement to use with it, the two casts that likely follow, and cues in red or blue. |
-| Preparation | Click the panel's header out of combat, or `/fpl prep` | Gear to swap, your aura and blessing, who in the group has no blessing of yours, the opening for each pull size and notes on the dungeon. |
+| Preparation | Click the panel's header out of combat, or `/fpl prep` | Gear to swap, your aura and blessing, a blessing for each party member who has none of yours, the opening for each pull size and notes on the dungeon. |
 | Consumables | The button on the preparation page, or `/fpl consumables` | Which potion cues and reminders you want, and what your bags lack. |
 | Rotation reference | A link on the preparation page, or `/fpl reference` | The opening and the ability order for each pull size. |
 | Equipment | "Compare" on the preparation page, or `/fpl gear` | Suggested swaps for a goal, what the sets count on, and what to wear, check, keep or sell. |
@@ -39,8 +39,9 @@ share, so a red cue names the share ("Health under 30%") and not your current he
 of the effect inside a blue glow. A still blue frame replaces the animation if the client cannot play it.
 
 **Preparation.** The page follows the dungeon you are in; the arrow beside its name picks another one or the general plan.
-"Ready for pull" means that no swap the tables are sure of and no buff that could be read is left to do. It names no
-blessing for other players, because the PC rates blessings only for you.
+"Ready for pull" means that no swap the tables are sure of and no buff that could be read is left to do. A party
+member without a blessing of yours gets a suggestion: Wisdom for healers and priests, and Kings for everyone else. If another
+paladin has already cast that one, it suggests the next best. It never asks you to replace a blessing you cast.
 
 **Consumables.** Tick a consumable and the panel lists it between pulls while you carry it and its effect is missing. None is
 ticked at first. The "Prep reminders" setting turns all of these reminders off at once.
@@ -48,8 +49,8 @@ ticked at first. The "Prep reminders" setting turns all of these reminders off a
 **Equipment.** Values are in Stamina equivalents. "Check" means that the saved verdict can't be used yet: the item is new, or
 the gear it was compared with changed. "Uncertain" means that the gain is within the scores' error.
 
-**Rotation reference.** The opening is the seal before the pull, Judgement, then the order as it falls with nothing on
-cooldown. Choosing a tab does not change the pull size that the panel detects.
+**Rotation reference.** The opening is the seal before the pull, Holy Shield about a second before you pull, Judgement,
+then the order as it falls with nothing on cooldown. Choosing a tab does not change the pull size that the panel detects.
 
 ## Encounter gear scores
 
@@ -134,7 +135,8 @@ The large icon is the cast to press now, with the goal above its name. An icon o
 together with it. "Likely next" is a forecast from what is ready now and changes with the fight. Below it stand at most
 one red cue and two blue ones. The panel is compact by default; with Compact off (`/fpl rotation compact`) it also lists
 the abilities in order, their conditions and the mana reminders. The cross hides the panel and `/fpl rotation show` brings
-it back. Auto mode uses the attacker count to select Single trash, Single boss, 2-4 mobs or 5+ mobs. It marks an
+it back. Auto mode uses the attacker count to select Single trash, 2-4 mobs or 5+ mobs. A boss keeps the boss order until
+five or more enemies are on you. It marks an
 unknown count. A named boss needs a matching encounter ID, creature ID or name.
 
 Before combat, buttons glow for missing Righteous Fury, a blessing and the recommended paladin aura.

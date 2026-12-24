@@ -298,6 +298,11 @@ local function bossMatch(d, pull)
     return match or bossByName(d, pull and pull.named)
 end
 
+-- A boss pull keeps the boss order up to this many enemies on you, then takes the 5+ order. The boss order holds
+-- Consecration, which the order for 2-4 enemies leaves out: over eight recorded runs that makes 8.2 +/- 0.5% more threat
+-- in boss pulls with adds at the same survival cost (research/whole_openers.py, 24 December 2026).
+local BOSS_ORDER_MOST = 4
+
 function R.profile(d, s)
     local want = (s or settings()).profile
     local generic
@@ -322,7 +327,9 @@ function R.profile(d, s)
     local ended = pull and pull.bossProfile
     local named = not ended and (pull or want == "boss") and bossMatch(d, pull)
     if want == "boss" then return named or generic, "chosen" end
-    if (named or (pull and pull.boss and not ended)) and (not n or n <= 1) then return named or generic, "boss" end
+    if (named or (pull and pull.boss and not ended)) and (not n or n <= BOSS_ORDER_MOST) then
+        return named or generic, "boss"
+    end
     if R.pull and (not n or n == 0) and call("target", UnitExists, "target") and hasTarget() then
         for _, p in ipairs(d.profiles) do
             if p.kind == "pack" and p.max == 1 then return p, "inferred" end
