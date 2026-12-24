@@ -8,7 +8,10 @@
 - With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
 - Librams and gloves with a line about a Paladin ability, such as "Increases the duration of your Seal spells by
   4 sec", now count toward the gear score. The PC step that simulates those lines never ran. From level 57 on this
-  matters most for the Steadfast Libram (30% more block value during Holy Shield) and the Libram of Hope.
+  matters most for the Steadfast Libram (30% more block value during Holy Shield), which only an enchanter can make for
+  their own use, and the Libram of Hope from Dire Maul.
+- With Fiery Weapon on your weapon, slower weapons score higher and faster ones lower than before: the enchant
+  procs 6 times a minute at any weapon speed.
 - Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
 

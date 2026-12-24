@@ -204,13 +204,14 @@ WEAPON_STEPS = (-.3, -.1, .1, .3)
 def weapon_sheet(case, damage=0., speed=0.):
     """case with the main hand's damage per swing scaled so its damage per second is e**damage times as much, and
     its swing time e**speed times as long at the same damage per second. The sheet's weapon damage carries attack
-    power at the weapon's swing time, so both parts scale, as in model_modes.weapon_char."""
+    power at the weapon's swing time, so both parts scale, as in model_modes.weapon_char. Procs with a rate per minute,
+    such as Fiery Weapon's, keep that rate."""
     c, f = case.char, math.exp(speed)
     per_swing = math.exp(damage) * f
     char = dict(c, W_MIN=c["W_MIN"] * per_swing, W_MAX=c["W_MAX"] * per_swing, SPEED=c["SPEED"] * f)
     if c.get("W_SPEED"):
         char["W_SPEED"] = c["W_SPEED"] * f
-    return replace(case, char=char)
+    return replace(case, char=char, item_procs=tuple(p.at_speed(f) for p in case.item_procs))
 
 
 def weapon_curves(cases, play, effects):
@@ -239,7 +240,7 @@ def bare_sheet(case):
     power = (c.get("AP") or 0.0) / 14 * worn * f
     char = dict(c, W_MIN=UNARMED["min"] + power, W_MAX=UNARMED["max"] + power, SPEED=c["SPEED"] * f,
                 W_SPEED=UNARMED["speed"])
-    return replace(case, char=char)
+    return replace(case, char=char, item_procs=tuple(p.at_speed(f) for p in case.item_procs))
 
 
 def bare_hands(cases, play_without_strike, effects):
