@@ -9,6 +9,12 @@ class PrepInventory(unittest.TestCase):
     def setUp(self):
         self.g = Game(prelude=SETTINGS_STUB).login()
         self.g.setInstance()
+        # Reminders are opt-in (ConsumablesView.lua): these tests are about which item a ticked group names.
+        self.remind("holy power", "spell power", "armor", "food", "weapon", "kit", "elixir", "scroll")
+
+    def remind(self, *groups, on=True):
+        for group in groups:
+            self.g.ns.rotation.R.remind(group, on)
 
     def item(self, bag, slot, item_id, name, count):
         self.g.setBagItem(bag, slot, dict(id=item_id, name=name, classID=0, subID=5, q=1,
