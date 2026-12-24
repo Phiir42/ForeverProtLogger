@@ -16,9 +16,9 @@ local win
 local COMBAT = {
     { "buttons", "Action highlights", "Mark the recommended button in gold." },
     { "upcoming", "Upcoming actions", "Preview your next two abilities." },
-    { "emergency", "Emergency cues", "Mark urgent healing and defense in red." },
+    { "emergency", "Emergency cues", "Mark emergency heals and defensives in red." },
     { "use_items", "Equipped items", "Highlight items when it's time to use them." },
-    { "target_mark", "Target mark", "Mark an enemy worth switching to." },
+    { "target_mark", "Target mark", "Mark enemies worth switching to." },
     { "cleanse_overlay", "Cleanse cue", "Color Cleanse by the effect it can remove." },
 }
 local DISPLAY = {

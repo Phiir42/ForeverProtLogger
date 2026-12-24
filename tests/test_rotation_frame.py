@@ -165,7 +165,7 @@ class StyledDisplay(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
         self.assertEqual(self.state().name, "Seal of Fury")                # before the pull with no seal up
-        self.assertEqual(self.state().sub, "If no seal is up")
+        self.assertEqual(self.state().sub, "No Seal active")
         self.assertEqual(self.state().badge, "Count unknown")              # a guess until a pull is seen
         for name in ("Seal of Fury", "Judgement", "Swift Judgement"):
             self.cast(name)
@@ -175,7 +175,7 @@ class StyledDisplay(StyledBase):
         self.assertFalse(self.shown(rot.ui.title))
         self.assertFalse(self.shown(rot.ui.lines[1]))
         self.assertEqual(st.name, "Consecration")
-        self.assertEqual(st.sub, "If not burning")
+        self.assertEqual(st.sub, "AoE damage")
         self.assertTrue(st.glow)
         rows = [st.rows[i] for i in range(1, len(st.rows) + 1)]
         self.assertEqual([r.name for r in rows][:3], ["Judgement", "Swift Judgement", "Consecration"])
@@ -367,6 +367,7 @@ class StyledDisplay(StyledBase):
         self.assertIn("RECOVER THREAT", self.state().goal)
         self.cast("Seal of Fury")
         self.assertEqual(self.state().name, "Judgement")
+        self.assertEqual(self.state().sub, "Deals damage and taunts")
         self.cast("Judgement")
         self.assertEqual(self.state().name, "Swift Judgement")
         self.cast("Swift Judgement")
@@ -764,7 +765,7 @@ class StyledDisplay(StyledBase):
         g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
         self.cast("Seal of the Crusader")
         self.assertEqual(self.state().name, "Judgement")
-        self.assertIn("On pull", self.state().sub)
+        self.assertEqual(self.state().sub, "Target takes more Holy damage")
         self.assertIsNone(g.ns.rotation.R.pull)
         g.enter_combat()
         self.assertEqual(self.state().name, "Judgement")
@@ -822,7 +823,7 @@ class StyledDisplay(StyledBase):
         """)
         self.cast("Seal of Fury")
         g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
-        self.assertEqual(self.state().sub, "On pull with Seal of Fury")
+        self.assertEqual(self.state().sub, "Deals damage and taunts")
         g.lua.execute("UnitPower = function() return nil end")
         g.enter_combat()
         self.assertTrue(self.state().name.startswith("Judgement"))
@@ -879,6 +880,8 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         self.cast("Seal of Fury")
         self.assertEqual((self.state().name, self.state().pair), ("Consecration", "Judgement"))
+        extra = g.ns.rotationView.ui.extra
+        self.assertEqual(extra.GetText(extra), "+ Judgement (Fury)")
         self.assertEqual(g.ns.rotation.R.groundID, 26573)
         self.assertIn("Hold SHIFT for Consecration", self.state().sub)
         self.assertEqual(g.ns.rotation.R.pull.reads.ground_button, "matched")
@@ -972,11 +975,11 @@ class StyledDisplay(StyledBase):
         self.assertEqual(self.state().goal, "DEAL DAMAGE")
         self.assertEqual(self.state().name, "Holy Strike")
         self.assertEqual(self.state().next1, "Seal of Fury")
-        self.assertTrue(any("Reserve 200" in n for n in self.notes()))
-        speed = int(g.ns.rotation.R.budget.split()[3])
+        self.assertTrue(any("recommended 200" in n for n in self.notes()))
+        speed = int(g.ns.rotation.R.budget.split()[3].rstrip(","))
         g.slash("/fpl rotation objective sustain")
         self.assertEqual(self.state().goal, "SAVE MANA")
-        sustain = int(g.ns.rotation.R.budget.split()[3])
+        sustain = int(g.ns.rotation.R.budget.split()[3].rstrip(","))
         self.assertGreater(sustain - speed, 100)
         g.slash("/fpl rotation objective auto")
         g.lua.execute("UnitPower = function() return 150 end")
@@ -1634,7 +1637,7 @@ class CombatPanel(StyledBase):
                 g.G.order(g.to_lua(order))
                 st = self.state()
                 self.assertEqual((st.name, st.pair), ("Holy Strike", "Judgement"))
-                self.assertEqual(g.ns.rotationView.ui.extra.GetText(g.ns.rotationView.ui.extra), "+ Judgement")
+                self.assertEqual(g.ns.rotationView.ui.extra.GetText(g.ns.rotationView.ui.extra), "+ Judgement (Fury)")
                 self.assertEqual((g.G.glowed["Holy Strike"], g.G.glowed["Judgement"]), ("gold", "gold"))
         self.assertEqual(g.errors, [])
 
@@ -1693,7 +1696,7 @@ class CombatPanel(StyledBase):
         self.assertEqual(ui.extra.GetText(ui.extra), "On Test Ogre, + Test Gem")
         g.G.order(g.to_lua(["Holy Strike", "Judgement"]))
         self.assertEqual(self.state().pair, "Judgement")
-        self.assertEqual(ui.extra.GetText(ui.extra), "+ Judgement on Test Ogre")
+        self.assertEqual(ui.extra.GetText(ui.extra), "+ Judgement (Fury) on Test Ogre")
         self.assertEqual(g.errors, [])
 
     def test_armed_cues_share_one_place_and_move_nothing(self):

@@ -19,29 +19,20 @@ local FURY, WISDOM, HAMMER = "Seal of Fury", "Seal of Wisdom", "Hammer of Wrath"
 local EXORCISM, HOLY_WRATH = "Exorcism", "Holy Wrath"
 -- What each ability is for, and the condition the live display checks (Rotation.lua WHEN).
 local PURPOSE = {
-    ["Seal of the Crusader"] = "Judge it for more Holy damage",
-    [WISDOM] = "Judge it for mana",
-    [FURY] = "The seal to fight with",
-    [JUDGE] = "Judges the seal you have up",
-    [SWIFT] = "A second Judgement",
-    ["Holy Shield"] = "Block incoming hits",
-    ["Consecration"] = "Area damage",
-    ["Holy Strike"] = "Focus one enemy",
+    ["Seal of the Crusader"] = "Apply the Judgement debuff",
+    [WISDOM] = "Recover mana",
+    [FURY] = "General tanking Seal",
+    [JUDGE] = L and L.judgementNote(),
+    [SWIFT] = L and L.judgementNote(),
+    ["Holy Shield"] = "Increase block chance and deal damage on blocks",
+    ["Consecration"] = "AoE damage",
+    ["Holy Strike"] = "Single-target damage",
     [HAMMER] = "Finish the target",
     [EXORCISM] = "Undead and Demons only",
     [HOLY_WRATH] = "Undead and Demons only",
     ["Hammer of Justice"] = "Stun your target",
 }
-local CONDITION = {
-    ["Seal of the Crusader"] = "Judge it when its debuff is missing",
-    [WISDOM] = "To recover mana",
-    [FURY] = "When no seal is up",
-    [JUDGE] = "When the seal is not yet judged",
-    ["Holy Shield"] = "Block incoming hits, when it is down",
-    ["Consecration"] = "Area damage, when it is not burning",
-    ["Holy Strike"] = "Focus one enemy, when ready",
-    [HAMMER] = "Target under 20% health",
-}
+local CONDITION = { [HAMMER] = "Target below 20% health" }
 local PLACE = { first = "first in the order", early = "early in the order", last = "last in the order" }
 
 local function tables()
@@ -96,20 +87,22 @@ function REF.opening(key)
     if not profile then return out end
     local function add(name, note) out[#out + 1] = { spell = name, note = note or PURPOSE[name] or "" } end
     local seal = openingSeal(d, profile)
+    local active = seal
     if seal then add(seal, "Before the pull") end
     if profile.holy_wrath_before and d.spells[HOLY_WRATH] then
         add(HOLY_WRATH, "Before the pull, Undead and Demons only")
     end
-    if seal and d.spells[JUDGE] then add(JUDGE, "On the pull") end
+    if seal and d.spells[JUDGE] then add(JUDGE, L.judgementNote(seal)) end
     -- Swift Judgement needs a seal that the target has not been judged with: Fury, or the opening seal's successor.
     local fury, held = seal == FURY, false
     for _, name in ipairs((orderOf(profile))) do
         if name == SWIFT and not fury then held = true
         elseif name ~= seal and name ~= HAMMER and name ~= WISDOM and not (name == JUDGE and seal) then
-            add(name)
+            if L.SEALS[name] then active = name end
+            add(name, (name == SWIFT or name == JUDGE) and L.judgementNote(active) or nil)
             if name == FURY then
                 fury = true
-                if held then add(SWIFT); held = false end
+                if held then add(SWIFT, L.judgementNote(active)); held = false end
             end
         end
     end

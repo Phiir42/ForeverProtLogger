@@ -368,7 +368,7 @@ local function opener(profile, d, now, buffs)
             elseif can ~= false then
                 if ready then
                     R.kept = name
-                    return judge, "On pull with " .. name
+                    return judge, L.judgementNote(name)
                 end
                 available = true
             end
@@ -630,7 +630,7 @@ local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, h
     local detail = not st.compact
     if R.pull and R.objective and not R.lost and not casting then
         st.objective = R.objective
-        st.reason = R.reason or (pick == CRUSADER and "Increase Holy damage") or nil
+        st.reason = R.reason or (pick == CRUSADER and "Apply the Judgement debuff") or nil
         if st.upcoming then st.preview, st.preview2 = R.preview, R.preview2 end
         if detail then st.history, st.budget, st.lead = R.history, R.budget, R.lead end
         local timers = TIMERS
@@ -773,6 +773,15 @@ function R.refresh()
     local pair = R.pull and not R.lost and not fury and R.pair or nil
     local rule = pair and d.spells[pick]
     if rule and rule.gcd == false then st.pick, st.pair = pair, pick else st.pick, st.pair = pick, pair end
+    st.pairSeal = nil
+    if st.pick == JUDGE or st.pick == SWIFT or st.pair == JUDGE or st.pair == SWIFT then
+        local seal = R.casts.seal and R.casts.seal > GetTime() and R.casts.seal_name or nil
+        if st.pick == JUDGE or st.pick == SWIFT then
+            st.reason = L.judgementNote(seal)
+        else
+            st.pairSeal = seal
+        end
+    end
     st.survival = R.pull and not R.lost and not fury and survival ~= st.pick and survival or nil
     st.profile, st.why, st.lost, st.buffs = profile, why, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when = d.spells, d.new, WHEN

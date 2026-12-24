@@ -692,12 +692,12 @@ local function advise(d, profile, now, mana, urgent)
     end
     local after = remaining(mana, cap, spend)
     if after then
-        R.budget = string.format("Est. end mana %d   Reserve %d", after, math.ceil(reserve))
+        R.budget = string.format("Est. final mana %d, recommended %d", after, math.ceil(reserve))
         if p.accuracy and not p.accuracy.planMana then p.accuracy.planMana = { predicted = after, objective = key } end
     end
     if key == "sustain" then R.reserve = reserve end
     if p.group then
-        R.lead = "Highest party threat " .. p.group.ratio .. "% of yours"
+        R.lead = "Highest party threat is " .. p.group.ratio .. "% of yours"
         if p.group.catch and p.group.catch < 60 then
             R.lead = R.lead .. "   Equal in ~" .. math.ceil(p.group.catch) .. "s"
         end
