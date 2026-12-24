@@ -181,6 +181,10 @@ class Preparation(Pages):
         self.lua("""R.d.dungeon_tips = { ["Atal'Byzal"] = { long = { "Frenzy" } } }""")
         self.assertEqual(self.lua("return table.concat(P.zones())"), "The Drowned City")
 
+    def test_the_temple_goes_by_the_logs_name(self):
+        self.g.setInstance(dict(name="Sunken Temple"))
+        self.assertEqual(self.lua("return P.here()"), "The Temple of Atal'Hakkar")
+
     def test_the_plan_follows_the_dungeon_until_you_pick_another(self):
         self.lua(TIPS)
         names = self.lua("return table.concat(P.zones(), ', ')")

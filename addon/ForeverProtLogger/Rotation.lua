@@ -133,6 +133,14 @@ local function call(kind, fn, ...)
     return a, b
 end
 
+-- The instance's name as the combat log and the PC's tables have it, and its kind. The client called this dungeon
+-- "Sunken Temple" in all 75 records of December 2026, while the log enters "The Temple of Atal'Hakkar".
+L.LOG_NAMES = { ["Sunken Temple"] = "The Temple of Atal'Hakkar" }
+function L.instance(kind)
+    local name, where = call(kind, GetInstanceInfo)
+    return name and L.LOG_NAMES[name] or name, where
+end
+
 local function plainNumber(v) return type(v) == "number" and not secret(v) end
 local function plainString(v) return type(v) == "string" and not secret(v) end
 
