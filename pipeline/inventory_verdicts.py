@@ -26,7 +26,8 @@ PROFESSIONS = (("fishing", "fishing"), ("smelt", "smelting"), ("mining", "mining
 # level 58 with An Earnest Proposition (quest 97411, Mokvar in Orgrimmar), takes the named piece and gives back the
 # other one: bracers, then belt and gloves, then boots, legs and shoulders, then helm and chest. Read on 2026-12-24 at
 # https://outof.games/realms/forever/quest/97411-an-earnest-proposition/ and
-# https://www.warcrafttavern.com/forever/guides/dungeon-set-2-quests/. The pieces themselves score below other level 50 to 60 gear.
+# https://www.warcrafttavern.com/forever/guides/dungeon-set-2-quests/. The pieces themselves score below
+# other level 50 to 60 gear.
 TRADE_UPS = {16722: "Soulforge Wristguards", 16723: "Soulforge Waistguard", 16724: "Soulforge Handguards",
              16725: "Soulforge Sabatons", 16726: "Soulforge Chestguards", 16727: "Soulforge Faceguard",
              16728: "Soulforge Legguards", 16729: "Soulforge Pauldrons"}
