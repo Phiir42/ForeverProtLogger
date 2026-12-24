@@ -90,6 +90,20 @@ class Notes(StyledBase):
         self.assertFalse(any(n == "Mobs in this dungeon" for n, _ in notes()))
         self.assertEqual(g.errors, [])
 
+    def test_the_temple_is_found_under_the_clients_name(self):
+        # The client says "Sunken Temple" and the combat log, which names the tables, "The Temple of Atal'Hakkar".
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            FPLRotationData.zone = "The Temple of Atal'Hakkar"
+            FPLRotationData.dungeon_tips = { ["The Temple of Atal'Hakkar"] = { long = { "Atal'ai Warrior" } } }
+            local R = Mock.addon.rotation.R
+            R.rebuild()
+            Mock.setInstance({name = "Sunken Temple"})
+        """)
+        st = self.state()
+        self.assertIn("Atal'ai Warrior", [st.notes[i][2] for i in range(1, len(st.notes) + 1)])
+        self.assertEqual(g.ns.rotation.R.bossInstance(), g.ns.rotation.R.d.zone)
+
     def test_long_mob_lines_stay_apart_inside_the_widest_panel(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute("""

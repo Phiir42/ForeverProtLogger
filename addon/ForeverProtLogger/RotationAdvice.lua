@@ -599,7 +599,7 @@ local objectives = { auto = "Auto", speed = "Speed", sustain = "Sustain", threat
 
 local function enemyRecord(d, profile)
     if not d.enemies then return end
-    local zone = call("enemy_zone", GetInstanceInfo)
+    local zone = L.instance("enemy_zone")
     local entries = plainString(zone) and d.enemies[zone]
     if not entries then return end
     local guid = targetGUID()
@@ -669,7 +669,7 @@ local function advise(d, profile, now, mana, urgent)
     local seconds = single and R.left or duration and duration - elapsed
     local variants = profile.variants
     if profile.encounterVariants and plainNumber(level) and level == d.level and d.zone
-        and not p.uncertain and p.attackers and call("plan_zone", GetInstanceInfo) == d.zone
+        and not p.uncertain and p.attackers and L.instance("plan_zone") == d.zone
         and ((profile.kind == "boss" and single) or (profile.kind == "pack"
             and p.attackers >= profile.min and p.attackers <= profile.max)) then
         variants = profile.openingVariants and profile.openingVariants[p.openingBand] or profile.encounterVariants

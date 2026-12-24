@@ -127,7 +127,7 @@ function R.startPull()
         R.pull.boss = R.pull.boss or isBoss() or nil     -- ENCOUNTER_START before the pull counts
         local d = data()
         local profile, why = R.profile(d)
-        local zone = call("forecast_zone", GetInstanceInfo)
+        local zone = L.instance("forecast_zone")
         local power, cap
         if d.from_pc and plainString(zone) and d.zone == zone then
             power = call("forecast_power", UnitPower, "player", 0)
