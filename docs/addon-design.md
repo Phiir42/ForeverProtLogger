@@ -538,7 +538,8 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   is detected. Without a target or count the panel previews the 2-4 order and says "Count unknown".
   Encounter events, a boss unit, worldboss classification or a known boss identify a boss pull. The boss order stays
   while up to four attackers are counted; five or more select the 5+ order (`BOSS_ORDER_MOST`). Until the boss is dead
-  the 2-4 order isn't used, because it leaves out Consecration. A named order requires matching encounter or NPC
+  the 2-4 order isn't used, because it leaves out Consecration. While the boss is the only enemy counted on you, Consecration
+  is left out of its order too (`bossAlone`); with a partial count it stays. A named order requires matching encounter or NPC
   identity or a normalized name. Otherwise the panel uses Single boss. The generator fills gaps with modeled
   fights at full mana using 1 mob for 12 seconds, a boss for 45 seconds, 3 mobs for 20 seconds or 5 for 25
   seconds. Older tables use the built-in priorities for missing sizes.

@@ -51,6 +51,13 @@ class Reference(Views):
         for page in ("opening", "priority"):
             self.assertEqual(self.rows(page, "boss_adds"), self.rows(page, "boss"))
 
+    def test_consecration_on_a_boss_is_for_adds(self):
+        self.start(change=self.TABLES + 'boss.priority[5] = "Consecration"')
+        self.assertNotIn("Consecration", self.names("opening", "boss"))
+        self.assertIn("Consecration", self.names("opening", "boss_adds"))
+        for key in ("boss", "boss_adds"):
+            self.assertEqual(self.rows("priority", key)[-1], ("Consecration", "AoE damage, only while adds are on you"))
+
     def test_wisdom_opener_explains_how_to_recover_mana(self):
         self.start(change=self.TABLES + """
             d.spells["Seal of Wisdom"] = {spell_id=20166, cost=0}

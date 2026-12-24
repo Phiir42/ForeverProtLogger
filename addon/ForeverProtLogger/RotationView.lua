@@ -112,7 +112,7 @@ function REF.opening(key)
     for _, name in ipairs(order) do
         if name == SWIFT and not fury then held = true
         elseif not (name == SHIELD and shielded) and name ~= seal and name ~= HAMMER and name ~= WISDOM
-            and not (name == JUDGE and seal) then
+            and not (key == "boss" and name == "Consecration") and not (name == JUDGE and seal) then
             if L.SEALS[name] then active = name end
             add(name, (name == SWIFT or name == JUDGE) and L.judgementNote(active) or nil)
             if name == FURY then
@@ -124,8 +124,9 @@ function REF.opening(key)
     return out
 end
 
--- Alone a costly spell also needs mana (RotationSolo.lua).
+-- Alone a costly spell also needs mana (RotationSolo.lua). On a boss Consecration waits for adds (RotationAdvice.lua).
 local function noteOf(profile, d, name, note)
+    if profile.kind == "boss" and name == "Consecration" then return note .. ", only while adds are on you" end
     if not (profile.solo and L.COSTLY[name]) then return note end
     return string.format("%s, mana above %d%%", note, L.R.soloPlay.share(profile, d.spells[name]) * 100 + 0.5)
 end

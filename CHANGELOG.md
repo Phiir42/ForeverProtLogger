@@ -82,6 +82,9 @@
   that yet.
   Advice in a group, on bosses, and against five or more enemies is unchanged.
 - The rotation reference has a Solo page, which also says how many enemies are safe alone.
+- While a boss is the only enemy on you, the highlight leaves out Consecration and keeps the mana. In your logs it makes about a
+  third of the threat for its mana that Judgement or Holy Shield makes there. In the replay of your recorded runs, that
+  saves about 5% of the damage and healer mana that a boss alone costs. With adds on you it shows as before.
 - On a boss with adds, the highlight now keeps the boss order, which has Consecration, until five or more enemies are on
   you. It used to change to the 2-4 order, which has none. In the replay of your recorded runs that makes 8% more threat in
   those pulls and costs your healer nothing extra.
