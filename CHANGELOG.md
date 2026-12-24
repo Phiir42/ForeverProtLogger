@@ -31,6 +31,8 @@
 - Selected reminders now have a gold check box. Potion reminders show when the button lights up.
 - The panels use simpler icons and shorter explanations. Dungeon notes list likely casters and healers by name.
 - Preparation lists Atal'Byzal's enemies under The Drowned City, alongside the enemies on the upper floor.
+- Lightforge pieces now say Keep on loot rolls, with the Soulforge piece that a quest chain trades them for from level 58.
+  The bag list keeps them for that too, where it would have said Sell once you wore something better.
 
 ## 0.5.160 (2026-12-24)
 
