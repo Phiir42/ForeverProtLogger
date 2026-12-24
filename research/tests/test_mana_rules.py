@@ -25,7 +25,7 @@ def casts(p, rule, orders=ORDERS):
 class Wisdom(unittest.TestCase):
     def test_the_seal_goes_up_under_its_share_of_mana_and_only_up_to_its_number_of_enemies(self):
         for count, rule, wanted in ((1, Rule(wisdom=.5), True), (1, Rule(wisdom=.2), False), (1, Rule(wisdom=0.0), False),
-                                    (3, Rule(wisdom=.5, most=1), False), (3, Rule(wisdom=.5, most=4), True)):
+                                    (1, Rule(wisdom=.5, kinds=(rt.BOSS,)), False), (3, Rule(wisdom=.5, most=1), False), (3, Rule(wisdom=.5, most=4), True)):
             p = pull(count=count)
             p = replace(p, start=replace(p.start, mana=.4 * p.setup.char["MANA"]))
             self.assertEqual(ps.WISDOM in casts(p, rule), wanted, (count, rule))

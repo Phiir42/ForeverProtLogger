@@ -31,19 +31,20 @@ class Rule(whole_kills.Arm):
     """An arm that can also change when Seal of Wisdom is used and what a pull opens with. wisdom: the share of maximum
     mana under which Seal of Wisdom and its Judgement come first, None for the panel's own rule and 0 for never. hold: the
     share up to which the seal then stays. most: the most enemies on you for both. opens: the least share of maximum mana
-    that a pull opens with. sealed: the share of maximum mana a pull must open under for `seal` to replace yours."""
+    that a pull opens with. kinds: the kinds of pull with any Seal of Wisdom. sealed: the share of maximum mana a pull must open under for `seal` to replace yours."""
     wisdom: float | None = None
     hold: float = 0.0
     most: int = ANY
     opens: float = 0.0
     sealed: float = 9.0
+    kinds: tuple = whole_kills.KINDS
 
     def begins(self, which, start, most):
-        start = replace(start, mana=max(start.mana, self.opens * most))
+        start = replace(start, mana=max(start.mana, self.opens * most, 0.0))
         return super().begins(which, start, most) if start.mana < self.sealed * most else start
 
     def part(self, bands):
-        return super().part(bands) + repr((self.wisdom, self.hold, self.most))
+        return super().part(bands) + repr((self.wisdom, self.hold, self.most, self.kinds))
 
 
 class Floored(mana_plans.Order):
@@ -100,6 +101,17 @@ def arms(orders):
     few = {FEW: whole_kills.changed(orders[FEW], last)}
     for share in (.5, .65, .8):
         out[f"{FEW}: Consecration last with {share:.0%} mana left"] = Rule(orders=few, floor={FEW: {ps.GROUND: share}})
+    bosses = whole_kills.BOSS, whole_openers.ADDS
+    saved = {BOSS: {ps.GROUND: .4}}
+    out["Wisdom only in boss pulls"] = Rule(kinds=bosses)
+    out["Wisdom only against a boss alone"] = Rule(kinds=(BOSS,))
+    for share in (.35, .5):
+        out[f"Wisdom only in boss pulls, under {share:.0%}"] = Rule(kinds=bosses, wisdom=share)
+    out[f"never Seal of Wisdom, {BOSS}: Consecration with 40% mana left"] = Rule(wisdom=0.0, floor=saved)
+    out[f"Wisdom only in boss pulls, {BOSS}: Consecration with 40% mana left"] = Rule(kinds=bosses, floor=saved)
+    out[f"never Seal of Wisdom, Consecration with 40% ({BOSS}) and 20% ({MANY}) mana left"] = Rule(
+        wisdom=0.0, floor={**saved, MANY: {ps.GROUND: .2}})
+    out[f"{BOSS}: no Consecration"] = Rule(orders={BOSS: whole_kills.changed(orders[BOSS], whole_kills.without(ps.GROUND))})
     for share in (.4, .6, 1.0):
         out[f"every pull opens at {share:.0%} mana or more"] = Rule(opens=share)
     return out
@@ -114,6 +126,8 @@ def policy(pull, orders, rule):
         found = Floored(order, reserve, spells)
         found.floor = rule.floor.get(band, {}).get(ps.GROUND, 0.0) * most
         ways.append((least, found))
+    if whole_openers.kind(pull) not in rule.kinds:
+        rule = replace(rule, wisdom=0.0, hold=0.0)
     panel = Seals(openers.ByCount(ways), spells, rule)
     return whole_kills.wr.Ladder(advice_trials.Delayed(panel, REACTION), whole_kills.wr.LADDER)
 

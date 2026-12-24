@@ -264,7 +264,7 @@ def with_kit(run, kit):
 
 
 def log_job(args, menu=arms, make=policy):
-    template_path, sv, history_path, log, rotation, trials, seed, kills, pace, wanted = args
+    template_path, sv, history_path, log, rotation, trials, seed, kills, pace, wanted, extra = args
     from pipeline import replay_experiment as rx
     consts, data, db = rx.load_export(template_path, sv)
     template = recorded_encounters.Template(data, db, consts)
@@ -274,9 +274,10 @@ def log_job(args, menu=arms, make=policy):
     tried = {name: arm for name, arm in menu(orders).items()
              if name == BASE or not wanted or any(text in name for text in wanted)}
     rows = []
-    for run, outside, fights in read_log(template, log, rx.history(history_path, consts), Path(history_path).parent):
+    for run, (step, rate), fights in read_log(template, log, rx.history(history_path, consts), Path(history_path).parent):
         if not rt.near(run, level):
             continue
+        outside = step + extra, rate
         levels = [p.setup.char["LEVEL"] for p in run]
         shown = [sum(fights[id(p)][0] is not None for p in run),
                  sum(any(m.hp is not None and m.leave is None for m in fights[id(p)][1].mobs) for p in run)]
@@ -347,6 +348,8 @@ def main(menu=arms, make=policy, title=__doc__):
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--kills", nargs="+", choices=KILLS, default=list(KILLS))
     parser.add_argument("--pace", choices=("kept", "clock"), default="kept")
+    parser.add_argument("--extra", type=float, default=0.0, help="Mana added in every gap between pulls (carried openings are 120 "
+                        "to 265 mana off the log)")
     parser.add_argument("--arms", nargs="+", help="Only the arms whose name holds one of these texts")
     parser.add_argument("logs", nargs="*", type=Path)
     args = parser.parse_args()
@@ -356,7 +359,7 @@ def main(menu=arms, make=policy, title=__doc__):
     from research import flip_trials
     files = flip_trials.find(args.inputs)
     jobs = [(files.export, files.saved, files.history, log, files.rotation, args.runs, args.seed, args.kills, args.pace,
-             args.arms) for log in args.logs]
+             args.arms, args.extra) for log in args.logs]
     job_rows = functools.partial(log_job, menu=menu, make=make)
     if args.workers == 1:
         rows = [row for job in jobs for row in job_rows(job)]
