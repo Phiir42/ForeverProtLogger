@@ -5,6 +5,7 @@
 - The enchants listed for a slot (Shift on a worn item) are ones a Paladin can get now. Zul'Gurub enchants for other
   classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
   +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.
+- With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
 
 ## 0.5.161 (2026-12-24)
 
