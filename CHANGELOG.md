@@ -31,6 +31,8 @@
 - Items that deal Physical damage when you block, such as the Girdle of Extracted Answers, count for about twice as
   much as before. That damage ignores the enemy's armor.
 - Gear scores for 5 or more enemies change about half as much by chance from one update to the next.
+- Gear scores for bosses change about 40% less by chance from one update to the next. The value of threat no longer jumps
+  when one unusual pull is drawn.
 - Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
 - Enemies of dungeons you haven't recorded have the armor that creatures of their level show in your logs, about a fifth more

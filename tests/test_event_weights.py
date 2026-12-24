@@ -352,6 +352,40 @@ class WeaponCurves(unittest.TestCase):
             opened = [[start.item_mana for _, (_, _, start) in call.args[0]] for call in live.measure.call_args_list]
         self.assertEqual(opened, [[0, 0, 0], [0, 0, 0], [20, 40, 0]])
 
+    def test_threat_is_priced_by_what_stamina_saves_on_every_pull(self):
+        """The 24 shapes also priced threat, so one heavy pull among them moved the threat of every item."""
+        from types import SimpleNamespace
+        case = setup()
+        trial = (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100))
+        row = dict(survival=1, value=1, threat=1, dps=1, taken=1, seconds=1, spend=1)
+        every = [(2., trial), (1., trial), (1., trial)]
+        live = gear_trials.live_encounters
+
+        def measure(cases, key, mana_value, runs, seed):
+            stamina = cases[0][1][0].char["HP"] > case.char["HP"]
+            if len(cases) == 3:
+                self.assertEqual((runs, [w for w, _ in cases]), (gear_trials.UNIT_FIGHTS / 3, [2., 1., 1.]))
+            # A point saves twice as much on the shapes as on every pull.
+            return dict(row, survival=math.exp(-.2 if len(cases) == 1 else -.1)) if stamina else dict(
+                row, value=1.1 if cases[0][1][0].char["ARMOR"] > case.char["ARMOR"] else 1.)
+        with (patch.object(gear_trials.enemy_lifetimes, "dynamic_case", return_value=trial),
+              patch.object(live, "measure", side_effect=measure),
+              patch.object(live, "worn_devotion", return_value=0),
+              patch.object(gear_trials, "_damage_share", return_value=.5),
+              patch.object(gear_trials, "retribution_aura", return_value=None),
+              patch.object(gear_trials, "ogre_dominance", return_value=None),
+              patch.object(gear_trials, "weapon_curves", return_value=None),
+              patch.object(gear_trials, "bare_hands", return_value=None),
+              patch.object(gear_trials, "item_rates", return_value={}),
+              patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10), "Armor": ({"ARMOR": 1}, 10)})):
+            shapes, pulls = (gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{}], "pulls": 3}, {}, case,
+                                                      dict(priority=["other"], reserve=0), 1, every=e)
+                             for e in (None, every))
+        self.assertAlmostEqual(shapes["threat"]["Armor"], 1. / (.5 * 2))
+        self.assertAlmostEqual(pulls["threat"]["Armor"], 1. / (.5 * 1))
+        self.assertEqual(pulls["survival"], shapes["survival"])
+        self.assertEqual(pulls["stamina_log_cost"], shapes["stamina_log_cost"])
+
     def test_bare_hands_uses_unarmed_speed(self):
         orders = []
 
