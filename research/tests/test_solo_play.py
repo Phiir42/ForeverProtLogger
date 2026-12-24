@@ -128,9 +128,9 @@ class Played(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cls.addClassCleanup(time.tzset)     # cleanups run last first, so this one sees the restored TZ
         cls.enterClassContext(mock.patch.dict(os.environ, TZ="EST5EDT", FPL_SIM_WORKERS="1"))
         time.tzset()
-        cls.addClassCleanup(time.tzset)
         cls.folder = cls.enterClassContext(tempfile.TemporaryDirectory())
         cls.consts = fpl_common.load_constants()
         cls.consts["character"] = {**cls.consts["character"], **replay_fixture.CHARACTER}

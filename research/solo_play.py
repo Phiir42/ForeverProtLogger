@@ -679,8 +679,8 @@ def report(founds, ch, count):
     for found in founds:
         lines += _lines(found)
     lines += ["Not modelled: Seal of Righteousness, Seal of Command, a two-hander, enemies that flee, casters you "
-              "interrupt, elites, other blessings, potions, and healing yourself. No complete fight against 2 or 3 outdoor enemies "
-              "near your level has checked the pack results."]
+              "interrupt, elites, other blessings, potions, and healing yourself. No complete fight against 2 or 3 "
+              "outdoor enemies near your level has checked the pack results."]
     return "\n".join(lines) + "\n"
 
 
