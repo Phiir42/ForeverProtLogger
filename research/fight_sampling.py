@@ -66,7 +66,7 @@ def order_name(key, installed):
     return ", ".join(parts)
 
 
-def play(world, model, folder, runs, workers, only=None):
+def play(world, model, folder, runs, workers, only=None, with_orders=True):
     folder.mkdir(parents=True, exist_ok=True)
     for name, band in world.bands.items():
         if only and name not in only:
@@ -74,6 +74,7 @@ def play(world, model, folder, runs, workers, only=None):
         sheet = band.cases[0][1][0]
         steps = model.stat_steps(sheet.char, {}, sheet.talents, sheet.values)
         orders = [k for k in dict.fromkeys(live_encounters.variants(*band.key, sheet.spells)) if k != band.key]
+        orders = orders if with_orders else []
         changes = [(None, 0, band.key), *((steps[n][0], k, band.key) for n, k in STEPS.items()),
                    *((None, 0, key) for key in orders)]
         names = ["", *STEPS, *(order_name(key, band.key) for key in orders)]
@@ -147,6 +148,7 @@ def main():
     p.add_argument("--runs", type=int, default=40)
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--band", action="append")
+    p.add_argument("--stats-only", action="store_true", help="Leave out the orders")
     r = sub.add_parser("read")
     r.add_argument("out", type=Path)
     r.add_argument("before", type=Path, nargs="?")
@@ -157,7 +159,7 @@ def main():
     from model import stat_changes
     from research import flip_trials
     world = flip_trials.load(flip_trials.find(args.inputs), gear=False)
-    play(world, stat_changes, args.out, args.runs, args.workers, args.band)
+    play(world, stat_changes, args.out, args.runs, args.workers, args.band, not args.stats_only)
 
 
 if __name__ == "__main__":
