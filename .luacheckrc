@@ -20,7 +20,7 @@ globals = {
 }
 
 read_globals = {
-    "BANK_CONTAINER", "BOOKTYPE_SPELL", "C_ActionBar", "C_AddOns", "C_ClassTalents", "C_Container",
+    "BANK_CONTAINER", "BOOKTYPE_SPELL", "C_ActionBar", "C_AddOns", "C_ClassTalents", "C_Container", "C_CurveUtil",
     "C_Item", "C_NamePlate", "C_Spell", "C_SpellBook", "C_Texture", "C_Timer", "C_TooltipInfo", "C_Traits",
     "C_UnitAuras", "CombatLogGetCurrentEventInfo", "CreateColor", "CreateFrame",
     "CreateSettingsButtonInitializer", "CreateSettingsListSectionHeaderInitializer",

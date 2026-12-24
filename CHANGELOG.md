@@ -50,6 +50,13 @@
 
 ## 0.5.161 (2026-12-24)
 
+- In a dungeon, an arrow at the left of a nameplate marks an enemy that attacks a party member. Red is an enemy on your
+  healer, and gold is one on anyone else. Beside it is the spell that brings the enemy back: Judgement or Swift Judgement, or
+  Seal of Fury first when it isn't up. Gold shows only while a Judgement is ready. In four dungeon visits of 14 to 18
+  December, an enemy on the healer for a second stayed about seven more, and you went for one in seven of them within
+  five seconds. `/fpl targetmark off` turns the marks off.
+- The note "Not on you" becomes "On your healer" when that is where the enemy is. In dungeons it shows only for the healer,
+  and only if the game lets the addon read who holds an enemy there.
 - While the panel says "Wait" on a living target, "Likely next" shows the ability that will be ready first. It used to be
   empty then, which is about 30% of your time in combat.
 - The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about
