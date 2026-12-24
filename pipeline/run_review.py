@@ -7,11 +7,13 @@ run_predictions.report_run builds it from the run's holdout row (holdout_trials.
 log's values, the replay with your casts and with the advice (each with mean casts per pull) and `play`, the facts
 read from the log by pull_play. It writes RunReviewData.lua (the global FPLRunReview) into inputs/, where
 tools/deploy.ps1 finds it, and installs it beside the game's save; RunReview.lua in the addon shows it once after
-the next /reload or login, and `/fpl review` shows it again.
+the next /reload or login, and `/fpl review` shows it again. The page draws `series`, `shield`, `mana` and `steps`;
+`lines` and `tips` say the same in sentences, for the after-run report and for a page without the newer fields.
 """
 from collections import Counter
 import datetime as dt
 from pathlib import Path
+import statistics
 
 from pipeline import advice_trials
 from pipeline import pull_bands
@@ -75,6 +77,23 @@ def _share(pulls, key):
     return met / swings if swings else None
 
 
+def _what(pull):
+    return "a boss" if pull.get("band") == "Single boss" else _attackers(pull.get("mobs") or 0)
+
+
+def _causes(pull):
+    """What the log says about a pull's danger, as clauses: the healer attacked, Holy Shield's share, a low start."""
+    why = []
+    play = pull.get("play") or {}
+    if play.get("healer_attacked"):
+        why.append("enemies attacked your healer")
+    if play.get("swings"):
+        why.append(f"Holy Shield was up for {_pct(play['shield_swings'] / play['swings'])} of the swings at you")
+    if play.get("mana_start") is not None and play.get("mana_max") and play["mana_start"] < LOW_MANA * play["mana_max"]:
+        why.append(f"you opened it at {_pct(play['mana_start'] / play['mana_max'])} mana")
+    return why
+
+
 def lowest_line(pulls):
     """The sentence on the pull where your health was lowest, or on the deaths."""
     read = [(i, p) for i, p in enumerate(pulls, 1) if p["log_values"].get("lowest") is not None]
@@ -83,21 +102,47 @@ def lowest_line(pulls):
     deaths = [i for i, p in read if p["log_values"]["lowest"] <= DIED]
     i, p = min(read, key=lambda ip: ip[1]["log_values"]["lowest"])
     low = p["log_values"]["lowest"]
-    what = "a boss" if p.get("band") == "Single boss" else _attackers(p.get("mobs") or 0)
     if deaths:
         text = (f"You died on pull {', '.join(map(str, deaths))} of {len(pulls)}"
-                if len(deaths) > 1 else f"You died on pull {deaths[0]} of {len(pulls)} ({what})")
+                if len(deaths) > 1 else f"You died on pull {deaths[0]} of {len(pulls)} ({_what(p)})")
     else:
-        text = f"Lowest health {_pct(low)} on pull {i} of {len(pulls)} ({what})"
-    why = []
-    play = p.get("play") or {}
-    if play.get("healer_attacked"):
-        why.append("enemies attacked your healer")
-    if play.get("swings"):
-        why.append(f"Holy Shield was up for {_pct(play['shield_swings'] / play['swings'])} of the swings at you")
-    if play.get("mana_start") is not None and play.get("mana_max") and play["mana_start"] < LOW_MANA * play["mana_max"]:
-        why.append(f"you opened it at {_pct(play['mana_start'] / play['mana_max'])} mana")
+        text = f"Lowest health {_pct(low)} on pull {i} of {len(pulls)} ({_what(p)})"
+    why = _causes(p)
     return text + (": " + ", ".join(why) if why else "") + "."
+
+
+def series(pulls):
+    """One entry per pull for the page's bars: what it was, your lowest health in percent when the log has it, whether
+    you died, and what the log says about its danger."""
+    out = []
+    for p in pulls:
+        entry = dict(what=_what(p))
+        low = p["log_values"].get("lowest")
+        if low is not None:
+            entry["low"] = round(100 * low)
+            if low <= DIED:
+                entry["died"] = True
+        why = ", ".join(_causes(p))
+        if why:
+            entry["why"] = why[0].upper() + why[1:] + "."
+        out.append(entry)
+    return out
+
+
+def mana_after(pulls):
+    """The median share of your mana left at the end of a pull, or None."""
+    left = [p["play"]["mana_end"] / p["play"]["mana_max"] for p in pulls
+            if p.get("play") and p["play"].get("mana_max") and p["play"].get("mana_end") is not None]
+    return round(statistics.median(left), 3) if left else None
+
+
+def minutes(pulls):
+    """Minutes from the first pull's start to the last pull's end, or None."""
+    times = [(dt.datetime.fromisoformat(p["start"]), p.get("seconds") or 0) for p in pulls if p.get("start")]
+    if not times:
+        return None
+    end = max(start + dt.timedelta(seconds=length) for start, length in times)
+    return round((end - min(start for start, _ in times)).total_seconds() / 60)
 
 
 def shield_line(pulls):
@@ -169,9 +214,9 @@ def _effects(recorded, advice):
     return out
 
 
-def tips(pulls):
-    """Up to MAX_TIPS sentences, one per pull size where the replay with the advice did better than your casts,
-    lowest health gains first, then damage taken, then threat."""
+def moves(pulls):
+    """Up to MAX_TIPS changes, one per pull size where the replay with the advice did better than your casts, lowest
+    health gains first, then damage taken, then threat: {where, casts, effects}."""
     found = []
     for band in pull_bands.BANDS:
         group = [p for p in pulls if p.get("band") == band and p.get("recorded") and p.get("advice")]
@@ -182,17 +227,44 @@ def tips(pulls):
         decided = _verdict(recorded, advice)
         if not decided:
             continue
-        gaps = _cast_gaps(group)[:2]
         name = "boss pulls" if band == "Single boss" else f"{band[:-1]} pulls" if band.endswith("attackers") \
             else "single enemies"
-        where = f"On {name} ({len(group)})"
-        do = " and ".join(f"{n} {abs(g):.1f} {'more' if g > 0 else 'fewer'}" for n, g in gaps)
-        effects = _effects(recorded, advice)
-        text = (f"{where}, cast {do} per pull" if do else f"{where}, follow the panel's order") \
-            + (": in the replay, " + ", ".join(effects) if effects else "") + "."
-        found.append(((("lowest", "taken", "threat").index(decided[0]), -decided[1]), text))
-    return [text for _, text in sorted(found)[:MAX_TIPS]]
+        order = (("lowest", "taken", "threat").index(decided[0]), -decided[1], band)
+        found.append((order, dict(where=f"{name} ({len(group)})", casts=_cast_gaps(group)[:2],
+                                  effects=_effects(recorded, advice))))
+    return [move for _, move in sorted(found, key=lambda f: f[0])[:MAX_TIPS]]
 
+
+def _casts(gaps):
+    return " and ".join(f"{n} {abs(g):.1f} {'more' if g > 0 else 'fewer'}" for n, g in gaps)
+
+
+def tip(move):
+    """The sentence of one change."""
+    do = f"cast {_casts(move['casts'])} per pull" if move["casts"] else "follow the panel's order"
+    effects = ": in the replay, " + ", ".join(move["effects"]) if move["effects"] else ""
+    return f"On {move['where']}, {do}{effects}."
+
+
+def tips(pulls):
+    return [tip(move) for move in moves(pulls)]
+
+
+def step(move):
+    """One change in the parts the page shows: the spell for its icon, a heading, where it applies and the replay's
+    result."""
+    where = move["where"][0].upper() + move["where"][1:]
+    if not move["casts"]:
+        out = dict(title="Follow the panel's order", where=where)
+    else:
+        spell, gap = move["casts"][0]
+        out = dict(spell=spell, title=f"Cast {spell} {'more' if gap > 0 else 'less'} often", where=where)
+    out["text"] = " ".join(([f"Per pull: {_casts(move['casts'])}."] if move["casts"] else [])
+                           + (["In the replay: " + ", ".join(move["effects"]) + "."] if move["effects"] else []))
+    return out
+
+
+# ----- the review table -----
 
 def review(row):
     """The review table of one run's holdout row."""
@@ -201,12 +273,18 @@ def review(row):
     when = dt.datetime.fromisoformat(first)
     lines = [line for line in (lowest_line(pulls), shield_line(pulls), mana_line(pulls)) if line]
     deaths = sum(1 for p in pulls if p["log_values"].get("lowest") is not None and p["log_values"]["lowest"] <= DIED)
-    found = tips(pulls)
+    changes = moves(pulls)
+    found = [tip(move) for move in changes]
     if not found and any(p.get("advice") for p in pulls):
         found = ["Your casts did as well as the advice in the replay on every pull size."]
-    return dict(id=f"{row['session']} {row['zone']}", zone=row["zone"],
-                date=f"{when.day} {when:%B}", level=row["level"], pulls=len(pulls), deaths=deaths,
-                lines=lines, tips=found)
+    table = dict(id=f"{row['session']} {row['zone']}", zone=row["zone"],
+                 date=f"{when.day} {when:%B}", level=row["level"], pulls=len(pulls), deaths=deaths,
+                 lines=lines, tips=found, series=series(pulls), steps=[step(move) for move in changes])
+    # Shares and minutes the log can't give stay out, and the page leaves their block out.
+    share = _share(pulls, "shield_swings")
+    extra = dict(minutes=minutes(pulls), shield=None if share is None else round(share, 3), mana=mana_after(pulls))
+    table.update((key, value) for key, value in extra.items() if value is not None)
+    return table
 
 
 def markdown(table):
