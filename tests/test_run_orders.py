@@ -109,6 +109,16 @@ class SharedPulls(unittest.TestCase):
         self.assertLessEqual(self.pulls_played(self.boss, known)[1], 6)
 
 
+class Workers(unittest.TestCase):
+    def test_the_worker_limit_of_the_build_holds_for_the_logs(self):
+        # Windows drops empty Git config values when a mock clears the native environment, so replace the mapping.
+        with patch.object(os, "environ", dict(os.environ, FPL_SIM_WORKERS="1")), \
+                patch.object(ro.multiprocessing, "Pool", side_effect=AssertionError("pool used")), \
+                patch.object(ro, "log_job", side_effect=lambda job: [job[3]]):
+            rows = ro.play_logs(Path("t"), None, Path("h"), [Path("a"), Path("b")], Path("r"), 2)
+        self.assertEqual(rows, ["a", "b"])
+
+
 class Choice(unittest.TestCase):
     def setUp(self):
         self.base, self.lean = label("2-4 attackers", ORDER), label("2-4 attackers", ORDER[:-1])
