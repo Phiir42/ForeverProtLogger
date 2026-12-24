@@ -137,6 +137,21 @@ When enemies die from damage only in pulls whose log shows every death (`--kills
 he landed himself stay in the recorded swings of every arm, and the simulated ones come on top. It leaves out the value of a stun
 kept for a dangerous cast. In the logs, 18 of the 98 stopped a spell, and 7 of 9 casts on bosses met immunity.
 
+Exorcism was played again on the two runs with Undead or Demons (Maraudon at 50, Sunken Temple at 53, 149 pulls), 160 trials at
+`32bf3146`. With 2-4 enemies the installed way leaves it out, and with 1 it casts it before Holy Strike.
+
+| Change | Survival cost | Threat | Fight time |
+|---|---:|---:|---:|
+| 2-4: Exorcism early | +0.20 ± 0.11% | -0.13 ± 0.05% | +0.04 ± 0.02% |
+| 2-4: Exorcism last | +0.20 ± 0.10% | -0.09 ± 0.05% | +0.04 ± 0.02% |
+| 1 enemy: without Exorcism | -0.48 ± 0.11% | +0.15 ± 0.06% | +0.16 ± 0.01% |
+| 1 enemy: Exorcism last | -0.12 ± 0.07% | +0.10 ± 0.04% | +0.05 ± 0.01% |
+
+With 2-4 it adds 0.5 to 0.7% threat and saves 0.3 to 0.4% of the time in the 2-4 pulls, and the pulls of 5 or more pay for it.
+Each way of killing gives 0.2 to 0.4% more survival cost. Both runs point the same way, Maraudon only just beyond the errors. So
+the build never places it there. For one enemy it stays: without it the pulls of one enemy lose 7% threat, and nearly all of the
+saving comes from Sunken Temple. All casts use the level 54 rank, so repeat this at level 60 (`--arms Exorcism`).
+
 `extra_damage` adds a hit to the logged enemies and counts how much sooner they die, an upper limit because nothing is given up
 for the cast. From 14 December, one Consecration on 2-4 enemies shortens the fight by 0.8 ± 0.3% and saves 1.1 ± 0.4% of the
 damage taken. Hammer of Wrath on one enemy gives 1.1 ± 0.5% and 0.9 ± 0.4% for 360 mana. Of the 39 Hammers of Wrath he started
