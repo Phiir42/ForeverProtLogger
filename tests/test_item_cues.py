@@ -33,7 +33,14 @@ SETUP = """
         return c
     end }
     Enum.LuaCurveType = { Step = 1 }
-    for k in pairs(R.itemCues.curves) do R.itemCues.curves[k] = nil end
+    for k in pairs(R.emergency.curves) do R.emergency.curves[k] = nil end
+    -- What the panel is given (RotationFrame.lua: V.offer and V.recolor).
+    offered = {}
+    Mock.addon.rotationView.offer = function(key, cue) offered[key] = cue end
+    Mock.addon.rotationView.recolor = function(key, color, white) offered[key].color = color end
+    -- The global cooldown of each use, in milliseconds: none unless the test sets one.
+    global = {}
+    function GetSpellBaseCooldown(id) return 600000, global[id - 1000000] or 0 end
     share = { health = 1, mana = 1 }
     local function pick(curve, at)
         local color = curve.points[1][2]
@@ -57,16 +64,21 @@ SETUP = """
     shown = {}
     R.cue = function(key, on) shown[key] = on end
     function pull(n) R.pull = R.pull or { reads = {}, start = 0, began = GetTime() }; R.pull.attackers = n end
-    -- The alpha of the icon over the panel that shows this item, 0 without one.
+    -- The alpha of the panel's row for this item, 0 without one.
     function iconAlpha(id)
-        for _, f in ipairs(R.itemCues.icons) do
-            if f:IsShown() and Mock.F.state[f.icon].texture == id then return Mock.F.state[f.icon].vertex[4] end
-        end
-        return 0
+        local cue = offered["item " .. id]
+        if not cue then return 0 end
+        assert(cue.icon == id)
+        return cue.share and cue.color.a or 1
     end
-    function tint()
-        local t = R.itemCues.overlays[button]
-        return t and Mock.F.state[t].vertex or { 0, 0, 0, 0 }
+    function kindOf(id) return offered["item " .. id] and offered["item " .. id].kind end
+    -- The highlight on the button that shows now.
+    function highlight()
+        local g = R.glows[button]
+        for _, kind in ipairs({ "red", "gold", "blue" }) do
+            local layer = g and g:IsShown() and g.layers[kind]
+            if layer and layer:IsShown() and Mock.F.state[layer.tex].vertex[4] == 1 then return kind end
+        end
     end
 """
 
@@ -192,15 +204,57 @@ class ItemCues(unittest.TestCase):
         self.wait(1)
         self.assertEqual(self.alpha(ESSENCE), 0)
 
-    def test_buttons_with_the_item_take_the_tint(self):
+    def test_buttons_with_the_item_take_the_highlight(self):
         self.run_lua("bags[%d] = 5; share.health = 0.1; R.itemBar = { [%d] = { button } }; pull(1)"
                      % (HEALING, HEALING))
         self.reload()
-        self.assertEqual(list(self.lua.eval("tint()").values())[3], 1)
+        self.assertEqual(self.lua.eval("highlight()"), "red")
+        self.run_lua("share.health = 0.5")
+        self.g.fire("UNIT_HEALTH", "player")
+        self.assertIsNone(self.lua.eval("highlight()"))
+        self.run_lua("share.health = 0.1")
+        self.g.fire("UNIT_HEALTH", "player")
         self.g.slash("/fpl rotation buttons")
         self.cues.refresh()
-        self.assertEqual(list(self.lua.eval("tint()").values())[3], 0)
-        self.assertEqual(self.alpha(HEALING), 1)                    # the icon stays
+        self.assertIsNone(self.lua.eval("highlight()"))
+        self.assertEqual(self.alpha(HEALING), 1)                    # the panel's row stays
+
+    def essence(self, gcd="nil"):
+        """Chained Essence of Eranikus on a button, with enough enemies for long enough."""
+        self.run_lua("worn[13] = %d; global[%d] = %s; R.itemBar = { [%d] = { button } }; pull(%d)"
+                     % (ESSENCE, ESSENCE, gcd, ESSENCE, int(self.cues.CROWD)))
+        self.reload()
+        self.wait(self.cues.HOLD + 1)
+        return self.lua.eval("kindOf(%d)" % ESSENCE), self.lua.eval("highlight()")
+
+    def test_a_worn_item_to_use_now_is_gold_beside_the_main_cast(self):
+        self.assertEqual(self.essence(), ("gold", "gold"))
+        self.assertEqual(self.lua.eval("offered['item %d'].sub" % ESSENCE), "Enemies grouped")
+        # The panel already shows a Judgement beside the main cast: one gold cue off the global cooldown is enough.
+        self.cues.companion(True)
+        self.assertEqual((self.lua.eval("kindOf(%d)" % ESSENCE), self.lua.eval("highlight()")), ("blue", "blue"))
+        self.cues.companion(False)
+        self.assertEqual(self.lua.eval("highlight()"), "gold")
+
+    def test_an_item_that_takes_the_global_cooldown_is_blue(self):
+        self.assertEqual(self.essence("1500"), ("blue", "blue"))
+
+    def test_an_unknown_global_cooldown_counts_as_one(self):
+        self.run_lua("GetSpellBaseCooldown = function() return Mock.secret('number'), Mock.secret('number') end")
+        self.assertEqual(self.essence(), ("blue", "blue"))
+        self.assertEqual(self.lua.eval("R.pull.reads.item_gcd"), "hidden")
+
+    def test_only_one_worn_item_is_gold_and_readiness_alone_never_is(self):
+        self.run_lua("worn[14] = 13382; worn[12] = 13171")          # Cannonball Runner; Smokey's Lighter, rule "ready"
+        self.essence()
+        self.assertEqual([self.lua.eval("kindOf(%d)" % i) for i in (ESSENCE, 13382, 13171)], ["gold", "blue", "blue"])
+
+    def test_a_mana_potion_on_a_button_is_blue(self):
+        self.run_lua("bags[%d] = 5; share.mana = 0.1; R.itemBar = { [%d] = { button } }; pull(1)" % (MANA, MANA))
+        self.reload()
+        self.g.slash("/fpl rotation manapotion")
+        self.assertEqual((self.lua.eval("kindOf(%d)" % MANA), self.lua.eval("highlight()")), ("blue", "blue"))
+        self.assertEqual(self.lua.eval("offered['item %d'].sub" % MANA), "Mana under 20%, 5 in bags")
 
     def test_a_hidden_panel_and_no_button_is_not_recorded_as_shown(self):
         self.run_lua("bags[%d] = 5; share.health = 0.1; pull(1)" % HEALING)
@@ -245,6 +299,7 @@ class ItemCueRecord(unittest.TestCase):
             function GetInventoryItemID(unit, slot) return slot == 13 and 10455 or nil end
             function C_Item.GetItemCooldown() return 0, 0, true end
             R.sample = function(now) R.pull.attackers = 5; R.itemCues.tick(now or GetTime()) end
+            Mock.addon.rotationView.offer = function() end
             R.itemCues.reload()
         """)
         g.enter_combat()

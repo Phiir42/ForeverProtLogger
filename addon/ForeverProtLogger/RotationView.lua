@@ -1,4 +1,260 @@
--- The rotation reference: the opening and the priority order of each pull size.
--- Empty until the interface redesign fills it (branch and pieces: workflow/HANDOFF.md).
+-- The rotation reference: the opening and the ability order for each pull size, read from the tables the live display
+-- uses (Rotation.lua R.d). It is a page to look things up in. Choosing a pull size here leaves the live one alone.
+-- ns.reference gives the same rows to the preparation page. Everything is built when a page asks for it.
 local _, ns = ...
-if not ns.ui then return end
+local L = ns.rotation
+local REF = {}
+ns.reference = REF
+
+-- Pull sizes by the names /fpl rotation takes. The tables have no order of their own for a boss with adds.
+local SCENARIOS = {
+    { key = "1", label = "Single" },
+    { key = "2-4", label = "2-4 enemies" },
+    { key = "5+", label = "5+ enemies" },
+    { key = "boss", label = "Boss" },
+    { key = "boss_adds", label = "Boss with adds" },
+}
+local JUDGE, SWIFT = "Judgement", "Swift Judgement"
+local FURY, WISDOM, HAMMER = "Seal of Fury", "Seal of Wisdom", "Hammer of Wrath"
+local EXORCISM, HOLY_WRATH = "Exorcism", "Holy Wrath"
+-- What each ability is for, and the condition the live display checks (Rotation.lua WHEN).
+local PURPOSE = {
+    ["Seal of the Crusader"] = "Judge it for more Holy damage",
+    [WISDOM] = "Judge it for mana",
+    [FURY] = "The seal to fight with",
+    [JUDGE] = "Judges the seal you have up",
+    [SWIFT] = "A second Judgement",
+    ["Holy Shield"] = "Block incoming hits",
+    ["Consecration"] = "Area damage",
+    ["Holy Strike"] = "Focus one enemy",
+    [HAMMER] = "Finish the target",
+    [EXORCISM] = "Undead and Demons only",
+    [HOLY_WRATH] = "Undead and Demons only",
+    ["Hammer of Justice"] = "Stun your target",
+}
+local CONDITION = {
+    ["Seal of the Crusader"] = "Judge it when its debuff is missing",
+    [WISDOM] = "To recover mana",
+    [FURY] = "When no seal is up",
+    [JUDGE] = "When the seal is not yet judged",
+    ["Holy Shield"] = "Block incoming hits, when it is down",
+    ["Consecration"] = "Area damage, when it is not burning",
+    ["Holy Strike"] = "Focus one enemy, when ready",
+    [HAMMER] = "Target under 20% health",
+}
+local PLACE = { first = "first in the order", early = "early in the order", last = "last in the order" }
+
+local function tables()
+    if type(L) ~= "table" or type(L.data) ~= "function" then return nil end
+    local ok, d = pcall(L.data)
+    return ok and type(d) == "table" and type(d.profiles) == "table" and d or nil
+end
+
+local function profileOf(d, key)
+    for _, p in ipairs(d.profiles) do
+        if key == "boss" then
+            if p.kind == "boss" and p.generic then return p end
+        elseif p.kind == "pack" and L.keyOf(p) == key then return p end
+    end
+end
+
+-- The order for the objective chosen in settings. Auto follows the profile's own order in a pull unless health, mana
+-- or party threat change it, which this page can't know. Without a plan for the choice the display does the same.
+local function orderOf(profile)
+    local goal = L.R.savedSettings().objective or "auto"
+    local variant = profile.variants and profile.variants[goal]
+    return variant and variant.priority or profile.priority, variant and goal or "auto"
+end
+
+-- The seal to have up when the pull starts: a boss profile's own, else the PC's for that pull size, else the first of
+-- the order, as the live display chooses it.
+local function openingSeal(d, profile)
+    local seal
+    if profile.kind == "boss" then seal = profile.opening and profile.opening.seal
+    else seal = d.prepull_bands and d.prepull_bands[profile.label] or d.prepull_seal end
+    if seal and d.spells[seal] then return seal end
+    for _, name in ipairs(profile.priority) do
+        if L.SEALS[name] then return name end
+    end
+end
+
+-- Every pull size: { key, label, profile, available }. `available` is false without an order for it.
+function REF.scenarios()
+    local d, out = tables(), {}
+    for i, s in ipairs(SCENARIOS) do
+        local profile = d and profileOf(d, s.key)
+        out[i] = { key = s.key, label = s.label, profile = profile, available = profile ~= nil }
+    end
+    return out
+end
+
+-- The opening for a pull size: the seal before the pull, Judgement, then the order as it falls with nothing on cooldown.
+-- The tables hold no simulated opening sequences, so nothing here is a measured series of casts.
+function REF.opening(key)
+    local d, out = tables(), {}
+    local profile = d and profileOf(d, key)
+    if not profile then return out end
+    local function add(name, note) out[#out + 1] = { spell = name, note = note or PURPOSE[name] or "" } end
+    local seal = openingSeal(d, profile)
+    if seal then add(seal, "Before the pull") end
+    if profile.holy_wrath_before and d.spells[HOLY_WRATH] then
+        add(HOLY_WRATH, "Before the pull, Undead and Demons only")
+    end
+    if seal and d.spells[JUDGE] then add(JUDGE, "On the pull") end
+    -- Swift Judgement needs a seal that the target has not been judged with: Fury, or the opening seal's successor.
+    local fury, held = seal == FURY, false
+    for _, name in ipairs((orderOf(profile))) do
+        if name == SWIFT and not fury then held = true
+        elseif name ~= seal and name ~= HAMMER and name ~= WISDOM and not (name == JUDGE and seal) then
+            add(name)
+            if name == FURY then
+                fury = true
+                if held then add(SWIFT); held = false end
+            end
+        end
+    end
+    return out
+end
+
+-- The order during the fight, in the same shape, with the condition of each ability.
+function REF.priority(key)
+    local d, out = tables(), {}
+    local profile = d and profileOf(d, key)
+    if not profile then return out end
+    local listed = {}
+    for _, name in ipairs((orderOf(profile))) do
+        out[#out + 1] = { spell = name, note = CONDITION[name] or PURPOSE[name] or "" }
+        listed[name] = true
+    end
+    for _, name in ipairs({ EXORCISM, HOLY_WRATH }) do
+        local place = profile[name == EXORCISM and "exorcism" or "holy_wrath"]
+        if place and not listed[name] and d.spells[name] then
+            out[#out + 1] = { spell = name, note = PURPOSE[name] .. (PLACE[place] and ", " .. PLACE[place] or "") }
+        end
+    end
+    return out
+end
+
+-- The page ------------------------------------------------------------------------------------------------
+local UI = ns.ui
+if not UI then return end
+
+local W = 780
+local GAP, ICON, ROW = 22, 32, 46
+local V = {}
+ns.rotationPage = V
+local win
+
+local function makeRow(list)
+    local row = CreateFrame("Frame", nil, list)
+    row.icon = UI.icon(row, ICON)
+    row.icon:SetPoint("LEFT", 3, 0)
+    row.name = UI.text(row, "body")
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 11, -1)
+    row.note = UI.text(row, "small", UI.C.muted)
+    row.note:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 11, 1)
+    row.number = UI.text(row, "small", UI.C.muted)
+    row.number:SetPoint("RIGHT", -4, 0)
+    row.line = row:CreateTexture(nil, "BORDER")
+    row.line:SetColorTexture(1, 1, 1, 0.05)
+    row.line:SetHeight(1)
+    row.line:SetPoint("TOPLEFT", row, "TOPLEFT")
+    row.line:SetPoint("TOPRIGHT", row, "TOPRIGHT")
+    return row
+end
+
+local function paintRow(row, item, i)
+    local rule = L.R.d and L.R.d.spells[item.spell]
+    row.icon:SetSpell(rule and rule.spell_id or item.spell)
+    row.name:SetText(item.spell)
+    row.note:SetText(item.note)
+    row.number:SetText(item.number and i or "")
+    row.line:SetShown(i > 1)
+    return ROW
+end
+
+local function footnote(key, available, goal)
+    if key == "boss_adds" then
+        return "Your tables have no order for a boss with adds. In a pull the live highlight follows the number of enemies "
+            .. "attacking you."
+    elseif not available then return "Your tables have no order for this pull size." end
+    local objectives = L.objectives or {}
+    return (goal ~= "auto" and "The order for the " .. (objectives[goal] or goal) .. " objective chosen in settings. " or "")
+        .. "Follow the live highlight when threat, health or mana changes."
+end
+
+local function paint()
+    local pick = win.scenarios[win.tabs.selected]
+    local opening, order = REF.opening(pick.key), REF.priority(pick.key)
+    for _, item in ipairs(opening) do item.number = true end
+    local left = win.opening:Fill(opening, paintRow)
+    local right = win.order:Fill(order, paintRow)
+    win.order:SetHeight(math.max(right, 1))
+    for _, part in ipairs({ win.leftHead, win.rightHead, win.split }) do part:SetShown(pick.available) end
+    local goal = pick.profile and select(2, orderOf(pick.profile)) or "auto"
+    win.note:ClearAllPoints()
+    if pick.available then win.note:SetPoint("TOPLEFT", win.order, "BOTTOMLEFT", 0, -10)
+    else win.note:SetPoint("TOPLEFT", win.tabs, "BOTTOMLEFT", 0, -GAP) end
+    win.note:SetText(footnote(pick.key, pick.available, goal))
+    local note = UI.textHeight(win.note, pick.available and win.column or win.column * 2)
+    win:SetBodyHeight(math.max(left, right + note + 10) + 112)
+    win:SetCount(L.R.d and L.R.d.from_pc and L.R.d.level and "Orders built at level " .. L.R.d.level or "Built-in orders")
+end
+
+local function build()
+    win = UI.window("rotation", { title = "Rotation reference", glyph = "cross", width = W })
+    V.frame = win
+    local labels = {}
+    for i, s in ipairs(SCENARIOS) do labels[i] = s.label end
+    local body = win.body
+    win.tabs = UI.tabs(body, labels, paint)
+    win.tabs:SetPoint("TOPLEFT", GAP, -14)
+    win.tabs:Select(2)
+    local half = body:GetWidth() / 2
+    win.column = half - 2 * GAP
+    win.split = body:CreateTexture(nil, "BORDER")
+    win.split:SetColorTexture(1, 1, 1, 0.1)
+    win.split:SetWidth(1)
+    win.split:SetPoint("TOP", 0, -60)
+    win.split:SetPoint("BOTTOM", 0, 14)
+    win.leftHead = UI.section(body, "cross", "Opening sequence")
+    win.leftHead:SetPoint("TOPLEFT", GAP, -62)
+    win.leftHead:SetWidth(win.column)
+    win.rightHead = UI.section(body, "guard", "During the fight")
+    win.rightHead:SetPoint("TOPLEFT", half + GAP, -62)
+    win.rightHead:SetWidth(win.column)
+    win.opening = UI.list(body, makeRow)
+    win.opening:SetPoint("TOPLEFT", win.leftHead, "BOTTOMLEFT", 0, -4)
+    win.opening:SetWidth(win.column)
+    win.order = UI.list(body, makeRow)
+    win.order:SetPoint("TOPLEFT", win.rightHead, "BOTTOMLEFT", 0, -4)
+    win.order:SetWidth(win.column)
+    win.note = UI.text(body, "body", UI.C.muted)
+    win:SetFooter(40)
+    win.prep = UI.link(win.footer, "View preparation", function() UI.open("prep") end)
+    win.prep:SetPoint("LEFT", GAP, 0)
+    win.hint = UI.text(win.footer, "small", UI.C.muted)
+    win.hint:SetPoint("RIGHT", -GAP, 0)
+    win.hint:SetText("Choosing a tab does not change the live pull size.")
+    win.OnOpen = function(key)
+        win.scenarios = REF.scenarios()
+        local at = win.tabs.selected
+        for i, s in ipairs(win.scenarios) do
+            if s.key == key then at = i end
+        end
+        win.tabs:Select(at)
+        paint()
+    end
+    return win
+end
+
+-- An open page follows a changed objective (Options.lua calls it after each /fpl command).
+function V.refresh()
+    if win and win:IsShown() then paint() end
+end
+
+UI.register("rotation", function(key)
+    local page = win or build()
+    page:Open(key)
+    return page
+end)

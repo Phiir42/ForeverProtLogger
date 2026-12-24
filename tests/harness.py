@@ -90,6 +90,8 @@ ITEM_SCORE_FILES = [os.path.join(ADDON_DIR, f)
 # The rotation display: Rotation.lua and its parts, up to the file the .toc lists before Workarounds.lua.
 ROTATION_FILES = [os.path.join(ADDON_DIR, f)
                   for f in _TOC_FILES[_TOC_FILES.index("Rotation.lua"):_TOC_FILES.index("Workarounds.lua")]]
+# The action bar highlights are drawn by the shared interface parts.
+ROTATION_FILES += [os.path.join(ADDON_DIR, f) for f in ("UIKit.lua", "UIGlow.lua")]
 
 
 def lua_type(v):

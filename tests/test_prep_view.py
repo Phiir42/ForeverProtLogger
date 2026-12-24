@@ -70,6 +70,7 @@ class Preparation(Pages):
 
     def test_nothing_exists_before_the_first_opening_and_a_bare_install_opens(self):
         self.assertIsNone(self.lua("return P.win or P.watcher"))
+        self.g.ns.reference = None          # without the rotation reference the page still opens and says so
         self.open()
         self.assertTrue(self.lua("return P.win:IsShown()"))
         self.assertEqual(self.lua("return P.win.hero.title:GetText()"), "Any dungeon")
