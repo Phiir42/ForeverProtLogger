@@ -7,7 +7,7 @@ from test_whole_kills import mortal
 
 from pipeline import run_trials as rt
 from research import cast_conditions as cc
-from research import whole_kills
+from research import mana_rules, whole_kills
 
 ps = cc.ps
 NEVER, ALWAYS = (lambda sim: False), (lambda sim: True)
@@ -31,6 +31,14 @@ class Rules(unittest.TestCase):
         for when, bands, same in ((NEVER, (cc.ONE,), True), (ALWAYS, (cc.FEW,), True), (ALWAYS, (cc.ONE,), False)):
             arm = cc.Arm((cc.Rule(when, cc.without(ps.STRIKE), bands),))
             self.assertEqual(total(run, ORDERS, arm)[0] == base, same)
+
+    def test_the_panel_plays_as_the_installed_way_of_mana_rules(self):
+        run = [mortal(), pull(at=40.0, count=3, mana=400.0)]
+        rule = mana_rules.arms(ORDERS)[whole_kills.BASE]
+        other = whole_kills.play(run, ORDERS, rule, 1, 0, (0.0, 0.0), True, make=mana_rules.policy)[0]["all"]
+        mine = cc.play(run, ORDERS, cc.Arm(), 1, 0, (0.0, 0.0), {}, panel=True)[0][0]["all"]
+        for name in ("survival", "threat", "seconds"):
+            self.assertAlmostEqual(mine[name], other[name])
 
     def test_the_arms_that_price_mana_change_the_mana_a_pull_opens_with(self):
         run, arms = [mortal(mana=500.0)], cc.arms()

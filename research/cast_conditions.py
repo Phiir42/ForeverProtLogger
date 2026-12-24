@@ -15,8 +15,10 @@ the order makes now for SKIP seconds.
 `arms` plays rules over the whole runs: while a condition holds, another order takes the installed one's place. It also
 plays every pull with some mana less or more at its start, which prices a point of mana in later pulls (--price).
 
-The installed way is what the addon shows in a dungeon: the threat order of the number of enemies on you, and the survival order
-under half health. The switch to saving mana needs the enemy's identity, which a dungeon hides, so it never shows there.
+The installed way is the threat order of the number of enemies on you, and the survival order under half health. The switch to
+saving mana needs the enemy's identity, which a dungeon hides, so it never shows there. With --panel it is exactly what the
+panel shows in a dungeon, played 0.4 s after each global cooldown (research/mana_rules.py): it also asks for Seal of Wisdom at
+very low mana, and it can't see your health.
 """
 from __future__ import annotations
 
@@ -40,8 +42,8 @@ from pipeline import pull_replay as replay
 from pipeline import recorded_encounters
 from pipeline import run_orders
 from pipeline import run_trials as rt
-from pipeline.advice_trials import LOW_HEALTH
-from research import best_casts, whole_kills, whole_openers
+from pipeline.advice_trials import LOW_HEALTH, Delayed
+from research import best_casts, mana_plans, mana_rules, whole_kills, whole_openers
 
 ONE, FEW, MANY, BOSS = whole_openers.ONE, whole_openers.FEW, whole_openers.MANY, whole_openers.BOSS
 KINDS, BASE = whole_openers.KINDS, "installed"
@@ -109,13 +111,13 @@ class Blocked(ps.Priority):
 class Shown(ps.Priority):
     """The order on screen: by the number of enemies on you, by your health, and by the first rule that holds."""
 
-    def __init__(self, ways, rules):
+    def __init__(self, ways, rules, seen=True):
         super().__init__(())
-        self.ways, self.rules = ways, rules
+        self.ways, self.rules, self.seen = ways, rules, seen
 
     def __call__(self, sim):
         plans = next(plans for least, plans in self.ways if sim.engaged >= least)
-        key = "survival" if sim.health is not None and sim.health < LOW_HEALTH * sim.max_hp else "threat"
+        key = "survival" if self.seen and sim.health is not None and sim.health < LOW_HEALTH * sim.max_hp else "threat"
         for i, rule in enumerate(self.rules):
             if (key, i) in plans and rule.when(sim):
                 plans[key, i](sim)
@@ -123,10 +125,12 @@ class Shown(ps.Priority):
         plans[key](sim)
 
 
-def policy(pull, orders, rules=(), until=None):
+def policy(pull, orders, rules=(), until=None, panel=False):
     spells = pull.setup.spells
 
     def leaf(order, reserve):
+        if panel:
+            return mana_plans.Order(order, reserve, spells)
         found = replay.policy_for(tuple(n for n in order if n in spells), reserve, spells)
         return found if until is None else Blocked(found, until)
     ways = []
@@ -140,7 +144,8 @@ def policy(pull, orders, rules=(), until=None):
                 if band in rule.bands and new != tuple(order):
                     plans[key, i] = leaf(new, reserve or key == "survival" and ps.GROUND in new)
         ways.append((least, plans))
-    return wr.Ladder(Shown(ways, rules), wr.LADDER)
+    shown = Shown(ways, rules, not panel)
+    return wr.Ladder(Delayed(mana_plans.Panel(shown, spells), mana_rules.REACTION) if panel else shown, wr.LADDER)
 
 
 # ----- looks -----
@@ -242,22 +247,22 @@ class Looking(ps.Priority):
 
 # ----- whole runs -----
 
-def play(run, orders, arm, trials, seed, outside, known, look=None):
+def play(run, orders, arm, trials, seed, outside, known, look=None, panel=False, drain=0.0):
     """Per trial, the totals of the run and of each kind of pull (whole_kills.play with rules). look: (share, looks), and
-    the rows of the moments looked at go to the second result."""
+    the rows of the moments looked at go to the second result. drain: mana added to every pull's start in every arm."""
     out, rows = [], []
     for k in range(trials):
         carry, total = None, {which: dict.fromkeys(FIELDS, 0.0) for which in (*KINDS, "all")}
         for i, pull in enumerate(run):
             which = whole_openers.kind(pull)
             start = pull.start if carry is None else wr.opening(pull, pull.start, carry, outside)
-            if arm.drain:
-                start = replace(start, mana=min(pull.setup.char["MANA"], max(0.0, start.mana + arm.drain)))
+            if arm.drain or drain:
+                start = replace(start, mana=min(pull.setup.char["MANA"], max(0.0, start.mana + arm.drain + drain)))
             dice = seed + k * len(run) + i
             bands = [band for _, band in whole_openers.shown(which)]
             key = i, dice, repr(start), tuple(id(r) for r in arm.rules if set(r.bands) & set(bands))
             if key not in known or look:
-                chosen = policy(pull, orders, arm.rules)
+                chosen = policy(pull, orders, arm.rules, panel=panel)
                 if look:
                     until: dict[str, float] = {}
                     chosen = Looking(chosen, policy(pull, orders, (), until), until, pull, *look, dice)
@@ -326,11 +331,18 @@ def arms():
             "together: boss alone, last enemy": Arm((boss, ending)),
             "together: boss at any count, last enemy": Arm((boss_any, ending)),
             "together: boss alone, last enemy, pack over 70% mana": Arm((boss, ending, pack))}
+    # The third round, against the panel: the shares around 70%, and what is left of the rules together.
+    for least, share in ((2, .7), (3, .6), (3, .8), (4, .6)):
+        out[f"panel: Consecration last on {least} to 4, over {share:.0%} mana"] = Arm(
+            (Rule(lambda sim, least=least, share=share: sim.engaged >= least and mana(sim) > share, last(ps.GROUND), (FEW,)),))
+    # Bosses with 2 to 4 keep their own order, so the rule for packs is for pulls without a boss.
+    out["panel: boss alone, pack over 70% mana"] = Arm((boss, pack))
+    out["panel: boss alone, pack over 70% mana, last enemy"] = Arm((boss, pack, ending))
     return out
 
 
 def log_job(args):
-    study, template_path, sv, history_path, log, rotation, trials, seed, look, wanted, kills = args
+    study, template_path, sv, history_path, log, rotation, trials, seed, look, wanted, kills, panel, drain = args
     from pipeline import replay_experiment as rx
     consts, data, db = rx.load_export(template_path, sv)
     template = recorded_encounters.Template(data, db, consts)
@@ -350,7 +362,7 @@ def log_job(args):
             row["played"], row["share"] = {BASE: totals}, look[0]
         else:
             known: dict = {}
-            row["played"] = {name: play(played, orders, arm, trials, seed, outside, known)[0] for name, arm in arms().items()
+            row["played"] = {name: play(played, orders, arm, trials, seed, outside, known, None, panel, drain)[0] for name, arm in arms().items()
                              if arm.drain or name == BASE or not wanted or any(text in name for text in wanted)}
         rows.append(row)
     return rows
@@ -481,6 +493,8 @@ def main():
                         help="What a point of mana left is worth, from an arms report")
     parser.add_argument("--arms", nargs="+", help="Only the arms whose name holds one of these texts")
     parser.add_argument("--kills", choices=("log", "whole", "each"), default="each", help="How enemies die (research/whole_kills.py)")
+    parser.add_argument("--panel", action="store_true", help="arms: against exactly what the panel shows in a dungeon")
+    parser.add_argument("--drain", type=float, default=0.0, help="arms: mana added to every pull's start, less with a minus")
     args = parser.parse_args()
     if args.study == "report":
         rows = [row for path in args.logs for row in json.loads(path.read_text(encoding="utf-8"))]
@@ -488,7 +502,7 @@ def main():
         from research import flip_trials
         files = flip_trials.find(args.inputs)
         jobs = [(args.study, files.export, files.saved, files.history, log, files.rotation, args.runs, args.seed,
-                 (args.share, args.looks), args.arms, args.kills) for log in args.logs]
+                 (args.share, args.looks), args.arms, args.kills, args.panel, args.drain) for log in args.logs]
         with multiprocessing.Pool(min(args.workers, len(jobs))) as pool:
             rows = [row for part in pool.imap(log_job, jobs, chunksize=1) for row in part]
         rows.sort(key=lambda r: r["start"])
