@@ -492,6 +492,30 @@ class Rules(unittest.TestCase):
         full = one(s, enc, ps.Start(mana=s.char["MANA"], seal=None))
         self.assertEqual(full.mana_end, s.char["MANA"])
 
+    def test_priority_reads_its_order_again_for_another_spellbook(self):
+        policy = ps.Priority((ps.GROUND, ps.STRIKE))
+        enc = ps.Encounter(mobs=mobs(2), max_seconds=3)
+        start = ps.Start(mana=1000, seal=None)
+        full = setup()
+        fewer = replace(full, spells={ps.STRIKE: SPELLS[ps.STRIKE]})
+        for sheet, first in ((full, ps.GROUND), (fewer, ps.STRIKE), (full, ps.GROUND)):
+            self.assertEqual(one(sheet, enc, start, policy=policy).casts[0][1], first)
+        policy.order = (ps.STRIKE,)
+        self.assertEqual({name for _, name in one(full, enc, start, policy=policy).casts}, {ps.STRIKE})
+
+    def test_recorded_party_damage_before_an_arrival_is_paid_at_the_arrivals_second(self):
+        party = ps.PartyDamage((1.0, 2.0), (30.0, 50.0), 2.0, 0.0)
+        sim = ps.Pull(setup(), ps.Encounter(mobs=mobs(1, hp=100, arrive=1.0, leave=None, party=party, swing=0.0)),
+                      ps.Start(mana=0, seal=None))
+        sim.moving = True           # no swing of yours as it arrives
+        sim._advance(1.0)
+        sim._arrive(0)
+        for _ in range(2):          # a second look at the same second changes nothing
+            sim._group(0, 1.0)
+            self.assertEqual(sim.hp[0], 70)
+        sim._group(0, 2.0)
+        self.assertEqual(sim.hp[0], 50)
+
     def test_priority_skips_blocked_checks_but_keeps_off_gcd_choices(self):
         class CountingPull(ps.Pull):
             def usable(self, name, *, check_mana=True):
