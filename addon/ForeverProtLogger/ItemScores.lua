@@ -186,6 +186,15 @@ local function matchesBaseline(cache)
     return baselineOK
 end
 
+-- Whether a bag or bank scan newer than the score table exists.
+local function newerRecords(cache)
+    local db = ForeverProtLoggerDB or {}
+    local bank, snapshots = db.bank or {}, db.snapshots or {}
+    local latest = snapshots[#snapshots]
+    return (latest and tonumber(latest.id) and tonumber(latest.id) > (tonumber(cache.snapshot_id) or math.huge)
+        or (tonumber(bank.time) or 0) > (tonumber(cache.bank_time) or 0)) and true or false
+end
+
 function ns.showGear(say, goal, encounter)
     goal = goal or "balanced"
     local goals = { balanced = true, survival = true, damage = true, threat = true, mana = true }
@@ -222,12 +231,7 @@ function ns.showGear(say, goal, encounter)
     say(cache.zone .. " on land, " .. goal .. " sets from snapshot #" .. cache.snapshot_id
         .. (cache.bank_time and " and saved bank." or "."))
     if goal == "mana" then say("Most ending mana within survival and threat limits (2% and 1% loss).") end
-    local db = ForeverProtLoggerDB or {}
-    local bank = db.bank or {}
-    local snapshots = db.snapshots or {}
-    local latest = snapshots[#snapshots]
-    if (latest and tonumber(latest.id) and tonumber(latest.id) > cache.snapshot_id)
-        or (tonumber(bank.time) or 0) > (cache.bank_time or 0) then
+    if newerRecords(cache) then
         say("Newer records exist. Rebuild the scores to include inventory changes.")
     end
     local function normalize(name)
@@ -474,14 +478,13 @@ end
 -- keep the blended score and a survival line; the tooltip must stay short).
 local function drawRows(tooltip, entries, signed, shift)
     local close, water = false, false
-    local named, slo, shi, unsure = 0, nil, nil, false
+    local named, unsure = 0, false
     for _, e in ipairs(entries) do
-        local s = finite(e.survival)
         unsure = unsure or e.unsure or false
-        if s then slo, shi = math.min(slo or s, s), math.max(shi or s, s) end
         if not SHORT[e.profile.label] then named = named + 1 end
     end
     if not shift then
+        local slo, shi = C.span(entries, true)
         if slo then
             local t, c = rangeText(slo, shi, signed, unsure)
             tooltip:AddDoubleLine("  Survival", t, 0.6, 0.6, 0.6, c[1], c[2], c[3])
@@ -721,8 +724,8 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
         tooltip:AddLine(preview and "Modeled effect estimate" or "Estimate from stats only", AMBER[1], AMBER[2], AMBER[3])
         omissions(tooltip, warnings, shift)
     end
-    etiquette(tooltip, warn)
     if not shift then
+        etiquette(tooltip, warn)
         tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
         return
     end
@@ -753,6 +756,7 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
         end
     end
     for _, line in ipairs(extra) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
+    etiquette(tooltip, warn)
 end
 
 local function onItem(tooltip, data)
@@ -813,6 +817,10 @@ local function onItem(tooltip, data)
         showCandidate(tooltip, data, cache, link, key, shown, item, listed, baseline, shift, unsure)
     end
 end
+
+-- For the equipment page (GearView.lua).
+ns.itemScores = { baseline = checkBaseline, newerRecords = newerRecords, rangeText = rangeText, TONES = TONES,
+    RELOAD_AGAIN = RELOAD_AGAIN, UNCERTAIN = UNCERTAIN }
 
 local processor = TooltipDataProcessor
 local itemType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item

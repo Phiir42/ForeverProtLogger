@@ -134,7 +134,7 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(lines[at + 1:], [("-32.4 to -10.3  Clear downgrade", None),      # the pull sizes' range
                                           ("Worse on every pull size tested.", None),
                                           ("Compared with Sacrificial Sword", None),
-                                          ("  Survival", "-37.3 to -22.8"),
+                                          ("  Survival", "-36.4 to -24.9"),
                                           ("In saved gear sets for threat, damage.", None), (HINT, None)])
         self.shift(True)
         lines = self.render()

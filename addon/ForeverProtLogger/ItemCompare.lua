@@ -331,11 +331,12 @@ local function deciding(entries)
     return sized, bosses
 end
 
--- The lowest and highest value of the deciding rows, or nil without rows.
-local function span(entries)
+-- The lowest and highest value (or survival part) of the deciding rows, or nil when none has one.
+local function span(entries, survival)
     local lo, hi
     for _, entry in ipairs((deciding(entries))) do
-        lo, hi = math.min(lo or entry.value, entry.value), math.max(hi or entry.value, entry.value)
+        local v = finite(survival and entry.survival or not survival and entry.value)
+        if v then lo, hi = math.min(lo or v, v), math.max(hi or v, v) end
     end
     return lo, hi
 end
