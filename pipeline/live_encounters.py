@@ -707,16 +707,20 @@ def finite_setup(ch, weighted, band):
     return summary, fight, base
 
 
-def qualifying_cases(weighted, band, summary, fight, base):
-    """Keep the recorded party damage and the level weight of every complete pull within LEVEL_GAP levels of the
-    nearest (rotation_cumulative.near_levels): each case plays its own enemies, so a far lower one only dilutes
-    the band, as in rotation_cumulative.summarize."""
+def qualifying_shapes(weighted, band, start):
+    """(weight, shape) of every complete pull within LEVEL_GAP levels of the nearest (rotation_cumulative.near_levels):
+    each plays its own enemies, so a far lower one only dilutes the band, as in rotation_cumulative.summarize. start is
+    the share of mana a pull without a recorded one opens with."""
     # Use the same pool as enemy_health.summary_for. A partial high-level pull cannot set the cutoff.
     pulls = history.near_levels([(w, p) for w, p in weighted if history.band_of(p) == band
                                  and enemy_lifetimes.complete(p) and enemy_lifetimes.reproducible(p)])
-    return [(weight, healed(enemy_lifetimes.dynamic_case(base, fight, history.pull_shape(
-            dict(pull, roster=pull["enemies"]), summary["start"]))))
-            for weight, pull in pulls]
+    return [(weight, history.pull_shape(dict(pull, roster=pull["enemies"]), start)) for weight, pull in pulls]
+
+
+def qualifying_cases(weighted, band, summary, fight, base):
+    """The case of every qualifying pull, with its recorded party damage and its level weight."""
+    return [(weight, healed(enemy_lifetimes.dynamic_case(base, fight, shape)))
+            for weight, shape in qualifying_shapes(weighted, band, summary["start"])]
 
 
 BOSS_BAND = "Single boss"

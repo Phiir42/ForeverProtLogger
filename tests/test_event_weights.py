@@ -61,7 +61,8 @@ class Prices(unittest.TestCase):
         live = gear_trials.live_encounters
         with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
                 patch.object(live, "orders", return_value=({}, selected)), \
-                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(live, "finite_setup", return_value=(dict(shapes=[{}], start=1.), {}, {})), \
+                patch.object(live, "qualifying_shapes", return_value=[(1., {})]), \
                 patch.object(gear_trials, "pack_blocks", return_value={}), \
                 patch.object(gear_trials, "stat_weights") as measure:
             measure.side_effect = ValueError("Unfinished encounter at 300s. Cannot rank partial damage.")
@@ -70,19 +71,37 @@ class Prices(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "broken data"):
                 gear_trials.pack_measurements(ch, {})
 
-    def test_large_pulls_play_more_runs_than_the_other_bands(self):
-        """One draw of 40 runs left the values for 5 or more attackers up to twice as large as another."""
+    def test_every_qualifying_pull_is_played_at_its_weight(self):
+        """A sample of 24 pulls left an error in the values that more runs of the same pulls could not remove."""
         from types import SimpleNamespace
         bands = {b: dict(faults=[], choice={}) for b in ("1 attacker", "2-4 attackers", "5+ attackers")}
         live = gear_trials.live_encounters
+        every = [(1 + i % 3, dict(rest=i)) for i in range(100)]
         with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
                 patch.object(live, "orders", return_value=({}, bands)), \
-                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(live, "finite_setup", return_value=(dict(shapes=[{}], start=1.), {}, {})), \
+                patch.object(live, "qualifying_shapes", return_value=every), \
                 patch.object(gear_trials, "pack_blocks", return_value={}), \
                 patch.object(gear_trials, "stat_weights", return_value=None) as measure:
             gear_trials.pack_measurements(SimpleNamespace(char=dict(LEVEL=52)), {})
+        for call in measure.call_args_list:
+            self.assertEqual(list(zip(call.args[1]["weights"], call.args[1]["shapes"])), every)
         self.assertEqual({c.kwargs["band"]: c.kwargs["runs"] for c in measure.call_args_list},
-                         {"1 attacker": 40, "2-4 attackers": 40, "5+ attackers": 80})
+                         {"1 attacker": 10, "2-4 attackers": 10, "5+ attackers": 14})
+        self.assertEqual(gear_trials.runs_for("1 attacker", 5000), 2)
+
+    def test_the_shapes_weights_reach_the_trials(self):
+        from types import SimpleNamespace
+        case = setup()
+        trial = (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100))
+        live = gear_trials.live_encounters
+        with (patch.object(gear_trials.enemy_lifetimes, "dynamic_case", return_value=trial),
+              patch.object(live, "healed", return_value=trial),
+              patch.object(live, "measure", side_effect=StopIteration) as measure):
+            with self.assertRaises(StopIteration):
+                gear_trials.stat_weights(SimpleNamespace(model=model), dict(shapes=[{}, {}], weights=[1., .5]), {}, case,
+                                         dict(priority=["other"], reserve=42), 1, 40)
+        self.assertEqual([w for w, _ in measure.call_args.args[0]], [1., .5])
 
     def test_no_spell_sample_does_not_inherit_another_boss_school(self):
         d = inputs()
@@ -310,7 +329,7 @@ class WeaponCurves(unittest.TestCase):
               patch.object(live, "worn_devotion", return_value=0),
               patch.object(gear_trials, "retribution_aura", side_effect=StopIteration)):
             with self.assertRaises(StopIteration):
-                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{}]}, {}, case, choice, 1)
+                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{}]}, {}, case, choice, 1, 40)
             normal, stamina, bare = live.measure.call_args_list
             self.assertEqual(normal.args[1], ((ps.STRIKE, "other"), 42))
             self.assertEqual(stamina.args[1:], normal.args[1:])
@@ -348,7 +367,7 @@ class WeaponCurves(unittest.TestCase):
               patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10), "MP5": ({"MP5": 1}, 5)})):
             with self.assertRaises(StopIteration):
                 gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{"rest": 20.}, {"rest": 40.}, {}]},
-                                         {}, case, dict(priority=["other"], reserve=42), 1)
+                                         {}, case, dict(priority=["other"], reserve=42), 1, 40)
             opened = [[start.item_mana for _, (_, _, start) in call.args[0]] for call in live.measure.call_args_list]
         self.assertEqual(opened, [[0, 0, 0], [0, 0, 0], [20, 40, 0]])
 

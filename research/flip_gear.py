@@ -23,7 +23,7 @@ from types import SimpleNamespace
 import yaml
 
 from model import enchants, model_modes
-from pipeline import candidate_items, fpl_build, gear_plan, gear_trials, item_events, lua_data, recorded_sheet
+from pipeline import candidate_items, fpl_build, gear_plan, item_events, lua_data, recorded_sheet
 from pipeline import recordings, score_tables
 from pipeline import talent_history as te
 from research import flip_points
@@ -35,8 +35,8 @@ SLOTS = 3
 # Runs a pull of every build. A judgement: on the 339 pulls of the level 54 history the intervals of three swaps
 # worth 14 to 20 points of Stamina were 7 points wide.
 RUNS = 8
-# Runs a pull behind the worth of a point of Stamina: as many as the score build gives its own stat values.
-UNIT_RUNS = gear_trials.EVENT_RUNS
+# Runs a pull behind the worth of a point of Stamina. A judgement.
+UNIT_RUNS = 40
 OWNED = "Your bags"
 BANKED = "Your bank"
 WORTH = "worth"

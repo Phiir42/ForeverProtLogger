@@ -7,7 +7,7 @@ without one they do no extra work.
 Stat values (gear_trials.stat_weights). Every trial of a band plays the same fight shapes on the same seeds, and every
 value is divided by one Stamina measurement, so the values' errors are not independent. The whole calculation is
 therefore repeated with one block of runs left out of every trial at once (a delete-one-block jackknife), and again
-with one fight shape left out. Each repeat is a complete set of values that shares its own Stamina measurement, so a
+with one group of fight shapes left out. Each repeat is a complete set of values that shares its own Stamina measurement, so a
 score computed from it keeps the dependence between the stats. The repeats play no simulation.
 
 Choices between alternatives (the aura, utility and order checks). The alternatives play the same pulls on the same
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,9 @@ VERSION = 1
 # Blocks the runs of one fight shape are split into. A judgement: with 40 runs a block holds 2, and the estimated
 # standard error is itself uncertain by about 1/sqrt(2 x 19) = 16%; 10 blocks would leave 24%.
 BLOCKS = 20
+# Groups the pulls of a stat value are split into, every 24th pull in one. Leaving out each of 200 pulls alone would
+# repeat the calculation 200 times for the same error.
+PULL_GROUPS = 24
 # Significant digits kept in the file.
 DIGITS = 6
 # What a trial's rows are rebuilt from, per run: the sums of live_encounters.measure.
@@ -62,9 +65,9 @@ class Sample:
             out.append((weight, len(kept), [math.fsum(column) for column in zip(*kept)]))
         return out
 
-    def row(self, drop: tuple[int, int] | None = None, without: int | None = None) -> Row:
-        """The row measure() returns, without some runs of every case or without one case."""
-        cases = [c for i, c in enumerate(self.sums(drop)) if i != without]
+    def row(self, drop: tuple[int, int] | None = None, without: Container[int] = ()) -> Row:
+        """The row measure() returns, without some runs of every case or without some cases."""
+        cases = [c for i, c in enumerate(self.sums(drop)) if i not in without]
         n = math.fsum(w * k for w, k, _ in cases)
         taken, seconds, threat, spend, dealt = (math.fsum(w * s[j] for w, _, s in cases) for j in range(5))
         weights = math.fsum(w for w, _, _ in cases)
@@ -153,8 +156,8 @@ class Trials:
         self.made.append(self.recorder.sample_of(row))
         return row
 
-    def replay(self, drop: tuple[int, int] | None = None, without: int | None = None) -> Callable[..., Row]:
-        """A play function that answers each call with the trial made at that point, less some runs or one case. The
+    def replay(self, drop: tuple[int, int] | None = None, without: Container[int] = ()) -> Callable[..., Row]:
+        """A play function that answers each call with the trial made at that point, less some runs or cases. The
         calculation makes the same calls in the same order; one that stops early on a repeat gives no repeat."""
         made = iter(self.made)
 
@@ -214,8 +217,8 @@ class Recorder:
 
     def stat_weights(self, band: str | None, runs: int, cases: int, play: Callable[..., Row],
                      calculate: Callable[..., dict | None]) -> dict | None:
-        """calculate(play), with its sampling error recorded under band. calculate(play, i) leaves case i out of what it
-        takes from the cases themselves; play already leaves it out of the rows."""
+        """calculate(play), with its sampling error recorded under band. calculate(play, group) leaves those cases out of
+        what it takes from the cases themselves; play already leaves them out of the rows."""
         trials = Trials(self, play)
         self.keep_rows = True
         try:
@@ -228,7 +231,8 @@ class Recorder:
                 blocks = min(BLOCKS, runs)
                 edges = [round(i * runs / blocks) for i in range(blocks + 1)]
                 by_run = [calculate(trials.replay(drop=span)) for span in zip(edges, edges[1:])] if blocks > 1 else []
-                by_shape = [calculate(trials.replay(without=i), i) for i in range(cases)] if cases > 1 else []
+                groups = [range(i, cases, PULL_GROUPS) for i in range(min(cases, PULL_GROUPS))]
+                by_shape = [calculate(trials.replay(without=g), g) for g in groups] if cases > 1 else []
                 self.stats[band] = self._stat_record(weights, by_run, by_shape, len(trials.made), runs, cases)
         return weights
 

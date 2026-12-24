@@ -164,13 +164,19 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
 BLOCK_RUNS = 40
 
 
-# Paired runs per shape for the stat weights the item scores take. 40 runs on the 24 shapes of a band gave the
-# 2-4 attacker values to within about 0.1 of 100 runs (docs/parser-validation.md); a computation budget.
-EVENT_RUNS = 40
-# With 5 or more attackers 40 runs left Stamina's value, the unit of every score, 17% off from one seed set to the next
-# (one standard deviation, 32 sets on snapshot 324) and a score of a listed item swap about 4.5 Stamina off. 80 runs
-# leave 2.3. More seeds for Stamina alone leave 3.3 and cannot change which item wins, as every item is divided by it.
-PACK_RUNS = {"5+ attackers": 80}
+# Simulated fights for one trial of the stat weights the item scores take: a computation budget, spread evenly over
+# every qualifying pull. Pulls differ, so a sample of 24 of them with many runs each kept an error that no number of
+# runs removed. With 5 or more attackers 24 pulls left the usual stat value 43% off at 80 runs each and 42% at 320, and
+# all 225 left 20% at 9 (research/fight_sampling.py on snapshot 324). Those fights also vary the most from run to run.
+EVENT_FIGHTS = 960
+PACK_FIGHTS = {"5+ attackers": 1350}
+
+
+def runs_for(band, pulls):
+    """Paired runs of each of a band's pulls. Two are the fewest that show an error (sampling_errors)."""
+    return max(2, math.ceil(PACK_FIGHTS.get(band, EVENT_FIGHTS) / pulls))
+
+
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
@@ -416,39 +422,47 @@ def _whole_effects(weights, aura, ogre, weapon, stamina, scale, bare=None):
     return weights
 
 
+def every_pull(summary, weighted, band):
+    """summary with the shape of every qualifying pull and its level weight in place of the sample of them."""
+    weights, shapes = zip(*live_encounters.qualifying_shapes(weighted, band, summary["start"]), strict=True)
+    return dict(summary, shapes=shapes, weights=weights)
+
+
 def _damage_share(cases, reference, base):
-    raw = sum(sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
-              for _, (_, enc, _) in cases) / len(cases)
+    raw = (sum(w * sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
+               for w, (_, enc, _) in cases) / sum(w for w, _ in cases))
     return min(1., raw * reference["seconds"] / base.char["HP"])
 
 
-def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0, band=None):
-    """Marginal Stamina equivalents on the level-weighted fight shapes, paired by pull and seed.
+def stat_weights(ch, summary, fight, base, choice, mana_value, runs, seed=0, band=None):
+    """Marginal Stamina equivalents on the summary's fight shapes, paired by pull and seed. Its "weights" holds the
+    shapes' weights when they differ (every_pull).
 
     As in talent_events.Scorer, scale survival by raw damage relative to health and charge the
     cumulative threat value of mana spent. Each step uses the same order, healer and party damage.
     An active sampling_errors recorder keeps the values' sampling errors under band.
     """
-    cases = [(1., live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape)))
-             for shape in summary["shapes"]]
+    weights = summary.get("weights") or [1.] * len(summary["shapes"])
+    cases = [(w, live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape)))
+             for w, shape in zip(weights, summary["shapes"], strict=True)]
     order = tuple(choice["priority"]), choice["reserve"]
 
     def simulate(trials, key=order):
         return live_encounters.measure(trials, key, mana_value, runs, seed)
 
-    def calculate(play, without=None):
+    def calculate(play, without=()):
         return _weights_from(ch, summary, base, order, cases, runs, play, without)
 
     recorder = sampling_errors.active()
     return recorder.stat_weights(band, runs, len(cases), simulate, calculate) if recorder else calculate(simulate)
 
 
-def _weights_from(ch, summary, base, order, cases, runs, play, without=None):
+def _weights_from(ch, summary, base, order, cases, runs, play, without=()):
     """stat_weights' result from the rows that play(trials, order) gives, or None. sampling_errors calls it again with
-    part of the runs or the case `without` left out of every row, so it must make the same calls in the same order each
+    part of the runs or the cases `without` left out of every row, so it must make the same calls in the same order each
     time."""
     reference = play(cases)
-    scale = _damage_share([c for i, c in enumerate(cases) if i != without], reference, base)
+    scale = _damage_share([c for i, c in enumerate(cases) if i not in without], reference, base)
     if scale <= 0 or reference["survival"] <= 0 or reference["value"] <= 0:
         return None
 
@@ -521,8 +535,9 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
                 continue
             try:
                 summary, fight, base = finite
+                summary = every_pull(summary, weighted, band)
                 result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"],
-                                      runs=PACK_RUNS.get(band, EVENT_RUNS), band=band)
+                                      runs=runs_for(band, len(summary["shapes"])), band=band)
             except ValueError as exc:
                 # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
                 if not str(exc).startswith("Unfinished encounter at "):
