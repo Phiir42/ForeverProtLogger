@@ -433,9 +433,11 @@ end
 
 -- Consumables and armor kits worth having before a pull, from Wowhead's Forever tooltips (item and buff spell IDs).
 -- Spell power on each: all your threat is Holy, so Holy-only spell damage counts the same.
+-- group: the PC table's name for the effect (config/consumables.yaml), under which a reminder is chosen.
 local ELIXIRS = {
-    { name = "Elixir of Holy Power", item = 21546, buff = 1310077, buff_name = "Holy Power", level = 40, sp = 40 },
-    { name = "Greater Arcane Elixir", item = 13454, buff = 17539, level = 47, sp = 35 },
+    { name = "Elixir of Holy Power", item = 21546, buff = 1310077, buff_name = "Holy Power", level = 40, sp = 40,
+        group = "holy power" },
+    { name = "Greater Arcane Elixir", item = 13454, buff = 17539, level = 47, sp = 35, group = "spell power" },
 }
 -- These also work before the next PC refresh or when an older advice table omits a carried item.
 local FOODS = {
@@ -558,44 +560,57 @@ local function slotEnchant(slot)
     return tonumber(link:match("item:%d+:(%d*)")) or 0, link
 end
 
--- A temporary enchant of any kind rules out applying oil. Hidden reads cannot establish an empty slot.
+-- A temporary enchant of any kind rules out applying oil. Hidden reads cannot establish an empty slot. The second
+-- result is whether an enchant was seen.
 local function needsOil()
-    if type(GetWeaponEnchantInfo) ~= "function" then return false end
+    if type(GetWeaponEnchantInfo) ~= "function" then return false, false end
     local ok, oiled = pcall(GetWeaponEnchantInfo)
-    return ok and not secret(oiled) and oiled == false
+    if not ok or secret(oiled) then return false, false end
+    return oiled == false, oiled == true
 end
 
--- One reminder per group. The PC's values decide between carried items. Its budget choice applies
--- only when none is carried. Without a budget choice, Options labels the best alternative separately.
-local function advisedPrep(groups, level, has, fed, oil, bags, out, shopping)
+-- The groups ticked in the consumables checklist (ConsumablesView.lua): group -> true. Reminders between pulls are
+-- opt-in, so a group that isn't there gives none.
+local NONE = {}
+local function reminders()
+    local chosen = settings().reminders
+    return type(chosen) == "table" and chosen or NONE
+end
+
+-- One row per group. The PC's values decide between carried items. Its budget choice applies only when none is
+-- carried. Without a budget choice, the best alternative is labelled separately. mode: nil for the reminders (the
+-- chosen groups that are missing), "missing" for every group that is missing, "all" for every group, `up` on those
+-- that are active.
+local function advisedPrep(groups, level, has, fed, oil, bags, out, mode, chosen)
     for _, g in ipairs(groups) do
-        if type(g) == "table" and type(g.items) == "table" then
+        local key = type(g) == "table" and (g.group or g.kind)
+        if key and type(g.items) == "table" and (mode or chosen[key]) then
             local up = (g.kind == "food" and fed) or (g.kind == "weapon" and not oil)
-            local best, buy, alternative
+            local active, best, buy, alternative
             for _, e in ipairs(g.items) do
                 if type(e) == "table" and type(e.item) == "number" and type(e.name) == "string" then
-                    if e.buff and has[e.buff] then up = true; break end
+                    if e.buff and has[e.buff] then up, active = true, e; break end
                     if type(e.level) == "number" and level >= e.level then
                         local f = bags[e.item]
                         if f and f.count > 0 and (not best or (tonumber(e.value) or 0) > (tonumber(best.value) or 0)) then
                             best = e
                         end
                         if e.item == g.buy then buy = e end
-                        if shopping and not alternative then alternative = e end
+                        if mode and not alternative then alternative = e end
                     end
                 end
             end
-            local e = best or buy or alternative
-            if not up and e then
+            local e = active or best or buy or alternative
+            if e and (not up or mode == "all") then
                 local count, icon = bagCount(bags, e.item)
-                out[#out + 1] = { kind = g.kind, name = e.name, icon = icon, count = count,
-                    value = tonumber(e.value), budget = e == buy and not best }
+                out[#out + 1] = { kind = g.kind, group = key, item = e.item, name = e.name, icon = icon, count = count,
+                    value = tonumber(e.value), budget = e == buy and not best, up = up or nil }
             end
         end
     end
 end
 
-local function fallbackGroup(out, kind, items, bags, level, weights, shopping)
+local function fallbackGroup(out, kind, items, bags, level, weights, mode, up)
     local at = #out + 1
     for i, row in ipairs(out) do
         if row.kind == kind then
@@ -621,20 +636,22 @@ local function fallbackGroup(out, kind, items, bags, level, weights, shopping)
     end
     if not choice then return end
     local f = bags[choice.item]
-    if not f and (out[at] or not shopping) then return end
+    if not f and (out[at] or not mode) then return end
     local weight = weights and weights[choice.ap and "Attack power" or "Spell power"]
     local amount = choice.ap or choice.sp
-    out[at] = { kind = kind, name = choice.name, count = f and f.count or 0, icon = f and f.icon,
-        value = amount and plainNumber(weight) and amount * weight or nil }
+    out[at] = { kind = kind, group = kind, item = choice.item, name = choice.name, count = f and f.count or 0,
+        icon = f and f.icon, value = amount and plainNumber(weight) and amount * weight or nil, up = up or nil }
 end
 
 -- What is missing for the next pull: { kind, name, icon, count, slot, slot_name, value, known }, what the bags
 -- hold first, then best value first. The consumables are the PC's groups when its advice table is installed, and
 -- the built-in elixirs, oils and food otherwise. A built-in value is in Stamina equivalents with the pull size's weights
 -- (nil without them). A kit's value is net of the enchant it replaces, from the PC's table when the enchant is
--- still the one it saw (nil otherwise).
-function R.prepList(profile, auras, shopping)
-    if not shopping and R.savedSettings().prep == false then return nil end
+-- still the one it saw (nil otherwise). mode: as in advisedPrep. Without one, only the groups ticked in the
+-- consumables checklist count, and nothing is read when none is.
+function R.prepList(profile, auras, mode)
+    local chosen = reminders()
+    if not mode and (R.savedSettings().prep == false or next(chosen) == nil) then return nil end
     local level = UnitLevel("player")
     if not plainNumber(level) then return nil end
     local p = scoreProfile(profile)
@@ -649,28 +666,33 @@ function R.prepList(profile, auras, shopping)
     end
     -- the bag pass is kept until a bag event, when the client sends them (BAG_UPDATE_DELAYED, seen on Forever)
     -- a pass with a failed read is used once and not kept
-    local bags, complete = not shopping and R.bag_events and R.bags, true
+    local bags, complete = mode ~= "missing" and R.bag_events and R.bags, true
     if not bags then bags, complete = bagScan() end
-    if not bags or (shopping and not complete) then return nil end
+    if not bags or (mode and not complete) then return nil end
     if R.bag_events and complete then R.bags = bags end
     local out = {}
     local a = advice()
     local groups = a and type(a.consumables) == "table" and a.consumables or nil
     local oil = needsOil()
     if groups then
-        advisedPrep(groups, level, has, fed, oil, bags, out, shopping)
+        advisedPrep(groups, level, has, fed, oil, bags, out, mode, chosen)
     else
         for _, e in ipairs(ELIXIRS) do
-            if level >= e.level and not has[e.buff] and not has[e.buff_name or e.name] then
+            local up = has[e.buff] or has[e.buff_name or e.name]
+            if level >= e.level and (mode or chosen[e.group]) and (not up or mode == "all") then
                 local count, icon = bagCount(bags, e.item)
-                table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0,
-                    value = sp and e.sp * sp })
+                table.insert(out, { kind = "elixir", group = e.group, item = e.item, name = e.name, icon = icon,
+                    count = count or 0, value = sp and e.sp * sp, up = up })
             end
         end
     end
-    if not fed then fallbackGroup(out, "food", FOODS, bags, level, w, shopping) end
-    if oil then fallbackGroup(out, "weapon", OILS, bags, level, w, shopping) end
-    if level >= KIT.level then
+    if (mode or chosen.food) and (not fed or mode == "all") then
+        fallbackGroup(out, "food", FOODS, bags, level, w, mode, fed)
+    end
+    if (mode or chosen.weapon) and (oil or mode == "all") then
+        fallbackGroup(out, "weapon", OILS, bags, level, w, mode, not oil)
+    end
+    if level >= KIT.level and (mode or chosen.kit) then
         local count, icon = bagCount(bags, KIT.item)
         local kits = p and type(p.kits) == "table" and p.kits or {}
         for _, slot in ipairs(KIT.slots) do
@@ -683,8 +705,8 @@ function R.prepList(profile, auras, shopping)
             if link and enchant ~= KIT.enchant and (not plainNumber(ilvl) or ilvl >= KIT.item_level)
                 and not (value and value <= 0) then
                 local known = plainNumber(ilvl) and (enchant == 0 or value ~= nil) or false
-                table.insert(out, { kind = "kit", name = KIT.name, icon = icon, count = count or 0, slot = slot,
-                    slot_name = slotName(slot), value = value, known = known })
+                table.insert(out, { kind = "kit", group = "kit", item = KIT.item, name = KIT.name, icon = icon,
+                    count = count or 0, slot = slot, slot_name = slotName(slot), value = value, known = known })
             end
         end
     end
@@ -696,14 +718,47 @@ function R.prepList(profile, auras, shopping)
         if (a.slot or 0) ~= (b.slot or 0) then return (a.slot or 0) < (b.slot or 0) end
         return tostring(a.name) < tostring(b.name)
     end)
-    if shopping then return out end
+    if mode then return out end
     return #out > 0 and out or nil
+end
+
+-- Every consumable group for the checklist, out of combat: { group, kind, item, name, count, budget, up, on, slots }.
+-- `up` is an effect that is active, `on` a reminder you ticked, `slots` the armor slots a kit would go on. Or nil and
+-- the reason, "combat" or "hidden".
+function R.consumables()
+    if R.pull or InCombatLockdown() then return nil, "combat" end
+    local auras, d = myAuras(), L.data()
+    local rows = auras and R.prepList(d and R.profile(d) or {}, auras, "all")
+    if not rows then return nil, "hidden" end
+    local chosen, out, kit = reminders(), {}, nil
+    local _, oiled = needsOil()
+    for _, e in ipairs(rows) do
+        if e.kind == "weapon" then e.up = oiled or nil end          -- hidden is not the same as active
+        if e.kind ~= "kit" then
+            out[#out + 1] = e
+        elseif kit then
+            kit.slots = kit.slots .. ", " .. e.slot_name
+        else
+            kit, e.slots = e, e.slot_name
+            out[#out + 1] = e
+        end
+        e.on = chosen[e.group] == true
+    end
+    return out
+end
+
+-- Ticks or clears one group's reminder. The next buff check, at once, reads the list again.
+function R.remind(group, on)
+    local s = settings()
+    if type(s.reminders) ~= "table" then s.reminders = {} end
+    s.reminders[group] = on and true or nil
+    R.prep, R.need, R.dirty = nil, nil, true
 end
 
 function R.missingConsumables()
     if R.pull or InCombatLockdown() then return { "Check missing consumables out of combat." } end
     local auras, d = myAuras(), L.data()
-    local rows = auras and R.prepList(d and R.profile(d) or {}, auras, true)
+    local rows = auras and R.prepList(d and R.profile(d) or {}, auras, "missing")
     if not rows then return { "Could not read bags or buffs. Try again in a moment." } end
     local budget, other = {}, {}
     for _, e in ipairs(rows) do
@@ -774,4 +829,28 @@ function R.talentHint()
     return nil
 end
 
+-- Blessings cast for a moment in a fight. They say nothing about a member's lasting blessing.
+local BRIEF = { ["Blessing of Freedom"] = true, ["Blessing of Protection"] = true, ["Blessing of Sacrifice"] = true }
+
+-- Your lasting blessing on a party member, out of combat: its name, spell ID and seconds left (nil: no end), false for
+-- none, or nil when the client hides the member's buffs. The filter leaves only the buffs that you cast;
+-- isFromPlayerOrPlayerPet would not tell yours from another paladin's.
+function R.partyBlessing(unit)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    for i = 1, 40 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL|PLAYER")
+        if not ok or secret(a) then return nil end
+        if type(a) ~= "table" then return false end
+        if secret(a.name) or secret(a.sourceUnit) then return nil end
+        if (a.sourceUnit == nil or a.sourceUnit == "player") and plainString(a.name)
+            and a.name:find("Blessing of ", 1, true) and not BRIEF[a.name] then
+            local left = plainNumber(a.expirationTime) and plainNumber(a.duration) and a.duration > 0
+                and a.expirationTime - GetTime() or nil
+            return a.name, plainNumber(a.spellId) and a.spellId or nil, left
+        end
+    end
+    return false
+end
+
+R.REFRESH_S = REFRESH_S
 L.myAuras, L.ALL_AURAS, L.stanceAuras = myAuras, ALL_AURAS, stanceAuras
