@@ -4,16 +4,16 @@
 # id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) | boss
 # flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health is
 # lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the script
-# scales it. The health of 122 creatures whose pages were not read (all of Scholomance, Dire Maul and Maraudon but
-# one, six in Stratholme) is the middle of MinLevelHealth and MaxLevelHealth in the cmangos classic world database
-# (Full_DB z2815), which is within 2% of Wowhead's on the typical creature that has both, filled in on 2026-12-24
-# (docs/parser-validation.md, "Health of creatures not yet met"). Scholomance's bosses carry no flag on Wowhead and
-# are named in BOSS_NAMES. The Shaper's Terrace lists no creatures. Alcaz Prison's zone page (read 2026-12-15) lists
-# its creatures without levels, health or boss flags, so its levels are a judgement: the guides give 48 to 53 for the
-# dungeon, and the boss drops' item levels run 52 (Ca'zass, Wrex) to 55 (Blazeroar), about three above the boss in the
-# other dungeons. Its bosses are flagged here from the Wowhead and Icy Veins guides; Zarla Ober (255707, not on the
-# zone page) is Blazeroar's first phase. Its ordinary creatures (Hawk, Black Dragon Whelp, Zombie Troll of Zum'rah)
-# are pets and quest summons and are left out.
+# scales it. The health of 94 creatures whose pages were not read (all of Scholomance and Dire Maul, six in
+# Stratholme) is the middle of MinLevelHealth and MaxLevelHealth in the cmangos classic world database (Full_DB
+# z2815), which is within 2% of Wowhead's on the typical creature that has both, filled in on 2026-12-24
+# (docs/parser-validation.md, "Health of creatures not yet met"); Maraudon's stay blank. Scholomance's bosses carry no
+# flag on Wowhead and are named in BOSS_NAMES. The Shaper's Terrace lists no creatures. Alcaz Prison's zone page (read
+# 2026-12-15) lists its creatures without levels, health or boss flags, so its levels are a judgement: the guides give
+# 48 to 53 for the dungeon, and the boss drops' item levels run 52 (Ca'zass, Wrex) to 55 (Blazeroar), about three
+# above the boss in the other dungeons. Its bosses are flagged here from the Wowhead and Icy Veins guides; Zarla Ober
+# (255707, not on the zone page) is Blazeroar's first phase. Its ordinary creatures (Hawk, Black Dragon Whelp, Zombie
+# Troll of Zum'rah) are pets and quest summons and are left out.
 zone|id|name|min|max|cls|boss|hp
 1176|5648|Sandfury Shadowcaster|43|44|1|0|3741
 1176|5649|Sandfury Blood Drinker|44|45|1|0|5544
@@ -338,33 +338,33 @@ zone|id|name|min|max|cls|boss|hp
 2057|14512|Corrupted Spirit|59|60|1|0|9020
 2057|14513|Malicious Spirit|59|60|1|0|9020
 2057|16118|Kormok|60|60|1|0|35542
-2100|11784|Theradrim Guardian|47|48|1|0|6078
-2100|11790|Putridus Satyr|43|44|1|0|5247
-2100|11791|Putridus Trickster|44|45|1|0|5346
-2100|11792|Putridus Shadowstalker|42|44|1|0|5050
-2100|11793|Celebrian Dryad|45|46|1|0|4520
-2100|11794|Sister of Celebrian|46|47|1|0|5757
-2100|12201|Princess Theradras|51|51|1|1|22920
-2100|12203|Landslide|50|50|1|1|15505
-2100|12206|Primordial Behemoth|48|49|1|0|12600
-2100|12207|Thessala Hydra|46|47|1|0|10750
-2100|12219|Barbed Lasher|44|45|1|0|8168
-2100|12220|Constrictor Vine|45|46|1|0|5650
-2100|12221|Noxious Slime|46|47|1|0|4886
-2100|12222|Creeping Sludge|45|46|1|0|5650
-2100|12223|Cavern Lurker|45|46|1|0|5650
-2100|12224|Cavern Shambler|46|47|1|0|4690
-2100|12225|Celebras the Cursed|49|49|1|1|13680
+2100|11784|Theradrim Guardian|47|48|1|0|
+2100|11790|Putridus Satyr|43|44|1|0|
+2100|11791|Putridus Trickster|44|45|1|0|
+2100|11792|Putridus Shadowstalker|42|44|1|0|
+2100|11793|Celebrian Dryad|45|46|1|0|
+2100|11794|Sister of Celebrian|46|47|1|0|
+2100|12201|Princess Theradras|51|51|1|1|
+2100|12203|Landslide|50|50|1|1|
+2100|12206|Primordial Behemoth|48|49|1|0|
+2100|12207|Thessala Hydra|46|47|1|0|
+2100|12219|Barbed Lasher|44|45|1|0|
+2100|12220|Constrictor Vine|45|46|1|0|
+2100|12221|Noxious Slime|46|47|1|0|
+2100|12222|Creeping Sludge|45|46|1|0|
+2100|12223|Cavern Lurker|45|46|1|0|
+2100|12224|Cavern Shambler|46|47|1|0|
+2100|12225|Celebras the Cursed|49|49|1|1|
 2100|12236|Lord Vyletongue|47|47|1|1|14925
-2100|12237|Meshlok the Harvester|48|48|2|1|6186
-2100|12258|Razorlash|48|48|1|1|13403
-2100|13141|Deeprot Stomper|43|44|1|0|5247
-2100|13142|Deeprot Tangler|44|45|1|0|5445
-2100|13282|Noxxion|48|48|1|1|14434
-2100|13323|Subterranean Diemetradon|46|48|1|0|5972
-2100|13533|Spewed Larva|45|47|1|0|5757
-2100|13596|Rotgrip|50|50|1|1|15505
-2100|13601|Tinkerer Gizlock|50|50|1|1|17720
+2100|12237|Meshlok the Harvester|48|48|2|1|
+2100|12258|Razorlash|48|48|1|1|
+2100|13141|Deeprot Stomper|43|44|1|0|
+2100|13142|Deeprot Tangler|44|45|1|0|
+2100|13282|Noxxion|48|48|1|1|
+2100|13323|Subterranean Diemetradon|46|48|1|0|
+2100|13533|Spewed Larva|45|47|1|0|
+2100|13596|Rotgrip|50|50|1|1|
+2100|13601|Tinkerer Gizlock|50|50|1|1|
 2557|11441|Gordok Brute|57|58|1|0|14138
 2557|11444|Gordok Mage-Lord|57|58|1|0|9898
 2557|11445|Gordok Captain|59|60|1|0|14433
@@ -479,8 +479,8 @@ zone|id|name|min|max|cls|boss|hp
 2017|10955|Summoned Water Elemental|55|56|0|0|1350
 2017|11030|Mindless Undead|56|57|0|0|1114
 2017|11054|Crimson Rifleman|60|60|0|0|3052
-2100|11783|Theradrim Shardling|46|46|0|0|1919
-2100|11789|Deep Borer|46|48|0|0|1990
+2100|11783|Theradrim Shardling|46|46|0|0|
+2100|11789|Deep Borer|46|48|0|0|
 16620|255262|Alcaz Chaplain|49|51|1|0|
 16620|255267|Slavering Hound|49|50|1|0|
 16620|255271|Defias Truthfinder|49|51|1|0|

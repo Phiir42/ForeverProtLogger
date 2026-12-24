@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Pulls projected for Scholomance, Dire Maul, Maraudon and Stratholme use each creature's own health, and Upper Blackrock
+- Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
   Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
-  (was 56). No order, aura or verdict changes at level 54; gear scores move as you near level 60.
+  (was 56). No order changes at level 54; gear scores move as you near level 60.
 - Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost
   nothing and is now worth up to half a point of Stamina, mana per 5 s is worth 1.3 to
   2.6 times what it was, and Intellect gains most on bosses and single enemies. No verdict on an item you own changes.

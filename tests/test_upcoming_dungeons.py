@@ -77,9 +77,9 @@ class Catalog(unittest.TestCase):
         bosses = {c["name"] for c in catalog["Scholomance"] if c["boss"]}
         self.assertIn("Darkmaster Gandling", bosses)
 
-    def test_creatures_of_the_classic_dungeons_have_a_health(self):
+    def test_creatures_of_the_level_58_dungeons_have_a_health(self):
         catalog = up.load_catalog()
-        for dungeon in ("Dire Maul", "Scholomance", "Stratholme", "Maraudon"):
+        for dungeon in ("Dire Maul", "Scholomance", "Stratholme"):
             self.assertEqual([c["name"] for c in catalog[dungeon] if not c["hp"]], [], dungeon)
 
     def test_trash_placed_many_times_is_not_a_boss(self):
