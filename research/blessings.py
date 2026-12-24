@@ -180,6 +180,8 @@ def over_runs(ch, zones, trials, work, since, before):
         if len(cases) < 2:
             continue
         arms = run_arms(ch, cases, cr.own_mana(log, consts["character"]["guid"]), orders)
+        if arms[KINGS][0]["survival"] is None:      # a run without a group healer has no survival cost
+            continue
         out.append(dict(zone=run["zone"], date=run["session"][:10], pulls=len(cases), arms={
             name: dict(mean={k: rm.mean_of(t, k) for k in RUN_MEASURES},
                        change={k: rm.paired(t, arms[KINGS], k) for k in RUN_MEASURES}) for name, t in arms.items()}))
@@ -189,6 +191,10 @@ def over_runs(ch, zones, trials, work, since, before):
 
 def _percent(a, b):
     return f"{100 * (a / b - 1):+.1f}%" if b else "-"
+
+
+def _mean(values, weights):
+    return math.fsum(v * w for v, w in zip(values, weights, strict=True)) / math.fsum(weights)
 
 
 def report(pulls, runs):
@@ -229,13 +235,12 @@ def report(pulls, runs):
                              f"{100 * d['lowest'][0]:+.2f} pts | {100 * d['threat'][0] / base['threat']:+.1f}% | "
                              f"{100 * d['dealt'][0] / base['dealt']:+.1f}% | {d['time'][0]:+.1f} | {d['low'][0]:+.1f} |")
         lines += ["", "Mean over runs, each weighted by its pulls:", ""]
-        total = sum(r["pulls"] for r in runs)
+        pulls_of = [r["pulls"] for r in runs]
         for name in runs[0]["arms"]:
             cost = [r["arms"][name]["change"]["survival"][0] / r["arms"][KINGS]["mean"]["survival"] for r in runs]
             threat = [r["arms"][name]["change"]["threat"][0] / r["arms"][KINGS]["mean"]["threat"] for r in runs]
-            w = [r["pulls"] / total for r in runs]
-            lines.append(f"- {name.removeprefix('Blessing of ')}: survival cost {100 * math.sumprod(w, cost):+.1f}%, threat "
-                         f"{100 * math.sumprod(w, threat):+.1f}%, lower cost than Kings in {sum(c < 0 for c in cost)} of "
+            lines.append(f"- {name.removeprefix('Blessing of ')}: survival cost {100 * _mean(cost, pulls_of):+.1f}%, threat "
+                         f"{100 * _mean(threat, pulls_of):+.1f}%, lower cost than Kings in {sum(c < 0 for c in cost)} of "
                          f"{len(runs)} runs")
     return "\n".join(lines) + "\n"
 

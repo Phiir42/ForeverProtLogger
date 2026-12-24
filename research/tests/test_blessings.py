@@ -71,5 +71,15 @@ class Runs(unittest.TestCase):
         self.assertAlmostEqual(wise.opening(1, carry, carry, None)[0], 100 + 30 / 5 * 40)
 
 
+class Report(unittest.TestCase):
+    def test_runs_count_by_their_pulls(self):
+        def arm(cost):
+            change = dict.fromkeys(bl.RUN_MEASURES, (0., 0.)) | dict(survival=(cost, .1))
+            return dict(mean=dict.fromkeys(bl.RUN_MEASURES, 10.), change=change)
+        runs = [dict(zone="A", date="2026-12-14", pulls=n, arms={KINGS: arm(0.), MIGHT: arm(c)})
+                for n, c in ((30, 1.), (10, -1.))]
+        self.assertIn("Might: survival cost +5.0%", bl.report({}, runs))
+
+
 if __name__ == "__main__":
     unittest.main()
