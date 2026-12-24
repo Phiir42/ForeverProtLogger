@@ -378,7 +378,7 @@ def arms_report(rows):
         dead, dead_se = rt.paired(both, weights, name, BASE, "deaths")
         lines.append(f"| {name} | " + " | ".join(cell(rows, name, f) for f in ("survival", "threat", "taken", "seconds"))
                      + f" | {dead:+.2f} ± {2 * dead_se:.2f} | {cell(rows, name, 'opening')} | "
-                     + " | ".join(", ".join(cell(part, name, f) for f in ("survival", "threat")) for part in halves) + " |")
+                     + " | ".join(", ".join(cell(part, name, f) for f in ("survival", "threat")) if part else "no run" for part in halves) + " |")
     return "\n".join(lines)
 
 
