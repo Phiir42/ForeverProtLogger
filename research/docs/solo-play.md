@@ -36,9 +36,10 @@ Fortitude.
 
 The search starts from the installed orders for 1 and for 2-4 attackers. It changes one thing at a time: leaving out,
 adding or moving an ability, the seal, the opening seal, the aura, the blessing on yourself, the mana that
-Consecration and Hammer of Wrath must leave, and when you eat, drink and use Cannibalize. Seal of Righteousness and the blessings take their values from your tooltips. Then it tries each
-item in your bags and bank in place of the worn one, on the same routes. Whole items are compared, with their
-procs and any damaging use. Stats that come and go count at their average.
+Consecration and Hammer of Wrath must leave, and when you eat, drink and use Cannibalize. Seal of Righteousness and
+the blessings take their values from your tooltips. Then it tries each item in your bags and bank in place of the worn
+one, on the same routes. Whole items are compared, with their procs and any damaging use. Stats that come and go count
+at their average.
 
 ## The reserve and the margin
 
@@ -56,8 +57,8 @@ route are judgements, written at the top of the module.
 - Only one complete outdoor fight near your level against 2 enemies has been recorded, so nothing checks the pack results
   there. 111 solo fights of 9 to 18 December 2026 against enemies at least 6 levels below you were replayed with the
   casts you made. The simulated fights were 1.6 s (6%) longer than the logged ones, with 1 to 9 enemies alike, and you
-  took 14% less damage. The tool therefore makes every enemy hit 16% harder. That
-  matches the damage in 8 fights near your level, and closes a third of the gap in the 111.
+  took 14% less damage. The tool therefore makes every enemy hit 16% harder. That matches the damage in 8 fights
+  near your level, and closes a third of the gap in the 111.
 - You have not used Seal of Righteousness since it changed in December. Its damage comes from the tooltip. Four other
   paladins with one-handed weapons hit close to that, three about 40% harder. Whether its hits set off your weapon
   enchant is unknown. The tool assumes they do, as Seal of Fury's do.
