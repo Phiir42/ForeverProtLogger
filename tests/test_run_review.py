@@ -72,15 +72,29 @@ class Review(unittest.TestCase):
         t = rr.review(run_row())
         self.assertEqual((t["zone"], t["date"], t["pulls"], t["deaths"]), ("Maraudon", "16 December", 4, 0))
         self.assertEqual(t["lines"], [
-            "Lowest health 31% on pull 2 of 4 (11 attackers): enemies attacked your healer, Holy Shield was up for "
-            "20% of the swings at you, you opened it at 20% mana.",
-            "Holy Shield was up for 40% of the enemy swings at you (35% on pulls of 5 or more).",
-            "Mana 93% at the first pull, 70% after the last; 1 of 4 pulls opened under 30%."])
+            "Your health dropped to 31% on pull 2 of 4 (11 enemies). Enemies attacked your healer, "
+            "Holy Shield coverage was 20%, and you started with only 20% mana.",
+            "Holy Shield coverage was 40% overall (35% on pulls of 5 or more enemies).",
+            "You had 93% mana before the first pull and 70% after the last. You started 1 of 4 pulls below 30% mana."])
 
     def test_tips_name_the_casts_that_differed_and_what_they_were_worth(self):
         t = rr.review(run_row())
-        self.assertEqual(t["tips"], ["On 5+ attacker pulls (2), cast Holy Shield 2.0 more and Consecration 1.0 fewer "
-                                     "per pull: in the replay, lowest health +7 pts, damage taken -10%, threat +12%."])
+        self.assertEqual(t["tips"], ["On pulls with 5+ enemies (2), cast Holy Shield more often and Consecration "
+                                     "less often. In the replay, your lowest health rose by 7 percentage points, "
+                                     "damage taken fell by 10%, and threat rose by 12%."])
+
+    def test_one_enemy_and_a_single_replay_change(self):
+        self.assertEqual(rr.series([pull(1, "1 attacker", 0.6, play(swings=0), mobs=1)])[0]["what"], "1 enemy")
+        self.assertEqual(rr.tip(dict(where="boss pulls (3)", casts=[("Holy Shield", 0.7)],
+                                     effects=["damage taken fell by 6%"])),
+                         "On boss pulls (3), cast Holy Shield more often. In the replay, damage taken fell by 6%.")
+
+    def test_one_pull_and_several_deaths(self):
+        pulls = run_row()["pulls"]
+        self.assertEqual(rr.mana_line(pulls[:1]), "You started the pull with 93% mana and finished with 50%.")
+        for p in pulls[:3]:
+            p["log_values"]["lowest"] = 0
+        self.assertEqual(rr.lowest_line(pulls), "You died on pulls 1, 2, and 3 of 4.")
 
     def test_a_death_leads(self):
         row = run_row()
@@ -92,13 +106,13 @@ class Review(unittest.TestCase):
     def test_the_page_gets_each_pull_its_shares_and_the_steps(self):
         t = rr.review(run_row())
         self.assertEqual([p.get("low") for p in t["series"]], [80, 31, 50, 70])
-        self.assertEqual(t["series"][1], dict(what="11 attackers", low=31, why=(
-            "Enemies attacked your healer, Holy Shield was up for 20% of the swings at you, you opened it at 20% mana.")))
+        self.assertEqual(t["series"][1], dict(what="11 enemies", low=31, why=(
+            "Enemies attacked your healer, Holy Shield coverage was 20%, and you started with only 20% mana.")))
         self.assertEqual((t["shield"], t["mana"], t["minutes"]), (0.4, 0.5, 3))
         self.assertEqual(t["steps"], [dict(
-            spell="Holy Shield", title="Cast Holy Shield more often", where="5+ attacker pulls (2)",
-            text="Per pull: Holy Shield 2.0 more and Consecration 1.0 fewer. "
-                 "In the replay: lowest health +7 pts, damage taken -10%, threat +12%.")])
+            spell="Holy Shield", title="Cast Holy Shield more often", where="Pulls with 5+ enemies (2)",
+            text="Cast Consecration less often. In the replay, your lowest health rose by 7 percentage points, "
+                 "damage taken fell by 10%, and threat rose by 12%.")])
 
     def test_values_the_log_lacks_stay_out_of_the_page(self):
         row = run_row()
@@ -109,7 +123,7 @@ class Review(unittest.TestCase):
         t = rr.review(row)
         self.assertNotIn("shield", t)
         self.assertNotIn("mana", t)
-        self.assertEqual(t["series"][:2], [dict(what="3 attackers"), dict(what="11 attackers", low=0, died=True)])
+        self.assertEqual(t["series"][:2], [dict(what="3 enemies"), dict(what="11 enemies", low=0, died=True)])
 
     def test_no_tip_when_the_advice_did_no_better(self):
         row = run_row()
@@ -125,7 +139,7 @@ class Review(unittest.TestCase):
             p["recorded"].pop("casts", None)
         t = rr.review(row)
         self.assertEqual(len(t["lines"]), 1)
-        self.assertTrue(t["tips"][0].startswith("On 5+ attacker pulls (2), follow the panel's order: in the replay"))
+        self.assertTrue(t["tips"][0].startswith("On pulls with 5+ enemies (2), follow the panel's order. In the replay"))
 
     def test_the_table_file_and_the_report(self):
         t = rr.review(run_row())
@@ -164,7 +178,7 @@ class InGame(unittest.TestCase):
         self.assertTrue(f.IsShown(f))
         self.assertEqual(f.hero.title.GetText(f.hero.title), "Maraudon")
         self.assertEqual(f.hero.sub.GetText(f.hero.sub), "4 pulls  \u00b7  3 min")
-        self.assertEqual(f.pullName.GetText(f.pullName), "Pull 2 of 4, 11 attackers")      # the lowest one
+        self.assertEqual(f.pullName.GetText(f.pullName), "Pull 2 of 4, 11 enemies")      # the lowest one
         self.assertEqual(f.pullLow.GetText(f.pullLow), "31% health")
         self.assertIn("Enemies attacked your healer", f.pullWhy.GetText(f.pullWhy))
         self.assertEqual(f.shield.value.GetText(f.shield.value), "40%")
@@ -194,8 +208,8 @@ class InGame(unittest.TestCase):
             data = rr.write(table, Path(folder)).read_text(encoding="utf-8")
         g = Game(prelude=data).login()
         f = self.window(g)
-        self.assertIn("Lowest health 31% on pull 2 of 4", f.plain.GetText(f.plain))
-        self.assertIn("cast Holy Shield 2.0 more", f.steps.rows[1].text.GetText(f.steps.rows[1].text))
+        self.assertIn("Your health dropped to 31% on pull 2 of 4", f.plain.GetText(f.plain))
+        self.assertIn("cast Holy Shield more often", f.steps.rows[1].text.GetText(f.steps.rows[1].text))
         self.assertFalse(f.chart.IsShown(f.chart))
         self.assertEqual(g.errors, [])
 

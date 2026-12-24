@@ -34,7 +34,7 @@ end
 -- "18 pulls  ·  37 min  ·  1 death"
 function RV.summary(t)
     local deaths = tonumber(t.deaths) or 0
-    local parts = { tostring(t.pulls or "?") .. " pulls" }
+    local parts = { t.pulls == 1 and "1 pull" or tostring(t.pulls or "?") .. " pulls" }
     if tonumber(t.minutes) then parts[#parts + 1] = t.minutes .. " min" end
     if deaths > 0 then parts[#parts + 1] = deaths == 1 and "1 death" or deaths .. " deaths" end
     return table.concat(parts, "  ·  ")
@@ -76,7 +76,7 @@ local function selectPull(w, i)
     w.pullLow:SetText(p.died and "You died" or low and p.low .. "% health" or "No reading")
     local c = low and p.low < LOW and UI.C.bad or UI.C.ok
     w.pullLow:SetTextColor(c[1], c[2], c[3])
-    w.pullWhy:SetText(type(p.why) == "string" and p.why or "The log shows no cause.")
+    w.pullWhy:SetText(type(p.why) == "string" and p.why or "Couldn't determine the cause.")
 end
 
 local function newBar(w, i)
