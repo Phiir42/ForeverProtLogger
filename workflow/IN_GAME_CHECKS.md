@@ -42,7 +42,8 @@ what the saves showed for them, are in the archive's
 - [ ] **Run review.** After a dungeon run and a /reload outside the dungeon about 35 minutes later, the review
   opens once with a bar for each pull. Clicking a bar changes the line under the bars.
 - [ ] **Cleanse overlay.** With a magic, poison or disease effect on you or a party member, in and out of combat,
-  the Cleanse button shows a blue, green or brown layer in a blue frame, and clicking it still casts Cleanse. Move the button to
+  the Cleanse button shows a blue, green or brown layer inside an animated blue glow. Check that it animates again on
+  a second effect and clicking still casts Cleanse. Move the button to
   another bar page outside combat: the layer follows it. BugSack shows no ForeverProtLogger error. If nothing
   shows, the save's `workarounds.cleanse_overlay` tells the PC how far setup got.
 

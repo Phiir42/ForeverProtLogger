@@ -22,9 +22,7 @@ local function animated()
     return not (C_Texture and type(C_Texture.GetAtlasInfo) == "function" and not C_Texture.GetAtlasInfo(PROC_ATLAS))
 end
 
-local function proc(f, kind)
-    local tex = f:CreateTexture(nil, "OVERLAY")
-    tex:SetPoint("CENTER", f, "CENTER")
+local function flipbook(tex, kind)
     if tex:SetAtlas(PROC_ATLAS) == false then tex:Hide(); return end
     if kind ~= "gold" then tex:SetDesaturated(true) end
     local group = tex:CreateAnimationGroup()
@@ -36,6 +34,34 @@ local function proc(f, kind)
     flip:SetFlipBookFrameWidth(0)
     flip:SetFlipBookFrameHeight(0)
     flip:SetDuration(1)
+    return group
+end
+
+-- Aura slots accept writes only at creation, before the button is sized. Leave the loop running and let
+-- the client show it with the slot. Eight pixels per side gives the usual scale on a 40 pixel button.
+function UI.cleanseGlow(slot)
+    local tex
+    local ok, started = pcall(function()
+        if not animated() then return end
+        tex = slot:CreateTexture(nil, "OVERLAY", nil, 1)
+        tex:SetPoint("TOPLEFT", slot, "TOPLEFT", -8, 8)
+        tex:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", 8, -8)
+        local group = flipbook(tex, "blue")
+        if not group then return end
+        local c = UI.GLOW.blue.art
+        tex:SetVertexColor(c[1], c[2], c[3], 1)
+        group:Play()
+        return true
+    end)
+    if ok and started then return true end
+    if tex then pcall(tex.Hide, tex) end
+end
+
+local function proc(f, kind)
+    local tex = f:CreateTexture(nil, "OVERLAY")
+    tex:SetPoint("CENTER", f, "CENTER")
+    local group = flipbook(tex, kind)
+    if not group then return end
     f.tex, f.anim, f.parts = tex, group, { tex }
     return true
 end

@@ -8,9 +8,8 @@
 -- client shows a slot exactly while such an effect is on the unit. While auras are secret the client refuses every
 -- addon write to a slot and anything parented to it, also with IsForbidden false and out of combat (Alcaz Prison, 16
 -- December 2026), so each slot gets its size and colour inside its creation callback and is never touched again.
--- Only the addon's own holder frame moves, when the Cleanse button changes, out of combat. For the same reason the blue
--- is a still frame and not the animated highlight of the other cues, which has to be started and stopped, and the panel
--- names neither the cue nor the party member: the addon never learns that a slot is shown.
+-- Only the addon's own holder frame moves, when the Cleanse button changes, out of combat. The client controls visibility
+-- of the blue loop. The addon never learns which slot is shown.
 local _, ns = ...
 local R = ns.rotation and ns.rotation.R
 if not R then return end
@@ -78,7 +77,7 @@ local function dress(slot, container, color)
     local t = slot:CreateTexture(nil, "OVERLAY")
     t:SetAllPoints(slot)
     t:SetColorTexture(color[1], color[2], color[3], color[4])
-    frameEdges(slot)
+    if not (ns.ui and ns.ui.cleanseGlow and ns.ui.cleanseGlow(slot)) then frameEdges(slot) end
     local r = record()
     r.dressed = (r.dressed or 0) + 1
 end
