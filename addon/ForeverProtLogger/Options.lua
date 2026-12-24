@@ -42,8 +42,10 @@ local function main(key)
 end
 
 -- The switches that no other file writes, by their key in the panel's saved settings: on unless saved as false. The
--- combat display reads upcoming, Nameplates.lua target_mark, ItemScores.lua item_tooltips and RunReview.lua review_popup.
+-- combat display reads upcoming, Nameplates.lua target_mark, StunCue.lua stun_cue, ItemScores.lua item_tooltips and
+-- RunReview.lua review_popup.
 local SWITCHES = { upcoming = "likely next abilities", target_mark = "mark on the enemy to switch to",
+    stun_cue = "Hammer of Justice on enemy casts",
     item_tooltips = "item comparisons in tooltips", review_popup = "run review opening by itself" }
 
 function O.on(key) return rotationSettings()[key] ~= false end
@@ -143,6 +145,9 @@ O.CONTROLS = {
     { "check", "target_mark", "Target mark",
         "Marks the nameplate of an enemy worth switching to, when the game says which one it is.", true,
         function() return O.on("target_mark") end, function(v) O.set("target_mark", v) end },
+    { "check", "stun_cue", "Stun cue",
+        "In a pull, shows Hammer of Justice in blue while it is ready and an enemy in reach casts a spell. A mark stands over that enemy's nameplate. Bosses are left out, because most are immune.",
+        true, function() return O.on("stun_cue") end, function(v) O.set("stun_cue", v) end },
     { "check", "cleanse_overlay", "Cleanse button colour",
         "Colours your Cleanse button while you or a party member has a magic, poison or disease effect it removes: blue, green or brown.",
         true, function() return rotationSettings().cleanse_overlay ~= false end,

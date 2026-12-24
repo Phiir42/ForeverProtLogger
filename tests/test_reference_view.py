@@ -149,7 +149,7 @@ class SettingsWindow(Views):
 
     def test_switches_are_on_until_turned_off(self):
         g = self.start(data=False)
-        for command, key in (("upcoming", "upcoming"), ("targetmark", "target_mark"),
+        for command, key in (("upcoming", "upcoming"), ("targetmark", "target_mark"), ("stuncue", "stun_cue"),
                              ("tooltips", "item_tooltips"), ("review auto", "review_popup")):
             with self.subTest(setting=key):
                 self.assertTrue(g.G.FPLOptions.on(key))

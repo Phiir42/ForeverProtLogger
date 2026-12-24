@@ -18,8 +18,8 @@ turns to the next enemy sooner, so the value of a faster kill is understated.
 shorter, or "clock" at the recorded second, so you regenerate for longer.
 
 The installed way is what the addon shows: the order of the number of enemies on you now, the boss order in a boss pull
-until five are on you, Hammer of Wrath and Hammer of Justice only where RotationData.lua has them, and Exorcism where its
-profile places it, on Undead and Demons.
+until five are on you, and Exorcism where its profile places it, on Undead and Demons. Hammer of Wrath and Hammer of
+Justice are in no order (live_encounters.LEFT_OUT), also when RotationData.lua is older and still lists them.
 """
 from __future__ import annotations
 
@@ -53,16 +53,18 @@ KILLS = ("log", "whole", "each")
 class Arm:
     """What an arm changes. orders: {band: {objective: (order, reserve)}} in place of the installed ones. floor: {band:
     {spell: share of maximum mana that must be left after it}}. least: {band: {spell: enemies it needs on you}}. seal:
-    {kind of pull: the seal up before it}, where Fury or Crusader was."""
+    {kind of pull: the seal up before it}, where Fury or Crusader was. below: {spell: share of health it waits for}."""
     orders: dict = field(default_factory=dict)
     floor: dict = field(default_factory=dict)
     least: dict = field(default_factory=dict)
     seal: dict = field(default_factory=dict)
+    below: dict = field(default_factory=dict)
 
 
 def installed(rotation):
-    """run_trials.installed with Exorcism at its installed place in every order of its band."""
-    orders = rt.installed(rotation)
+    """run_trials.installed with Exorcism at its installed place in every order of its band and without LEFT_OUT."""
+    orders = {band: {name: (tuple(n for n in order if n not in le.LEFT_OUT), reserve)
+                     for name, (order, reserve) in plans.items()} for band, plans in rt.installed(rotation).items()}
     for band, place in whole_openers.exorcism_places(rotation).items():
         orders[band] = {name: (le.with_exorcism(order, place), reserve) for name, (order, reserve) in orders[band].items()}
     return orders
@@ -112,7 +114,7 @@ def arms(orders):
         for share in (.4, .6):
             add(f"{ps.HAMMER} last, {share:.0%} mana left", band, last(ps.HAMMER), {ps.HAMMER: share})
         add(f"{ps.JUSTICE} last", band, last(ps.JUSTICE))
-        if band in (FEW, BOSS):
+        if band != MANY:
             add(f"{ps.JUSTICE} first", band, lambda order: (ps.JUSTICE, *without(ps.JUSTICE)(order)))
         if band in (ONE, FEW):
             add(f"{ps.GROUND} last", band, last(ps.GROUND))
@@ -127,12 +129,10 @@ def arms(orders):
     add(f"{ps.GROUND} before {ps.SHIELD}", MANY, before(ps.GROUND, ps.SHIELD))
     out[f"Everywhere: {ps.HAMMER} last"] = Arm(orders={b: changed(p, last(ps.HAMMER)) for b, p in orders.items()})
     out[f"Everywhere: without {ps.HAMMER}"] = Arm(orders={b: changed(p, without(ps.HAMMER)) for b, p in orders.items()})
-    if any(ps.JUSTICE in order or ps.HAMMER in order for order, _ in orders[ONE].values()):
-        alone = changed(orders[ONE], lambda order: without(ps.HAMMER)(without(ps.JUSTICE)(order)))
-        packs = {band: changed(orders[band], last(ps.JUSTICE)) for band in (FEW, MANY)}
-        out[f"{ONE}: without both Hammers"] = Arm(orders={ONE: alone})
-        out[f"2 or more: {ps.JUSTICE} last"] = Arm(orders=packs)
-        out[f"2 or more: {ps.JUSTICE} last, without both Hammers on 1"] = Arm(orders={ONE: alone, **packs})
+    out[f"2 or more: {ps.JUSTICE} last"] = Arm(orders={b: changed(orders[b], last(ps.JUSTICE)) for b in (FEW, MANY)})
+    for share in (.35, .5, .7):
+        ready = {b: changed(p, lambda order: (ps.JUSTICE, *without(ps.JUSTICE)(order))) for b, p in orders.items()}
+        out[f"Everywhere: {ps.JUSTICE} under {share:.0%} health"] = Arm(orders=ready, below={ps.JUSTICE: share})
     for which in KINDS:
         for seal in (ps.FURY, ps.CRUSADER):
             out[f"{which}: {seal} before the pull"] = Arm(seal={which: seal})
@@ -150,6 +150,7 @@ def policy(pull, orders, arm):
         for name, share in arm.floor.get(band, {}).items():
             found.reserve[name] = max(found.reserve.get(name, 0.0), share * most)
         found.min_targets = dict(arm.least.get(band, {}))
+        found.below = dict(arm.below)
         return found
     ways = []
     for least, band in whole_openers.shown(whole_openers.kind(pull)):
@@ -183,7 +184,7 @@ def play(run, orders, arm, trials, seed, outside, keep_pace, known=None):
                 start = replace(start, seal=arm.seal[which])
             bands = [band for _, band in whole_openers.shown(which)]
             dice = seed + k * len(run) + i
-            key = i, dice, repr(start), repr([(b, arm.orders.get(b), arm.floor.get(b), arm.least.get(b)) for b in bands])
+            key = i, dice, repr(start), repr([(b, arm.orders.get(b), arm.floor.get(b), arm.least.get(b)) for b in bands]), repr(arm.below)
             if key not in known:
                 sim = ps.Pull(pull.setup, pull.encounter, start, policy(pull, orders, arm), pull.casts, dice)
                 result = sim.run()

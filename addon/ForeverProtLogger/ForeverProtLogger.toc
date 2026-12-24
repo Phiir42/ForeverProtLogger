@@ -41,6 +41,7 @@ Emergency.lua
 ItemCues.lua
 CleanseOverlay.lua
 Nameplates.lua
+StunCue.lua
 RotationFrame.lua
 Options.lua
 SelfCheck.lua

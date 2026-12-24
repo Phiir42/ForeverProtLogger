@@ -56,6 +56,15 @@ class WholeKills(unittest.TestCase):
                           .run().counts["stuns"])
         self.assertEqual(landed, [1, 0])
 
+    def test_a_stun_kept_for_low_health_waits_for_it(self):
+        stun = {ps.JUSTICE: ps.Spell(cost=68, cooldown=60.0, stun_seconds=5.0)}
+        run = whole_kills.with_kit([mortal(hp=20000.0, health=500.0)], stun)
+        orders = {band: {n: ((ps.JUSTICE, ps.JUDGE), False) for n in plans} for band, plans in ORDERS.items()}
+        cast = [whole_kills.play(run, ORDERS, whole_kills.Arm(orders=orders, below={ps.JUSTICE: share}), 1, 0, (0.0, 0.0),
+                                 True)[0]["all"][ps.JUSTICE] for share in (0.0, 1.1)]
+        self.assertEqual(cast[0], 0)
+        self.assertGreater(cast[1], 0)
+
     def test_the_recorded_pause_follows_a_fight_of_another_length(self):
         # The second pull is recorded 10 s after the first one's 20 s. A longer fight must not eat into that pause.
         run = [mortal(hp=5000.0, mana=0.0), mortal(at=30.0)]
