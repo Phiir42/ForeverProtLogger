@@ -177,6 +177,70 @@ class Played(unittest.TestCase):
         self.assertGreater(found["each"], solo.FIGHTS * solo.DEATH_SECONDS)
         self.assertEqual(solo.stressed(deadly, self.plan), (0., 1.))
 
+    def righteous(self, order=BASE):
+        return tuple(solo.RIGHTEOUS if n == ps.FURY else n for n in order)
+
+    def test_righteousness_takes_its_damage_from_the_tooltip_and_absorbs_nothing(self):
+        # Snapshot 216, rank 6 with 76 spell power: "an additional 21 to 62 Holy damage", judged 157 to 168.
+        seal, power = self.kit.righteous, 76
+        for speed, tooltip in ((solo.FASTEST, 21), (4., 62)):
+            values = seal.values(speed)
+            self.assertAlmostEqual(values["SOF_BASE"] + values["C_SOF"] * power, tooltip, delta=.6)
+        self.assertAlmostEqual(seal.judged + solo.JUDGED_POWER * power, 162.5)
+        mobs = solo.meet(random.Random(1), [ENEMY], 51, 1)
+        plays = [solo.Play(order, solo.RETRIBUTION) for order in (BASE, self.righteous())]
+        fury, righteous = (solo.fight(self.kit, p, mobs, 2000., 4000., {}, 1)[0] for p in plays)
+        self.assertGreater(fury.lf_pool, 0)
+        self.assertEqual(righteous.lf_pool, 0)
+        self.assertGreater(righteous.dmg["seal"] / righteous.counts["seal_hits"],
+                           fury.dmg["seal"] / fury.counts["seal_hits"])
+
+    def test_a_blessing_replaces_kings(self):
+        self.assertEqual(self.kit.setup.values["KINGS"], 1)      # this snapshot has no blessing
+        might, wisdom = (self.kit.blessed(b).setup.char for b in (solo.MIGHT, solo.WISDOM))
+        bare = self.kit.setup.char
+        self.assertAlmostEqual(might["AP"] - bare["AP"], 83)
+        self.assertAlmostEqual(wisdom["MP5"] - bare["MP5"], 30)
+        kings = replace(self.kit.setup, values=dict(self.kit.setup.values, KINGS=1.1))
+        found = solo.blessings(self.ch, kings)
+        strength, stamina = (self.ch.snap["stats"]["UnitStat"][i][1] for i in (0, 2))
+        per = kings.values["HP_PER_STA"]
+        self.assertAlmostEqual(found[solo.WISDOM]["HP"], -per * stamina / 11)
+        self.assertAlmostEqual(found[solo.WISDOM]["AP"], -kings.values["AP_PER_STR"] * strength / 11)
+        self.assertEqual(found[solo.KINGS], {})
+
+    def test_cannibalize_needs_a_corpse_and_its_cooldown(self):
+        kit, plan = replace(self.kit, pause=0., corpses=1.), replace(self.plan, drink=0., eat=0.)
+        never, always, none = (solo.route(k, replace(plan, feed=x), 3) for k, x in
+                               ((kit, 0.), (kit, 1.01), (replace(kit, corpses=0.), 1.01)))
+        self.assertEqual(never["starts"], none["starts"])
+        uses = always["sitting"] * solo.FIGHTS / solo.FEED_SECONDS
+        self.assertGreaterEqual(uses, 1)
+        self.assertLessEqual(uses, 1 + sum(always["one"] + always["pack"]) // solo.FEED_COOLDOWN)
+        gained = always["starts"][1][0] - never["starts"][1][0]
+        self.assertGreaterEqual(gained, solo.FED * self.kit.setup.char["MANA"] - 1e-6)
+
+    def test_a_pull_size_fills_every_fight_and_counts_the_walk(self):
+        kit = replace(self.kit, size=2)
+        near, far = (solo.route(replace(kit, gather=g), self.plan, 3) for g in (0., 5.))
+        self.assertEqual(near["one"], [])
+        self.assertAlmostEqual(far["each"] - near["each"], 5.)
+        labels = [o.label for o in solo.changes(solo.Option("", "", kit, self.plan))]
+        self.assertFalse([x for x in labels if x.startswith("One enemy")])
+
+    def test_a_group_fought_one_by_one_pauses_after_its_last_enemy(self):
+        kit = replace(self.kit, size=1, apart=3, gather=0., pause=600.)
+        full = self.kit.setup.char["MANA"]
+        starts = [mana for mana, _ in solo.route(kit, replace(self.plan, drink=0., eat=0.), 3)["starts"]]
+        self.assertEqual([m for n, m in enumerate(starts) if n % 3 == 0], [full] * 4)
+        self.assertLess(max(m for n, m in enumerate(starts) if n % 3), full)
+
+    def test_enemies_an_hour_count_the_walks_and_the_pause(self):
+        row = dict(size=2, pause=30., rows=[dict(each=60.)], alone=[dict(each=20.)])
+        once, apart = solo.enemies_an_hour(row)
+        self.assertAlmostEqual(once, 7200 / 90)
+        self.assertAlmostEqual(apart, 7200 / (40 + solo.GATHER + 30))
+
     def test_an_item_is_used_when_it_is_ready(self):
         cloud = solo.Use("Cloud", 600., 1400., 20., 4)
         with mock.patch.object(solo, "_with_use", wraps=solo._with_use) as used:
@@ -214,9 +278,10 @@ class Played(unittest.TestCase):
         with mock.patch.multiple(solo, CHAINS=3, FIGHTS=3, STRESSED=20, SAMPLED=2, ROUNDS=1), \
                 mock.patch.object(fpl_common, "load_constants", return_value=self.consts):
             solo.main(["advice", "--enemies", str(enemies), "--inputs", str(self.export), "--sv", self.save,
-                       "--rotation", str(rotation), "--pause", "20", "--out", str(out)])
+                       "--rotation", str(rotation), "--pause", "20", "--sizes", "2", "--out", str(out)])
         text = out.read_text(encoding="utf-8")
-        for part in ("## 20 seconds between fights", "| Aura | ", "Fights won an hour", "Spell power"):
+        for part in ("## 20 seconds between fights", "| Aura | ", "Fights won an hour", "Spell power",
+                     "## How many enemies to fight at once"):
             self.assertIn(part, text)
         self.assertNotIn(replay_fixture.CHARACTER["guid"], text)
 
@@ -225,6 +290,8 @@ class Meetings(unittest.TestCase):
     def test_enemies_are_at_your_level_or_a_little_below(self):
         mobs = solo.meet(random.Random(1), [ENEMY], 60, 40, first=9.)
         self.assertEqual({m.level for m in mobs}, {57, 58, 59, 60})
+        same = next(m for m in mobs if m.level == 60)
+        self.assertAlmostEqual(same.swing, solo.at_level(ENEMY, 60)["raw"] * solo.UNDERSTATED)
         self.assertEqual(mobs[0].arrive, 9.)
         self.assertLessEqual(max(m.arrive for m in mobs), 11.)
 

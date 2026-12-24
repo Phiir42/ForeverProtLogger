@@ -41,6 +41,9 @@ ENEMIES = locations.INPUTS / "solo-enemies.json"
 # Outdoor enemies. 363 of them in 12 logs of November and December 2026 (levels 45 to 55) had a median health of 4,495
 # at level 54 and 4.25% more a level. Their hits before armor grew 4.6% a level.
 HEALTH_54, HEALTH_GROWTH, HIT_GROWTH = 4495., .0425, .046
+# The simulator takes too little damage alone: 115 a fight against 133 in the logs, over 111 fights of 9 to 18 December
+# 2026 replayed with the casts made (enemies 6 or more levels below you). Every enemy hits this much harder here.
+UNDERSTATED = 133 / 115
 ORDINARY = .7, 1.3     # share of that health an ordinary enemy has. Elites have two to three times as much
 LEAST_LEVEL = 45
 # Enemies you meet: up to this many levels below you. A judgement
@@ -133,8 +136,9 @@ def at_level(enemy, level):
 
 def mob(enemy, arrive):
     # Spell damage lands every 8 s. As a steady stream it would set every cast back without end.
-    hits = tuple((arrive + 8. * k, 8. * enemy["other"]) for k in range(1, 100)) if enemy["other"] else ()
-    return ps.Mob(level=enemy["level"], name=enemy["name"], hp=enemy["hp"], armor=enemy["armor"], swing=enemy["raw"],
+    hits = tuple((arrive + 8. * k, 8. * enemy["other"] * UNDERSTATED) for k in range(1, 100)) if enemy["other"] else ()
+    return ps.Mob(level=enemy["level"], name=enemy["name"], hp=enemy["hp"], armor=enemy["armor"],
+                  swing=enemy["raw"] * UNDERSTATED,
                   speed=enemy["speed"], swing_uptime=max(.05, enemy["uptime"]), arrive=arrive, other_hits=hits)
 
 
@@ -202,6 +206,7 @@ class Kit:
     food: float = FOOD
     size: int = 0                 # enemies in every fight of a route. 0 mixes single enemies with packs of 2 or 3
     gather: float = 0.            # seconds to reach each enemy of a fight after the first. They count as fighting
+    apart: int = 0                # single enemies standing gather seconds apart, with the pause after each such group
     blessings: dict = field(default_factory=dict, compare=False)     # {blessing: what it changes on the sheet}
     righteous: Righteous | None = None
     corpses: float = 0.           # share of the fights that leave a corpse for Cannibalize. 0 without the racial
@@ -328,7 +333,8 @@ def route(kit, plan, seed):
     mana, health, cooldowns = top["MANA"], top["HP"], {}
     seconds = sitting = 0.
     won, starts, lengths = 0, [], {1: [], 2: []}
-    for n in range(FIGHTS):
+    fights = FIGHTS - FIGHTS % max(1, kit.apart)
+    for n in range(fights):
         # Drawn before anything the plan decides, so every plan meets the same enemies.
         count = kit.size or (rng.choice((2, 3)) if rng.random() < PACK_SHARE else 1)
         mobs = meet(rng, kit.enemies, top["LEVEL"], count)
@@ -356,7 +362,7 @@ def route(kit, plan, seed):
         items = {k: left for k, left in cooldowns.items() if k not in kit.setup.spells}
         ate = (corpse and cooldowns.get(CANNIBALIZE, 0.) <= pull.now
                and (result.mana_end < plan.feed * top["MANA"] or pull.health < plan.feed * top["HP"]))
-        rest = kit.pause + ate * FEED_SECONDS
+        rest = (kit.gather if kit.apart and (n + 1) % kit.apart else kit.pause) + ate * FEED_SECONDS
         # Spirit gives mana again five seconds after the last cast.
         idle = max(0., rest - max(0., 5. - (pull.now - pull.last_spend)))
         mana = min(top["MANA"], result.mana_end + pull.base_mps * rest + pull.spirit_mps * idle
@@ -366,7 +372,7 @@ def route(kit, plan, seed):
             seconds, sitting = seconds + FEED_SECONDS, sitting + FEED_SECONDS
             items[CANNIBALIZE] = FEED_COOLDOWN + pull.now
         cooldowns = {k: left - pull.now - rest for k, left in (items | pull.ready).items()}
-    return dict(each=seconds / max(won, 1), sitting=sitting / FIGHTS, died=FIGHTS - won, starts=starts,
+    return dict(each=seconds / max(won, 1), sitting=sitting / fights, died=fights - won, starts=starts,
                 one=lengths[1], pack=lengths[2])
 
 
@@ -705,9 +711,9 @@ def study(trials, ch, kit, plan, data, pause):
 
 
 def pull_sizes(trials, kit, plan, sizes, pause, gather=GATHER):
-    """[dict(size, best Option, made, rows, reserve)] for fights that all have the same number of enemies. Each size
-    gets its own search from the given plan. The walk to every enemy counts, so sizes compare in enemies an hour."""
-    out = []
+    """[dict(size, best Option, made, rows, reserve, alone)] for fights that all have the same number of enemies. Each
+    size gets its own search from the given plan. alone is the routes of the same group fought one enemy at a time."""
+    out: list[dict] = []
     for size in sizes:
         name = f"{pause:g} s, {size} enemies"
         sized = replace(kit, pause=pause, size=size, gather=gather)
@@ -717,29 +723,39 @@ def pull_sizes(trials, kit, plan, sizes, pause, gather=GATHER):
         best, made, _ = improve(trials, Option("today", name, replace(sized, joins=(half, half)), plan), changes)
         rows, = trials.play([(best.name, "routes", best.kit, best.plan, 2)])
         reserve, = trials.play([(best.name, "stressed", best.kit, best.plan, 2)])
-        out.append(dict(size=size, best=best, made=made, rows=rows, reserve=reserve, pause=pause))
+        single = replace(sized, size=1, apart=size)
+        now = Option("today", f"{name} one by one", replace(single, joins=(half, half)), plan)
+        alone = improve(trials, now, changes)[0]
+        lone, = trials.play([(alone.name, "routes", alone.kit, alone.plan, 2)])
+        out.append(dict(size=size, best=best, made=made, rows=rows, reserve=reserve, pause=pause, alone=lone))
     return out
 
 
 def enemies_an_hour(row):
-    each = fmean(r["each"] for r in row["rows"]) + row["pause"]
-    return 3600 * row["size"] / each
+    """(fighting the whole group at once, fighting its enemies one at a time). Walks and pauses count."""
+    size, pause = row["size"], row["pause"]
+    once = fmean(r["each"] for r in row["rows"]) + pause
+    apart = size * fmean(r["each"] for r in row["alone"]) + (size - 1) * GATHER + pause
+    return 3600 * size / once, 3600 * size / apart
 
 
 def _size_lines(rows):
     yield f"## How many enemies to fight at once, {rows[0]['pause']:g} seconds between fights"
     yield ""
-    yield (f"Every fight has the same number of enemies, reaching each further one takes {GATHER:g} s, and each size "
-           "has its own best plan. One more enemy joins halfway in the reserve column, or two when you fight one.")
+    yield (f"The enemies of a group stand {GATHER:g} s apart, and the pause comes after the group. You fight them all at "
+           "once or one after the other, each with its own best plan. In the two last columns one more enemy joins "
+           "halfway, or two when you fight one.")
     yield ""
-    yield "| Enemies | Enemies an hour | Deaths in 100 fights | Worst of 20 with more joining | Deaths then | Order | Aura | Blessing |"
-    yield "|---:|---:|---:|---:|---:|---|---|---|"
+    yield ("| Enemies | Killed an hour, all at once | One at a time | Deaths in 100 fights | Order for all at once | Aura | "
+           "Blessing | Health left in the worst of 20 with more joining | Deaths then |")
+    yield "|---:|---:|---:|---:|---|---|---|---:|---:|"
     for r in rows:
         plan = r["best"].plan
         play = plan.one if r["size"] == 1 else plan.pack
         died = fmean(x["died"] for x in r["rows"]) / FIGHTS
-        yield (f"| {r['size']} | {enemies_an_hour(r):.0f} | {100 * died:.1f} | {r['reserve'][0]:.0%} | "
-               f"{r['reserve'][1]:.1%} | {play.opener}, {', '.join(play.order)} | {play.aura} | {plan.blessing} |")
+        once, apart = enemies_an_hour(r)
+        yield (f"| {r['size']} | {once:.0f} | {apart:.0f} | {100 * died:.1f} | {play.opener}, {', '.join(play.order)} | "
+               f"{play.aura} | {plan.blessing} | {r['reserve'][0]:.0%} | {r['reserve'][1]:.1%} |")
     yield ""
 
 
@@ -819,8 +835,8 @@ def report(founds, ch, count, sizes=()):
     for rows in sizes:
         lines += _size_lines(rows)
     lines += ["Not modelled: Seal of Command, a two-hander, enemies that flee, casters you interrupt, elites, potions, "
-              "and healing yourself. No complete fight against 2 or 3 "
-              "outdoor enemies near your level has checked the pack results."]
+              "and healing yourself. Only one complete fight against 2 outdoor enemies near your level has been "
+              "recorded, so nothing checks the pack results near your level."]
     return "\n".join(lines) + "\n"
 
 
