@@ -568,7 +568,12 @@ class YourAttacks(PullState):
         a = self.a
         if (self.state[i] == 1 and self.shield_charges > 0 and self.shield_end > self.now + EPS
                 and self.rng_talent.random() >= self.tables[i]["hsh_miss"]):
-            self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
+            amount = a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i))
+            # This hit (spell 456544) can crit, 73 of 370 at 1.5 times; none of 4,727 Holy Shield hits from blocks did.
+            if self.rng_talent.random() < self.spell_crit:
+                amount *= 1.5
+                self._own_crit()
+            self._deal(i, amount, "holy_shield")
         if self.refund > 0:
             if self.setup.shared_strike_refund:
                 if self.now + EPS < self.refund_ready:

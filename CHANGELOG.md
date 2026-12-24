@@ -22,6 +22,7 @@
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
 - Enemies of dungeons you haven't recorded have the armor that creatures of their level show in your logs, about a fifth more
   than before. Your physical hits on them are about 7% smaller in the plan, which lowers its threat by 0.2 to 0.3%.
+- The Holy Shield hit that Shieldsworn adds to Holy Strike now counts its critical hits.
 
 ## 0.5.161 (2026-12-24)
 

@@ -524,13 +524,15 @@ facts:
   refit_if: A new rank.
 
 - id: nocrit.holy
-  fact: Holy Shield, Retribution Aura and Mithril Shield Spike damage cannot crit.
-  value: no crit
+  fact: Damage from Holy Shield's blocks, Retribution Aura and Mithril Shield Spike cannot crit. The Holy Shield hit that
+    Shieldsworn adds to a Holy Strike can.
+  value: no crit; Shieldsworn's hit at the Holy crit chance for 1.5 times
   source: logs
   confidence: A
-  evidence: No crit in any log.
+  evidence: 0 crits in 4,727 Holy Shield hits from blocks. Shieldsworn's hit is its own spell (456544) and crit 73 of 370
+    times (19.7%) at 1.507 times, 15 to 22 December, in snapshots with about 22% Holy crit.
   feeds: [model/pull_attacks.py]
-  refit_if: Any crit seen.
+  refit_if: A crit from a block, or 300 more hits of spell 456544 more than two standard errors off the Holy crit chance.
 
 - id: crusader.haste
   fact: Seal of the Crusader makes your swings 40% faster.
