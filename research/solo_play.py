@@ -31,8 +31,11 @@ from pipeline.cooldown_runs import CONTINENTS
 from pipeline.generated import write_atomic
 from pipeline.replay_experiment import load_orders
 
+GATHER = 5.            # seconds to reach each further enemy of a pull, an assumption
 RETRIBUTION, DEVOTION = "Retribution", "Devotion"
 RANK_1 = f"{ps.GROUND} (Rank 1)"
+RIGHTEOUS = "Seal of Righteousness"
+KINGS, MIGHT, WISDOM = "Blessing of Kings", "Blessing of Might", "Blessing of Wisdom"
 ENEMIES = locations.INPUTS / "solo-enemies.json"
 
 # Outdoor enemies. 363 of them in 12 logs of November and December 2026 (levels 45 to 55) had a median health of 4,495
@@ -48,9 +51,18 @@ FIGHTS = 12            # fights in a row, starting rested
 PACK_SHARE = .25       # share of the fights with 2 or 3 enemies
 CHAINS = 120           # routes a plan plays in one set of random rolls
 HEALTH_RATE = 13.7     # health a second out of combat, measured at level 54
-DRINK = 117.5          # mana a second while sitting, from the level 45 vendor drink's tooltip
-FOOD = 72.             # health a second while sitting, an assumption
+DRINK = 79.8           # mana a second while sitting: Moonberry Juice's tooltip, the drink he carries
+FOOD = 55.8            # health a second while sitting: Spotted Yellowtail's tooltip, the food he carries
 DEATH_SECONDS = 210.   # median time from the owner's death to his next fight (6 cases). The reserve limits deaths
+
+# Cannibalize, from its tooltip: 7% of maximum mana and health every 2 s for 10 s on a humanoid's or undead's corpse.
+CANNIBALIZE, FEED_SECONDS, FEED_COOLDOWN, FED = "Cannibalize", 10., 120., .35
+CORPSES = .5           # share of the fights that leave such a corpse, an assumption
+
+# Seal of Righteousness, from its tooltips of rank 6 and 7: a swing deals K/87 + 0.0765 spell power with the fastest
+# weapon and K/25 + 0.12 with the slowest, so K/100 for each second of speed.
+FASTEST = 100 / 87
+JUDGED_POWER = .429
 
 # The reserve. Judgements. It is measured without your emergency buttons and heals, which come on top of it
 STRESSED = 200         # fights with unexpected enemies, for each of the two kinds of fight
@@ -151,6 +163,8 @@ class Plan:
     pack: Play
     drink: float = .3
     eat: float = .6
+    blessing: str = KINGS
+    feed: float = 0.       # Cannibalize after a fight when mana or health is under this share. 0 never
 
 
 @dataclass(frozen=True)
@@ -164,8 +178,19 @@ class Use:
 
 
 @dataclass(frozen=True)
+class Righteous:
+    """Seal of Righteousness from its tooltip: Holy damage of a swing grows with the weapon's speed."""
+    base: float           # damage a swing for each second of weapon speed, without spell power
+    judged: float         # Judgement's damage without spell power
+
+    def values(self, speed):
+        share = .0765 + (.12 - .0765) * (min(4., max(FASTEST, speed)) - FASTEST) / (4. - FASTEST)
+        return dict(SOF_BASE=self.base * speed, C_SOF=share, JOF_BASE=self.judged, C_JOF=JUDGED_POWER)
+
+
+@dataclass(frozen=True)
 class Kit:
-    """Your character and what it meets. The setup has no aura."""
+    """Your character and what it meets. The setup has no aura and the blessing of the export."""
     setup: ps.Setup
     devotion: float
     enemies: tuple
@@ -175,12 +200,54 @@ class Kit:
     health_rate: float = HEALTH_RATE
     drink: float = DRINK
     food: float = FOOD
+    size: int = 0                 # enemies in every fight of a route. 0 mixes single enemies with packs of 2 or 3
+    gather: float = 0.            # seconds to reach each enemy of a fight after the first. They count as fighting
+    blessings: dict = field(default_factory=dict, compare=False)     # {blessing: what it changes on the sheet}
+    righteous: Righteous | None = None
+    corpses: float = 0.           # share of the fights that leave a corpse for Cannibalize. 0 without the racial
 
-    def sheet(self, aura):
+    def blessed(self, blessing):
+        delta = self.blessings.get(blessing)
+        return replace(self, setup=gear_trials.changed(self.setup, delta, 1)) if delta else self
+
+    def sheet(self, aura, righteous=False):
         s = self.setup
+        if righteous:
+            s = replace(s, values=s.values | self.righteous.values(s.char.get("W_SPEED") or s.char["SPEED"]), lf_share=0.)
         if aura == RETRIBUTION:
             return replace(s, values=dict(s.values, RET=True))
         return replace(s, char=dict(s.char, ARMOR=s.char["ARMOR"] + self.devotion))
+
+
+def righteous_seal(ch):
+    """The learned Seal of Righteousness, or None. Its tooltip already counts the snapshot's spell power."""
+    text = (ch.spells.get(RIGHTEOUS) or {}).get("tooltip") or ""
+    swing = re.search(r"additional ([\d,]+) to ([\d,]+) Holy damage", text)
+    judged = re.search(r"will cause ([\d,]+) to ([\d,]+) Holy damage", text)
+    if not swing or not judged:
+        return None
+    power = ch.snap["stats"]["GetSpellBonusDamage"][1]
+    low, high, least, most = (float(x.replace(",", "")) for x in (*swing.groups(), *judged.groups()))
+    grows = ((high - low) - (.12 - .0765) * power) / (4. - FASTEST)
+    return Righteous(grows, (least + most) / 2 - JUDGED_POWER * power)
+
+
+def blessings(ch, setup):
+    """{blessing: what wearing it changes on the setup's sheet} for the ones you know. The sheet has your Kings or no
+    blessing (planned_sheet)."""
+    known = steps_of_setup(ch, setup)
+    base = {n: s[1] for n, s in zip(("Strength", "Agility", "Stamina", "Intellect", "Spirit"), ch.snap["stats"]["UnitStat"])}
+    on = setup.values["KINGS"]
+    # 'known' multiplies item points by Kings where it is on, so the points here are those without it.
+    share = {k: v / on * (1 - 1.1) / 1.1 for k, v in base.items()} if on > 1 else {}
+    bare = item_events.sheet_delta(known, share)
+    out = {KINGS: {}} if on > 1 else {}
+    for name, pattern, stat in ((MIGHT, r"attack power by (\d+)", "Attack power"),
+                                (WISDOM, r"(\d+) mana every 5", "MP5")):
+        found = re.search(pattern, (ch.spells.get(name) or {}).get("tooltip") or "")
+        if found:
+            out[name] = model_modes.plus(bare, item_events.sheet_delta(known, {stat: float(found[1])}))
+    return out
 
 
 def solo_kit(data, db, consts, enemies):
@@ -199,7 +266,11 @@ def solo_kit(data, db, consts, enemies):
     devotion = aura_comparison.devotion_armor(ch)
     if not devotion:
         raise fpl_common.Stop("The export has no Devotion Aura to compare with.")
-    kit = Kit(setup, devotion, tuple(enemies))
+    righteous = righteous_seal(ch)
+    if righteous:
+        setup.spells[RIGHTEOUS] = ps.Spell(cost=ch.spells[RIGHTEOUS]["mana_cost"], gcd=setup.spells[ps.FURY].gcd)
+    kit = Kit(setup, devotion, tuple(enemies), blessings=blessings(ch, setup), righteous=righteous,
+              corpses=CORPSES if CANNIBALIZE in ch.spells else 0.)
     parts = [effects_of(r, kit) for r in data["items"]["equipped"]]
     stats = {k: v for k, v in model_modes.plus(*(p.stats for p in parts)).items() if k in steps_of(ch, kit)}
     return replace(kit, setup=with_stats(ch, kit, stats), uses=tuple(u for p in parts for u in p.uses)), ch
@@ -229,7 +300,12 @@ def _with_use(mobs, use):
 
 def fight(kit, play, mobs, mana, health, cooldowns, seed):
     """(Pull, Result) of one fight. The opening seal is cast before it when the mana allows."""
-    sheet = kit.sheet(play.aura)
+    # The simulator plays Righteousness as Fury with other damage and no absorb. Both cost the same.
+    righteous = RIGHTEOUS in play.order
+    if righteous:
+        order, opener = (tuple(ps.FURY if n == RIGHTEOUS else n for n in names) for names in (play.order, (play.opener,)))
+        play = replace(play, order=order, opener=opener[0])
+    sheet = kit.sheet(play.aura, righteous)
     cost = sheet.spells[play.opener].cost
     sealed = mana >= cost
     start = ps.Start(mana=mana - cost * sealed, seal=play.opener if sealed else None, health=health,
@@ -247,14 +323,16 @@ def route(kit, plan, seed):
     """One route of FIGHTS fights with your mana, health and cooldowns carried along. each is the seconds of fighting,
     sitting and dying for each fight won, without the pauses. starts holds the mana and health at each fight's start."""
     rng = random.Random(seed)
+    kit = kit.blessed(plan.blessing)
     top = kit.setup.char
     mana, health, cooldowns = top["MANA"], top["HP"], {}
     seconds = sitting = 0.
     won, starts, lengths = 0, [], {1: [], 2: []}
     for n in range(FIGHTS):
         # Drawn before anything the plan decides, so every plan meets the same enemies.
-        count = rng.choice((2, 3)) if rng.random() < PACK_SHARE else 1
+        count = kit.size or (rng.choice((2, 3)) if rng.random() < PACK_SHARE else 1)
         mobs = meet(rng, kit.enemies, top["LEVEL"], count)
+        corpse = rng.random() < kit.corpses
         if n:
             if mana < plan.drink * top["MANA"] or health < plan.eat * top["HP"]:
                 sat = max((top["MANA"] - mana) / kit.drink, (top["HP"] - health) / kit.food)
@@ -269,18 +347,25 @@ def route(kit, plan, seed):
         spells = {k: left for k, left in cooldowns.items() if left > 0 and k in kit.setup.spells}
         pull, result = fight(kit, plan.one if count == 1 else plan.pack, mobs, mana, health, spells, seed * 100 + n)
         lengths[min(count, 2)].append(result.seconds)
-        seconds += result.seconds
+        seconds += result.seconds + kit.gather * (count - 1)
         if result.died_at is not None:
             seconds += DEATH_SECONDS
             mana, health, cooldowns = top["MANA"], top["HP"], {}
             continue
         won += 1
-        # Spirit gives mana again five seconds after the last cast.
-        idle = max(0., kit.pause - max(0., 5. - (pull.now - pull.last_spend)))
-        mana = min(top["MANA"], result.mana_end + pull.base_mps * kit.pause + pull.spirit_mps * idle)
-        health = min(top["HP"], pull.health + kit.health_rate * kit.pause)
         items = {k: left for k, left in cooldowns.items() if k not in kit.setup.spells}
-        cooldowns = {k: left - pull.now - kit.pause for k, left in (items | pull.ready).items()}
+        ate = (corpse and cooldowns.get(CANNIBALIZE, 0.) <= pull.now
+               and (result.mana_end < plan.feed * top["MANA"] or pull.health < plan.feed * top["HP"]))
+        rest = kit.pause + ate * FEED_SECONDS
+        # Spirit gives mana again five seconds after the last cast.
+        idle = max(0., rest - max(0., 5. - (pull.now - pull.last_spend)))
+        mana = min(top["MANA"], result.mana_end + pull.base_mps * rest + pull.spirit_mps * idle
+                   + ate * FED * top["MANA"])
+        health = min(top["HP"], pull.health + kit.health_rate * rest + ate * FED * top["HP"])
+        if ate:
+            seconds, sitting = seconds + FEED_SECONDS, sitting + FEED_SECONDS
+            items[CANNIBALIZE] = FEED_COOLDOWN + pull.now
+        cooldowns = {k: left - pull.now - rest for k, left in (items | pull.ready).items()}
     return dict(each=seconds / max(won, 1), sitting=sitting / FIGHTS, died=FIGHTS - won, starts=starts,
                 one=lengths[1], pack=lengths[2])
 
@@ -292,14 +377,18 @@ def routes(kit, plan, rolls):
 def stressed(kit, plan, rolls=0):
     """(health share left in the worst of 20 fights, share of deaths) for the worse of the two kinds of fight, when
     unexpected enemies join halfway. You start with the mana and health the plan has at the start of a fight."""
-    top, out = kit.setup.char, []
+    out = []
     starts = [s for c in range(SAMPLED) for s in route(kit, plan, rolls * 1_000_003 + 500_000 + c)["starts"]]
+    kit = kit.blessed(plan.blessing)
+    top = kit.setup.char
     for play, extra, when, pack in ((plan.one, UNEXPECTED[0], kit.joins[0], False),
                                     (plan.pack, UNEXPECTED[1], kit.joins[1], True)):
+        if kit.size and pack != (kit.size > 1):
+            continue
         lows, died = [], 0
         for n in range(STRESSED):
             rng = random.Random(rolls * 7_000_003 + n)
-            mobs = meet(rng, kit.enemies, top["LEVEL"], rng.choice((2, 3)) if pack else 1)
+            mobs = meet(rng, kit.enemies, top["LEVEL"], kit.size or (rng.choice((2, 3)) if pack else 1))
             mobs += meet(rng, kit.enemies, top["LEVEL"], extra, when)
             _, result = fight(kit, play, mobs, *starts[n % len(starts)], {}, rolls * 7_000_003 + n)
             lows.append(0. if result.died_at is not None else result.lowest_share)
@@ -415,7 +504,7 @@ def _orders(order, spells):
     """{what changes: order} for the abilities you could leave out, add or move."""
     out = {}
     for name in order:
-        if name not in (ps.JUDGE, ps.SWIFT, ps.FURY, ps.WISDOM, ps.LIGHT):
+        if name not in (ps.JUDGE, ps.SWIFT, ps.FURY, RIGHTEOUS, ps.WISDOM, ps.LIGHT):
             out[f"without {name}"] = tuple(n for n in order if n != name)
     judged = max((i + 1 for i, n in enumerate(order) if n in ps.JUDGEMENTS), default=0)
     for name, places in ((ps.JUSTICE, (0,)), (ps.SHIELD, (judged,)), (ps.HAMMER, (len(order),)),
@@ -425,7 +514,7 @@ def _orders(order, spells):
             for at in places:
                 where = "first" if at == 0 else "last" if at == len(order) else f"after {order[at - 1]}"
                 out[f"{name} {where}"] = order[:at] + (name,) + order[at:]
-    seals = [n for n in (ps.FURY, ps.WISDOM, ps.LIGHT) if n in spells]
+    seals = [n for n in (ps.FURY, RIGHTEOUS, ps.WISDOM, ps.LIGHT) if n in spells]
     for old in set(order) & set(seals):
         for new in seals:
             if new != old:
@@ -438,7 +527,7 @@ def plays(play, spells):
     out = {k: replace(play, order=o) for k, o in _orders(play.order, spells).items()}
     other = DEVOTION if play.aura == RETRIBUTION else RETRIBUTION
     out[f"{other} Aura"] = replace(play, aura=other)
-    for seal in (ps.CRUSADER, ps.FURY):
+    for seal in (ps.CRUSADER, RIGHTEOUS if RIGHTEOUS in play.order else ps.FURY):
         if seal in spells and seal != play.opener:
             out[f"open with {seal}"] = replace(play, opener=seal)
     return out
@@ -447,8 +536,13 @@ def plays(play, spells):
 def changes(now):
     """The plans one change away from an Option."""
     plan, spells = now.plan, now.kit.setup.spells
-    out = [(f"One enemy: {k}", replace(plan, one=p)) for k, p in plays(plan.one, spells).items()]
-    out += [(f"2-3 enemies: {k}", replace(plan, pack=p)) for k, p in plays(plan.pack, spells).items()]
+    size = now.kit.size
+    out = [(f"One enemy: {k}", replace(plan, one=p)) for k, p in plays(plan.one, spells).items() if size < 2]
+    out += [(f"{size or '2-3'} enemies: {k}", replace(plan, pack=p)) for k, p in plays(plan.pack, spells).items()
+            if size != 1]
+    out += [(f"Cannibalize under {x:.0%}", replace(plan, feed=x)) for x in (0., .4, .6, .8)
+            if now.kit.corpses and x != plan.feed]
+    out += [(k, replace(plan, blessing=k)) for k in (KINGS, *now.kit.blessings) if k != plan.blessing]
     out += [(f"Drink under {x:.0%} mana", replace(plan, drink=x)) for x in (.1, .2, .3, .45, .6) if x != plan.drink]
     out += [(f"Eat under {x:.0%} health", replace(plan, eat=x)) for x in (.4, .5, .6, .7, .8) if x != plan.eat]
     return [Option(k, now.name, now.kit, p) for k, p in out]
@@ -489,8 +583,12 @@ def effects_of(record, kit):
     return Effects(stats, tuple(procs), tuple(uses), (*left, *(enchants.base_item(record).get("unscored") or ())))
 
 
+def steps_of_setup(ch, setup):
+    return ch.model.stat_steps(setup.char, {}, setup.talents, setup.values)
+
+
 def steps_of(ch, kit):
-    return ch.model.stat_steps(kit.setup.char, {}, kit.setup.talents, kit.setup.values)
+    return steps_of_setup(ch, kit.setup)
 
 
 def with_stats(ch, kit, stats):
@@ -606,6 +704,45 @@ def study(trials, ch, kit, plan, data, pause):
                 after=after, tried=tried, swapped=swapped, left=left, stats=stat_values(trials, ch, geared))
 
 
+def pull_sizes(trials, kit, plan, sizes, pause, gather=GATHER):
+    """[dict(size, best Option, made, rows, reserve)] for fights that all have the same number of enemies. Each size
+    gets its own search from the given plan. The walk to every enemy counts, so sizes compare in enemies an hour."""
+    out = []
+    for size in sizes:
+        name = f"{pause:g} s, {size} enemies"
+        sized = replace(kit, pause=pause, size=size, gather=gather)
+        first = trials.play([(f"{name} first", "routes", sized, plan, 0)])[0]
+        # Half of an average fight, as in study(). A fight you lose has a length too.
+        half = fmean(t for r in first for k in ("one", "pack") for t in r[k]) / 2
+        best, made, _ = improve(trials, Option("today", name, replace(sized, joins=(half, half)), plan), changes)
+        rows, = trials.play([(best.name, "routes", best.kit, best.plan, 2)])
+        reserve, = trials.play([(best.name, "stressed", best.kit, best.plan, 2)])
+        out.append(dict(size=size, best=best, made=made, rows=rows, reserve=reserve, pause=pause))
+    return out
+
+
+def enemies_an_hour(row):
+    each = fmean(r["each"] for r in row["rows"]) + row["pause"]
+    return 3600 * row["size"] / each
+
+
+def _size_lines(rows):
+    yield f"## How many enemies to fight at once, {rows[0]['pause']:g} seconds between fights"
+    yield ""
+    yield (f"Every fight has the same number of enemies, reaching each further one takes {GATHER:g} s, and each size "
+           "has its own best plan. One more enemy joins halfway in the reserve column, or two when you fight one.")
+    yield ""
+    yield "| Enemies | Enemies an hour | Deaths in 100 fights | Worst of 20 with more joining | Deaths then | Order | Aura | Blessing |"
+    yield "|---:|---:|---:|---:|---:|---|---|---|"
+    for r in rows:
+        plan = r["best"].plan
+        play = plan.one if r["size"] == 1 else plan.pack
+        died = fmean(x["died"] for x in r["rows"]) / FIGHTS
+        yield (f"| {r['size']} | {enemies_an_hour(r):.0f} | {100 * died:.1f} | {r['reserve'][0]:.0%} | "
+               f"{r['reserve'][1]:.1%} | {play.opener}, {', '.join(play.order)} | {play.aura} | {plan.blessing} |")
+    yield ""
+
+
 def _share(gain, se):
     return f"{100 * gain:+.1f}% ± {200 * se:.1f}"
 
@@ -627,6 +764,7 @@ def _lines(found):
     each, sat = (fmean(r[k] for r in new) for k in ("each", "sitting"))
     yield (f"- Drink under {plan.drink:.0%} mana and eat under {plan.eat:.0%} health." if sat else
            "- The pauses restore you, so you never need to sit.")
+    yield f"- Blessing: {plan.blessing}." + (f" Cannibalize under {plan.feed:.0%}." if plan.feed else "")
     yield f"- Changed from the installed orders: {'; '.join(found['made']) or 'nothing'}."
     yield f"- Gear: {'; '.join(found['gear']) or 'keep what you wear'}."
     if found["best"].kit.uses:
@@ -668,7 +806,7 @@ def _lines(found):
     yield ""
 
 
-def report(founds, ch, count):
+def report(founds, ch, count, sizes=()):
     lines = ["# What to wear and press alone", "",
              f"Level {ch.char['LEVEL']:g}, snapshot {ch.snap['id']}, only your own buffs. Simulated against enemies up "
              f"to {BELOW} levels below you, made from {count} measured outdoor enemies. ± is two standard errors and "
@@ -678,8 +816,10 @@ def report(founds, ch, count):
              "reserve leaves out your emergency buttons and heals.", ""]
     for found in founds:
         lines += _lines(found)
-    lines += ["Not modelled: Seal of Righteousness, Seal of Command, a two-hander, enemies that flee, casters you "
-              "interrupt, elites, other blessings, potions, and healing yourself. No complete fight against 2 or 3 "
+    for rows in sizes:
+        lines += _size_lines(rows)
+    lines += ["Not modelled: Seal of Command, a two-hander, enemies that flee, casters you interrupt, elites, potions, "
+              "and healing yourself. No complete fight against 2 or 3 "
               "outdoor enemies near your level has checked the pack results."]
     return "\n".join(lines) + "\n"
 
@@ -696,6 +836,7 @@ def main(argv=None):
     ask.add_argument("--sv", type=Path, help="the save that holds the export's snapshot (default: the game's)")
     ask.add_argument("--rotation", type=Path, default=locations.WORK / "RotationData.lua")
     ask.add_argument("--pause", type=float, nargs="+", default=[20., 300.], help="seconds between two fights")
+    ask.add_argument("--sizes", type=int, nargs="+", default=[], help="also compare fights with these enemy counts")
     ask.add_argument("--drink", type=float, default=DRINK, help="mana a second while drinking")
     ask.add_argument("--food", type=float, default=FOOD, help="health a second while eating")
     ask.add_argument("--out", type=Path, help="write the report here instead of printing it")
@@ -717,7 +858,10 @@ def main(argv=None):
         kit = replace(kit, drink=args.drink, food=args.food)
         plan = installed_plan(load_orders(args.rotation), kit.setup)
         with Trials() as trials:
-            text = report([study(trials, ch, kit, plan, data, pause) for pause in args.pause], ch, len(enemies))
+            founds = [study(trials, ch, kit, plan, data, pause) for pause in args.pause]
+            sizes = [pull_sizes(trials, f["best"].kit, f["best"].plan, args.sizes, f["pause"]) for f in founds
+                     if args.sizes]
+            text = report(founds, ch, len(enemies), sizes)
     except (fpl_common.Stop, OSError, ValueError, KeyError) as exc:
         parser.error(repr(exc))
     if args.out:
