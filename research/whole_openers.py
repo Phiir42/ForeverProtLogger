@@ -1,4 +1,4 @@
-"""Casts before a pull and orders for a boss with adds over whole recorded dungeon runs.
+"""Casts before a pull and the order for each number of enemies, over whole recorded dungeon runs.
 
     python -m research.whole_openers --inputs C:\\CharacterExport\\inputs\\auto --out OUT.json [--runs 20] LOG...
     python -m research.whole_openers --report OUT.json
@@ -7,8 +7,10 @@ research/openers.py plays one pull at a time and prices the mana a cast spends a
 cooldowns and Forbearance carry from pull to pull (pipeline/carried_runs.py), so a cast's mana is missed in the pulls
 after it. Every arm plays the same runs with the same random rolls. The inputs folder and the logs are only read.
 
-The installed way plays the installed order of each pull size, and for a boss with adds the order of the current number
-of attackers, as the addon does (RotationProfile.lua, R.profile). pipeline/run_orders.py plays the boss order there.
+The installed way is what the addon shows (RotationProfile.lua, R.profile): the order of the number of enemies on you
+now, and with one enemy or none in a boss pull the boss order. The build that picks the orders (live_encounters.refine,
+run_orders.py) plays one order from the start of a pull to its end, and the boss order in every boss pull. The arms
+"one order throughout" are that way.
 
 A cast before the pull is made only when its cooldown, its mana and the recorded opening allow it: a pull that he
 already opened with Holy Shield or Consecration up stays as recorded.
@@ -34,7 +36,6 @@ KINDS = (ONE, FEW, MANY, BOSS, ADDS)
 BASE = "installed"
 SHIELD_FIRST = (1.5, None)
 GROUND_FIRST = (None, 1.5)
-BOTH = (3.0, 1.5)
 FIELDS = ("survival", "threat", "dealt", "taken", "deaths", "opening")
 
 
@@ -46,47 +47,77 @@ def kind(pull):
     return st.band_of_count(count)
 
 
+class ByPeak(openers.ByCount):
+    """The order of the largest number of enemies that were on you at once so far in the pull."""
+
+    def __init__(self, ways):
+        super().__init__(ways)
+        self.sim, self.peak = None, 0
+
+    def __call__(self, sim):
+        if sim is not self.sim:
+            self.sim, self.peak = sim, 0
+        self.peak = max(self.peak, sim.engaged)
+        next(way for least, way in self.ways if self.peak >= least)(sim)
+
+
+def shown(which):
+    """The order that the addon shows in a kind of pull, as ((least enemies on you, whose order), ...)."""
+    return (5, MANY), (2, FEW), (0, BOSS if which in (BOSS, ADDS) else ONE)
+
+
 def arms(orders):
-    """{arm: (orders by kind of pull that replace the installed ones, {kind: (Holy Shield's, Consecration's seconds
-    before the pull)})}. An order is (order, reserve)."""
-    out = {BASE: ({}, {})}
-    for name, before in (("Holy Shield 1.5 s before", SHIELD_FIRST), ("Consecration 1.5 s before", GROUND_FIRST),
-                         ("Holy Shield 3 s, Consecration 1.5 s before", BOTH)):
-        for which in KINDS:
-            out[f"{name}: {which}"] = ({}, {which: before})
-        out[f"{name}: every pull"] = ({}, {which: before for which in KINDS})
-    out["Holy Shield 0.5 s before: every pull"] = ({}, {which: (0.5, None) for which in KINDS})
-    out["Holy Shield before every pull, Consecration before 5+"] = (
-        {}, {which: BOTH if which == MANY else SHIELD_FIRST for which in KINDS})
-    for name, key in (("boss order", BOSS), ("1 attacker order", ONE), ("2-4 order", FEW), ("5+ order", MANY)):
-        out[f"Boss with adds: {name} throughout"] = ({ADDS: orders[key]["threat"]}, {})
+    """{arm: (what replaces shown() by kind of pull, {kind: (Holy Shield's, Consecration's seconds before the pull)})}.
+    A replacement is (class that picks, ways) with an order's band, or its own (order, reserve), in each way."""
+    count, peak = openers.ByCount, ByPeak
+    every = {which: SHIELD_FIRST for which in KINDS}
+    held = {which: (peak, shown(which)) for which in KINDS}
+    packs = {ADDS: (count, ((2, MANY), (0, BOSS)))}
+    out = {BASE: ({}, {}),
+           "One order throughout: every pull": ({which: (count, ((0, BOSS if which == ADDS else which),))
+                                                 for which in KINDS}, {})}
+    for which in (FEW, MANY):
+        out[f"One order throughout: {which}"] = ({which: (count, ((0, which),))}, {})
+    for least in (4, 3, 2):
+        out[f"5+ attackers: the 5+ order while {least} or more are on you"] = (
+            {MANY: (count, ((least, MANY), *(w for w in shown(MANY) if w[0] < least)))}, {})
+    out["Order of the largest number so far: every pull"] = (held, {})
+    out["Order of the largest number so far: 5+ attackers"] = ({MANY: held[MANY]}, {})
+    out["Order of the largest number so far: boss with adds"] = ({ADDS: held[ADDS]}, {})
+    out["Boss with adds: 5+ order on 2 or more"] = (packs, {})
+    out["Boss with adds: boss order below 5"] = ({ADDS: (count, ((5, MANY), (0, BOSS)))}, {})
+    out["Boss with adds: boss order throughout"] = ({ADDS: (count, ((0, BOSS),))}, {})
+    out["Boss with adds: 5+ order throughout"] = ({ADDS: (count, ((0, MANY),))}, {})
+    out["Holy Shield 0.5 s before every pull"] = ({}, {which: (0.5, None) for which in KINDS})
+    out["Holy Shield 1.5 s before every pull"] = ({}, every)
+    out["Consecration 1.5 s before every pull"] = ({}, {which: GROUND_FIRST for which in KINDS})
+    out["Boss with adds: 5+ order on 2 or more, and Holy Shield 1.5 s before every pull"] = (packs, every)
     order, reserve = orders[FEW]["threat"]
     if ps.GROUND not in order:
-        out["2-4 attackers: Consecration last"] = ({FEW: ((*order, ps.GROUND), reserve)}, {})
+        out["2-4 attackers: Consecration last"] = (
+            {FEW: (count, ((2, ((*order, ps.GROUND), reserve)), (0, ONE)))}, {})
     return out
 
 
 def policy(pull, orders, replaced):
-    """run_trials.policy, except that a boss with adds plays the order of the number of attackers."""
+    """run_trials.policy with the orders of an arm."""
     which, spells = kind(pull), pull.setup.spells
 
     def plans(key):
-        if key in replaced:
-            order, reserve = replaced[key]
+        if key in orders:
+            found = orders[key]
+        else:
+            order, reserve = key
             keep = reserve or (ps.GROUND in order and ps.SHIELD in order)
             found = {name: (order, reserve) for name in ("threat", "speed", "sustain")} | {"survival": (order, keep)}
-        else:
-            found = orders[key]
         out = {name: st.priority(order, reserve, spells) for name, (order, reserve) in found.items()}
         order, reserve = found["sustain"]
         ground = {n for n, spell in spells.items() if n == ps.GROUND or spell.family == ps.GROUND}
         out["sustain_single"] = st.priority([n for n in order if n not in ground], reserve, spells)
         return out
-    if which == ADDS and ADDS not in replaced:
-        ways = [(5, plans(MANY)), (2, plans(FEW)), (0, plans(BOSS))]
-        chosen = {name: openers.ByCount([(least, way[name]) for least, way in ways]) for name in ways[0][1]}
-    else:
-        chosen = plans(which)
+    picks, ways = replaced.get(which) or (openers.ByCount, shown(which))
+    ways = [(least, plans(key)) for least, key in ways]
+    chosen = {name: picks([(least, way[name]) for least, way in ways]) for name in ways[0][1]}
     return wr.Ladder(st.Auto(chosen, LOW_HEALTH, SAVE_SHARE), wr.LADDER)
 
 
@@ -105,9 +136,11 @@ def opened(pull, start, before, carry=None):
     return openers.opened(start, pull.setup, None, possible(ps.SHIELD, shield), possible(ps.GROUND, ground))
 
 
-def play(run, orders, arm, trials, seed, outside):
-    """run_trials.play for an arm: per trial the run's totals, and per kind of pull the same totals."""
+def play(run, orders, arm, trials, seed, outside, known=None):
+    """run_trials.play for an arm: per trial the run's totals, and per kind of pull the same totals. known is a dict
+    that the arms of one run share: a pull with the same dice, opening and orders is not played again."""
     replaced, casts = arm
+    known = {} if known is None else known
     out = []
     for k in range(trials):
         carry, total = None, {which: dict.fromkeys(FIELDS, 0.0) for which in (*KINDS, "all")}
@@ -117,16 +150,19 @@ def play(run, orders, arm, trials, seed, outside):
             total["all"]["opening"] += start.mana / len(run)
             if which in casts:
                 start = opened(pull, start, casts[which], carry)
-            sim = ps.Pull(pull.setup, pull.encounter, start, policy(pull, orders, replaced), pull.casts,
-                          seed + k * len(run) + i)
-            result = sim.run()
-            carry = wr.after(pull, sim, result)
+            dice = seed + k * len(run) + i
+            key = i, dice, repr(start), repr(replaced.get(which))
+            if key not in known:
+                sim = ps.Pull(pull.setup, pull.encounter, start, policy(pull, orders, replaced), pull.casts, dice)
+                result = sim.run()
+                known[key] = (dict(survival=rt.pull_cost(result, pull), threat=result.threat,
+                                   dealt=sum(result.damage_by_source.values()),
+                                   taken=result.taken["melee"] + result.taken["other"],
+                                   deaths=result.died_at is not None), wr.after(pull, sim, result))
+            measures, carry = known[key]
             for part in (total[which], total["all"]):
-                part["survival"] += rt.pull_cost(result, pull)
-                part["threat"] += result.threat
-                part["dealt"] += sum(result.damage_by_source.values())
-                part["taken"] += result.taken["melee"] + result.taken["other"]
-                part["deaths"] += result.died_at is not None
+                for name, value in measures.items():
+                    part[name] += value
         out.append(total)
     return out
 
@@ -141,22 +177,25 @@ def log_job(args):
     template = lsr.Template(data, db, consts)
     level = template.base.char["LEVEL"]
     rows = []
+    known: dict = {}
     for run, outside in rt.log_runs(template, log, rx.history(history_path, consts)):
         if not rt.near(run, level):
             continue
+        known.clear()
         levels = [p.setup.char["LEVEL"] for p in run]
         rows.append(dict(zone=run[0].zone, start=run[0].stamp, pulls=len(run), level=max(set(levels), key=levels.count),
                          template=level, kinds={which: sum(kind(p) == which for p in run) for which in KINDS},
                          up=[sum(p.start.shield_left > 0 for p in run), sum(p.start.ground_left > 0 for p in run)],
-                         played={name: play(run, orders, arm, trials, 0, outside)
+                         played={name: play(run, orders, arm, trials, 0, outside, known)
                                  for name, arm in arms(orders).items()}))
     return rows
 
 
-def change(rows, weights, name, field, part="all"):
-    """(change, two paired standard errors) of a field in percent of the installed way's whole-run total."""
+def change(rows, weights, name, field, part="all", of="all"):
+    """(change, two paired standard errors) of a field in the pulls of `part`, in percent of the installed way's total
+    in the pulls of `of`."""
     flat = [dict(played={label: [t[part] for t in r["played"][label]] for label in (name, BASE)}) for r in rows]
-    whole = [dict(played={BASE: [t["all"] for t in r["played"][BASE]]}) for r in rows]
+    whole = [dict(played={BASE: [t[of] for t in r["played"][BASE]]}) for r in rows]
     mean, se = rt.paired(flat, weights, name, BASE, field)
     scale = rt.total(whole, weights, BASE, field) or 1.0
     return 100 * mean / scale, 200 * se / scale
@@ -193,6 +232,21 @@ def report(rows):
             cells.append(" / ".join("{:+.2f} ± {:.2f}".format(*change(part, w, name, field))
                                     for field in ("survival", "threat")) if part else "-")
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    lines += ["", "Change in the pulls of one kind, in percent of the installed way's total there: cost / threat.", "",
+              "| Arm | " + " | ".join(KINDS) + " |", "|---|" + "---|" * len(KINDS)]
+    for name in rows[0]["played"]:
+        if name != BASE:
+            lines.append(f"| {name} | " + " | ".join(
+                " / ".join("{:+.1f} ± {:.1f}".format(*change(rows, weights, name, field, which, which))
+                           for field in ("survival", "threat")) for which in KINDS) + " |")
+    lines += ["", "Change of each run in percent: cost / threat.", "",
+              "| Arm | " + " | ".join(f"{r['zone']} {r['start'][5:10]}" for r in rows) + " |",
+              "|---|" + "---|" * len(rows)]
+    for name in rows[0]["played"]:
+        if name != BASE:
+            lines.append(f"| {name} | " + " | ".join(
+                " / ".join("{:+.1f}".format(change([r], [1.0], name, field)[0]) for field in ("survival", "threat"))
+                for r in rows) + " |")
     return "\n".join(lines)
 
 

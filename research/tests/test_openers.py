@@ -68,10 +68,23 @@ class BossWithAdds(unittest.TestCase):
             self.assertEqual(installed == boss, same)
             self.assertEqual(installed[whole_openers.ADDS]["threat"], installed["all"]["threat"])
 
-    def test_a_boss_alone_and_trash_play_what_run_orders_plays(self):
-        run = [pull(count=1, boss="Boss"), pull(at=60.0, count=3), pull(at=90.0, count=6)]
-        mine = whole_openers.play(run, ORDERS, ({}, {}), 2, 5, (0.0, 0.0))
-        theirs = rt.play(run, ORDERS, 2, 5, (0.0, 0.0))
+    def test_the_peak_keeps_the_order_of_the_largest_number(self):
+        said = []
+        way = whole_openers.ByPeak([(least, lambda sim, least=least: said.append(least)) for least in (5, 2, 0)])
+        for sim in (SimpleNamespace(), SimpleNamespace()):
+            for sim.engaged in (1, 3, 6, 2, 1):
+                way(sim)
+        self.assertEqual(said, 2 * [0, 2, 5, 5, 5])
+
+    def test_one_order_throughout_is_what_run_orders_plays(self):
+        run = [pull(count=1, boss="Boss"), pull(at=60.0, count=3), pull(at=90.0, count=6),
+               pull(at=130.0, count=2, boss="Boss")]
+        orders = {**ORDERS, rt.KEYS[1]: {name: ((ps.GROUND,), False) for name in ORDERS[rt.KEYS[1]]}}
+        known = {}
+        ways = whole_openers.arms(orders)
+        whole_openers.play(run, orders, ways[whole_openers.BASE], 2, 5, (0.0, 0.0), known)
+        mine = whole_openers.play(run, orders, ways["One order throughout: every pull"], 2, 5, (0.0, 0.0), known)
+        theirs = rt.play(run, orders, 2, 5, (0.0, 0.0))
         for a, b in zip(mine, theirs, strict=True):
             for field in whole_openers.FIELDS:
                 self.assertAlmostEqual(a["all"][field], b[field])
