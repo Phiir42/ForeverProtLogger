@@ -188,8 +188,8 @@ conversions:
   AGI_PER_CRIT: 20          # model fallback (Classic level 60); measured ~15.8 at level 48
   AGI_PER_DODGE: 20
   INT_PER_SPELL_CRIT: 54    # model fallback (Classic level 60); measured ~48 at level 48
-  SPI_REGEN: 0.1            # Classic: mana per second = Spirit / 10 + 7.5 (Spirit/5 + 15 per 2 s tick)
-  REGEN_BASE: 7.5
+  SPI_REGEN: 0.125          # mana per second = Spirit / 8 + 6.25 (GetManaRegen, 270 snapshots, levels 48 to 54)
+  REGEN_BASE: 6.25
   DEFENSE_PER_PCT: 25       # 0.04% dodge, parry, block and miss per defense point
   DEFENSE_PER_LEVEL: 5      # base defense skill = 5 x level
   KINGS: 1.10               # Blessing of Kings: total stats x 1.10

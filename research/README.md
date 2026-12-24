@@ -47,6 +47,7 @@ These repeat a measurement that a live value rests on. Keep them while the value
 | Value | Tool | Record |
 |---|---|---|
 | The cloud of Chained Essence of Eranikus (`item.chained_essence_cloud` in the [facts](../docs/facts.md)) | `cloud_check LOG...` | the fact's evidence |
+| Hits that one use of that cloud lands in recorded fights | `cloud_hits LOG...` | [24 December](../docs/parser-validation.md#hits-of-one-essence-use-24-december-2026) |
 | The healer under attack (`healer.attacked`), and half a point of threat per point healed (`threat.heal`) | `healer_attacks` | [constants](../docs/parser-validation.md#the-constants-for-an-attacked-healer) |
 | Pushback on Holy Wrath's cast | `holy_wrath_casts --guid GUID LOG...` | [19 December](../docs/parser-validation.md#holy-wrath-before-and-after-the-pull-19-december-2026) |
 | Dragon's Call's whelp (`item.emerald_whelp`) | `whelp_check` | [19 December](../docs/parser-validation.md#dragons-calls-whelp-against-ev-0021-19-december-2026) |

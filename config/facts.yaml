@@ -96,9 +96,10 @@ facts:
 - id: crit.enemy_formula
   fact: From level 40 an enemy's swing crits on 5% less 0.04% per point of your defense above 5 x the enemy's level.
   value: max(0, 5 - 0.04 x (defense - 5 x enemy level)) %
-  source: classic data
-  confidence: D
-  evidence: Classic's formula. Not compared with the logs at levels 40 to 52.
+  source: logs
+  confidence: A
+  evidence: Classic's formula, checked at levels 48 to 54 against the defense in the snapshots - 3.55%
+    of 4,957 swings crit where it expects 3.25%, and 2.58% of 3,957 where it expects 2.89%.
   feeds: [model/ability_formulas.py]
   checks:
     - {at: model/ability_formulas.py, expr: "enemy_crit(250, 50, 50)", equals: 5.0}
@@ -184,9 +185,10 @@ facts:
 - id: crush.chance
   fact: An enemy 3 or more levels above you lands crushing blows for 150% damage.
   value: 2% per weapon skill point above yours, less 15%
-  source: classic data
-  confidence: D
-  evidence: Classic's formula. Enemies 3 and 4 levels above gave 62 crushes where 77.5 were expected (z -2.0).
+  source: logs
+  confidence: B
+  evidence: Classic's formula. About 14% of swings from enemies 3 levels above crushed (15 expected), 22% from 4 levels
+    above (25 expected), none from 2 levels above (49 logs to 22 December, outdoors).
   feeds: [model/pull_incoming.py]
   refit_if: Level 50 to 60 bosses in the logs.
 
@@ -217,9 +219,10 @@ facts:
 - id: parry.haste
   fact: A parry takes 40% of the swing time off the parrying side's next swing, leaving at least 20%.
   value: 0.40, floor 0.20
-  source: classic data
-  confidence: D
-  evidence: The classic client's rule. Not measured in Forever logs.
+  source: logs
+  confidence: A
+  evidence: The next swing after a parry in 49 logs to 22 December came at the rule's time (within 0.05 of a swing) in
+    81 to 98% of 1,357 parried swings - 472 of yours that enemies parried and 885 of theirs that you parried.
   feeds: [model/pull_rules.py]
   checks:
     - {at: model/pull_rules.py, expr: PARRY_HASTE, equals: 0.40}
@@ -361,9 +364,10 @@ facts:
   fact: Improved Righteous Fury rank 3 reduces damage taken by 12%, applied before block.
   value: -12%
   source: Forever client
-  confidence: B
+  confidence: A
   evidence: Tooltip, and the 4 December tuning post (4/8/12%, was 3/6/9%). Boss swings land at a median 0.8832 of
     armor-only damage on 5 December (8 swings); Maraudon 0.890 (104); Ragefire 0.986 (41, 38 levels below).
+    Swings of attackers up to level 56 kept 0.883 (49 logs to 22 December).
   feeds: [model/forever_prot_weights_model.py]
   checks:
     - {at: model/forever_prot_weights_model.py, expr: "TALENTS['IMP_RF']", equals: 0.12}
@@ -524,13 +528,15 @@ facts:
   refit_if: A new rank.
 
 - id: nocrit.holy
-  fact: Holy Shield, Retribution Aura and Mithril Shield Spike damage cannot crit.
-  value: no crit
+  fact: Damage from Holy Shield's blocks, Retribution Aura and Mithril Shield Spike cannot crit. The Holy Shield hit that
+    Shieldsworn adds to a Holy Strike can.
+  value: no crit; Shieldsworn's hit at the Holy crit chance for 1.5 times
   source: logs
   confidence: A
-  evidence: No crit in any log.
+  evidence: 0 crits in 4,727 Holy Shield hits from blocks. Shieldsworn's hit is its own spell (456544) and crit 73 of 370
+    times (19.7%) at 1.507 times, 15 to 22 December, in snapshots with about 22% Holy crit.
   feeds: [model/pull_attacks.py]
-  refit_if: Any crit seen.
+  refit_if: A crit from a block, or 300 more hits of spell 456544 more than two standard errors off the Holy crit chance.
 
 - id: crusader.haste
   fact: Seal of the Crusader makes your swings 40% faster.
@@ -663,18 +669,20 @@ facts:
   refit_if: Replay mana bias above 2%.
 
 - id: regen.spirit_rate
-  fact: Mana per second outside the five-second rule is Spirit / 10 + 7.5.
-  value: 0.1 x Spirit + 7.5
-  source: classic data
-  confidence: D
-  evidence: Classic's paladin rule (Spirit / 5 + 15 per 2 s tick). Not fitted on Forever.
+  fact: Mana per second outside the five-second rule is Spirit / 8 + 6.25.
+  value: 0.125 x Spirit + 6.25
+  source: Forever client
+  confidence: A
+  evidence: GetManaRegen in 270 saved snapshots at levels 48 to 54 gives it without error for Spirit 79 to 191, once the
+    2 mana a second of Warchief's Blessing are taken off. Classic's paladin rule (Spirit / 10 + 7.5) was wrong here. The export fits the
+    same values when the snapshots at a level have two Spirit values and uses these when they have one.
   feeds: [config/constants.yaml, model/forever_prot_weights_model.py]
   checks:
     - {at: config/constants.yaml, expr: "(c['conversions']['SPI_REGEN'], c['conversions']['REGEN_BASE'])",
-       equals: [0.1, 7.5]}
+       equals: [0.125, 6.25]}
     - {at: model/forever_prot_weights_model.py, expr: "(ASSUMPTIONS['SPI_REGEN'], ASSUMPTIONS['REGEN_BASE'])",
-       equals: [0.1, 7.5]}
-  refit_if: A per-level fit of out-of-rule gains against Spirit.
+       equals: [0.125, 6.25]}
+  refit_if: A snapshot off the line with no buff that restores mana.
 
 # ---- Stat conversions ----
 
@@ -697,7 +705,8 @@ facts:
   value: 20 Agility, 54 Intellect
   source: classic data
   confidence: D
-  evidence: Measured about 15.8 Agility and 48 Intellect per 1% at level 48. The 54 came from Icy Veins and Warcraft
+  evidence: 272 saved snapshots give Intellect per 1% as 48.1, 48.8, 50.0, 50.8, 51.3, 52.6 and 53.2 at levels 48 to 54, and
+    Agility per 1% as 15.8, 16.1, 16.5, 16.8, 17.0, 17.5 and 17.7, without error. The 54 came from Icy Veins and Warcraft
     Tavern, which are not Forever sources. The export fits both from snapshot changes (pipeline/fpl_fits.py) and
     uses these constants only when it has no fit.
   feeds: [config/constants.yaml, model/forever_prot_weights_model.py]
@@ -706,7 +715,7 @@ facts:
        equals: [20, 54]}
     - {at: model/forever_prot_weights_model.py, expr: "(ASSUMPTIONS['AGI_PER_CRIT'], ASSUMPTIONS['INT_PER_SPELL_CRIT'])",
        equals: [20, 54]}
-  refit_if: Any per-level measurement; the level 48 one already disagrees.
+  refit_if: Snapshots at level 60. The line through 48 to 54 gives about 58 Intellect and 19.6 Agility there.
 
 - id: conversion.ratings
   fact: 10 hit rating is 1% hit, 15 parry rating 1% parry, and 1 defense rating 1 defense.
@@ -846,13 +855,14 @@ facts:
 - id: item.mark_chosen
   fact: Mark of the Chosen has a 2% proc chance when struck and a 2 minute cooldown.
   value: 2%, 120 s
-  source: Wowhead Forever
-  confidence: C
-  evidence: Wowhead Forever tooltip. Unchecked in the logs.
+  source: logs
+  confidence: A
+  evidence: 74 procs on 4,053 swings that struck you outside the cooldown (1.83% +/- 0.21), shortest gap 120.6 s over 69
+    gains (49 logs to 22 December). Wowhead Forever's tooltip states both.
   feeds: [config/constants.yaml]
   checks:
     - {at: config/constants.yaml, expr: "c['struck_cooldowns'][17774]", equals: 120}
-  refit_if: 20 or more procs logged.
+  refit_if: A shorter gap than 119 s.
 
 - id: item.proc_rates
   fact: Item proc rates, about 270 items, follow wowsims/forever's evidence files or client data.
@@ -945,7 +955,10 @@ facts:
     1300240 (140 every 2 s, periodic can crit). A group member's 3 uses in the Sunken Temple log of 19 December 2026
     (research/cloud_check.py), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
     times. Atal'alarion and Jammal'an the Prophet took 280. Enemies within 4.4 yd of the cast spot were hit every 2 s
-    until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. The 4 targets is a judgement (E).
+    until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. No limit on enemies a tick was seen or
+    ruled out in those uses. 4 targets for all 20 s, or the enemies on you when fewer, is checked by placing the cloud in
+    recorded fights with that 6 yd reach (research/cloud_hits.py, 46 logs to 22 December 2026, a use whenever the cue
+    shows) at 39.1 hits on 5 or more attackers against 40 counted (311 pulls) and 16.0 on bosses against 16.1 (204 pulls).
     Dungeon pulls carry no creature types, so the Troll share of a profile comes from the attackers' creature IDs in
     config/creature_races.txt, the creatures whose every model shows a troll (pipeline/creature_races_build.py, a
     judgement that matches the log, where Jammal'an's Character Troll and Atal'alarion's TrollDire models doubled, Deep

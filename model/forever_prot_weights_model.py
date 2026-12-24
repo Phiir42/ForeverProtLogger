@@ -191,7 +191,7 @@ ASSUMPTIONS = dict(
     ARMOR_PER_AGI=2,
     AGI_PER_CRIT=20,                     # Agility per 1% melee crit (Classic level 60)
     AGI_PER_DODGE=20,                    # Agility per 1% dodge (Classic level 60)
-    SPI_REGEN=0.1, REGEN_BASE=7.5,  # mana per second outside the five-second rule = REGEN_BASE + SPI_REGEN x Spirit
+    SPI_REGEN=0.125, REGEN_BASE=6.25,  # mana per second outside the five-second rule = REGEN_BASE + SPI_REGEN x Spirit
                                          # (Classic paladin: Spirit/5 + 15 per 2 s tick)
 )
 

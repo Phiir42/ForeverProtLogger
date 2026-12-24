@@ -8,6 +8,23 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Hits that roll weapon procs, 24 December 2026
+
+The averaged gear model counted your white swings, their Seal of Fury hits and Holy Strike, and left out the attacks that
+Reckoning adds. In 12 logs of 9 to 22 December (240 minutes of swinging at level 48 and above) 74.9 hits a minute landed: 38.5
+white swings, 30.4 Seal of Fury hits and 6.0 Holy Strikes. Reckoning gave 9.0 extra attacks a minute, while 54.2 enemy
+swings struck you and 18.4 of them were blocked. The tooltip's chances on those blocks and on 2.0 critical hits, with
+1.5 seconds between gains from blocks, give 8.2. For a character of level 54 the model now has 59, 69 and 82 hits a
+minute against 1, 3 and 6 attackers, where it had 54 for each.
+
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop, together with the critical hits of
+Shieldsworn's Holy Shield hit). No ability order, aura or verdict on an owned item changed. 10 of 280 boss seal cells and 1
+of 40 sets did, and none of the 3,160 item scores with a margin moved by more than it. Crusader gained 2.3 (1 attacker), 3.7 (2-4), 7.5 (5+)
+and 5.2 points (bosses), and Fiery Weapon 2.4, 2.3, 4.9 and 3.0. Shieldsworn's crits alone raise simulated
+threat by 0.87 ± 0.03% (1 attacker), 0.55 ± 0.01% (2-4), 0.28 ± 0.02% (5+) and 0.40 ± 0.02% (bosses), over 10 fresh sets
+of seeds. Weapons without a proc fell by about 2 to 3 points for 5+ attackers and bosses, which is not explained; one
+build's draw of random numbers can do that.
+
 ## Pulls that go wrong, 24 December 2026
 
 `research/adversity.py` at 6cf3a72b (snapshot 321, near-level pulls, 8 trials each) plays recorded pulls with trouble and
@@ -384,6 +401,25 @@ first hit on you. Ticks are those of the cloud of Chained Essence of Eranikus.
 | 5 enemies for 2 s | 33 | 1,153 | 0.039 | 0.203 |
 | 4 enemies for 2 s, or 5 s into a boss pull | 46 | 1,125 | 0.224 | 0.155 |
 | on cooldown | 50 | 699 | 0.118 | 0.176 |
+
+### Hits of one Essence use, 24 December 2026
+
+A study of simulated runs had put a use at 31 hits on pulls of 5 or more and 26 on bosses, against the 40 that the gear
+scores count on 5 or more. That simulation let a tick hit at most 4 enemies. `research/cloud_hits.py` places the cloud in the
+recorded fights instead (enemies within 6 yd of the spot, until they die). A hit is one tick on one enemy. "Counted" is 10
+times the mean number of enemies on you, rounded and at most 4, as the scores count a profile. A use at the cue in every
+pull that shows it, the cooldown ignored:
+
+| Pulls | 16 visits (29 logs, 6 to 19 December): hits | counted | 43 visits (46 logs to 22 December): hits | counted | Hits with 4 a tick at most |
+|---|---:|---:|---:|---:|---:|
+| 5 or more | 38.2 (105 pulls) | 40 | 39.1 (311 pulls) | 40 | 28.9 |
+| all bosses | 15.7 (71 pulls) | 15.9 | 16.0 (204 pulls) | 16.1 | 14.5 |
+
+With the cooldown respected, a use lands 41.0 ± 4.7 hits on 5 or more (75 uses) and 18.3 ± 4.7 on bosses (64 uses).
+So the count stays as it is. Single bosses scatter widely around it, with one or two pulls each. Two things stay open:
+whether a tick has a limit on enemies, because the 3 logged uses neither show nor rule one out, and the moment you
+press. On the 16 visits this script finds the cue's 44 uses with 1,308 hits, and the table above says 1,216. That table's
+script looked once a second, which probably explains the difference (not checked).
 
 ## Plans for spending mana over whole runs, 22 December 2026
 
