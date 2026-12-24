@@ -114,6 +114,21 @@ class EmergencyCues(unittest.TestCase):
         self.g.slash("/fpl rotation emergency")
         self.assertEqual(self.alpha("Templar's Bulwark"), 1)
 
+    def test_the_recorder_hears_which_cues_a_button_carries(self):
+        self.g.lua.execute("""
+            armed = {}
+            Mock.addon.rotation.R.cue = function(key, on) armed[key] = on end
+        """)
+        self.e.refresh()
+        armed = dict(self.g.G.armed.items())
+        # Divine Shield waits for Lay on Hands and Holy Light for both others.
+        self.assertEqual(armed, {"armed Templar's Bulwark": True, "armed Lay on Hands": True,
+                                 "armed Divine Shield": False, "armed Holy Light": False})
+        # Ready but on no button: the player can't have seen it.
+        self.g.lua.execute("""Mock.addon.rotation.R.buttonMap()["Lay on Hands"] = nil""")
+        self.e.refresh()
+        self.assertFalse(self.g.G.armed["armed Lay on Hands"])
+
 
 if __name__ == "__main__":
     unittest.main()

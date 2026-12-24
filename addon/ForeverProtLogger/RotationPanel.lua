@@ -183,6 +183,7 @@ function R.sample(now)
             end
         end
         if not p.boss and isBoss() then p.boss = true end
+        if R.itemCues then R.itemCues.tick(now) end
         if p.opening and n and n > 0 then
             local profile, why = R.profile(data())
             if (why == "auto" or why == "boss") and profile.label ~= p.opening and n > (p.initialCount or 0) then

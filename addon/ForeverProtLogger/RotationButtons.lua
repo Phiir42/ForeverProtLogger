@@ -42,13 +42,14 @@ local function macroIndex(slot)
     if found and plainNumber(index) and index > 0 then return index end
 end
 
+-- The slot's spell name, spell ID and macro index, or as a fourth result the item ID of a slot that holds an item.
 local resolvedSlots = {}
 local function slotSpell(slot, macros, checked)
     local kind, id, subtype = actionInfo(slot)
     local macro
     if kind == "macro" then
         -- A resolved macro reports the spell or item ID in place of the macro index.
-        if subtype == "item" then return nil end
+        if subtype == "item" then return nil, nil, nil, plainNumber(id) and id or nil end
         macro = macroIndex(slot)
         if subtype == "spell" then
             if macros then resolvedSlots[slot] = plainNumber(id) and id or false end
@@ -62,6 +63,8 @@ local function slotSpell(slot, macros, checked)
         if spell == nil then spell = macroSpell(id) end
         if macros then macros[id] = spell end
         id = spell
+    elseif kind == "item" then
+        return nil, nil, nil, plainNumber(id) and id or nil
     elseif kind ~= "spell" then
         id = nil
     end
@@ -294,6 +297,7 @@ function R.groundBindings(modifiers)
     return blocked
 end
 
+R.itemBar = {}
 local function buttonsByName()
     local now = GetTime()
     local checked
@@ -316,13 +320,19 @@ local function buttonsByName()
     for slot in pairs(resolvedSlots) do resolvedSlots[slot] = nil end
     R.slots_changed = nil
     local map, ids = R.bar or {}, R.bar_ids or {}           -- refilled in place
+    local items = R.itemBar                                 -- item ID -> the buttons that use it (ItemCues.lua)
     local modifiers, parsed = {}, {}
     for _, buttons in pairs(map) do for k = #buttons, 1, -1 do buttons[k] = nil end end
+    for id in pairs(items) do items[id] = nil end
     for button in pairs(ids) do ids[button] = nil end
     for _, button in ipairs(candidates()) do
         local slot = slotOf(button)
-        local name, id, macro
-        if slot and visibleButton(button) then name, id, macro = slotSpell(slot, macros, checked) end
+        local name, id, macro, item
+        if slot and visibleButton(button) then name, id, macro, item = slotSpell(slot, macros, checked) end
+        if item then
+            items[item] = items[item] or {}
+            table.insert(items[item], button)
+        end
         if (name == GROUND or not id) and macro and R.d and R.d.spells[GROUND] then
             if parsed[macro] == nil then parsed[macro] = groundModifiers(macro) or false end
             modifiers[button] = parsed[macro]

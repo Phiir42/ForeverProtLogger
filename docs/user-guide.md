@@ -220,6 +220,21 @@ Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Aut
 
 The panel previews up to two currently ready follow-ups assuming your highlighted casts succeed. Cooldowns count down from observed casts. A kill count beside the estimate means the time comes from local history. Mana and party threat estimates require readable client values. The party percentage compares the highest party member with you on your current target. Equal threat can occur before an enemy changes targets. A question mark on a pack or "count uncertain" means some enemies could only be estimated.
 
+## Potions and worn items
+
+A small icon over the panel's top edge, and a tint on the item's action bar button if it has one, says that a potion or a worn item is ready and worth using now. No score, set or ability order assumes that you drink potions.
+
+| Cue | When it shows in a pull |
+|---|---|
+| Health potion (red) | Under 30% health, simulated at about one a dungeon run |
+| Mana potion (blue, off by default) | Under 20% mana, simulated at all five carried in a run |
+| Worn item with area damage or a defensive effect, such as Chained Essence of Eranikus (green) | Five enemies on you for 2 seconds, or 5 seconds into a boss pull |
+| Worn item that raises your damage (green) | Two enemies on you for 2 seconds, or a boss |
+| Worn item with a cooldown under 5 minutes (green) | Whenever it is ready |
+| Worn item that restores mana (blue) | Under 50% mana |
+
+The game hides your health and mana, so it draws the red and blue cues itself, as it does for the emergency cues. The gear scores count a worn item's long cooldown on a share of the pulls, and these cues aim at about that many uses. The list of covered items is `I.GEAR` in `ItemCues.lua`.
+
 ## Checking the advisor
 
 After a save, open [prediction accuracy](../inputs/auto/accuracy.md) to compare the last 20 duration forecasts with recorded fights. If a pull grows, the opening and revised forecasts are scored separately against the same fight. The report shows which pulls can train a correction. Missing client readings stay unknown. The offline mana comparison uses the recorded starting mana and the expected spend saved at the start of the fight.
@@ -264,6 +279,9 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
 | `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |
 | `/fpl rotation emergency` | Turn the red emergency cues on Templar's Bulwark, Lay on Hands, Divine Shield and Holy Light buttons on or off |
+| `/fpl rotation healthpotion` | Turn the health potion cue on or off (on by default): your best healing potion shows over the panel, and its button turns red, while you are under 30% health in a pull and it is ready |
+| `/fpl rotation manapotion` | Turn the mana potion cue on or off (off by default): the same in blue under 20% mana. Both potions share one cooldown |
+| `/fpl rotation useitems` | Turn the cues for worn items with a use effect on or off (on by default). [When they show](#potions-and-worn-items) |
 | `/fpl rotation cleanse` | Turn the colour on your Cleanse button on or off: blue, green or brown while you or a party member has a magic, poison or disease effect it removes |
 | `/fpl rotation check` | What the action bar glow can see, saved for the PC |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
