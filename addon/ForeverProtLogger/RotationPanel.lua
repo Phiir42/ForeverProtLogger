@@ -4,7 +4,7 @@ local _, ns = ...
 local L = type(ns) == "table" and ns.rotation
 if not L then return end
 local R = L.R
-local FURY, CRUSADER, WISDOM, GROUND, JUDGE, SWIFT = L.FURY, L.CRUSADER, L.WISDOM, L.GROUND, L.JUDGE, L.SWIFT
+local FURY, CRUSADER, GROUND, JUDGE, SWIFT = L.FURY, L.CRUSADER, L.GROUND, L.JUDGE, L.SWIFT
 local SEALS, WHEN, note, targetGUID, call = L.SEALS, L.WHEN, L.note, L.targetGUID, L.call
 local plainNumber, plainString, data, settings = L.plainNumber, L.plainString, L.data, L.settings
 local judgedSeal, onCooldown, usable, hasTarget = L.judgedSeal, L.onCooldown, L.usable, L.hasTarget
@@ -47,6 +47,9 @@ end
 local function build()
     if frame then return frame end
     local s = settings()
+    -- The compact panel is the normal look since the redesign of December 2026. The ability list and the detail notes
+    -- come back with Compact switched off, so an older saved choice is replaced once.
+    if s.layout ~= 2 then s.compact, s.layout = true, 2 end
     frame = CreateFrame("Frame", "FPLRotationFrame", UIParent)
     frame:SetSize(300, 40 + 14 * LINES)
     local bg = frame:CreateTexture(nil, "BACKGROUND")
@@ -122,8 +125,9 @@ local STATE, EMPTY = {}, { empty = true }
 local COOLDOWNS, USABLES = {}, {}
 -- Only strings reach the view. R.glow consumes its list before returning.
 local GLOWING, TIMERS, NO_BUFFS = {}, {}, {}
-local REASONS = { speed="Damage priority", sustain="Save mana for next pull", survival="Damage prevention",
-                  threat="Threat priority" }
+-- Spell -> highlight colour for R.glow, refilled on each refresh: gold for the suggested cast and the Judgement beside
+-- it, blue for an aura, seal or buff worth putting on.
+local KINDS = {}
 local JUDGEMENTS = { JUDGE, SWIFT }
 
 local function draw(state)
@@ -583,7 +587,14 @@ local function highlights(profile, why, pick, opening, casting, current, plain)
         nextText:SetText((fury == "pull" and "Missing: Righteous Fury" or "Before the pull: Righteous Fury")
             .. (pick and (", then " .. pick) or ""))
     end
-    local ok, hint = pcall(R.glow, glowing)
+    for name in pairs(KINDS) do KINDS[name] = nil end
+    for _, name in ipairs(glowing) do KINDS[name] = "blue" end
+    if fury then KINDS["Righteous Fury"] = "gold"
+    elseif pick then
+        KINDS[pick] = "gold"
+        if R.pull and R.pair and not R.lost then KINDS[R.pair] = "gold" end
+    end
+    local ok, hint = pcall(R.glow, glowing, KINDS)
     if not ok then R.glow_error = tostring(hint) end
     if R.pull then
         local p = R.pull
@@ -611,23 +622,27 @@ local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, h
     st.groundKey = ok and st.groundRank and hint or nil
     st.blockedKey = st.groundKey and R.blockedKey or nil
     st.groundHelp = ok and (pick == GROUND or (pick and R.pair == GROUND)) and R.groundHelp or nil
-    st.left = R.pull and R.left and math.ceil(R.left) or nil
+    st.left = not st.compact and R.pull and R.left and math.ceil(R.left) or nil
     st.mode = R.pull and R.mode or nil
-    st.advisor, st.budget, st.lead, st.preview, st.timers = nil, nil, nil, nil, nil
+    st.objective, st.reason, st.history, st.budget, st.lead = nil, nil, nil, nil, nil
+    st.preview, st.preview2, st.timers = nil, nil, nil
+    -- Compact shows neither the list nor the detail notes, so their text is not built.
+    local detail = not st.compact
     if R.pull and R.objective and not R.lost and not casting then
-        local reason = R.reason or R.mode or (pick == WISDOM and "Recover mana")
-            or (pick == CRUSADER and "Increase Holy damage")
-            or REASONS[R.objective]
-        st.advisor = objectives[R.objective] .. "   " .. reason
-        if R.history then st.advisor = st.advisor .. " (" .. R.history .. " kills)" end
-        st.budget, st.lead, st.preview = R.budget, R.lead, R.preview
-        local now, timers = GetTime(), TIMERS
+        st.objective = R.objective
+        st.reason = R.reason or (pick == CRUSADER and "Increase Holy damage") or nil
+        if st.upcoming then st.preview, st.preview2 = R.preview, R.preview2 end
+        if detail then st.history, st.budget, st.lead = R.history, R.budget, R.lead end
+        local timers = TIMERS
         for j = #timers, 1, -1 do timers[j] = nil end
-        for _, name in ipairs(profile.priority) do
-            local rule = d.spells[name]
-            if rule then
-                local cooling, wait = onCooldown(name, rule, now)
-                if cooling then timers[#timers + 1] = name .. "=" .. math.ceil(wait) end
+        if detail then
+            local now = GetTime()
+            for _, name in ipairs(profile.priority) do
+                local rule = d.spells[name]
+                if rule then
+                    local cooling, wait = onCooldown(name, rule, now)
+                    if cooling then timers[#timers + 1] = name .. "=" .. math.ceil(wait) end
+                end
             end
         end
         if #timers > 0 then st.timers = table.concat(timers, "|") end
@@ -668,7 +683,7 @@ local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, h
         local source = why == "chosen" and "Pull size chosen" or why == "boss" and "Boss"
             or why == "auto" and st.count and (st.count == 1 and "1 attacker" or st.count .. " attackers")
             or "Count unknown"
-        st.because = source .. (R.objective and ("   " .. objectives[R.objective] .. ": " .. (R.cause or "chosen")) or "")
+        st.because = detail and source .. (R.objective and ("   " .. objectives[R.objective] .. ": " .. (R.cause or "chosen")) or "") or nil
         local p = R.pull
         -- Switching enemies would contradict the instruction to recover this target.
         if p.loose and R.mode ~= "Recover threat" then
@@ -748,13 +763,19 @@ function R.refresh()
     if not R.view then nextDue(); finishReads(); return end
     -- One state table, filled in place: the panel compares it with its own copy of the last one.
     local st = STATE
+    st.compact, st.rows, st.upcoming = s.compact == true, tonumber(s.rows) or 8, s.upcoming ~= false
     panelState(st, d, profile, why, pick, casting, fury, buffs, ok, hint)
     nextDue()
     finishReads()
-    st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
-    st.survival = R.pull and not R.lost and not fury and survival or nil
-    st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
-    st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
+    st.opening, st.casting, st.fury, st.pull = opening, casting, fury, R.pull ~= nil
+    -- The big icon is the cast that spends the global cooldown and the Judgement goes beside it, whichever of the two
+    -- the advice ranked first: both are pressed now, and the big icon doesn't change when the Judgement is used.
+    local pair = R.pull and not R.lost and not fury and R.pair or nil
+    local rule = pair and d.spells[pick]
+    if rule and rule.gcd == false then st.pick, st.pair = pair, pick else st.pick, st.pair = pick, pair end
+    st.survival = R.pull and not R.lost and not fury and survival ~= st.pick and survival or nil
+    st.profile, st.why, st.lost, st.buffs = profile, why, R.lost, not R.pull and not opening and buffs or nil
+    st.spells, st.new, st.when = d.spells, d.new, WHEN
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
         not (R.pull and R.auraWait) and auraName(R.aura) or nil, auraRunning(R.aura)
     st.auraSizes = not R.pull and EVENT_MODES[s.objective or "auto"] and R.auraSplit(d) or nil
