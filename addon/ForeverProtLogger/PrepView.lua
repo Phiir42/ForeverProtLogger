@@ -207,8 +207,8 @@ local function swapRow(row, s, i)
     local names = ns.itemCompare and ns.itemCompare.SLOT_NAMES
     local slot = names and names[s.slot] or "slot"
     row.sub:SetText(slot:gsub("^%l", string.upper) .. (from.name and "  ·  Replace " .. from.name or "  ·  Empty now")
-        .. (s.pulls and #s.pulls > 0 and "\n" .. table.concat(s.pulls, ", ") or ""))
-    local bank = plainString(to.where) and to.where:find("bank", 1, true)
+        .. (s.pulls and #s.pulls > 0 and "\nOn " .. (ns.gear.pullNames(s.pulls) or "every pull") or ""))
+    local bank = plainString(to.where) and to.where:lower() == "bank"
     row.action:SetText(s.uncertain and "Uncertain" or bank and "In bank" or "Swap")
     colour(row.action, s.uncertain and UI.C.muted or UI.C.todo)
     return math.max(42, 30 + height(row.sub, 11))

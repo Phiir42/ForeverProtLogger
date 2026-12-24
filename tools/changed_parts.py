@@ -29,7 +29,7 @@ WINDOWS_TESTS = ("test_after_run_job", "test_child_process", "test_deploy", "tes
 DOC_TESTS = "document_links facts version owner_rules".split()
 ADDON_TESTS = """
 addon addon_records advice_data cleanse_overlay client_behavior consumable_scoring deploy emergency
-gear_payload gear_set_display inventory_verdicts item_cues item_scores load_order mock_addon_checks mock_fidelity
+gear_payload gear_set_display gear_view inventory_verdicts item_cues item_scores load_order mock_addon_checks mock_fidelity
 mock_selftest options page_glow prep_inventory reference_view reload_timers restricted_auras rotation_display rotation_frame
 run_review rotation_cues score_pipeline worn_slots self_check service_health settings_coverage shared_snapshots survival_cover
 table_format workarounds fpl_export lua_constants self_checks_report recovery_recording ui_kit

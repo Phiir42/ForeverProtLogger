@@ -10,7 +10,7 @@ from harness import ADDON_DIR, ITEM_SCORE_FILES, Game, to_py
 from pipeline import client_checks
 from test_item_scores import HEADER, variant
 
-GREEN = (0.25, 1.0, 0.40)
+GREEN = (0.51, 0.86, 0.71)
 SWORD = "Sacrificial Sword"
 # Ways the client can fail to name the item in a slot. Each replaces a read for one slot; restore() puts them back.
 # Which of these Forever produces is unknown: the self-check counts them.
@@ -81,10 +81,11 @@ class Base(unittest.TestCase):
         tip = self.game.G.GameTooltip
         out = []
         for i in range(1, tip.NumLines(tip) + 1):
-            label = self.game.G[f"GameTooltipTextRight{i}"]
-            color = tuple(round(v, 2) for v in label.GetTextColor(label)[:3])
-            if label.GetText(label) and color == GREEN:
-                out.append(label.GetText(label))
+            for side in ("Left", "Right"):
+                label = self.game.G[f"GameTooltipText{side}{i}"]
+                color = tuple(round(v, 2) for v in label.GetTextColor(label)[:3])
+                if label.GetText(label) and color == GREEN:
+                    out.append(label.GetText(label))
         return out
 
     def equip(self, slot, item_id, name, stamina, loc="INVTYPE_WEAPON"):
@@ -114,17 +115,22 @@ class CandidateRows(Base):
                     lines = self.render()
                     note = f"Your main hand item can't be read right now: compared with {SWORD}, worn when the scores were built."
                     self.assertIn((note, None), lines)
-                    # the saved comparison stays, unchanged apart from the note and the verdict's flag
-                    self.assertIn(("Downgrade (uncertain)", None), lines)
-                    self.assertEqual([("Downgrade", None) if x[0] == "Downgrade (uncertain)" else x
-                                      for x in lines if x[0] != note], readable)
+                    # the saved comparison stays, unchanged apart from the verdict and the note, which says what
+                    # the rows compare with
+                    at = lines.index((note, None))
+                    self.assertEqual(lines[at - 2:at], [("-1.2  Uncertain", None),
+                                                        ("Leans worse on every pull tested.", None)])
+                    self.assertEqual(readable[at - 2:at + 1], [("-1.2  Clear downgrade", None),
+                                                               ("Worse on every pull tested.", None),
+                                                               (f"Compared with {SWORD}", None)])
+                    self.assertEqual(lines[at + 1:], readable[at + 1:])
                     self.restore()
                     self.assertEqual(self.render(), readable)      # the next hover reads the slot again
 
     def test_a_real_empty_slot_adds_the_old_items_value(self):
         self.game.equip(16, None)
         lines = self.render()
-        self.assertIn((HEADER, "vs empty slot"), lines)
+        self.assertIn(("Compared with an empty slot", None), lines)
         self.assertIn(("  Boss", "+3.5"), lines)
         self.assertIn("+3.5", self.upgrades())
         self.assertFalse(any("can't be read" in left for left, _ in lines))
@@ -143,7 +149,7 @@ class CandidateRows(Base):
             for shift in (False, True):
                 self.shift(shift)
                 self.unreadable(how, 16)
-                self.assertIn(("  Boss", "+2.0"), self.render())
+                self.assertIn(("+2.0  Uncertain", None), self.render())
                 self.assertEqual(self.upgrades(), [], how)
 
     def test_a_slot_empty_at_the_build_and_filled_since(self):
@@ -194,7 +200,7 @@ class CandidateRows(Base):
         self.game.lua.execute("C_Item.GetItemStats, C_TooltipInfo.GetInventoryItem = TestStats, TestTip")
         # Loaded: 10 Stamina less the old belt's 4.7 puts the new one 5.3 up, and the candidate 6.5 down.
         lines = self.render(belt)
-        self.assertIn((HEADER, "vs New Belt"), lines)
+        self.assertIn(("Compared with New Belt", None), lines)
         self.assertIn(("  Boss", "-6.5"), lines)
 
     def test_a_two_hander_with_an_unreadable_hand(self):
@@ -260,7 +266,7 @@ class CandidateRows(Base):
                 now = variant(self.game.G.GetInventoryItemLink("player", 6))
                 self.cache["items"][now] = self.game.to_lua(dict(name="New Belt", scores=[dict(delta=3.0, slot=6)] * 2))
             lines = self.render(belt)
-            self.assertIn((HEADER, "vs New Belt"), lines)
+            self.assertIn(("Compared with New Belt", None), lines)
             self.assertIn(("  Boss", boss), lines)
             self.assertIn(("  Your enchant: Crusader", "2.0 to 4.0"), lines)
             self.assertIn(("  As enchanted", boss), lines)
@@ -379,32 +385,32 @@ class WornItem(Base):
         link = self.game.G.GetInventoryItemLink("player", 16)
         self.cache["items"][variant(self.link)]["scores"][1]["delta"] = 2.0
         self.cache["items"][variant(link)] = None
-        self.assertIn(("FPL item value", "equipped"), self.render(link))
+        self.assertIn((HEADER, "equipped"), self.render(link))
         for how in UNREADABLE:
             with self.subTest(how=how):
                 self.unreadable(how, 16)
                 lines = self.render(link)
-                self.assertIn(("FPL item value", "not confirmed"), lines)
+                self.assertIn((HEADER, "not confirmed"), lines)
                 self.assertIn(("  Boss", "4.7"), lines)            # its own value stays
-                self.assertFalse(any(left == HEADER for left, _ in lines))
+                self.assertFalse(any(left.startswith("Compared with") for left, _ in lines))
                 self.assertEqual(self.upgrades(), [])
         # another item's ID in the slot says this one is off, even without a link
         self.game.lua.execute("TestReads = { link = function() end, id = function() return 30009 end }")
-        self.assertIn((HEADER, f"vs {SWORD}"), self.render(link))
+        self.assertTrue(any(f"compared with {SWORD}" in left for left, _ in self.render(link)))
         self.assertEqual(self.upgrades(), [])
 
     def test_an_unrelated_unreadable_slot_does_not_hide_that_the_item_is_off(self):
         link = self.game.G.GetInventoryItemLink("player", 16)
         self.game.equip(16, None)
         self.unreadable("link hidden", 6)
-        self.assertIn((HEADER, "vs empty slot"), self.render(link))
+        self.assertIn(("Compared with an empty slot", None), self.render(link))
 
     def test_a_trinket_that_may_have_moved_to_the_other_slot(self):
         link = self.game.G.GetInventoryItemLink("player", 13)
         self.cache["equipped"][13]["scores"] = self.game.to_lua([dict(value=4.0), dict(value=4.0)])
         self.equip(13, 30013, "Other Trinket", 1, "INVTYPE_TRINKET")
         self.unreadable("link and ID hidden", 14)
-        self.assertIn(("FPL item value", "not confirmed"), self.render(link))
+        self.assertIn((HEADER, "not confirmed"), self.render(link))
 
     def test_the_character_pane_names_its_own_item(self):
         g = self.game.G
@@ -412,7 +418,7 @@ class WornItem(Base):
         self.game.lua.execute("""GameTooltip.GetPrimaryTooltipInfo = function()
             return { getterName = "GetInventoryItem", getterArgs = { "player", 16 } } end""")
         self.unreadable("link hidden", 16)
-        self.assertIn(("FPL item value", "equipped"), self.render(link))
+        self.assertIn((HEADER, "equipped"), self.render(link))
 
 
 class Baseline(Base):
