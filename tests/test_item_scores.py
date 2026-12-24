@@ -142,7 +142,7 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn((summary, None), lines)
         self.assertIn(("Set line 3", None), lines)
         self.assertNotIn(("Set line 4", None), lines)
-        self.assertIn(("3 more saved sets: /fpl gear", None), lines)
+        self.assertIn(("3 more saved sets: /fpl gear balanced", None), lines)
 
     def test_a_set_can_use_a_variant_without_an_individual_swap(self):
         key = variant(self.link)

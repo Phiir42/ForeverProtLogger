@@ -17,13 +17,47 @@ Use `/fpl rotation` to see the next spell. With a current rotation table, the ad
 
 Item tooltips compare a bag item or an item link with your equipped gear for each recorded encounter. The score table also holds each worn item's own value, which is what taking it off would lose. See [Encounter gear scores](#encounter-gear-scores).
 
+## The addon's windows
+
+| Window | How to open it | What it shows |
+|---|---|---|
+| Combat panel | `/fpl rotation`, or right-click the minimap button | The action to press now, a Judgement to use with it, the two casts that likely follow, and cues in red or blue. |
+| Preparation | Click the panel's header out of combat, or `/fpl prep` | Gear to swap, your aura and blessing, who in the group has no blessing of yours, the opening for each pull size and notes on the dungeon. |
+| Consumables | The button on the preparation page, or `/fpl consumables` | Which potion cues and reminders you want, and what your bags lack. |
+| Rotation reference | A link on the preparation page, or `/fpl reference` | The opening and the ability order for each pull size. |
+| Equipment | "Compare" on the preparation page, or `/fpl gear` | Suggested swaps for a goal, what the sets count on, and what to wear, check, keep or sell. |
+| Run review | By itself once after a run, or `/fpl review` | Your lowest health in each pull, Holy Shield's share of the enemy swings, your mana after pulls and what to try next. |
+| Settings | Left-click the minimap button, or `/fpl options` | The settings used most and the state of the installed advice. |
+
+Drag a window by its header. It remembers its place, and Esc closes it. No window casts, equips or buys anything. In combat
+the game hides buffs and gear details, so an open page keeps what it showed and reads again after the fight.
+
+**Colours.** Gold is what to press now: at most one cast and one ability that takes no global cooldown with it. Blue is
+something to consider, such as a potion, a trinket or a missing buff. Red is an emergency and covers the other two on
+the same button. The addon can't read your health in combat. It gives the client a colour that shows only under a set
+share, so a red cue names the share ("Health under 30%") and not your current health. The Cleanse button keeps the colour
+of the effect inside a blue frame.
+
+**Preparation.** The page follows the dungeon you are in; the arrow beside its name picks another one or the general plan.
+"Ready for pull" means that no swap the tables are sure of and no buff that could be read is left to do. It names no
+blessing for other players, because the PC rates blessings only for you.
+
+**Consumables.** Tick a consumable and the panel lists it between pulls while you carry it and its effect is missing. None is
+ticked at first. The "Prep reminders" setting turns all of these reminders off at once.
+
+**Equipment.** Values are in Stamina equivalents. "Check" means that the saved verdict can't be used yet: the item is new, or
+the gear it was compared with changed. "Uncertain" means that the gain is within the scores' error.
+
+**Rotation reference.** The opening is the seal before the pull, Judgement, then the order as it falls with nothing on
+cooldown. Choosing a tab does not change the pull size that the panel detects.
+
 ## Encounter gear scores
 
 Cursed Murloc Eye estimates 2 Shadow damage per landed melee swing, Holy Strike, Judgement of Fury or Consecration tick per target. It uses 8 damage against the [Blindlight tribe](https://warcraft.wiki.gg/wiki/Blindlight_tribe) in Blackfathom Deeps (NPCs 4818–4820 and 6243) and enemies with Murloc in their name. The score uses the share of eligible hits on those targets in each profile. Unrecognized enemies receive the base damage. The estimate assumes no cooldown, resistance, critical bonus or extra triggers from seals, retaliation or other procs. Trigger eligibility still needs an equipped combat log.
 
-Use `/fpl gear` out of combat to see the balanced gear changes for each recorded encounter. To focus on one fight, try `/fpl gear damage ghamoo-ra` or `/fpl gear mana 2-4`. The goal can be `balanced`, `survival`, `damage`, `threat` or `mana`. The encounter is optional. Use its name or `1`, `2-4` or `5+`. The addon lists swaps from the equipped set and their saved bag or bank locations. A set whose score counts on a use with a long cooldown, such as Chained Essence of Eranikus, says in how many pulls, on how many enemies and what the use is worth. The panel shows when to use the item, about as often as the score counts. Check the tradeoffs before changing equipment. The addon never equips items. Smelting Pants are kept for smelting only. They show no combat score even when worn.
+Use `/fpl gear balanced` out of combat to print the balanced gear changes for each recorded encounter in chat; `/fpl gear` alone opens the equipment page. To focus on one fight, try `/fpl gear damage ghamoo-ra` or `/fpl gear mana 2-4`. The goal can be `balanced`, `survival`, `damage`, `threat` or `mana`. The encounter is optional. Use its name or `1`, `2-4` or `5+`. The addon lists swaps from the equipped set and their saved bag or bank locations. A set whose score counts on a use with a long cooldown, such as Chained Essence of Eranikus, says in how many pulls, on how many enemies and what the use is worth. The panel shows when to use the item, about as often as the score counts. Check the tradeoffs before changing equipment. The addon never equips items. Smelting Pants are kept for smelting only. They show no combat score even when worn.
 
-About 35 minutes after a dungeon run the PC writes a short review of it. After the next /reload or login, outside an instance, a window shows where your health got lowest and why, how much of the enemy melee came while Holy Shield was up, your mana over the run, and up to three changes to try, each with what it was worth when the simulator replayed your pulls with the advice. It opens once per run; `/fpl review` shows it again.
+About 35 minutes after a dungeon run the PC writes a short review of it. After the next /reload or login, outside an instance, its window opens once: a bar for your lowest health in each pull (click one to see what it was and what the log says about its danger), how much of the enemy melee came while Holy Shield was up, the mana left after pulls, and up to three changes to try, each with what it was worth when the simulator replayed your pulls with the advice. `/fpl review` shows it again, and `/fpl review auto off` stops it from opening by itself.
 
 `/fpl gear list` sorts the gear in your saved bags and bank. Wear means the item beats the worn one in every pull size, and names what to take off, by pull size where that differs. Keep names what it is for: the pull sizes or bosses it wins, swimming or another travel use, a profession tool, a best balanced or survival set, or the level it needs. Either line says when the item's score counts on a use with a long cooldown, and which weapon enchant you would lose. Sell means it loses everywhere the PC scored it, and gives the vendor price. Hovering a bag item shows the same verdict in one tooltip line. The list is as new as the last gear score build.
 
@@ -40,7 +74,9 @@ can each show a tie when you need to keep one.
 
 A boss name includes all recorded variants. For example, `/fpl gear damage geilhast` compares the available fights and `/fpl gear damage geilhast with adds` selects only kills with multiple attackers. Other pulls include incomplete encounters and mismatched pull and kill times. Automatic single-boss buff advice uses only the plain boss entry. When adds join, the rotation follows the pack size. Aura advice uses the current enemy count if the log shows that count while the boss was alive, with at least two seconds and two incoming swings observed.
 
-Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A score no larger than the error measured when whole dungeon runs were predicted before they were played shows grey with that margin ("+1.2 ±2.0"): the two items make no real difference there. A ring or trinket uses the best legal replacement slot for each encounter. The header names the worn item it replaces. When you changed gear after the scores were built, the rows compare with the item you wear now if the table scored that item too (it was in your bags), and an amber line names the old item when it did not. A "Survival" line under the rows gives the same comparison without the threat term, as one value or a range over all rows, so a swap that trades survival for threat or mana shows a negative survival value beside a positive score. When the table has three or more named pulls (bosses and their packs), they share one "Boss pulls (N)" line with the range of their scores, and the pull sizes keep a row each. Shift shows every row: a named pull with its survival value on the same line, a pull size with its own indented Survival line and its scenario lines (Krol'dok stacks, underwater, slaying enchants). Cloth, leather and mail (mail from level 40) carry a line naming the classes they are meant for; cloaks are exempt, and `/fpl armor off` turns it off. A pull size scored from fewer than 3 pulls is grey with its pull count. An amber "Estimate from stats only" line marks a score from the item's stats alone. Hold Shift for the details: the source dungeon and combat level, the slot each encounter replaces, and caveats for item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value. A "Chance on hit" line that restores mana or raises a stat for some seconds counts at an assumed 1.35 procs a minute (no Forever rate is published or measured yet), as MP5 or as the stat times its uptime, and Shift shows "Assumed proc rate" for it; other on-hit effects such as damage or life steal are listed as not counted. A "chance when struck" stat buff (Mark of the Chosen) counts as the stat times its uptime, from each pull type's landed enemy swings a minute and the proc's cooldown. An item whose stats and effects the scores can't read still gets rows: the value of swapping it in with nothing counted for it, with the left-out effects named.
+Hover a bag item or chat item link. The first lines give the range of the change over the pull sizes, a verdict in words, the reason and the worn item it is compared with. Hold Shift for one row per pull size and the bosses. When armor is meant for another class, or the item comes from group loot, a "Loot etiquette" section says so.
+
+With Shift, each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A score no larger than the error measured when whole dungeon runs were predicted before they were played shows grey with that margin ("+1.2 ±2.0"): the two items make no real difference there. A ring or trinket uses the best legal replacement slot for each encounter. The header names the worn item it replaces. When you changed gear after the scores were built, the rows compare with the item you wear now if the table scored that item too (it was in your bags), and an amber line names the old item when it did not. A "Survival" line under the rows gives the same comparison without the threat term, as one value or a range over all rows, so a swap that trades survival for threat or mana shows a negative survival value beside a positive score. When the table has three or more named pulls (bosses and their packs), they share one "Boss pulls (N)" line with the range of their scores, and the pull sizes keep a row each. Shift shows every row: a named pull with its survival value on the same line, a pull size with its own indented Survival line and its scenario lines (Krol'dok stacks, underwater, slaying enchants). Cloth, leather and mail (mail from level 40) carry a line naming the classes they are meant for; cloaks are exempt, and `/fpl armor off` turns it off. A pull size scored from fewer than 3 pulls is grey with its pull count. An amber "Estimate from stats only" line marks a score from the item's stats alone. Hold Shift for the details: the source dungeon and combat level, the slot each encounter replaces, and caveats for item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value. A "Chance on hit" line that restores mana or raises a stat for some seconds counts at an assumed 1.35 procs a minute (no Forever rate is published or measured yet), as MP5 or as the stat times its uptime, and Shift shows "Assumed proc rate" for it; other on-hit effects such as damage or life steal are listed as not counted. A "chance when struck" stat buff (Mark of the Chosen) counts as the stat times its uptime, from each pull type's landed enemy swings a minute and the proc's cooldown. An item whose stats and effects the scores can't read still gets rows: the value of swapping it in with nothing counted for it, with the left-out effects named.
 
 When a swap gains or loses Krol'dok Battlegear's five-piece bonus, the two Stamina totals (with Shift) show the entire comparison with no stacks and with 20 stacks throughout the fight. A positive swap at zero and a negative swap at 20 means the set can win while you keep stacks between pulls. The main score assumes you start without stacks and gain them during the pull. Each total is a separate case.
 
@@ -86,22 +122,25 @@ Outside combat, `/fpl` lists higher ranks to check at a trainer for spells you
 already know. It compares the spellbook with the PC level table. The trainer
 can confirm availability. Take a new snapshot after learning a rank.
 
-Use `/fpl rotation` to show or hide the panel. The minimap button opens settings on left-click and toggles
-the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`. The addon
+Use `/fpl rotation` to show or hide the panel. The minimap button opens the settings window on left-click and
+toggles the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`. The addon
 prints nothing to chat on its own: when the button turns red, its tooltip and `/fpl status` list what needs
 attention, such as Lua errors this session, combat logging that could not be switched, advanced combat
 logging off, or a PC service problem.
 
 ### Reading the panel
 
-The panel shows the next ability, the priority list with its conditions, and mana reminders. Auto mode uses
-the attacker count to select Single trash, Single boss, 2-4 mobs or 5+ mobs. It marks an unknown count.
-A named boss needs a matching encounter ID, creature ID or name.
+The large icon is the cast to press now, with the goal above its name. An icon on its right is a Judgement to press
+together with it. "Likely next" is a forecast from what is ready now and changes with the fight. Below it stand at most
+one red cue and two blue ones. The panel is compact by default; with Compact off (`/fpl rotation compact`) it also lists
+the abilities in order, their conditions and the mana reminders. The cross hides the panel and `/fpl rotation show` brings
+it back. Auto mode uses the attacker count to select Single trash, Single boss, 2-4 mobs or 5+ mobs. It marks an
+unknown count. A named boss needs a matching encounter ID, creature ID or name.
 
 Before combat, buttons glow for missing Righteous Fury, a blessing and the recommended paladin aura.
 The addon skips an aura another paladin supplies. Target a living enemy to highlight the next attack too.
-With an enemy targeted, a missing Righteous Fury, or one with under 5 minutes left, takes the Next line
-ahead of the opening seal. If a pull starts without it, it stays on the Next line until you cast it.
+With an enemy targeted, a missing Righteous Fury, or one with under 5 minutes left, is the next action
+ahead of the opening seal. If a pull starts without it, it stays there until you cast it.
 
 During combat, a grey line explains the pull size and [objective](#rotation-objectives). In a party,
 **Recover threat** requires the game to say you are not tanking your target. Positive threat on it confirms
@@ -120,8 +159,8 @@ the last pull's checks. `recovery_without_id` records whether the panel detected
 
 ### Prep and talents
 
-Prep shows carried consumables and armor kits out of combat, even when you are alone outdoors.
-It recommends one item per missing buff group. The PC's advice table ranks the choices. A temporary
+Prep shows the carried consumables and armor kits that you ticked in the consumables checklist, out of combat, even when
+you are alone outdoors. It recommends one item per missing buff group. The PC's advice table ranks the choices. A temporary
 main-hand enchant suppresses oil reminders. Any Well Fed buff suppresses food reminders.
 
 For example, if you carry Mithril Head Trout and have no Well Fed buff, eat for at least 10 seconds.
@@ -179,7 +218,7 @@ The estimate uses the level-weighted median time to kill that enemy alone. If yo
 in packs, the estimate uses 54.6% of its median pack lifetime, based on enemies fought both ways.
 For a named boss with a mana table, the panel also checks your available mana. The simulator compares Crusader and Fury at different mana levels one global cooldown before contact. It accounts for the cost saved by keeping an active Fury. When mana is hidden, the panel keeps an eligible active seal and otherwise uses the full-mana choice. Once the recommended seal is active, the panel suggests Judgement on pull. The addon never casts for you.
 
-With Seal of Fury active, a plus sign between two abilities means you can press the two highlighted buttons together. The panel can pair either Judgement with Holy Strike, Holy Shield or Consecration. When mana is hidden, both spells must be usable. Two paid spells can appear together only when full-rank Consecration is usable and its verified cost covers both spells and any Consecration reserve.
+With Seal of Fury active, an icon on the right with a plus sign before its name means you can press the two highlighted buttons together. The panel can pair either Judgement with Holy Strike, Holy Shield or Consecration. When mana is hidden, both spells must be usable. Two paid spells can appear together only when full-rank Consecration is usable and its verified cost covers both spells and any Consecration reserve.
 
 The recommended aura glows on the stance bar and on regular action buttons holding the learned rank. Changing aura costs no mana but takes a global cooldown, so before a pull the panel lists the aura for each pull size when the sizes differ ("Aura by pull size: Retribution 1;  Devotion 2-4, 5+"). In a pull the event simulator's aura glows only while enough of the pull is left for the change to pay for its global cooldown (the PC works out how much for each pull size); an aura picked only by the tie rule is never suggested in combat. A separate aura reminder stays in combat until your aura changes. If the client hides your buffs, the addon checks the stance bar, the last readable auras and successful aura casts.
 
@@ -216,24 +255,26 @@ Keep the lower ranks on your bars if you want their buttons to light up. When ma
 
 For auras, Auto, Sustain and Survival use the aura the PC's event simulator picks for the pull size: it plays your recorded pulls with Retribution Aura and with Devotion Aura, the group healer and the same random rolls, adds what each aura does for the rest of the group, and keeps the one that costs the healer less, then the one with more threat, then more damage. When the difference is within the error, the advice keeps the aura it already recommends for that pull size, and Retribution wins a tie when there is none yet. Without that pick, Auto and Sustain use the balanced encounter score and Survival favors damage prevented after absorbs and healing. Speed favors damage and Threat favors threat. These comparisons use your learned ranks in the matching zone. If no aura scores positively and you have no aura active, the panel suggests Retribution or Devotion, skipping auras another paladin supplies. See [learned aura effects](../inputs/auto/encounter-gear-scores.md) for the numbers.
 
-Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Auto prioritizes health below 50%, then a threatened loss of aggro. The game hides your health in combat, so during a pull Auto cannot read it: while Holy Shield is ready and is not already the next ability, the panel draws Holy Shield over the Next line, labelled "Survival   health under 50%", and the game shows that cover only while your health is under 50%, as it does for the emergency cues. With a reliable count it can conserve mana when party threat is low or a solo pull would leave too little for one modeled trash pull. Other cases, solo pulls against much lower enemies included, use the threat order. The [parser validation](archive/validation/2026-12-14.md#auto-objective-switch-thresholds-14-december-2026) has the replays behind these thresholds. Replace `auto` with `speed`, `sustain`, `threat` or `survival` to choose manually. Urgent party threat overrides Speed and Sustain. Survival keeps Holy Shield first when ready.
+Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Auto prioritizes health below 50%, then a threatened loss of aggro. The game hides your health in combat, so during a pull Auto cannot read it: while Holy Shield is ready and is not already the next ability, the panel draws Holy Shield over the next action, with the line "Health under 50%", and the game shows that cover only while your health is under 50%, as it does for the emergency cues. With a reliable count it can conserve mana when party threat is low or a solo pull would leave too little for one modeled trash pull. Other cases, solo pulls against much lower enemies included, use the threat order. The [parser validation](archive/validation/2026-12-14.md#auto-objective-switch-thresholds-14-december-2026) has the replays behind these thresholds. Replace `auto` with `speed`, `sustain`, `threat` or `survival` to choose manually. Urgent party threat overrides Speed and Sustain. Survival keeps Holy Shield first when ready.
 
-The panel previews up to two currently ready follow-ups assuming your highlighted casts succeed. Cooldowns count down from observed casts. A kill count beside the estimate means the time comes from local history. Mana and party threat estimates require readable client values. The party percentage compares the highest party member with you on your current target. Equal threat can occur before an enemy changes targets. A question mark on a pack or "count uncertain" means some enemies could only be estimated.
+"Likely next" previews up to two follow-ups, assuming your highlighted casts succeed. Cooldowns count down from observed casts. A kill count beside the estimate means the time comes from local history. Mana and party threat estimates require readable client values. The party percentage compares the highest party member with you on your current target. Equal threat can occur before an enemy changes targets. A question mark on a pack or "count uncertain" means some enemies could only be estimated.
 
 ## Potions and worn items
 
-A small icon over the panel's top edge, and a tint on the item's action bar button if it has one, says that a potion or a worn item is ready and worth using now. No score, set or ability order assumes that you drink potions.
+A row on the panel, and a coloured highlight on the item's action bar button if it has one, says that a potion or a worn item is ready and worth using now. No score, set or ability order assumes that you drink potions.
 
 | Cue | When it shows in a pull |
 |---|---|
 | Health potion (red) | Under 30% health, simulated at about one a dungeon run |
 | Mana potion (blue, off by default) | Under 20% mana, simulated at all five carried in a run |
-| Worn item with area damage or a defensive effect, such as Chained Essence of Eranikus (green) | Five enemies on you for 2 seconds, or 5 seconds into a boss pull |
-| Worn item that raises your damage (green) | Two enemies on you for 2 seconds, or a boss |
-| Worn item with a cooldown under 5 minutes (green) | Whenever it is ready |
+| Worn item with area damage or a defensive effect, such as Chained Essence of Eranikus (gold or blue) | Five enemies on you for 2 seconds, or 5 seconds into a boss pull |
+| Worn item that raises your damage (gold or blue) | Two enemies on you for 2 seconds, or a boss |
+| Worn item with a cooldown under 5 minutes (blue) | Whenever it is ready |
 | Worn item that restores mana (blue) | Under 50% mana |
 
-The game hides your health and mana, so it draws the red and blue cues itself, as it does for the emergency cues. The gear scores count a worn item's long cooldown on a share of the pulls, and these cues aim at about that many uses. The list of covered items is `I.GEAR` in `ItemCues.lua`.
+A worn item is gold when it costs no global cooldown and the panel shows no Judgement to press with the main cast. Otherwise it is blue.
+
+The game hides your health and mana, so it draws the potion cues itself, as it does for the emergency cues. A row that appears directly under the panel is one of these: your health or mana is under the share it names. The gear scores count a worn item's long cooldown on a share of the pulls, and these cues aim at about that many uses. The list of covered items is `I.GEAR` in `ItemCues.lua`.
 
 ## Checking the advisor
 
@@ -259,30 +300,39 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl autolog [on\|instance\|off]` | `on` enables all-zone logging (default), `instance` limits it to dungeons and raids, and `off` disables automatic control. Omit the argument to see the current setting and native logging state. |
 | `/fpl armor [on\|off]` | Turn the cloth, leather and mail warning in item tooltips on or off. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
-| `/fpl gear` | Compare full sets by goal and optional encounter |
+| `/fpl prep` | Open the preparation page |
+| `/fpl consumables` | Open the consumables checklist |
+| `/fpl reference` | Open the rotation reference |
+| `/fpl gear` | Open the equipment page |
+| `/fpl gear <goal> [encounter]` | Print full sets in chat for `balanced`, `survival`, `damage`, `threat` or `mana`, for one encounter or all |
 | `/fpl gear list` | Bag and bank gear sorted into wear, keep (with the situation) or sell |
 | `/fpl rotation` | Show or hide the rotation panel (see [Rotation in game](#rotation-in-game)); `show` and `hide` (or `on` and `off`) set it |
 | `/fpl rotation objective auto\|speed\|sustain\|threat\|survival` | Choose a [rotation objective](#rotation-objectives) |
 | `/fpl rotation help` | List the rotation commands with their current values |
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the panel follows; `auto` (default) counts the enemies on your threat table |
-| `/fpl options` | Open the settings page (also `/fpl config`, or Esc > Options > AddOns > ForeverProtLogger) |
+| `/fpl review` | Open the review of your last dungeon run |
+| `/fpl review auto [on\|off]` | Let a new review open by itself (on by default) |
+| `/fpl upcoming [on\|off]` | Show "Likely next" on the panel (on by default) |
+| `/fpl targetmark [on\|off]` | Mark the nameplate of an enemy that attacks a party member (on by default) |
+| `/fpl tooltips [on\|off]` | Add the advice to item tooltips (on by default) |
+| `/fpl options` | Open the settings window (also `/fpl config`). All settings are under Esc > Options > AddOns > ForeverProtLogger |
 | `/fpl minimap [on\|off]` | Show or hide the minimap button |
 | `/fpl rotation lock` | Lock or unlock the panel's position |
 | `/fpl rotation scale <0.5-2>` | The panel's size |
-| `/fpl rotation prep` | Toggle reminders for items in your bags |
+| `/fpl rotation prep` | Toggle the reminders ticked in the consumables checklist |
 | `/fpl rotation reset` | Restore the starting position, automatic width and all prep rows |
 | `/fpl rotation width <n\|auto>` | The panel's smallest width; longer text still widens it |
 | `/fpl rotation fade` | Turn the 60% fade out of combat with no enemy targeted on or off |
 | `/fpl rotation eui` | Match EllesmereUI's font and colours and use the Forever border from Damage Meters or Chat when available (off by default) |
-| `/fpl rotation compact` | Hide the conditions and notes |
+| `/fpl rotation compact` | Show the next actions only (on by default), or also the ability list with its conditions and the notes |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
 | `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |
 | `/fpl rotation emergency` | Turn the red emergency cues on Templar's Bulwark, Lay on Hands, Divine Shield and Holy Light buttons on or off |
-| `/fpl rotation healthpotion` | Turn the health potion cue on or off (on by default): your best healing potion shows over the panel, and its button turns red, while you are under 30% health in a pull and it is ready |
+| `/fpl rotation healthpotion` | Turn the health potion cue on or off (on by default): your best healing potion shows on the panel, and its button turns red, while you are under 30% health in a pull and it is ready |
 | `/fpl rotation manapotion` | Turn the mana potion cue on or off (off by default): the same in blue under 20% mana. Both potions share one cooldown |
 | `/fpl rotation useitems` | Turn the cues for worn items with a use effect on or off (on by default). [When they show](#potions-and-worn-items) |
-| `/fpl rotation cleanse` | Turn the colour on your Cleanse button on or off: blue, green or brown while you or a party member has a magic, poison or disease effect it removes |
+| `/fpl rotation cleanse` | Turn the colour on your Cleanse button on or off: blue, green or brown inside a blue frame while you or a party member has a magic, poison or disease effect it removes |
 | `/fpl rotation check` | What the action bar glow can see, saved for the PC |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
 | `/fpl rotation reads` | What the game let the panel read in the last pull |

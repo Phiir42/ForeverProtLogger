@@ -98,11 +98,13 @@ after the pull (`meter`, see [Pull](#pull)).
   `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`,
   `RotationBuffs.lua`, `RotationPanel.lua`, `RotationEvents.lua` and `RotationCues.lua` (the rotation logic; `Rotation.lua`
   describes the split); `Workarounds.lua` (checks of client calls that could stand in for hidden combat
-  values); `Emergency.lua` (emergency cues on action bar buttons); `ItemCues.lua` (when to
-  drink an emergency potion or use a worn item); `CleanseOverlay.lua` (colour on the Cleanse button for
-  removable effects on the group);
-  `RotationFrame.lua` (the rotation panel); `Options.lua` (the settings page) and `Launcher.lua` (the minimap
-  button, key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
+  values); `UIKit.lua`, `UIGlyphs.lua` and `UIGlow.lua` (the shared windows, symbols and button highlights);
+  `Emergency.lua` (emergency cues); `ItemCues.lua` (when to drink an emergency potion or use a worn item);
+  `CleanseOverlay.lua` (colour on the Cleanse button for removable effects on the group); `Nameplates.lua` (the mark on an
+  enemy that attacks a party member); `RotationFrame.lua` (the combat panel); the pages `PrepView.lua`,
+  `ConsumablesView.lua`, `RotationView.lua`, `GearView.lua`, `SettingsView.lua` and `RunReview.lua`; `Options.lua` (the
+  complete settings page) and `Launcher.lua` (the minimap button, key bindings and addon compartment). The `.toc` has the
+  exact order. `Bindings.xml` names the key bindings. A later file
   may use what an earlier one defines: `RotationFrame.lua` takes `ns.rotation.R.secret` and
   `ns.rotation.R.savedSettings` from `Rotation.lua` when it loads.
 - Lua 5.1: at most 200 locals per function and **60 upvalues per function**, so
@@ -150,14 +152,17 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
+| `/fpl prep`, `/fpl consumables`, `/fpl reference`, `/fpl gear`, `/fpl review`, `/fpl options` | Open a page. See [Windows and pages](#windows-and-pages). |
+| `/fpl gear <goal> [encounter]`, `/fpl gear list` | Print the sets, or the bag and bank verdicts, in chat. |
+| `/fpl upcoming`, `/fpl targetmark`, `/fpl tooltips`, `/fpl review auto` | Each with `on` or `off`: a switch of `Options.lua`. |
 | `/fpl rotation` | Show or hide the rotation panel. `show` or `on`, `hide` or `off` set it. See [Rotation display](#rotation-display-rotationlua). |
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size, or `auto` to follow the pull. A one-word profile label also works. |
 | `/fpl rotation lock` | Lock or unlock the panel's position. |
 | `/fpl rotation scale <0.5-2>` | Panel scale. Once the panel has been dragged, its top-left corner stays put. |
 | `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
-| `/fpl rotation compact` | Hide the conditions and notes, except the aura, talent and prep lines. |
-| `/fpl rotation prep` | Toggle reminders for carried items out of combat, in any zone or group size. |
+| `/fpl rotation compact` | The next actions only (on by default), without the ability list, conditions and notes. The aura, talent and prep lines stay. |
+| `/fpl rotation prep` | Toggle the reminders ticked in the consumables checklist: carried items out of combat, in any zone or group size. |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off. |
 | `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
 | `/fpl rotation eui` | Use EllesmereUI's background, border, font and accent colour on the panel. |
@@ -405,6 +410,23 @@ by `stop` as incomplete. Recording stops on disable (`off`), at 256 distinct ide
 Pack data stays out of the popup export and expires with the target series.
 Only the original target series feeds existing analysis.
 
+## Windows and pages
+
+`UIKit.lua` (`ns.ui`) has the colours, text styles and parts that every window uses: header, picture band, sections, tabs,
+lists, switches and links. Each page registers itself with `UI.register(name, open)`, and commands and links call
+`UI.open(name)`. A page is built on its first opening, listens for events only while it is open, and reads nothing in
+combat that the client hides. Its frame is `FPLWindow<name>`, and its place is saved in `settings.windows`. Windows never
+cast, equip or click anything. An error in a page is recorded and leaves the others usable.
+
+`UIGlow.lua` draws one highlight per action button with a layer per colour: gold for what to press now, blue for something
+to consider, red for an emergency. Red wins over gold and gold over blue. A red layer that depends on hidden health takes
+its colour from the client, together with a cover that clears the gold beneath it. `UIGlyphs.lua` draws the symbols from lines, because
+`tools/deploy.ps1` installs only the files that the `.toc` lists. The picture band uses the game's own loading screens, and
+a bronze band with a symbol where the zone has none.
+
+What the pages can't show, because the PC writes no such data: a blessing for each class or role, an order for a boss with
+adds, simulated opening sequences, solo gear, resistance gear to pack for a dungeon, and written dungeon notes.
+
 ## Rotation display (`Rotation.lua`)
 
 The rotation display is seven files that the `.toc` loads in this order. "`Rotation.lua`" below means all of them.
@@ -447,12 +469,14 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 - **The panel (`RotationFrame.lua`).** `Rotation.lua` keeps the frame (position, drag, `/fpl rotation lock`,
   `/fpl rotation scale`, the refresh timer) and its plain text lines. When `RotationFrame.lua` is loaded, it hides
   those lines and draws the state that `Rotation.lua` hands it at each refresh:
-  - a header with the pull size badge. It shows Single trash, Single boss, 2-4 mobs or 5+ mobs. In auto
-    mode it shows the observed pack count in parentheses or states that the count is unknown.
-  - the next ability's icon (`C_Spell.GetSpellTexture`) with a glow in the action bars' style: gold for the proc
-    animation, green for the plain outline;
-  - one row per ability with its number, icon, name and condition, with the next one on a faint green bar;
-  - the notes, each with a coloured dot.
+  - a header with the enemy count or the boss's name. Out of combat a click on it opens the preparation page;
+  - the cast that takes the global cooldown as a large icon with the goal above its name, and a Judgement to use with it
+    on the right;
+  - "Likely next", the two casts that follow if the highlighted ones succeed;
+  - up to one red and two blue cues. Other files hand them over with `V.offer(key, cue)`. A cue that depends on hidden
+    health or mana is an "armed" row: the client gives it its colour, transparent above the share, and Lua never learns
+    whether it shows (`V.recolor`). Armed rows have one fixed place, so nothing moves when one appears;
+  - with Compact off, one row per ability with its condition, and the notes.
 
   Before a pull, it shows the first self-buff to cast by its icon and the rest on the line below. It uses
   textures and the game's `GameFont*` objects, or EllesmereUI's font with the style below. Its width follows the
@@ -466,13 +490,14 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   the notes, the glow style or a setting. It reads each icon once until `SPELLS_CHANGED`, and an icon the client
   hasn't loaded yet up to 10 more times. An error in it brings the plain
   text back for the session. All of this is checked in the mock only, and the look needs an in-game check.
-- **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
+- **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** `/fpl options` and the minimap button open the
+  settings window (`SettingsView.lua`), which uses the same controls. The complete page is a vertical layout category of the
   game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
   it): show, lock, fade, scale, EllesmereUI style, compact, prep reminders, talent hint, rows, width, pull size,
   objective and action bar glow for the panel, combat logging and threat samples, the minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
   (`ns.rotation.R.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
   is decided twice. Without that API it falls back to `InterfaceOptions_AddCategory` with the on/off settings.
-  `/fpl options` (or `/fpl config`) opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
+  "All settings" in that window opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
   another addon has loaded that library, drawn by LibDBIcon-1.0 when that is loaded (`LibDBIcon10_ForeverProtLogger`),
   else the addon's own `ForeverProtLoggerMinimapButton` on the Minimap; no library is embedded. EllesmereUIMinimap
   puts either into its addon button group: it gathers named Buttons on the Minimap at least 20 px wide whose names

@@ -24,7 +24,7 @@ class GearSetDisplay(unittest.TestCase):
                      zone="Test", snapshot_id=1, profiles=profiles, **extra)
         self.game.lua.execute("FPLGearScores = " + lua(cache))
 
-    def gear(self, args=""):
+    def gear(self, args="balanced"):
         return "\n".join(self.game.slash("/fpl gear " + args))
 
     def profile(self, *, finite=False):

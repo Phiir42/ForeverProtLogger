@@ -167,7 +167,7 @@ class ScorePipeline(unittest.TestCase):
         self.assertNotIn("Estimate", text)
         listed = "\n".join(game.slash("/fpl gear list"))
         self.assertRegex(listed, r"(Wear|Keep|Sell): New Drape")
-        gear = "\n".join(game.slash("/fpl gear"))
+        gear = "\n".join(game.slash("/fpl gear balanced"))
         self.assertIn("Overseer Mugg (other pulls) (1 pull)", gear)
         self.assertIn("Old Drape -> New Drape (bags)", gear)
         self.assertIn("time to death", gear)
@@ -188,7 +188,7 @@ class ScorePipeline(unittest.TestCase):
         self.assertIn("Damage +2%", limited)
         self.assertIn("no survival score", " ".join(game.slash("/fpl gear survival 2-4")))
         game.lua.execute("ForeverProtLoggerDB.bank = {time = 9999999999}")
-        self.assertIn("Newer records", " ".join(game.slash("/fpl gear")))
+        self.assertIn("Newer records", " ".join(game.slash("/fpl gear balanced")))
         hover = game.G.scoreFixtureHover
         text = hover(new["link"], new["item_id"])
         self.assertIn("FPL upgrade score  vs Old Drape", text)
@@ -228,7 +228,7 @@ class ScorePipeline(unittest.TestCase):
 
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
-        self.assertIn("Scored before you changed your back item.", " ".join(game.slash("/fpl gear")))
+        self.assertIn("Scored before you changed your back item.", " ".join(game.slash("/fpl gear balanced")))
         text = hover(new["link"], new["item_id"])
         self.assertIn("Scored before you changed your back item.", text)
 

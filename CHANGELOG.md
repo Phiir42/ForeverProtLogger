@@ -2,6 +2,30 @@
 
 ## 0.5.158 (2026-12-22)
 
+- The interface is redrawn in one style, in the bronze of the Forever client. The combat panel, a preparation page, a
+  consumables checklist, a rotation reference, an equipment page, the run review and the settings share it. Windows can
+  be moved, remember their place and close with Esc.
+- The combat panel shows the next action large, a Judgement to use with it on its right, and the two casts that likely
+  follow. It is compact by default; turn Compact off for the ability list and the details. Click its header out of
+  combat to open the preparation page.
+- Buttons light up in three colours: gold for what to press now, blue for something to consider, red for an emergency.
+  Red cues also show on the panel, and end with the fight. A trinket such as Chained Essence of Eranikus is gold
+  when it is time to use it and it costs no global cooldown, otherwise blue.
+- Outdoors, an enemy that attacks a party member gets a small gold mark over its nameplate while a Judgement is ready.
+- The preparation page (`/fpl prep`) shows gear to swap, your aura and blessing, who in your group has no blessing of
+  yours, the opening for each pull size and notes on the dungeon.
+- Reminders to use consumables between pulls are now off until you tick them, one by one, in the consumables checklist
+  (`/fpl consumables`). The health potion cue stays on and the mana potion cue off.
+- The rotation reference (`/fpl reference`) shows the opening and the ability order for each pull size.
+- The equipment page (`/fpl gear`) shows suggested swaps for a goal, what the sets count on, and what to wear, check,
+  keep or sell. Click an item to compare it with what you wear. `/fpl gear balanced` still prints the sets in chat.
+- Item tooltips start with a verdict, the reason and what the item is compared with. Hold Shift for the value on each
+  pull size. Loot etiquette has its own section: armor meant for another class, and a reminder on group loot.
+- The run review shows your lowest health in each pull as bars, how much of the enemy melee met Holy Shield, your mana
+  after pulls and up to three changes to try. The bars need a run recorded after this update.
+- The settings window opens with `/fpl options` or a left-click on the minimap button, also in combat. The complete page
+  is still under Esc > Options > AddOns. New switches: `/fpl upcoming`, `/fpl targetmark`, `/fpl tooltips`
+  and `/fpl review auto`.
 - Between pulls with no seal up and no enemy targeted, the panel's big icon is the seal to put on, until one is up. In a
   dungeon it is the PC's seal for 2-4 enemies, with the seal for every pull size under it, and the seal buttons glow.
   Before, the icon usually showed Holy Shield. A missing Righteous Fury still comes first; other missing buffs move to a
@@ -20,12 +44,11 @@
 - Between dungeon pulls the panel shows which seal to open with for each pull size, such as "Seal before a pull:
   Crusader 1-4 and bosses, Fury 5+". Before, it named Seal of the Crusader only with an enemy targeted and left out
   bosses.
-- A healing potion you carry shows over the panel's top edge, and its button turns red, while you are under 30% health
-  in a pull and the potion is ready. A mana potion can do the same in blue under 20% mana. That cue is off until you
-  turn it on in the settings or with `/fpl rotation manapotion`.
-- Worn items with a use effect that the gear scores count get the same cue in green when they are ready and the pull is
-  worth it. Chained Essence of Eranikus shows once five enemies have been on you for 2 seconds, or 5 seconds into a
-  boss pull.
+- A healing potion you carry gets a red cue on the panel and on its button while you are under 30% health in a pull and
+  the potion is ready. A mana potion can do the same in blue under 20% mana. That cue is off until you turn it on in the
+  settings or with `/fpl rotation manapotion`.
+- Worn items with a use effect that the gear scores count get a cue when they are ready and the pull is worth it. Chained
+  Essence of Eranikus shows once five enemies have been on you for 2 seconds, or 5 seconds into a boss pull.
 
 ## 0.5.157 (2026-12-22)
 

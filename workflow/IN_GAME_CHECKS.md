@@ -19,27 +19,30 @@ what the saves showed for them, are in the archive's
 
 ## How it looks
 
-- [ ] **Rotation panel.** `/fpl rotation show` out of combat. With EllesmereUI's font, no ability name ends in
-  "...". Out of combat with no target the panel fades to 60%. Drag, `/fpl rotation scale`, `lock` and `compact`
-  work, and "Match EllesmereUI style" in the settings takes the accent and font.
-- [ ] **Bar highlight.** In a pull the panel's Next ability and its action bar button move right after each cast.
-  Out of combat, targeting a living enemy highlights the first ability. No green macro border.
-- [ ] **Survival cover.** On Auto, in a pull with Holy Shield ready but not Next, drop under 50% health: Holy
-  Shield with "Survival   health under 50%" covers the Next icon and both lines, and clears above 50%. If only
-  the icon changes, the client refused a hidden colour on text: say so.
-- [ ] **Templar's Bulwark cue.** Its action bar button turns red when health falls under the cue's share in a
-  pull, and clears when health rises.
-- [ ] **Potion and worn item cues.** In a pull under 30% health with a healing potion ready, its icon with a red rim
-  shows over the panel's top edge, and its button turns red if it is on a bar. With Chained Essence of Eranikus worn
-  and ready, its icon with a green rim shows once five enemies have been on you for 2 seconds, or 5 seconds
-  into a boss pull. Both clear after the use.
+- [ ] **Combat panel.** After the first `/reload` it is compact. In a pull the large icon and its button's gold highlight
+  move right after each cast, and the highlight fits both the large and the small icon. A click on the header opens
+  Preparation out of combat and does nothing in combat; a drag moves the panel. With "Match EllesmereUI style" no ability
+  name ends in "...".
+- [ ] **Red cues.** In a pull under 70% health with Templar's Bulwark ready, its button turns red, any gold on it
+  disappears, and a red row shows directly under the panel. Both clear after a heal. If the row shows only its icon, the
+  client refused a hidden colour on text: say so. The healing potion does the same under 30%.
+- [ ] **Survival cover.** On Auto, in a pull with Holy Shield ready but not the next action, drop under 50% health: Holy
+  Shield covers the action with its text, and clears above 50%.
+- [ ] **Worn item cue.** With Chained Essence of Eranikus worn and ready, five enemies on you for 2 seconds: a row on the
+  panel, and gold or blue on its button. It clears after the use.
+- [ ] **Nameplate mark.** Outdoors in a group, the gold mark sits over the enemy that attacks a party member and leaves
+  with its nameplate. It is not expected inside dungeons, where the client hides the readings.
 - [ ] **Service health.** After a /reload, the minimap button's icon has its normal colour and its tooltip shows no
   red line while `inputs\auto\last-update.md` and `last-refresh.md` show no failure.
+- [ ] **Pages.** `/fpl prep`, `/fpl consumables`, `/fpl reference`, `/fpl gear` and `/fpl options`: pictures, icons and
+  symbols show, no text runs over an edge, windows drag and Esc closes them. In a dungeon the preparation page shows the
+  zone's picture; a band without one means that the guessed file name is wrong.
+- [ ] **Preparation in a group.** In a dungeon out of combat, every member shows your blessing or "None of yours". Tick a
+  consumable that you carry: it appears on the panel between pulls and goes away once its effect is up.
 - [ ] **Run review.** After a dungeon run and a /reload outside the dungeon about 35 minutes later, the review
-  window opens once: its text fits, the close button and Esc close it, it can be dragged, and `/fpl review`
-  opens it again.
+  opens once with a bar for each pull. Clicking a bar changes the line under the bars.
 - [ ] **Cleanse overlay.** With a magic, poison or disease effect on you or a party member, in and out of combat,
-  the Cleanse button shows a blue, green or brown layer, and clicking it still casts Cleanse. Move the button to
+  the Cleanse button shows a blue, green or brown layer in a blue frame, and clicking it still casts Cleanse. Move the button to
   another bar page outside combat: the layer follows it. BugSack shows no ForeverProtLogger error. If nothing
   shows, the save's `workarounds.cleanse_overlay` tells the PC how far setup got.
 
@@ -48,9 +51,11 @@ what the saves showed for them, are in the archive's
 
 ## Tooltips and gear
 
-- [ ] **Item tooltips.** Hover a worn item, a bag item in the score table, one outside it, and a scored item linked
-  in chat. Each shows FPL lines; with Shift the detail lines appear; a shirt or tabard shows none. A
-  candidate item's lines start with the verdict, and no line shows ±.
+- [ ] **Item tooltips.** Hover a worn item, a bag item, one outside the score table, a scored item linked in chat and a loot
+  roll. Each shows FPL lines that start with the verdict; with Shift the pull sizes appear; a shirt or tabard shows none.
+  The loot roll shows "Loot etiquette" (the client's names for reading a roll were not checked).
+- [ ] **Equipment page.** Click a row and compare its values with the tooltip's. Put a suggested item on: its row changes to
+  "Worn".
 - [ ] **After a gear change.** Swap a worn item for a bag item, then hover another candidate for that slot before
   the PC rebuilds: it reads "vs <item worn now>". The old item in the bags shows an upgrade score, not
   "FPL item value equipped".
@@ -59,9 +64,9 @@ what the saves showed for them, are in the archive's
 
 ## Settings
 
-- [ ] **Settings page and launcher.** `/fpl options` (or Esc > Options > AddOns) opens the page; the minimap button
-  and, where the client has it, the addon compartment open it too. Change both dropdowns and close the page: BugSack stays empty. In combat
-  `/fpl options` says the page opens after combat. Esc > Options > Keybindings > AddOns has an FPL section.
+- [ ] **Settings and launcher.** Left-click the minimap button and change one switch: Esc > Options > AddOns shows the same
+  value. In combat the window opens, and "All settings" says that the page opens after combat. BugSack stays empty. Esc >
+  Options > Keybindings > AddOns has an FPL section.
 
 ## Game values that need play
 
