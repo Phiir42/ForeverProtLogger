@@ -64,7 +64,7 @@ class Cues(cs.Planner):
         return max(ready, sim.forbearance_end if name in ps.FORBEARANCE_SPELLS else 0.) > sim.now + cs.EPS
 
 
-BULWARK, HANDS, SHIELD = ps.BULWARK, ps.LAY_ON_HANDS, ps.DIVINE_SHIELD
+BULWARK, HANDS, POTION = ps.BULWARK, ps.LAY_ON_HANDS, cs.HEALING_POTION
 # {name: the cues that differ from the installed ones: a share for every pull, or what Varied adds to the installed share}
 KITS = {
     "installed": {},
@@ -81,6 +81,8 @@ KITS = {
     "Bulwark 85% with 8+": {BULWARK: dict(crowd=((8, .85),))},
     "Bulwark 50% with 12+": {BULWARK: dict(crowd=((12, .5),))},
     "Bulwark 40% while hands can't be cast": {BULWARK: dict(spent=(HANDS, .4))},
+    "potion 40% with 8+": {POTION: dict(crowd=((8, .4),))},
+    "potion 50% with 8+": {POTION: dict(crowd=((8, .5),))},
 }
 
 
@@ -88,6 +90,7 @@ def rules(share):
     """The installed cues and the healing potion's, with Lay on Hands under `share` of health; None: never. Or the cues
     of KITS by name."""
     cues = cs.ladder()
+    cues[POTION] = cs.Rule(POTION, (POTION_SHARE,) * 3)
     if isinstance(share, str):
         for name, change in KITS[share].items():
             old = cues[name]
@@ -97,7 +100,6 @@ def rules(share):
         del cues[ps.LAY_ON_HANDS]
     else:
         cues[ps.LAY_ON_HANDS] = replace(cues[ps.LAY_ON_HANDS], limits=(share,) * 3)
-    cues[cs.HEALING_POTION] = cs.Rule(cs.HEALING_POTION, (POTION_SHARE,) * 3)
     return tuple(cues[n] for n in cs.ORDER if n in cues)
 
 
@@ -121,7 +123,7 @@ def _visit(job):
     study = cp._study
     visit, kit, spends = study.visits[v], rules(share), study.spends
     carry, left = None, {n: s.stock for n, s in spends.items() if s.stock is not None}
-    total = dict(cost=0., died=0, threat=0., hands=0, seconds=0.)
+    total = dict(cost=0., died=0, threat=0., hands=0, potions=0, seconds=0.)
     branches = []
     for i, pull in enumerate(visit.pulls):
         start, seed = cs.opening(visit, i, carry), cs.seed_of(visit, trial, i, study.seed + cp.SEEDS * v)
@@ -146,7 +148,8 @@ def _visit(job):
         total["died"] += got.died
         total["threat"] += got.threat
         total["seconds"] += got.seconds
-        total["hands"] += sum(name == ps.LAY_ON_HANDS for _, name, _ in got.uses)
+        total["hands"] += sum(name == HANDS for _, name, _ in got.uses)
+        total["potions"] += sum(name == POTION for _, name, _ in got.uses)
     return total, branches
 
 
@@ -189,14 +192,16 @@ def report(found, shares):
         yield (f"Whole visits ({len(base['visits']['cost'])}) without trouble. Changes are against {named(shares[0])}, ± two "
                "standard errors over visits. Cost in pools of the healer's mana.")
         yield ""
-        yield "| Under | Cost a visit | Change | Deaths a visit | Change | Threat a visit | Lay on Hands a visit |"
-        yield "|---|---:|---:|---:|---:|---:|---:|"
+        yield ("| Under | Cost a visit | Change | Deaths a visit | Change | Threat a visit | Lay on Hands a visit | "
+               "Potions a visit |")
+        yield "|---|---:|---:|---:|---:|---:|---:|---:|"
         for share in shares:
             mine = found[reaction, share]["visits"]
             yield (f"| {named(share)} | {cell(paired(mine['cost'], base['visits']['cost']))} | "
                    f"{cell(paired(mine['died'], base['visits']['died']))} | "
                    f"{paired(mine['threat'], base['visits']['threat'])[1]:+,.0f} | "
-                   f"{fmean(fmean(x) for x in mine['hands'].values()):.2f} |")
+                   f"{fmean(fmean(x) for x in mine['hands'].values()):.2f} | "
+                   f"{fmean(fmean(x) for x in mine['potions'].values()):.2f} |")
         for t in TROUBLES:
             yield ""
             yield f"{t.title}: {len(base[t.key]['died'])} pulls, each in its place in the visit. Deaths per 100."
