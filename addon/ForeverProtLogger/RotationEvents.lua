@@ -112,6 +112,7 @@ function R.startPull()
         instance = kind ~= "none" and kind or nil, accuracy = {} }
     -- What the panel said about the opening seal and the seal that was up, for the self-check.
     local seal = R.casts.seal and R.casts.seal > GetTime() and R.casts.seal_name or nil
+    R.pull.sealUp = seal
     if R.sealAdvice then R.pull.opener = { advice = R.sealAdvice, seal = seal } end
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
     R.encounter = nil
@@ -202,6 +203,7 @@ function R.endPull()
         profile = label, profileSource = why, data_snapshot = d.snapshot_id, lastCount = p.lastCount,
         pairCasts = p.pairCasts, bossProfile = p.bossProfile, opener = p.opener, check = check }
     while #db.pulls > KEEP_PULLS do table.remove(db.pulls, 1) end
+    if R.cues then R.cues.endPull(p, db, d.snapshot_id) end
     R.dirty = true
 end
 

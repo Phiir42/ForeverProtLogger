@@ -169,6 +169,9 @@ target. When the PC found that different pull sizes want different seals (`prepu
 with the sizes written on their buttons, for example Crusader "1-4" and Fury "5+": you can see the pack, so you
 pick. Between dungeon pulls a note names the seal for each size and for bosses, with or without a target, for example
 "Seal before a pull: Crusader 1-4 and bosses, Fury 5+". It names bosses because the game hides which target is one.
+With no seal up and no enemy targeted, the big icon is the seal to put on until one is up, with the same sizes on the line
+under it. In a dungeon that is the seal for 2-4 enemies and the seal buttons glow; elsewhere it is the first seal of the
+order shown, without a glow.
 A boss the addon does recognise shows its own opening seal, also picked on the PC. Outside a dungeon,
 Crusader needs a readable elite, rare elite or world boss classification and an estimated lifetime
 of at least 15 seconds for that enemy name. An unknown name or hidden classification rules out Crusader.

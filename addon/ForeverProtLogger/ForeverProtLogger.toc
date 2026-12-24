@@ -30,6 +30,7 @@ RotationButtons.lua
 RotationBuffs.lua
 RotationPanel.lua
 RotationEvents.lua
+RotationCues.lua
 RotationBorder.lua
 Workarounds.lua
 Emergency.lua

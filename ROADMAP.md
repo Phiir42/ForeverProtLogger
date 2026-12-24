@@ -1,190 +1,124 @@
 # Roadmap
 
-Chris selects each assignment. Priorities here guide proposals and do not start work.
+Chris chooses each assignment and where it stops. This page records priorities and how to judge progress.
+The [vision](docs/project-vision.md) describes the goal. The [advice rules](docs/advice-rules.md) govern what
+players see today.
 
-Chris plays a protection paladin in WoW: Forever, levelling through dungeons with a group healer. The addon and the
-PC tools exist to make those runs safer and faster: score gear for the situation, suggest the next cast, and prepare
-and review each dungeon run. The project has two purposes of equal standing: lower the attention Chris spends on
-routine casts so he can make the interesting decisions, and build a simulator accurate enough to explain the game
-and surprise him with results that hold up on later pulls. The [project vision](docs/project-vision.md) describes
-the full scope.
+## What comes next
 
-This file lists the current milestones in order. Each has a measure that says when it is done. Work that serves no
-milestone and not the situational decision support below waits. Update this file when a milestone is done or Chris
-changes its order.
+| Priority | Work | Decision at the end |
+| --- | --- | --- |
+| Current delivery | Make missing seals, emergency potions and useful equipment activations easier to notice. Correct gear comparisons and the missing Maraudon sample. | Which cues reached the player in time, and which recommendations changed? |
+| Parallel investigations | Study failed and very large pulls, the value assigned to Stamina and the shortest path to solo advice. | For each, propose one change with its expected effect or explain why to leave it alone. Implementation needs Chris's approval. |
+| Next player decisions | Use those results to choose between solo advice, safety improvements and the dungeon preparation panel. | Which recurring decision can we materially improve with the available evidence? |
+| Later | Compare safe pull sizes and compositions, encounter-specific sets and alternative builds when requested. | Does knowing more change a choice enough to justify the calculation or interaction? |
+
+Revisit priorities after the current delivery and the three reports. A new risk or a clearly wrong gear verdict
+can move ahead of a larger feature. The numbered milestones below give each area a stable reference. The table
+above sets the order when several areas are active.
 
 ## How progress is measured
 
-Measure outcomes in play and the simulator's error against the logs, not the code review score. The numbers come
-from the [accuracy benchmark](docs/advice-rules.md#accuracy-benchmark) in CI, the replay and holdout reports in
-[parser validation](docs/parser-validation.md), and the after-run report the PC writes for each dungeon run
-(`pipeline/after_run.py`). Accuracy on encounters the simulator has not seen counts most: each new run is scored
-against the prediction saved before it.
+Follow a decision from the simulator through the generated table, the cue actually shown and the player's
+response to the outcome. Count eligible opportunities, visible prompts, responses and missing observations
+separately. Use ordinary sessions and [silent checks](workflow/IN_GAME_CHECKS.md) where possible. A successful
+mock test, an installed release and a result observed in the Forever client establish different things.
 
-Judge the advice by the outcomes it predicts on later pulls, not by how often it matches Chris's casts. A
-disagreement between his play and the advice is a question, not a mistake: it may show information the model lacks,
-something he anticipated, a tie within error, an error in his judgment or an error in the model. Keep what the log
-shows apart from what the simulator estimates, and don't count the simulator's estimate of its own suggestion as
-independent proof that the suggestion was right.
+Compare similar encounters before and after a change. Report the sample, uncertainty and differences in
+circumstances. More uses of a prompted ability can demonstrate a behavior change without proving better
+survival. Judge speed on comparable progress, including waiting for resources. Check deaths, party harm and
+safety reserve separately. Keep the original forecast for each later comparison.
 
-Understanding a mechanic or improving prediction can justify work even when the change in play is small.
+Use the [accuracy benchmark](docs/advice-rules.md#accuracy-benchmark) to catch regressions. Preserve measured
+evidence in [parser validation](docs/parser-validation.md). Prioritize errors that change decisions or obscure
+danger. A reliable average can hide poor predictions on the hardest pulls.
 
-Chris's observed habits are hypotheses to test, not rules, unless he has stated them as a preference or a
-constraint ([advice rules](docs/advice-rules.md) list those). Saving long cooldowns for bosses and rarely drinking are habits. A forecast
-error is judged by the gear, rotation and cooldown recommendations it would have changed, and the original forecast
-is kept unchanged as independent evidence.
+## 1. Make the next useful action visible
 
-Two rotation orders that differ by less than the simulator's measured error are tied. Don't spend work separating
-them. A refactor that does not change results needs a reason from a milestone below, such as a file that blocks
-the next change.
+Give a missing seal priority between pulls. Keep the emergency health potion cue on by default and mana potions
+optional. Check availability before prompting. Preserve the player's choice about routine consumables.
 
-## 1. Plan before the pull, coach after the run
+Record which cues appeared while eligible, with enough context to explain a missed opportunity after the run.
+For loose enemies, establish what the client can reveal about the target before proposing a warning. Keep
+Cleanse, interrupt, defensive and threat cues distinct from the routine next cast. Compare the cost of acting
+now with the value of holding the ability.
 
-In instances the client hides creature names, IDs and types, so the addon can't tell most mobs apart during a
-pull (see [handoff](workflow/HANDOFF.md), "Dungeon mob identification"). Advice that depends on the mob kind moves
-out of combat: a per-dungeon card before the run (which mobs live long enough for Crusader and Judgement, which
-are Undead or Demon for Exorcism, which flee, which cast) and a report after it.
+**Evidence of success.** For each cue, we can tell whether it appeared in time and what happened next.
+Track pulls started without a seal, timely responses when help was available and prompts that persisted after
+the need passed. Check cost in the mock and in normal play. Reconsider a cue that adds clutter without helping.
 
-The after-run report reviews disagreements rather than listing Chris's departures from the advice as losses. For
-each one it shows what the log recorded at that moment (an enemy cast, an interrupt, a target change, the healer
-under attack), the simulator's estimate for Chris's action and for the advice, and which explanation the evidence
-supports: information the model lacks, something Chris anticipated, a tie within the measured error, a likely
-misplay or a model error, or that the evidence can't separate them. Disagreements carry over between runs, so a
-repeated one points to a missing mechanic.
+## 2. Establish a credible safety reserve
 
-Done when, for three consecutive dungeon runs without manual steps:
+Study successful, interrupted, failed and very large pulls separately. Account for missing end states and
+encounters that ended early. Preserve incomplete fights as evidence of danger without inventing how long they
+would have lasted. Compare actual deaths and near misses with model expectations by pull size and healer pressure.
 
-- the dungeon card and the pre-pull seal advice are in game before the first pull;
-- the after-run report scores the run against the prediction made only from data recorded before the run (today a manual step, `pipeline/pull_sim_report.py --validate`);
-- the after-run report is written within 15 minutes of the run's last pull and reviews the three largest
-  disagreements between Chris's play and the advice as above, each with its measured or estimated difference in
-  health, threat or mana and a label saying which;
-- a running record across runs lists the situations where Chris's choice did better than the simulator predicted
-  for its advice, and the reverse, separating outcomes the log shows from counterfactual estimates;
-- the Ragefire Chasm identity probe has been read, and each signal it found plain is either used or recorded as
-  unusable (`workflow/IN_GAME_CHECKS.md`, "Mob identity reads in a dungeon").
+Test ordinary variation and plausible combinations of delayed heals, missed responses, extra attackers and
+unavailable cooldowns. Compare the same strategies with and without each disruption. Report how much adversity
+each can withstand and where that changes the choice. Keep existing healer calibration measures as diagnostics
+for [large pulls and healer attacks](docs/parser-validation.md#the-healer-under-attack-17-december-2026).
 
-Track per run: deaths, lowest health, pulls where a mob left Chris for another player, and mana at the end.
-
-## 2. Predict survival within the healer's margin
-
-Survival comes first in the objective. One recorded pull is one draw of the healer's timing, so a single
-pull's lowest health stays about 6.8 points from the prediction on average even when the predicted range is
-right (see [healer replays by pull size](docs/parser-validation.md#healer-replays-by-pull-size-and-attacks-on-the-healer-17-december-2026)).
-Chris chose on 17 December to measure the range and the death risk instead of the single-pull error.
-`pipeline/incoming_healing.py --report rows/*.json --calibration` prints the table.
-
-On 17 December, over 1,002 healed pulls, the log fell inside the simulated 5th to 95th percentiles on 90%. The
-simulator has modeled attacks on the healer since that day: the number of enemies gives the chance of one, and an
-attacked healer heals you about half as often. With that rule 7.7 deaths were expected against 9 logged. Lowest health
-was predicted 2.0 points too high in pulls of 13 or more attackers and 4.6 points too low in the 13 attacked pulls
-([the healer under attack](docs/parser-validation.md#the-healer-under-attack-17-december-2026)). Your threat doesn't
-change the chance of an attack. Over 49 logs to 22 December, 10% more of it would have saved 0.09% (0.03% to 0.17%) of
-the survival cost through the healer, too little to model
-([threat and attacks on the healer](docs/parser-validation.md#threat-and-attacks-on-the-healer-22-december-2026)).
-
-Done when:
-
-- the log's lowest health falls between the simulated 5th and 95th percentiles on 85% to 95% of healed
-  pulls, in each pull size and in pulls of 13 or more attackers;
-- the mean difference between simulated and logged lowest health is within 2 points in each of those groups;
-- predicted deaths across the healer replays are within a factor of 1.5 of the logged deaths;
-- the full replays of Alcaz Prison and Maraudon stay within the accuracy benchmark's tolerance in CI.
+**Decision.** Identify which apparent safety differences survive uncertainty. Show the fastest defensible
+choice alongside today's advice and the cases where evidence is insufficient. Chris chooses acceptable risk
+limits before any new safety rule affects live advice. Pull-size recommendations remain a later possibility.
 
 ## 3. Use long cooldowns over whole runs
 
-Saving long cooldowns and trinket use effects for bosses is a habit, not a constraint (Chris, 19 December). The gear
-scores count a use on the share of pulls where a rule that knows only the run so far spends it
-(`model/item_effects.USE_POLICY`, `pipeline/cooldown_runs.py`). Choose each use over the whole run, with the usual
-objective, from cooldown readiness, encounter timing, target positions, remaining enemy lifetimes, later chances
-and uncertainty about the pulls to come. This ranks above the
-milestones after it because it changes what the game recommends for survival on every run, on evidence already
-recorded.
+Make activation advice consistent with gear scores. Start with Chained Essence of Eranikus and other supported
+items whose value depends on use. Compare wearing the item, wearing its alternative and feasible swaps. Show
+how frequently the active item needs to be used to justify its place.
 
-Done when:
+Compare a policy that knows only the run so far with saving for bosses and with the best possible timing in
+hindsight. Carry readiness, health and mana across pulls. Include likely travel and recovery time. Give the
+player useful advice for the pull actually taken without requiring a route or an in-combat planning control.
 
-- the whole-run study (`pipeline/cooldown_runs.py`, beside `pipeline/whole_runs.py`) compares a use policy that
-  knows only the run so far against the hindsight-best plan for the same run and against saving for bosses, on
-  recorded runs, with the gap between the policy and hindsight and the measured error;
-- the policy replaces `BOSS_READY` in the gear scores and in-game advice, or is shown tied with it;
-- for Chained Essence of Eranikus, activation timing and equipment choice are reported apart: wearing it all the
-  time, wearing the Jewel of the Guard Captain all the time and feasible swaps under Forever's equip and cooldown
-  rules, with whether the swap's gain is worth the management.
+**Evidence of success.** Each supported item has a defensible use assumption, a cue when the client can show
+one and a comparison against the passive alternative. Check actual opportunities and uses after release.
 
-## 4. Explain and stress-test recommendations
+## 4. Make gear decisions trustworthy
 
-A recommendation is worth more when the simulator can say why it holds and what would change it. The comparison of
-Devotion and Retribution Aura by enemy count is the model: the same fights with each choice, the group damage
-avoided, the healing needed, the change in threat and damage, and the enemy count and attack timing varied apart.
+Correct the named trinket slot and show enchants lost on weapon swaps. Keep the intended set comparison when
+spare plate creates more combinations. Restore the omitted Maraudon run and check which decisions move.
+Compare complete owned sets against exhaustive results where tractable.
 
-Done when:
+Investigate whether the simulator overvalues Stamina by overlooking missing health at the end of a pull.
+Measure free recovery and additional healing before changing the formula. Count changed item verdicts, sets
+and safety outcomes. For solo play, identify which encounter data and recovery assumptions are genuinely
+different and which parts of the group simulator can be reused.
 
-- the installed aura, the pre-pull seal, the ability order for each pull size and the top gear pick each have a
-  report that varies one assumption at a time (enemy count, enemy swing timing, healer model, proc rates, kill
-  time) and gives the value at which the choice changes, beside the measured error;
-- the PC refresh rebuilds those reports with the tables, and a choice whose margin is inside the error is shown
-  as a tie.
+**Evidence of success.** An unfamiliar drop receives a timely estimate, a named replacement and a clear
+indication when the decision is close. Check what was visible during an actual loot opportunity. A proposed
+scoring change includes matched examples of changed and unchanged decisions and the uncertainty in each.
 
-## 5. Prepare for level 60 content
+## 5. Prepare for unfamiliar dungeons and level 60
 
-Use the latest verified snapshot for Chris's current level. For dungeons he hasn't visited yet, the simulator
-uses projections. On 16 December, damage taken on first visits was predicted 26% low on 2-4 attacker pulls and 12% low
-on 5+, because projections pick trash uniformly where the real dungeons have mostly elites.
+Bring gear, blessings, aura, opening sequences and encounter-specific advice into one readable preparation
+panel. Support general advice, selection before travel and instance recognition. Give consumables a separate
+toggleable checklist. Include a brief lesson from a past loss only when the circumstances make it useful.
+Let agents handle build searches, enchants, acquisition plans and detailed post-run analysis on demand.
 
-Since 17 December projections draw trash by the classic placements and take the dungeon's ordinary share from them
-([spawn counts](docs/parser-validation.md#spawn-counts-in-projected-dungeons-17-december-2026)). Held out on the
-Uldaman, Zul'Farrak and Maraudon first visits, 5+ pulls are within 3% of the log, but 2-4 pulls are still 25% low
-and single bosses 25% low. The 2-4 error comes from Uldaman, predicted before any catalog creature had a measured
-health to tell elites from ordinary template enemies, and from how a dungeon spreads its ordinary creatures between
-small and large pulls, which neither the placements nor the templates predict well.
+**Evidence of success.** Before the first pull, the player can identify worthwhile changes and the opening
+sequence without searching multiple screens. A dungeon with no personal history still has useful advice.
+For later visits compare the original forecast with observed pulls and report what would have changed.
+Retain the earlier 15% first-visit damage target as a diagnostic by attacker count. Forecast errors that
+change no advice should not delay unrelated improvements.
 
-Every dungeon from here to 60 is a first visit, so the cost of a forecast error is paid on each one. The Sunken
-Temple forecast of 19 December predicted damage taken 63% to 116% too high by pull size
-([forecast against the run](docs/parser-validation.md#sunken-temple-first-visit-forecast-against-the-run-19-december-2026)).
-The gear picks, ability orders and aura built from that forecast match those built from the run's own pulls within the
-measured error, and no installed cooldown decision reads a forecast
-([comparison](docs/parser-validation.md#boss-advice-and-cooldown-plans-from-the-sunken-temple-forecast-22-december-2026)).
-The one change was casting Consecration at low opening mana on 5+ attackers. A more accurate forecast would therefore
-have changed little of the advice for that run.
+## 6. Keep useful advice available
 
-Done when:
+Use the existing [release and restore process](workflow/PC.md#release-and-restore). The implementing agent
+verifies delivery. The PC service refreshes advice from new saves and encounters independently. Keep heavy
+work on the desktop and preserve usable tables when it is unavailable. Protect historical evidence.
 
-- projected dungeons draw their trash from spawn counts, and first-visit damage taken per second is within 15%
-  of the log on each attacker band over the next three first visits;
-- the gear plan and talent order run to level 60 on the event simulator, refreshed by the PC at each level;
-- each dungeon from level 52 to 60 has a prep card before Chris first enters it.
+**Evidence of success.** New data improves advice without manual jobs or perceptible disruption to any game.
+When delivery is slow, distinguish assignment to installation, save to table installation and the wait for a
+natural reload. Investigate the measured delay before proposing new infrastructure.
 
-## 6. Keep the advice running unattended
+## When to revisit the objective
 
-The PC service already installs released code, rebuilds tables, checks the addon in game, restarts itself on new
-service code, retries refused renames, and shows a failed update or build, stale tables or a stopped service on the
-minimap button. Remaining work:
+Keep the [fastest safe clear](docs/project-vision.md#objective) as the design goal. Revisit the live selector
+when matched comparisons show a meaningful difference in safety or elapsed time, or a new decision requires it.
+Compare group outcomes directly. Do not convert deaths into a time penalty. Keep choices tied within measured
+error stable. A change to the objective requires Chris's decision and [independent review](REVIEW.md).
 
-- the open items in `workflow/HANDOFF.md` about the shared virtual environment and Windows PowerShell 5.1
-  deployment;
-- in-game self-checks for each remaining item in `workflow/IN_GAME_CHECKS.md`, so nothing on that list needs a
-  manual test.
-
-Done when a week of play passes with no install, table build or self-check failure that needs an agent or Chris.
-
-## Situational decision support
-
-This continues alongside the milestones. The addon keeps three functions apart: information (brief, unobtrusive
-cues about what is happening, such as the Cleanse overlay's colour by dispel type), recommendation (the best action
-the model can justify from what is readable, including situational utility) and decision (Chris decides and presses
-every button). Develop all three wherever the Forever API, the evidence and Blizzard's addon policy allow, and add a
-cue only when it is worth the screen space.
-
-- Keep the Cleanse overlay. Model whom to Cleanse, how urgently and whether it is worth the global cooldown.
-- Build the planned Hammer of Justice cue from enemy cast bars (handoff, "Dungeon mob identification" item 5) if the
-  cast bars prove readable. In the simulator, compare using Hammer of Justice at once on the primary target with
-  holding it for another enemy's Polymorph or Hex, give the cost of each and name what changes the answer.
-- Target switching, interrupts and dispels stay open for future recommendations.
-- No mechanic is left out of the model because Chris can judge it himself. Where the live API blocks an accurate
-  recommendation in combat, study the decision offline with simulation, encounter history and counterfactuals
-  after the run.
-
-## Not planned
-
-- Raising the code review score for its own sake.
-- Rotation differences smaller than the simulator's measured error.
+The [research tools](research/README.md) support on-demand comparisons. The [handoff](workflow/HANDOFF.md)
+preserves unresolved findings. Neither creates a standing assignment.

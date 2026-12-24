@@ -1,131 +1,133 @@
 # Project vision
 
-Build a local simulator for Phiir, the character I play in WoW: Forever. SimulationCraft and Raidbots are the reference for the decisions it should support. What changes if I equip this item? What should I cast in this fight? The addon should collect the evidence automatically. The simulator should run on my machine and return results I can use in game.
+Help me make the best practical decision with the Protection Paladin I play in WoW Forever, the equipment I
+own and the party I have. Give me an answer in time to use it. Let me ask why later.
 
-## Why I use it
+The addon records what it can, highlights the next action and helps me prepare. I choose the pull, the target
+and every button press. The desktop runs the simulations. I use Claude and Codex to investigate surprising
+results, compare alternatives and plan future builds. Improving decisions I face in play comes first.
 
-When several cast orders work about equally well, I want a consistent suggestion so I can spend less attention deciding whether Holy Strike, Judgement, Swift Judgement or Holy Shield comes next. I want to watch which enemy is about to turn on another player, switch targets to hold threat, decide who needs Cleanse, or use Hammer of Justice before a caster finishes Polymorph or Hex. I make those decisions and every cast myself.
+## Objective
 
-The addon and simulator keep three functions apart. Information tells me what is happening through brief,
-unobtrusive combat cues, such as the colour on the Cleanse button when someone has a dispellable effect.
-Recommendation gives the best action the model can justify from the information available, including situational
-utility: whom to Cleanse first, when to switch targets, and whether to use Hammer of Justice now or hold it for a
-caster. Decision stays with me: I decide what to do and press every button. Wanting to decide does not mean fewer
-cues or a smaller model. Develop all three wherever the Forever API, the evidence and Blizzard's addon policy
-allow, and add a cue only when it is worth the screen space.
+**In a dungeon, minimize the expected time the party needs to finish while keeping everyone safe.** Solo,
+maximize sustained progress between fights as well as during them, with enough reserve for unexpected enemies.
 
-No mechanic is left out of the model because I can judge it myself. Those are often the most interesting decisions
-to work out. Using Hammer of Justice at once on a primary target that can be stunned can be the best way to cut
-incoming damage, and holding it for an expected Polymorph or Hex can be better in another pull. The simulator should
-compare both, give the cost of each and name the circumstances that change the answer. Where the live API keeps a
-recommendation from being accurate in combat, study the decision offline with simulation, encounter history and
-counterfactuals after the run. A limit on what the addon can show live is not a limit on what we model.
+This is the goal for future comparisons. The [live scoring rules](advice-rules.md#advice-and-scores) still
+prioritize survival, threat and damage. The rotation selector keeps alternatives tied on survival, compares
+threat adjusted for mana, then uses damage. Changing the objective, safety limits or tie-breaks in game needs
+a separate decision from Chris and the applicable [review](../REVIEW.md).
 
-I also enjoy finding out how accurately I can model a game I know well. A result that surprises me and holds up against later pulls is worth investigating even if it changes little about how I play. I want to understand when to trust my intuition, when to revise it and where the simulator still misses something.
+### How much survival is enough?
 
-## Reproduce the character and the fight
+Set a safety standard from ordinary play and reasonably foreseeable disruptions. Include delayed or interrupted
+heals, unlucky bursts, early attacks by damage dealers, missed actions and extra enemies. Check which problems
+occur together. Use a distribution of competent teammates drawn from my history, accounting for the current
+party and available buffs. Avoid assuming perfect play or designing for every imaginable disaster.
 
-Record the character's level, statistics, equipped gear and bonuses, talents, Legacy point allocation, spellbook and ranks, buffs, debuffs and consumables as they change. Keep enough history to identify the build, gear, temporary weapon enchant and active effects for a given pull. An item in a bag shows availability. A cast, aura or consumption event shows use.
+Compare strategies on matched encounters. Identify cases where my choice turns survival into a death, including
+a teammate's death. Check party wipes separately. Allow only negligible added risk. A time saving cannot excuse
+an unsafe choice. Never price a death or wipe in minutes to justify taking that risk.
 
-Enable native logging for outdoor, dungeon and raid combat. Combine the log's timestamped events with character snapshots and the observations the addon can make during combat. Preserve the caster, target, rank, timing and stacks of relevant effects when available. Another player's debuff on a boss can change the apparent coefficient of my spell. The model needs to account for that before using the hit to estimate my damage.
+Use my actual play as a check and the safest feasible alternative to understand what is possible. Neither defines
+the safety standard. Estimate how much interruption each strategy can withstand and how often it needs emergency
+help. Count a defensive response only to the extent that it is available, I can see the danger and I can act in
+time. Carry the spent cooldown into later pulls.
 
-Vary target count, enemy level and fight length. Distinguish ordinary enemies, elites and bosses. Model their abilities, damage schools and attack timing. Include phases, additional targets, group effects and starting resources when they affect the comparison. A long single-target boss fight and a short pull of six elites should each have a result.
+The acceptable risk limits remain open. A small sample with no deaths cannot establish them. Where safety is
+uncertain, prefer the better-supported safe choice. Keep failed and incomplete pulls available to test safety
+even when they cannot tell us how long a successful fight would take.
 
-## Use recorded combat to improve the simulation
+### What saves time?
 
-Start by modeling which actions are legal, how they consume resources and time, and how hits, mitigation, absorbs, healing, threat and procs interact. Use repeated observations to estimate uncertain rules. Keep each measurement tied to the character state, patch and encounter that produced it. Check predictions on other pulls, and retain the sample size and uncertainty when the evidence is limited. An unreadable field or an unobserved effect should stay identifiable as unknown.
+Compare equivalent progress across sequences of pulls. Count combat, travel and additional waiting once.
+Carry health, mana and cooldowns forward. For example, I wait until the healer finishes drinking and usually
+drink at the same time. When the healer is ready I often pull despite low mana. Test that pattern against
+recorded behavior. Saving mana matters when it changes a later decision, preserves safety or reduces a delay.
+Moving a drinking break one pull later may save no time at all.
 
-### Explain surprising results
+Include the effect of my choices on everyone else's performance. A shield can help the group finish faster if it
+lets the healer attack or makes a larger pull safe. A support cast can be worth losing personal damage. Regaining
+a dangerous enemy may take priority over everything else. Chasing a dying enemy that poses little danger may
+cost the group more than leaving it alone.
 
-One result that surprised me was the simulator favoring Retribution Aura against one enemy and Devotion Aura against several. What made the choice change for those pulls? Compare the same fights with each aura. Show how much damage the group avoided, how much healing was needed and what changed in threat and damage dealt. Vary enemy count and attack timing separately to see which assumptions change the answer. Show the size of the difference alongside the measured error before generalizing to other fights.
+Use only what I could know at the time. Estimate later encounters from history. Keep exact knowledge of the
+route for offline comparisons. Adapt to the pull I actually made. When safe choices are tied within measured
+error, prefer manageable execution, stable advice and fewer unnecessary switches. Given a choice of equally
+practical, equally fast safe pulls, I enjoy the larger one.
 
-### Learn from disagreements
+## Before a dungeon
 
-When I choose a different action, first ask what was happening at that moment. If I used Hammer of Justice instead of Holy Strike, did the log show an enemy cast and an interrupt? What might have happened if I had followed the suggestion? Separate what the log shows from what the simulator estimates. If we cannot tell whom a spell would have hit or what it would have cost the group, say so.
+I want one preparation panel with readable rows, familiar icons and the most important changes visible first.
+Start with general advice, let me select a dungeon before travelling and recognize it on entry. Give useful
+first-visit advice and refine it with my runs.
 
-A deviation from the suggestion is not a mistake by default. It may show information the simulator lacks,
-something I anticipated, an equally good alternative, an error in my judgment or an error in the model. Report
-which of these the evidence supports, or that it cannot tell them apart.
+- Show the recommended set, actual swaps and worthwhile situational alternatives. Include enemy types, terrain
+  and boss mechanics where they change a decision. Put lessons from previous losses here in context.
+- Recommend a blessing for each party member and an aura for the group. Respect requests and account for buffs
+  already provided. Include the time, mana and lost cast when comparing switches.
+- Show opening sequences by situation in cast order. Keep ordinary blessing, aura and rotation cues in their
+  usual places during play.
+- Give consumables a separate toggleable checklist reachable from preparation. Show useful options, what I own
+  and reminders for effects I chose to maintain. Assume no routine consumable spending. Enable emergency health
+  potion cues by default and let me opt into mana potion cues.
 
-Use repeated disagreements to look for missing mechanics, situations I anticipated and decisions I could improve. Keep a running record of the situations where my choice did better than the simulator predicted for its suggestion, and the reverse. Keep conclusions the log supports apart from counterfactual estimates. The simulator's estimate of what its own suggestion would have done is not independent proof that the suggestion was right. Judge the advice by how well it predicts outcomes on later pulls. Matching my casts is a poor measure of accuracy.
+## During a pull
 
-### Treat my habits as hypotheses
+Highlight the best practical next action on my bars. Keep a short preview of likely follow-ups and distinguish
+deliberate waiting from an unavailable action. Give urgent defensives, dispels, target changes and resource
+warnings enough space to be noticed. Keep numerical uncertainty out of combat. Preserve the lightweight
+EllesmereUI presentation. I should never need to operate a planning panel during a pull.
 
-How I usually play is a hypothesis to test, not a rule, unless I have stated it as a preference or a constraint.
-Saving long cooldowns for bosses and rarely drinking between pulls are habits. Keeping Pursuit of Justice for
-movement is a preference, and keeping Smelting Pants out of combat sets is a constraint. Look for ways to improve my
-play, including assumptions built into how I play now, and say when a habit costs survival, threat or damage and by
-how much against the measured error.
+Compare legal sequences starting from the same state. Consider abilities I rarely use when they could change
+the result. Include the global cooldown, lost attacks and realistic reaction time. For example, compare using
+Hammer of Justice now with saving it for a dangerous cast. Consider hard-casting Holy Light only as a last
+resort to prevent a death.
 
-### Judge a forecast by the decisions it changes
+Track the active seal separately from the judgement on an enemy. Compare waiting for mana with switching to
+Wisdom or judging it and returning to Fury. Include threat, protection and the ability to regain control. When
+the client hides a required input, use a validated alternative such as observed enemy lifetimes where applicable,
+move the cue before the pull or study the choice offline.
 
-When a forecast misses, find which gear, rotation and cooldown recommendations would have changed had the
-encounters been predicted accurately. A large error that changes no decision matters less than a small one that
-changes the advice. Keep the original forecast unchanged as independent evidence, and compare later corrections
-with it.
+## Gear and loot
 
-## Return decisions in game
+Give me a solo set and a group tanking set from what I own. Suggest alternatives when they matter for a dungeon
+or boss. Avoid routine armor changes between pulls. Compare complete loadouts including lost enchants, set
+thresholds, conditional effects, caps, procs and feasible swaps. Separate the value of wearing an item from the
+value of activating it. If a recommendation relies on using a trinket, explain the assumption and cue a realistic
+opportunity to use it.
 
-### Gear
+Give a signed estimate and a plain verdict before the loot timer expires, including for unfamiliar items.
+Name the slot replaced. Flag close or situational choices for discussion. Reserve a decisive downgrade for
+something I can safely discard across relevant uses. The goal is to show performance separately from loot
+etiquette. Existing armor penalties remain in force until a scoring change is approved.
 
-Simulate the entire equipped loadout before and after a swap. Account for lost as well as gained effects, including set thresholds, enchants, procs and caps. Put the result in the item's in-game tooltip with the comparison slot and encounter. The score should tell me whether an item improves the outcome I care about and when a different item wins.
+Use my actual talents in live advice. I can ask agents about enchants, acquisition lists, future drops or
+unconventional talent builds that retain my preferences. Keep talent planning in the simulator.
 
-### Objective
+## What earns trust
 
-The objective is a weighted trade-off. Its order reflects what a good tank does.
+Record the character state, encounter, advice actually displayed, action taken and result where observable.
+Distinguish a missing reading from zero, an item carried from an item used, and a computed suggestion from a
+visible prompt. My habits can reflect earlier recommendations. Treat them as hypotheses unless I have made
+them preferences or constraints.
 
-1. Survive. A dead tank does no damage and lets the group die. Taking less effective damage, counting mitigation and
-   self-healing, lowers the risk of dying and the load on the healer.
-2. Hold threat. Without it the enemies attack the group and the tank isn't doing the job.
-3. Deal damage. Enemies that die sooner do less damage, cost the group less mana and other resources, and leave less
-   time for something to go wrong.
+Keep enough context to reproduce a comparison on request. Separate logged events, replay results, forecasts
+and estimates of what would have happened under another choice. Preserve forecasts made before the run.
+Check later outcomes and ask which decisions change when assumptions change. A disagreement with my play
+is a question to investigate. The simulator cannot independently validate its own recommendation.
 
-A small loss on a higher priority can be worth a large gain on a lower one. The weights must come from data. The
-current code approximates this with ties: it keeps the orders tied for the best survival, then those tied for threat,
-then picks on damage. It doesn't trade a survival loss beyond its error margins for more threat or damage.
-
-### Rotation
-
-Compare legal action sequences using the project's priorities in order of importance. Give survival the most weight, including the healer's workload and damage to the group, followed by holding threat and then dealing damage. Start each comparison with the same gear, talents, resources and encounter. Model cooldowns, the global cooldown, mana, buffs, debuffs and proc state. The observed rotation supplies a comparison and a test of the rules. The simulator should be able to find a better sequence even if I have never played it.
-
-### Cooldowns over a whole run
-
-Choose when to use long cooldowns and item use effects over the whole dungeon run with the same
-[objective](#objective). Account for when each cooldown is ready, the encounter's timing, where the targets stand,
-how long the remaining enemies will live, later chances to use it and the uncertainty about what comes next. The
-best plan in hindsight, knowing every pull of the run, is a theoretical comparison. A recommendation uses only what I
-could know at the time. Treat when to activate an item separately from whether to wear it: compare wearing it all
-the time, wearing the alternative all the time and swaps I could make, under Forever's equipment and cooldown rules,
-and say whether the gain is worth managing the swap.
-
-### Ties and display
-
-Treat differences within the simulator's measured error as ties and use the documented tie-break to give a consistent suggestion. Keep the combat display brief. Save the detailed comparison for after the pull.
+Keep evidence private and collection automatic. Run heavy computation on the desktop, yielding to any game
+and using spare capacity while idle. Keep usable advice through a level change, missing data or a delayed
+refresh. An agent owns code delivery. Routine character and combat updates should improve the tables without
+an agent present.
 
 ## Current implementation
 
-The addon takes character snapshots, records pull windows and samples threat.
-The PC export joins those observations to the native combat log. Exact spell
-IDs survive snapshot trimming. The export accepts a creature type only when
-the saved target GUID matches a native attacker and the observations agree.
-Legacy point allocation and some in-combat fields remain unknown.
+The addon records snapshots, pull windows and threat samples. The PC joins them to combat logs and builds
+rotation and gear tables from level-weighted dungeon history. The event simulator replays timed actions,
+enemy swings, mitigation, mana and healing. The panel combines precomputed orders with readable game state.
+Complete-fight data and client visibility limit what these results establish.
 
-The event simulator replays timed actions, enemy swings, mitigation, mana,
-heals and changes in maximum health. The [validation record](parser-validation.md)
-separates measured outcomes from estimates. One diagnostic fixes recorded
-swing outcomes to isolate errors in mitigation. Ordinary comparisons roll
-new outcomes so a different loadout can change avoidance and blocks.
-
-The PC builds rotation and gear tables from the same level-weighted dungeon
-history. Where the log contains enough complete fights, the simulator tracks
-individual enemies until death, applies recorded party damage and models the
-group healer. The rotation search checks the effect of removing abilities
-before publishing an order. The panel uses that order, the current pull
-and readable cooldowns and resources to suggest the next cast.
-
-Item tooltips compare swaps by encounter. Conditional scores include the
-rest of the swap, and items selected for a complete set can show the cost
-and benefit of that set. Estimates for unseen items cannot price every
-effect. The [user guide](user-guide.md) explains the displays and the
-[client checklist](../workflow/IN_GAME_CHECKS.md) lists unverified behavior.
-The [handoff](../workflow/HANDOFF.md) identifies open model work.
+The [user guide](user-guide.md) describes available features. See the [roadmap](../ROADMAP.md) for priorities,
+[validation record](parser-validation.md) for measurements and [client checklist](../workflow/IN_GAME_CHECKS.md)
+for what still needs confirmation in Forever.
