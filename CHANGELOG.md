@@ -2,6 +2,10 @@
 
 ## 0.5.158 (2026-12-22)
 
+- Between pulls with no seal up and no enemy targeted, the panel's big icon is the seal to put on, until one is up. In a
+  dungeon it is the PC's seal for 2-4 enemies, with the seal for every pull size under it, and the seal buttons glow.
+  Before, the icon usually showed Holy Shield. A missing Righteous Fury still comes first; other missing buffs move to a
+  "Rebuff" note.
 - The panel can suggest recovering threat on your target when the game hides its ID. It pauses suggestions
   to switch enemies while it shows the recovery advice.
 - Between pulls in a dungeon the panel lists its mobs one per line, with what to do about each: Crusader and
