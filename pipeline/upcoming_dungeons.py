@@ -42,6 +42,18 @@ BOSS_NAMES = frozenset({
     "Darkmaster Gandling", "Vectus", "Marduk Blackpool", "Lady Illucia Barov", "Jandice Barov", "Lord Alexei Barov",
     "Instructor Malicia", "Kirtonos the Herald", "The Ravenian", "Ras Frostwhisper", "Lorekeeper Polkelt",
     "Doctor Theolen Krastinov", "Rattlegore", "Baron Rivendare", "Atal'alarion", "Gyth"})
+# The creatures of Upper Blackrock Spire, a dungeon for ten players that shares its zone and map with the five-player
+# Lower Spire. The projected pulls are recorded five-player ones, so these creatures are left out. In the cmangos classic
+# world database they are placed at x over 60 and z over 70, or z over 95, apart from every Lower Spire creature; the
+# rest are spawned by its events (Solakar's rookery, Rend's arena, Jed's group) and have no placement.
+UPPER_SPIRE = frozenset({
+    "Blackhand Assassin", "Blackhand Dragon Handler", "Blackhand Dreadweaver", "Blackhand Elite",
+    "Blackhand Incarcerator", "Blackhand Iron Guard", "Blackhand Summoner", "Blackhand Thug", "Blackhand Veteran",
+    "Chromatic Dragonspawn", "Chromatic Elite Guard", "Chromatic Whelp", "Goraluk Anvilcrack", "Gyth",
+    "Jed Runewatcher", "Rage Talon Captain", "Rage Talon Dragon Guard", "Rage Talon Dragonspawn",
+    "Rage Talon Fire Tongue", "Rage Talon Flamescale", "Rage Talon Quartermaster", "Rookery Guardian",
+    "Rookery Hatcher", "Rookery Whelp", "Solakar Flamewreath", "Summoned Blackhand Dreadweaver",
+    "Summoned Blackhand Veteran"})
 # Recorded sessions whose median enemy level is within this many levels of the highest one supply the pulls that
 # are projected. A judgement: it keeps the 5 to 13 December runs (Uldaman, Krol'dok Stronghold, Zul'Farrak, median
 # enemy 41 to 45), which were played at level, and leaves out the low dungeons replayed for loot.
@@ -397,10 +409,11 @@ def _rng(*parts):
 def bosses(creatures):
     """A dungeon's bosses: the flagged ones, and any named elite with over twice the median trash health, which is an
     event or wing boss in all but name. A judgement against Wowhead's flags, which miss Sunken Temple's troll
-    minibosses and Baron Rivendare."""
+    minibosses and Baron Rivendare. A creature placed more than once in its dungeon is trash whatever its health, such
+    as Blackrock Spire's eight Rage Talon Dragon Guards."""
     trash = [c for c in creatures if c["elite"] and not c["boss"]]
     typical_hp = median([c["hp"] for c in trash if c["hp"]] or [0])
-    big = [c for c in trash if typical_hp and c["hp"] and c["hp"] > 2 * typical_hp]
+    big = [c for c in trash if typical_hp and c["hp"] and c["hp"] > 2 * typical_hp and c.get("spawns", 0) <= 1]
     out = [c for c in creatures if c["boss"]] + big
     # Both Alcaz kills recorded Reveal Form on Blazeroar (255702), with no separate Zarla Ober (255707).
     if any(c["id"] == 255702 and c.get("samples") for c in out):
@@ -425,6 +438,7 @@ def project(dungeon, creatures, rows, kinds, fit, ordinary_share=None):
     otherwise); each boss pull gets the dungeon's bosses in turn. Where the catalog lists no ordinary creature for the
     dungeon, an ordinary enemy keeps its own name, hit and health, moved to the dungeon's level. `ordinary_share` is
     the dungeon's share of ordinary placements (load_spawns), which sets the projected mix (mix)."""
+    creatures = [c for c in creatures if c["name"] not in UPPER_SPIRE]
     boss_list = bosses(creatures)
     trash = [c for c in creatures if c["elite"] and not c["boss"] and c not in boss_list]
     if not trash:

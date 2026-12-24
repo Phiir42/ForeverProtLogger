@@ -8,6 +8,46 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Health of creatures not yet met, 24 December 2026
+
+**What was wrong.** 94 creatures of Scholomance, Dire Maul and Stratholme had no health in `config/dungeon_npcs.txt`. The
+projection gave them the health of a recorded enemy moved to their level, so bosses and weak trash came out alike. The
+ten-player Upper Blackrock Spire also supplied trash to five-player pulls, and some of its guards counted as bosses
+because of their health.
+
+**What the health is.** Each blank now holds the middle of `MinLevelHealth` and `MaxLevelHealth` in the cmangos classic
+world database (Full_DB z2815). Wowhead's Forever pages show the same numbers: the median ratio is 1.015, and 294 of 325
+creatures with both are within 2.5%. Logged health is 1.30 times the classic value (median of 140 creatures in 12
+dungeons, 78 of them within 2% of that ratio). From level 35 up, 41 of 57 are within 2%.
+
+**What a forecast says.** The accuracy benchmark predicts seven Maraudon pulls as if you had never been there. Filling
+Maraudon's 28 blanks the same way gives health within 3% of your logs for 25 of 27 creatures. Yet the forecast from
+Maraudon's projection got worse: damage dealt 17.6% to 23.8% too high, threat 20.9% to 27.5%, damage taken 13.1% to 30.7%.
+The forecast from earlier dungeons got better by 5 to 8 points on each. Part of the loss in damage taken is that
+Maraudon's enemies hit for 0.94 of classic, not the 1.18 projected: with 0.94 it is 8.4% (5.4% too low with the old
+health). Damage and threat stay about 6 points worse. A change of random draws alone moved these errors by up to 4 points.
+So the health is right for each creature, but no forecast has shown that the pulls as a whole are closer to the game.
+Maraudon's blanks stay empty, because you have recorded it and its projection serves only this benchmark.
+
+| Projected before, over classic x 1.30 | Median | 10th percentile | 90th percentile |
+|---|---:|---:|---:|
+| Dire Maul trash | 0.95 | 0.49 | 1.39 |
+| Dire Maul bosses | 0.92 | 0.46 | 2.12 |
+| Scholomance trash | 1.13 | 0.59 | 1.38 |
+| Scholomance bosses | 0.77 | 0.50 | 1.44 |
+
+**What changed in the projection.** A creature placed more than once in its dungeon is trash whatever its health, and the
+27 creatures of the Upper Spire are left out. The rest of the Spire is lower in level (median 56, was 58), so Lower
+Blackrock Spire now counts from level 54, where the Spire began to count at 56.
+
+**Effect on the advice** (level 54 character and dungeon history of 24 December, measured before and after with the same
+seeds, without the recorded logs). No ability order changed for 1, 2-4 or 5 or more attackers or for single bosses, and no
+item score changed sign beyond its margin. The six replacement scores moved by 4.3 points at most, against 5 or more
+attackers, and the 53 enchants by 2.8 at most (median 0.1 to 0.4). For the same character raised to level 60, measured
+with Maraudon's health also filled, the orders are unchanged too. Single stat values at 60 move more, because they depend
+on which projected pulls are drawn: a boss or 5+ score from level 56 on is less certain than its printed margin, which
+covers only the seeds.
+
 ## Drinks between pulls in carried runs, 24 December 2026
 
 A run played with your mana carried takes each opening from the gap before it (`carried_runs.gap_mana`). The combat log

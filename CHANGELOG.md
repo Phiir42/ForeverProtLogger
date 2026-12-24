@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
+  Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
+  (was 56). No order changes at level 54; gear scores move as you near level 60.
 - In a group, no order lists Hammer of Wrath. It was last for one enemy. Over eight of your dungeon runs in the simulator,
   leaving it out saves 0.1% of the survival cost and adds 0.2% threat. The Solo order keeps it above 40% mana.
 - Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost
