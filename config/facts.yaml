@@ -962,7 +962,7 @@ facts:
          4, {Troll: 2.0}]]}
   refit_if: A use by Chris on a boss with adds that shows how many enemies stand within about 6 yd, an enemy hit
     between 4.4 and 7 yd away, or a cloud tick on an undead troll or on a listed creature that is not doubled.
-  recipe: research/cloud_check.py for logged uses, research/cloud_hits.py for hits a use in recorded fights
+  recipe: research/cloud_check.py
 
 - id: consumable.armor_scroll_with_elixir
   fact: Scroll of Protection does not stack with the armor elixirs; the stronger armor buff alone counts.
