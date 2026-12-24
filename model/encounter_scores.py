@@ -187,7 +187,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
                 worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]),
                 auras=aura_values(model_module, data, inputs, pulls),
                 effect_rates=effect_rates(inputs), effect_weights=channels,
-                line_values=line_values.values_for(inputs, evaluated["weights"], channels))
+                line_values=line_values.values_for(inputs, evaluated["weights"], channels),
+                line_errors=line_values.errors_for(inputs, evaluated["weights"], channels, errors))
 
 
 # A unit of each item channel the addon prices effects of unscored items in; sized so the change is well above
