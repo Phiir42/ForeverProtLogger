@@ -35,6 +35,8 @@ what the saves showed for them, are in the archive's
   panel, and gold or blue on its button. It clears after the use.
 - [ ] **Nameplate mark.** Outdoors in a group, the gold mark sits over the enemy that attacks a party member and leaves
   with its nameplate. It is not expected inside dungeons, where the client hides the readings.
+- [ ] **Stun cue.** With Hammer of Justice ready and a caster in reach, a blue row, a blue button and a blue mark over the
+  caster's nameplate show during its cast and leave with it. In a dungeon too.
 - [ ] **Service health.** After a /reload, the minimap button's icon has its normal colour and its tooltip shows no
   red line while `inputs\auto\last-update.md` and `last-refresh.md` show no failure.
 - [ ] **Pages.** `/fpl prep`, `/fpl consumables`, `/fpl reference`, `/fpl gear` and `/fpl options`: pictures, icons and

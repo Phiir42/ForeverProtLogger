@@ -101,7 +101,7 @@ after the pull (`meter`, see [Pull](#pull)).
   values); `UIKit.lua`, `UIGlyphs.lua` and `UIGlow.lua` (the shared windows, symbols and button highlights);
   `Emergency.lua` (emergency cues); `ItemCues.lua` (when to drink an emergency potion or use a worn item);
   `CleanseOverlay.lua` (colour on the Cleanse button for removable effects on the group); `Nameplates.lua` (the mark on an
-  enemy that attacks a party member); `RotationFrame.lua` (the combat panel); the pages `PrepView.lua`,
+  enemy that attacks a party member); `StunCue.lua` (Hammer of Justice while an enemy in reach casts); `RotationFrame.lua` (the combat panel); the pages `PrepView.lua`,
   `ConsumablesView.lua`, `RotationView.lua`, `GearView.lua`, `SettingsView.lua` and `RunReview.lua`; `Options.lua` (the
   complete settings page) and `Launcher.lua` (the minimap button, key bindings and addon compartment). The `.toc` has the
   exact order. `Bindings.xml` names the key bindings. A later file

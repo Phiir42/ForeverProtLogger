@@ -193,7 +193,7 @@ The generator fills missing pull sizes from your character export. See the
 
 No group order lists Hammer of Wrath. Over whole dungeon runs in the simulator its mana and the second without avoidance
 cost slightly more than its damage saves ([study](../research/README.md#orders-with-enemies-that-die-from-damage)).
-No order lists Hammer of Justice either: keep it for a cast that must not finish or an enemy that hits too hard.
+No order lists Hammer of Justice either: the panel names it [while an enemy casts](#hammer-of-justice).
 
 ## Before the pull
 
@@ -278,6 +278,17 @@ A worn item is gold when it costs no global cooldown and the panel shows no Judg
 
 The game hides your health and mana, so it draws the potion cues itself, as it does for the emergency cues. A row that appears directly under the panel is one of these: your health or mana is under the share it names. The gear scores count a worn item's long cooldown on a share of the pulls, and these cues aim at about that many uses. The list of covered items is `I.GEAR` in `ItemCues.lua`.
 
+## Hammer of Justice
+
+While the stun is ready and an enemy with mana casts a spell within its 10 yards, a blue row on the panel says so, its button
+turns blue and a blue mark stands over the caster's nameplate. Your own target goes first, then the newest cast. All three go
+away when the cast ends or the stun is used. Bosses are left out, because most are immune.
+
+The game tells the addon that an enemy casts and hides which spell it is. Read the name on the enemy's cast bar: a heal, a
+fear, a polymorph or a frost volley is worth the stun, and a single bolt is worth it when nothing better is likely. There is no
+red cue: in the simulator, keeping the stun until you are under 50% health saved nothing
+([study](../research/README.md#what-hammer-of-justice-is-worth)). `/fpl stuncue off` turns the cue off.
+
 ## Checking the advisor
 
 After a save, open [prediction accuracy](../inputs/auto/accuracy.md) to compare the last 20 duration forecasts with recorded fights. If a pull grows, the opening and revised forecasts are scored separately against the same fight. The report shows which pulls can train a correction. Missing client readings stay unknown. The offline mana comparison uses the recorded starting mana and the expected spend saved at the start of the fight.
@@ -316,6 +327,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl review auto [on\|off]` | Let a new review open by itself (on by default) |
 | `/fpl upcoming [on\|off]` | Show "Likely next" on the panel (on by default) |
 | `/fpl targetmark [on\|off]` | Mark the nameplate of an enemy that attacks a party member (on by default) |
+| `/fpl stuncue [on\|off]` | Show Hammer of Justice in blue while an enemy in reach casts (on by default). [When it shows](#hammer-of-justice) |
 | `/fpl tooltips [on\|off]` | Add the advice to item tooltips (on by default) |
 | `/fpl options` | Open the settings window (also `/fpl config`). All settings are under Esc > Options > AddOns > ForeverProtLogger |
 | `/fpl minimap [on\|off]` | Show or hide the minimap button |

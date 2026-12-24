@@ -8,8 +8,8 @@
 - In a group, no order lists Hammer of Wrath. It was last for one enemy. Over eight of your dungeon runs in the simulator,
   leaving it out saves 0.1% of the survival cost and adds 0.2% threat. The Solo order keeps it above 40% mana.
 - The order for one enemy no longer starts with Hammer of Justice, so the panel stops suggesting the stun whenever it is
-  ready. In the simulator, leaving it out made no clear difference to survival and added 1.2% threat. Use it on a cast or
-  a dangerous enemy as you see fit. A cue for those situations is being studied.
+  ready. In the simulator, leaving it out made no clear difference to survival and added 1.2% threat. A blue cue
+  names it while an enemy casts.
 - The PC no longer adds Exorcism to the order for 2 to 4 Undead or Demons. It was left out there already, and a near tie
   could have brought it in. It stays for one enemy.
 - Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost
@@ -43,6 +43,9 @@
 
 ## 0.5.161 (2026-12-24)
 
+- Hammer of Justice shows in blue while it is ready and an enemy with mana casts within its reach: a row on the panel, its
+  button, and a mark over the caster's nameplate. Your own target goes first. The game hides which spell it is, so read the
+  name on the cast bar. Bosses are left out, because most are immune. `/fpl stuncue off` turns it off.
 - When you have no group, the highlight follows an order made for playing alone, and the panel's header reads SOLO: Seal of
   the Crusader before each pull, Judgement, Holy Shield, Holy Strike, and Seal of Fury. Consecration and Hammer of Wrath show
   only while 40% of your mana would be left after the cast. In the simulation a fight near your level and the

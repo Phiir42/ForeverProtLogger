@@ -2,8 +2,9 @@
 -- says whether it is your target or another enemy, a blue mark stands over that enemy's nameplate, and the spell's button
 -- turns blue. No ability order lists the stun (live_encounters.LEFT_OUT), so this is the only place that names it.
 -- The client says that an enemy began a cast and hides which spell it is, so the cue can't tell a heal from a weak bolt:
--- the enemy's own cast bar beside the mark shows the name. Enemies without mana are left out, because their casts are
--- mostly shots and throws of half a second. So are bosses: the logs of 20 November to 22 December 2026 have 23
+-- the enemy's own cast bar beside the mark shows the name. Enemies without mana are left out: half of their casts last
+-- under a second, and a longer one did 68 damage and healing against 158 for an enemy with mana (13 logs of dungeons, 1 to
+-- 22 December 2026, research/stun_uses.py). So are bosses: the logs of 20 November to 22 December 2026 have 23
 -- immune results, all on named enemies, nearly all bosses. Display only: nothing is targeted or cast.
 local _, ns = ...
 local L = type(ns) == "table" and ns.rotation
