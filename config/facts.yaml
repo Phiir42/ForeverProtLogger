@@ -945,7 +945,10 @@ facts:
     1300240 (140 every 2 s, periodic can crit). A group member's 3 uses in the Sunken Temple log of 19 December 2026
     (research/cloud_check.py), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
     times. Atal'alarion and Jammal'an the Prophet took 280. Enemies within 4.4 yd of the cast spot were hit every 2 s
-    until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. The 4 targets is a judgement (E).
+    until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. No limit on enemies a tick was seen or
+    ruled out in those uses. 4 targets for all 20 s, or the enemies on you when fewer, is checked by placing the cloud in
+    recorded fights with that 6 yd reach (research/cloud_hits.py, 46 logs to 22 December 2026, a use whenever the cue
+    shows) at 39.1 hits on 5 or more attackers against 40 counted (311 pulls) and 16.0 on bosses against 16.1 (204 pulls).
     Dungeon pulls carry no creature types, so the Troll share of a profile comes from the attackers' creature IDs in
     config/creature_races.txt, the creatures whose every model shows a troll (pipeline/creature_races_build.py, a
     judgement that matches the log, where Jammal'an's Character Troll and Atal'alarion's TrollDire models doubled, Deep
@@ -959,7 +962,7 @@ facts:
          4, {Troll: 2.0}]]}
   refit_if: A use by Chris on a boss with adds that shows how many enemies stand within about 6 yd, an enemy hit
     between 4.4 and 7 yd away, or a cloud tick on an undead troll or on a listed creature that is not doubled.
-  recipe: research/cloud_check.py
+  recipe: research/cloud_check.py for logged uses, research/cloud_hits.py for hits a use in recorded fights
 
 - id: consumable.armor_scroll_with_elixir
   fact: Scroll of Protection does not stack with the armor elixirs; the stronger armor buff alone counts.

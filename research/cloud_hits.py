@@ -8,7 +8,8 @@ spot you stood on, until they die). It is used at two sets of moments:
            on you from its first hit on you until it dies.
   policy   the estimate policy behind model/item_effects.USE_POLICY, its thresholds fitted on the other visits
 
-model/item_effects.CLOUD_REACH holds hits / 10 of the cue.
+The gear scores count 4 enemies for all ten ticks, or the enemies on you when fewer (model/item_effects.py). The last
+table compares that count with the recorded fights.
 
 Usage (on the PC, logs stay there; a wildcard is expanded):
   python -m research.cloud_hits LOG [LOG ...] [--player NAME]
