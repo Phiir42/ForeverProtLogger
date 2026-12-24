@@ -156,6 +156,7 @@ def report(rows):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--last", type=int, default=8)
+    ap.add_argument("--zones", help="only these dungeons, separated by commas")
     ap.add_argument("--trials", type=int, default=20)
     ap.add_argument("--before", default="2026-12-22T12:00", help="leave out runs that start then or later")
     ap.add_argument("--sit", type=Path)
@@ -165,7 +166,8 @@ def main():
     consts = fpl_common.load_constants()
     save = run_planner.save_in(args.work, consts["paths"]["saved_variables"])
     sessions = json.loads((args.work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
-    runs = [r for r in run_planner.chosen_runs(sessions) if r["session"] < args.before][-args.last:]
+    runs = [r for r in run_planner.chosen_runs(sessions, set(args.zones.split(",")) if args.zones else None)
+            if r["session"] < args.before][-args.last:]
     rests = tuple(tuple(map(float, x.split(",")[:2])) for x in args.sit.read_text().splitlines()
                   if x.strip()) if args.sit else ()
     jobs = [(r, args.work, save, args.trials, rests) for r in runs]
