@@ -191,7 +191,7 @@ EVENT_STEPS = {"Defense": 15, "Armor": 300}
 # of the band's runs each plays. Long and heavy pulls make up much of the survival cost. Drawn by level weight alone, 24
 # pulls held one more or one fewer of them from build to build, which moved the value of every defensive stat. The
 # drawn pulls take 22 to 25% more processor time a fight, so 48 of them at two fifths of the runs take the time of the
-# 24. Over 1,500 resampled builds this and EVENT_STEPS cut the error of an item's score by 37% in both bands and made
+# 24. Over 1,500 resampled builds this and EVENT_STEPS cut the error of an item's score by 34 to 38% and made
 # every stat steadier. With 2 to 4 enemies the draw made Intellect less steady, and one half by cost and half by weight
 # steadied Block value less than asked, so that band keeps its 24 pulls. One enemy was not tested.
 DRAWN_PULLS = 48
