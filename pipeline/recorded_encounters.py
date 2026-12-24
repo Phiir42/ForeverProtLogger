@@ -24,6 +24,7 @@ from pipeline import rotation_character as theory
 from pipeline import simulation_residuals
 from model import ability_formulas as af
 from model import pull_sim as ps
+from model.pull_healer import sized_for
 from model.pull_rules import GRAVE_DAMAGE, LEVEL_CRIT_PER_POINT
 from pipeline.recorded_sheet import worn_item_procs
 from model.ability_formulas import ENEMY_CRIT_LEVEL, enemy_crit
@@ -650,6 +651,7 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
             start = replace(start, health=setup.char["HP"] * health["start"] / health["max"])
         row = dict(native=lp, trace=trace, setup=setup, start=start)
         setup, start, low, _ = replay.replay_health(row)
+        encounter = replace(encounter, healer=sized_for(encounter.healer, setup.char["HP"]))
         rows.append((row_for or simulation_residuals.replay_row)(simulation_residuals.ReplayCase(
             trace, setup, encounter, start, casts, runs, seed, zone=lp["zone"], low=low, log=lp["log"],
             index=lp["index"], when=lp["start"], level=level, regen="log")))
