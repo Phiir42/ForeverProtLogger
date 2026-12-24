@@ -1797,8 +1797,14 @@ class RotationDisplay(Base):
         self.assertEqual(self.buff_glow(), [])
         self.assertIsNone(g.ns.rotation.R.aura)
 
+    # Reminders are opt-in (ConsumablesView.lua): these tests are about which item a ticked group names.
+    REMIND = """for _, group in ipairs({ "holy power", "spell power", "health and armor", "food", "weapon", "kit",
+                                        "elixir", "scroll" }) do
+            Mock.addon.rotation.R.remind(group, true)
+        end"""
+
     def prep(self):
-        self.g.lua.execute("Mock.addon.rotation.R.need = nil")
+        self.g.lua.execute(self.REMIND)
         self.buff_glow()
         return self.g.lua.eval("Mock.addon.rotation.R.prep")
 

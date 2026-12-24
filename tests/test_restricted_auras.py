@@ -177,6 +177,8 @@ class RestrictedAuras(unittest.TestCase):
 
     def test_hidden_elixir_ids_use_buff_names_only_when_ids_are_unavailable(self):
         g = self.g
+        for group in ("holy power", "spell power"):
+            g.ns.rotation.R.remind(group, True)     # reminders are opt-in
         g.setLevel(47)
         g.setInstance()
         for slot, item, name in ((11, 21546, "Elixir of Holy Power"), (12, 13454, "Greater Arcane Elixir")):
