@@ -407,6 +407,10 @@ def pooled(rows):
 # so the opener and Holy Shield stay ahead of it, or last. The variants the
 # Exorcism study reported (archive studies/pipeline/exorcism_comparison.py).
 EXORCISM_PLACES = ("early", "last")
+# Bands whose order never gets Exorcism. One pull at a time it gains about 8% net threat with 2-4 enemies, but over whole
+# runs its mana is missing in the larger pulls that follow: 0.2% more survival cost and 0.1% less threat, also when enemies
+# die sooner from its damage (research/README.md, "Orders with enemies that die from damage").
+EXORCISM_LEFT_OUT = ("2-4 attackers",)
 
 
 def with_exorcism(order, place):
@@ -822,7 +826,7 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
             memo[0] = stunning_cases(qualifying(), justice)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
                        installed=bool(start.get("installed")))
-        if exorcism is not None and not checked["faults"]:
+        if exorcism is not None and band not in EXORCISM_LEFT_OUT and not checked["faults"]:
             c = checked["choice"]
             checked["exorcism"] = exorcism_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                                  cumulative["mana_value"],

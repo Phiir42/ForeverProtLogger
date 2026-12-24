@@ -266,6 +266,23 @@ class ExorcismPlace(unittest.TestCase):
         rows["skip"]["taken"] = 110.0
         self.assertEqual(self.check(rows), "early")
 
+    def test_the_build_never_places_it_with_2_to_4_enemies(self):
+        from pipeline import live_encounters as le
+        row = dict(choice=dict(priority=[ps.JUDGE, ps.SHIELD], reserve=False, crusader=False), faults=[])
+        cumulative = dict(bands={band: dict(row) for band in ("2-4 attackers", "1 attacker")}, mana_value=2.0)
+        checked = dict(choice=dict(priority=(ps.JUDGE, ps.SHIELD), reserve=False), faults=[])
+        summary = dict(pulls=5, sessions=3, weight=2.0, shapes=[])
+        with mock.patch.multiple(le, finite_setup=lambda *a: (summary, {}, setup()), late_checks=mock.DEFAULT,
+                                 qualifying_cases=mock.DEFAULT, checked_order=lambda *a: dict(checked),
+                                 exorcism_check=lambda *a: dict(place="early"), exorcism_spell=mock.DEFAULT,
+                                 justice_spell=lambda ch: None, turn_spell=mock.DEFAULT,
+                                 holy_wrath_spell=lambda ch: None, devotion_armor=lambda ch: None), \
+                mock.patch.object(le.history, "weigh", return_value=[]):
+            le.refine(mock.Mock(char=dict(LEVEL=54)), {}, cumulative)
+        self.assertEqual({band: row["event"].get("exorcism") for band, row in cumulative["bands"].items()},
+                         {"2-4 attackers": None, "1 attacker": dict(place="early")})
+
+
 class BossOrder(unittest.TestCase):
     def test_variants_try_the_order_without_the_crusader_opener(self):
         from pipeline import live_encounters as le
