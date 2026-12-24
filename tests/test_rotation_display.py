@@ -2470,6 +2470,23 @@ class RotationDisplay(Base):
         self.assertEqual(self.text("title", wait=False), "FPL rotation: 2-4 attackers")
         self.assertEqual(g.errors, [])
 
+    def test_consecration_on_a_boss_waits_for_adds(self):
+        g = self.start('Mock.allowEvents({ "ENCOUNTER_START" })' + HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.fire("ENCOUNTER_START", 1, "Gahz'rilla", 1, 5)
+        for name in ("Seal of the Crusader", "Judgement", "Seal of Fury", "Swift Judgement", "Holy Strike", "Holy Shield"):
+            self.cast(name)
+        r, said = g.ns.rotation.R, []
+        # A partial count of one can hide adds, so it keeps Consecration.
+        for count, uncertain in ((1, False), (2, False), (4, False), (1, True), (1, False)):
+            r.pull.attackers, r.pull.uncertain = count, uncertain
+            said.append((self.text("next", wait=False), r.preview))
+        self.assertNotIn("Consecration", str(said[0]))
+        self.assertEqual([text for text, _ in said[1:4]], ["Next: Consecration"] * 3)
+        self.assertEqual(said[4], said[0])
+        self.assertEqual(g.errors, [])
+
     def test_attackers_are_counted_with_the_display_hidden(self):
         g = self.start(self.PLATES)
         g.slash("/fpl rotation")                              # hide it

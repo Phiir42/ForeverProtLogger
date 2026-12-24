@@ -728,7 +728,7 @@ end
 -- R.pick's working state. It is kept here, not in locals of R.pick, so that `choose` and `affordable` are built
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
 local pkProfile, pkD, pkNow, pkFree, pkCasts, pkPriority
-local pkMana, pkSeal, pkEnding, pkDebuff, pkTarget, pkDesired, pkUrgent
+local pkMana, pkSeal, pkEnding, pkDebuff, pkTarget, pkDesired, pkUrgent, pkBoss
 local pkUsed = {}
 
 -- In a pull, Seal of Fury comes up in its place of the order this many seconds before the running one ends. Named only once
@@ -739,6 +739,15 @@ R.RENEW_FURY = 1.5
 
 local function affordable(rule)
     return rule and (not pkMana or not rule.cost or rule.cost <= pkMana) and usable(rule) ~= false
+end
+
+-- On a boss with no other enemy on you Consecration is left out and its mana kept. In your logs of 5 to 19 December 2026 it made
+-- 2.0 threat a point of mana there against 5.6 for Judgement, 7.2 for Holy Shield and 6.2 for Consecration on 3 or 4 enemies.
+-- Over eight whole simulated runs leaving it out saves 0.4% survival cost and adds 0.4% threat; in fights with the boss alone it
+-- saves 4.8% and adds 2.0% (research/cast_conditions.py). With adds it stays: without it those pulls lose 7% threat.
+local function bossAlone()
+    local p = R.pull
+    return pkBoss and p ~= nil and p.attackers == 1 and not p.uncertain
 end
 
 -- The first ability of the profile's priority that can be cast now. `paired` asks for a second cast beside
@@ -770,7 +779,7 @@ local function choose(preview, paired, keep, first)
             elseif name == SHIELD then
                 skip = pkCasts.shield ~= nil and pkCasts.shield > at
             elseif name == GROUND then
-                skip = pkCasts.ground ~= nil and pkCasts.ground > at
+                skip = pkCasts.ground ~= nil and pkCasts.ground > at or bossAlone()
                 if R.left and R.pull.attackers == 1 and R.left < 3 then skip = true end
                 if R.mode == "Save mana" and R.pull.attackers == 1 then skip = true end
                 if not skip then
@@ -841,7 +850,8 @@ local function awaited()
         local rule = pkD.spells[name]
         local judge = name == JUDGE or name == SWIFT
         if rule and (not SEALS[name] or name == FURY) and name ~= HAMMER and not (judge and pkSeal ~= FURY)
-            and not (pkProfile.leave and COSTLY[name]) and usable(rule) ~= false then
+            and not (pkProfile.leave and COSTLY[name]) and not (name == GROUND and bossAlone())
+            and usable(rule) ~= false then
             local _, wait = onCooldown(name, rule, pkNow)
             local ready = pkNow + wait
             if name == SHIELD then ready = math.max(ready, pkCasts.shield or 0)
@@ -930,6 +940,7 @@ function R.pick(profile, d, now)
     R.mode = pkTarget and R.pressure(now) or nil
     pkUrgent = R.mode == "Build threat" or R.mode == "Recover threat"
     local boss = profile.kind == "boss"
+    pkBoss = boss
     if pkTarget then profile = advise(d, profile, now, pkMana, pkUrgent) end
     -- Before the pull the first cast is the seal: Judgement needs one, and the enemy is not yet in Consecration's
     -- range. The profile's first seal is the one its order was searched with.

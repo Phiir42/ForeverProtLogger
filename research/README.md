@@ -38,6 +38,7 @@ Only the row that says so changed the addon. All are from December 2026, near le
 | What should you wear and press when you play alone? | A tool to run on request for the current character and gear. At level 54, alone: Retribution in every fight and no Hammer of Justice. With 20 s between fights, that saves 3.8 ± 0.4% of the time spent fighting and sitting. After long pauses, Consecration last (then Hammer of Wrath on one enemy) as well makes a fight 21% shorter, 18.1 s against 22.9 s. No owned item was better than the worn one. Packs are simulated only. | [`solo_play`](docs/solo-play.md), `46940b7a` |
 | Which casts belong before the pull, and which order fits a boss with adds? | Changed the addon. Holy Shield 1.5 s before every pull makes 1.3 ± 0.2% more threat for no more survival cost, in all 8 runs. Consecration before the pull costs 1.9 ± 0.3% threat. A boss with adds plays best on the boss or the 5+ order. [Details](#casts-before-the-pull-and-the-order-for-each-number-of-enemies) | `whole_openers` (whole runs), `openers` (one pull at a time), `101001f3`, [pull request 553](https://github.com/Phiir42/ForeverProtLogger/pull/553) |
 | Do the installed orders hold when damage can end a fight sooner? | Changed the addon: no group order has Hammer of Wrath. The others hold. Hammer of Justice was in the order for one enemy and has since left it (next row). [Details](#orders-with-enemies-that-die-from-damage) | `whole_kills` (whole runs), `extra_damage` (logged kill times, no simulation), `d4c0e12a` |
+| When does the state of a fight justify another cast than the order's? | Changed the addon: no Consecration while a boss is the only enemy on you. Of 43 conditions that the addon can read, nothing else is worth a change, and a table of exceptions by order, cast, count and mana learned on one half of the runs loses on the other. [Details](#casts-that-depend-on-the-state-of-a-fight) | `cast_conditions`, `32ea48b2` |
 | When is Hammer of Justice worth its cooldown? | Changed the addon: no order lists it, and a blue cue shows it while an enemy with mana casts in reach. A stun on a cast prevents more per use than a routine one, but the routine use fits in two to three times as many uses. [Details](#what-hammer-of-justice-is-worth) | `stun_uses` (logs, no simulation), `a6b30251`, and `whole_kills`, `77824125` |
 | How far are the installed orders from the best next cast? | One pull at a time, choosing each cast by playing every option to the end 16 times saves 5.5 ± 4.5% of the survival cost with 1 enemy, 2.4 ± 1.1% with 2-4, 1.0 ± 0.9% with 5 or more and 0.6 ± 2.1% on a boss alone. With 2-4 nearly all of it is Consecration, whose mana is missed later in whole runs. On a boss with adds it made 13.6 ± 4.3% more net threat than the order shown before pull request 553, against 11.6 ± 4.0% for the boss order. | `best_casts`, `274eec4e` and `06e865c7` |
 | Does anything change when a pull goes wrong? | No. Under ten kinds of trouble (healer late, attacked, away for 8 s or dead, harder hits, more enemies, silence, cooldowns spent, several at once) no other aura or order costs less survival with 5 or more enemies or a boss, and Stamina and block value stay the best stats. Without the emergency cues, 17.6 ± 7.0 more pulls in 100 of 5 or more enemies end in death when the healer dies. [Record](../docs/parser-validation.md#pulls-that-go-wrong-24-december-2026) | `adversity`, `6cf3a72b` |
@@ -195,6 +196,40 @@ Used last on 2 or more it saves survival cost in all 8 runs and loses more threa
 2% ties, so it stays out of the orders. In a single pull of one enemy a ready stun saves 13 to 15% of the cost, but such pulls are
 29 of 357 and hold 1.5% of a run's cost, so always having it ready there would save about 0.2% of a run. His own recorded stuns do
 not hide more: it saves the same in the 21 pulls without one.
+
+### Casts that depend on the state of a fight
+
+`cast_conditions looks` plays the installed orders over the 8 runs above. At 88,860 free global cooldowns it also plays every other
+spell, a second's wait and leaving a cast out for 6 s to the end of the pull, 4 times each. A table of the best choice for each
+order, cast, number of enemies and tenth or so of mana, learned on the four earlier runs, costs the four later ones 3.0 ± 0.8%
+more survival and 6.3 ± 0.8% threat. The other way round it costs 0.3 ± 0.4% and gains 0.8 ± 0.6% threat. So the number of enemies
+on you is nearly all that an order needs.
+
+`cast_conditions arms` plays single rules over whole runs, with mana carried and enemies that die from damage. This is the last
+round, against exactly what the panel shows (`--panel`), with 48 trials on new dice. The marks were set before it.
+
+| While | Survival cost | Threat | Survival cost and threat in the pulls it is for |
+|---|---:|---:|---:|
+| A boss alone: no Consecration (built) | -0.41 ± 0.15% | +0.44 ± 0.08% | -4.76 ± 0.96%, +2.01 ± 0.70% |
+| 3 or 4 enemies, over 70% mana: Consecration last | +0.09 ± 0.12% | +0.52 ± 0.10% | -0.53 ± 0.17%, +3.79 ± 0.16% |
+| 4 enemies, over 70% mana: Consecration last | -0.03 ± 0.08% | +0.44 ± 0.08% | -0.47 ± 0.15%, +3.07 ± 0.14% |
+| 3 or 4 enemies, over 60% mana: Consecration last | +0.13 ± 0.11% | +0.58 ± 0.11% | -0.64 ± 0.19%, +5.07 ± 0.17% |
+| Last enemy, not a boss, under 20% health: no Holy Shield | -0.10 ± 0.06% | +0.27 ± 0.06% | -0.11 ± 0.29%, +0.61 ± 0.40% |
+
+The boss rule also holds with 250 mana more or less at every pull's start and with the other way of letting enemies die. Part
+of its threat in boss pulls comes from the panel's switch to Seal of Wisdom, which it then asks for half as often. With that switch
+off, the rule gives -3.16 ± 0.84% survival cost and -0.79 ± 0.51% threat there, and -0.28 ± 0.14% and +0.21 ± 0.05% over the runs. Without
+Consecration on a boss at any count, the pulls with adds lose 7.6 ± 0.3% threat. The rule for 3 or 4 enemies missed its mark, a
+survival cost of at most +0.05% over the runs: the pulls after it open with less mana. A dying last enemy got 7 of his 845 Holy
+Shields, so that rule would change nothing.
+
+Earlier rounds, 24 and 48 trials against a simpler panel, turned down: Consecration only from 6, 7, 8 or 10 enemies (1.8 to 7.4%
+less threat), Holy Shield or Holy Strike held under 15, 30 or 50% mana (0.5 to 4.4% more survival cost), Holy Shield left out
+while at most one enemy swings (+0.7%), and Holy Shield first by number of enemies or by health (no measurable change).
+
+The logs of the 8 runs agree on threat a point of mana, damage from the log times the simulator's threat multipliers: on a boss
+alone Consecration made 2.0 (24 casts), Judgement 5.6, Holy Shield 7.2 and Holy Strike 36. On 3 or 4 enemies Consecration
+made 6.2 (334 casts). A point of mana kept is worth about 4.5 to 5 threat later in a simulated run.
 
 ### Fight length with your casts
 
