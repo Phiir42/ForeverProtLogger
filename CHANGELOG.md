@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The enchants listed for a slot (Shift on a worn item) are ones a Paladin can get now. Zul'Gurub enchants for other
+  classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
+  +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.
+
 ## 0.5.161 (2026-12-24)
 
 - New run reviews report Holy Shield coverage and explain which spells to cast more or less often.
