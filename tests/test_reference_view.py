@@ -42,35 +42,37 @@ class Reference(Views):
         d.plans = { ["5+ attackers"] = { sustain = { priority = { "Holy Shield", "Judgement" } } } }
     """
 
-    def test_scenarios_name_each_pull_size_and_leave_out_a_boss_with_adds(self):
+    def test_scenarios_name_each_pull_size_and_a_boss_with_adds_takes_the_boss_order(self):
         self.start(change=self.TABLES)
         rows = self.g.ns.reference.scenarios()
         self.assertEqual([(rows[i].key, rows[i].available) for i in range(1, len(rows) + 1)],
-                         [("1", True), ("2-4", True), ("5+", True), ("boss", True), ("boss_adds", False)])
-        self.assertEqual(self.rows("opening", "boss_adds"), [])
-        self.assertEqual(self.rows("priority", "boss_adds"), [])
+                         [("1", True), ("2-4", True), ("5+", True), ("boss", True), ("boss_adds", True)])
+        for page in ("opening", "priority"):
+            self.assertEqual(self.rows(page, "boss_adds"), self.rows(page, "boss"))
 
     def test_wisdom_opener_explains_how_to_recover_mana(self):
         self.start(change=self.TABLES + """
             d.spells["Seal of Wisdom"] = {spell_id=20166, cost=0}
             d.prepull_bands["2-4 attackers"] = "Seal of Wisdom"
         """)
-        self.assertEqual(self.rows("opening", "2-4")[1][1], "Hitting the target restores mana")
+        self.assertEqual(self.rows("opening", "2-4")[2][1], "Hitting the target restores mana")
 
-    def test_opening_is_the_seal_then_judgement_then_the_order(self):
+    def test_opening_is_the_seal_and_holy_shield_then_judgement_then_the_order(self):
         self.start(change=self.TABLES)
         opening = self.rows("opening", "2-4")
-        self.assertEqual(opening[:2], [(CRUSADER, "Before the pull"), ("Judgement", "Target takes more Holy damage")])
+        self.assertEqual(opening[:3], [(CRUSADER, "Before the pull"),
+                                       ("Holy Shield", "About a second before you pull"),
+                                       ("Judgement", "Target takes more Holy damage")])
         # The Crusader debuff is up after the first Judgement, so Swift Judgement waits for Fury as in the live display.
         self.assertEqual([name for name, _ in opening],
-                         [CRUSADER, "Judgement", "Holy Shield", FURY, "Swift Judgement", "Holy Strike"])
+                         [CRUSADER, "Holy Shield", "Judgement", FURY, "Swift Judgement", "Holy Strike"])
         self.assertEqual(self.names("opening", "boss"),
-                         [CRUSADER, "Judgement", FURY, "Swift Judgement", "Holy Shield"])
+                         [CRUSADER, "Holy Shield", "Judgement", FURY, "Swift Judgement"])
         self.assertEqual(opening[4][1], "Deals damage and taunts")
-        self.assertEqual(self.rows("opening", "5+")[1][1], "Deals damage and taunts")
+        self.assertEqual(self.rows("opening", "5+")[2][1], "Deals damage and taunts")
         self.assertEqual(self.rows("priority", "2-4")[0][1], "Applies the Judgement effect of your active Seal")
         many = self.names("opening", "5+")
-        self.assertEqual(many[:3], [FURY, "Judgement", "Swift Judgement"])       # Fury is up already
+        self.assertEqual(many[:4], [FURY, "Holy Shield", "Judgement", "Swift Judgement"])       # Fury is up already
         self.assertEqual(many.count(FURY), 1)
         self.assertNotIn("Hammer of Wrath", many)                                # no target is under 20% yet
 
@@ -95,13 +97,13 @@ class Reference(Views):
         self.assertEqual(page.tabs.selected, 4)
         for key in ("1", "2-4", "5+", "boss_adds"):
             g.ns.ui.open("rotation", key)
-        self.assertIn("no order for a boss with adds", page.note.GetText(page.note))
+        self.assertIn("five or more enemies on you", page.note.GetText(page.note))
         self.assertEqual(g.G.FPLRotationDB.settings.profile, "auto")
         self.assertEqual(g.errors, [])
 
     def test_built_in_orders_without_a_pc_table(self):
         g = self.start(data=False)
-        self.assertEqual(self.names("opening", "5+")[:2], [FURY, "Judgement"])
+        self.assertEqual(self.names("opening", "5+")[:3], [FURY, "Holy Shield", "Judgement"])
         g.ns.ui.open("rotation")
         page = g.ns.rotationPage.frame
         self.assertEqual(page.count.GetText(page.count), "Built-in orders")

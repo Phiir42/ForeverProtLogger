@@ -45,6 +45,22 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(self.run_one(pants, table), ("Keep", "smelting"))
         self.assertEqual(self.run_one(dict(pants, item_id=51990), table)[0], "Wear")
 
+    def test_a_piece_that_a_quest_trades_for_a_better_one_is_kept_until_you_have_that_one(self):
+        # Lightforge Legplates lose to worn gear, and the vendor would take them for good (they bind on pickup).
+        table = cache({"a": {"scores": scores(-9, -8, -7, -5)}})
+        legs = item("a", item_id=16728, name="Lightforge Legplates")
+        table["trade_ups"] = iv.trade_ups(table, {"bags": [legs]})
+        self.assertEqual(self.run_one(legs, table), ("Keep", "a level 58 quest trades it for Soulforge Legguards"))
+        better = cache({"a": {"scores": scores(9, 8, 7, 5)}})
+        better["trade_ups"] = table["trade_ups"]
+        self.assertEqual(self.run_one(legs, better)[0], "Wear")
+        for place in ({"equipped": {7: {"name": "Soulforge Legguards"}}}, {}):
+            owned = {**table, **place}
+            bank = [] if place else [{"name": "Soulforge Legguards"}]
+            owned["trade_ups"] = iv.trade_ups(owned, {"bags": [legs], "bank": bank})
+            self.assertEqual(self.run_one(legs, owned)[0], "Sell")
+            self.assertIn(16727, owned["trade_ups"])
+
     def test_wins_every_pull_size_is_wear(self):
         table = cache({"a": {"scores": scores(2, 3, 4, -1)}})
         self.assertEqual(self.run_one(item("a"), table), ("Wear", "replaces Worn Cloak"))
@@ -170,6 +186,16 @@ class VerdictAddonTest(unittest.TestCase):
             entry = self.game.ns.itemVerdicts.verdictFor(link)
             self.assertIsNotNone(entry)
             self.assertEqual((entry.verdict, entry.why), ("Keep", "smelting"))
+
+    def test_a_trade_up_piece_shows_its_reason_before_it_is_in_the_bags(self):
+        why = "a level 58 quest trades it for Soulforge Legguards"
+        table, verdict_for = self.game.G.FPLGearScores, self.game.ns.itemVerdicts.verdictFor
+        table.trade_ups = self.game.to_lua({16728: why})
+        link = "|Hitem:16728::::::::54:1486::1::::::|h[Lightforge Legplates]|h"
+        self.assertEqual((verdict_for(link).verdict, verdict_for(link).why), ("Keep", why))
+        self.assertIsNone(verdict_for(link.replace("16728", "16727")))
+        table.character_guid = "Player-1-00000000"
+        self.assertIsNone(verdict_for(link))
 
     def test_tooltip_line_once(self):
         g = self.game.G

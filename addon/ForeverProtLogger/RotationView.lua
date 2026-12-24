@@ -6,7 +6,7 @@ local L = ns.rotation
 local REF = {}
 ns.reference = REF
 
--- Pull sizes by the names /fpl rotation takes. The tables have no order of their own for a boss with adds.
+-- Pull sizes by the names /fpl rotation takes. A boss with adds takes the boss order (R.profile).
 local SCENARIOS = {
     { key = "1", label = "Single" },
     { key = "2-4", label = "2-4 enemies" },
@@ -33,6 +33,9 @@ local PURPOSE = {
     ["Hammer of Justice"] = "Stun your target",
 }
 local CONDITION = { [HAMMER] = "Target below 20% health" }
+-- Holy Shield 1.5 s before every pull makes 1.3 +/- 0.2% more threat over eight recorded runs, in each of them, for no
+-- more survival cost: its global cooldown falls before the fight (research/whole_openers.py, 24 December 2026).
+local SHIELD, SHIELD_BEFORE = "Holy Shield", "About a second before you pull"
 local PLACE = { first = "first in the order", early = "early in the order", last = "last in the order" }
 
 local function tables()
@@ -43,7 +46,7 @@ end
 
 local function profileOf(d, key)
     for _, p in ipairs(d.profiles) do
-        if key == "boss" then
+        if key == "boss" or key == "boss_adds" then
             if p.kind == "boss" and p.generic then return p end
         elseif p.kind == "pack" and L.keyOf(p) == key then return p end
     end
@@ -79,8 +82,8 @@ function REF.scenarios()
     return out
 end
 
--- The opening for a pull size: the seal before the pull, Judgement, then the order as it falls with nothing on cooldown.
--- The tables hold no simulated opening sequences, so nothing here is a measured series of casts.
+-- The opening for a pull size: the seal and Holy Shield before the pull, Judgement, then the order as it falls with
+-- nothing on cooldown.
 function REF.opening(key)
     local d, out = tables(), {}
     local profile = d and profileOf(d, key)
@@ -92,12 +95,17 @@ function REF.opening(key)
     if profile.holy_wrath_before and d.spells[HOLY_WRATH] then
         add(HOLY_WRATH, "Before the pull, Undead and Demons only")
     end
+    local order, shielded = orderOf(profile), false
+    for _, name in ipairs(order) do
+        if name == SHIELD and d.spells[SHIELD] then shielded = true end
+    end
+    if shielded then add(SHIELD, SHIELD_BEFORE) end
     if seal and d.spells[JUDGE] then add(JUDGE, L.judgementNote(seal)) end
     -- Swift Judgement needs a seal that the target has not been judged with: Fury, or the opening seal's successor.
     local fury, held = seal == FURY, false
-    for _, name in ipairs((orderOf(profile))) do
+    for _, name in ipairs(order) do
         if name == SWIFT and not fury then held = true
-        elseif name ~= seal and name ~= HAMMER and name ~= WISDOM and not (name == JUDGE and seal) then
+        elseif name ~= SHIELD and name ~= seal and name ~= HAMMER and name ~= WISDOM and not (name == JUDGE and seal) then
             if L.SEALS[name] then active = name end
             add(name, (name == SWIFT or name == JUDGE) and L.judgementNote(active) or nil)
             if name == FURY then
@@ -167,12 +175,11 @@ local function paintRow(row, item, i)
 end
 
 local function footnote(key, available, goal)
-    if key == "boss_adds" then
-        return "There's no order for a boss with adds yet. The highlight follows the number of enemies "
-            .. "attacking you."
-    elseif not available then return "No rotation available for this pull size yet." end
+    if not available then return "No rotation available for this pull size yet." end
     local objectives = L.objectives or {}
     return (goal ~= "auto" and "Your current goal is " .. (objectives[goal] or goal) .. ". " or "")
+        .. (key == "boss_adds" and "Put the opening Seal's Judgement on the boss. With five or more enemies on you, the "
+            .. "highlight follows the 5+ order. " or "")
         .. "Follow the live highlight when threat, health or mana changes."
 end
 

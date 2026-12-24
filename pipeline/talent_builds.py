@@ -27,6 +27,7 @@ from pathlib import Path
 from pipeline import locations
 from pipeline import replay_experiment as rx
 from pipeline import run_trials as rt
+from pipeline import sim_pool
 from pipeline import talent_planning as tp
 from pipeline.talent_effects import TalentEffects
 
@@ -167,7 +168,7 @@ def play_builds(template, sv, history, rotation_data, logs, builds, trials, leve
     """The rows of every near run in `logs` played with every build, one worker process per log, in start order."""
     jobs = [(str(template), str(sv) if sv else None, str(history), str(log), str(rotation_data), trials, builds,
              level) for log in logs]
-    workers = workers or max(1, min(len(jobs), (os.cpu_count() or 2) - 1))
+    workers = workers or sim_pool.limit() or max(1, min(len(jobs), (os.cpu_count() or 2) - 1))
     if workers == 1:
         rows = [r for job in jobs for r in log_job(job)]
     else:

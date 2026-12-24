@@ -74,6 +74,10 @@ if TYPE_CHECKING:
         armor_out: list[float]
         hp: list[float | None]
         hp_t: list[float]
+        group_at: list[float | None]
+        party_paid: list[float]
+        group_threat: list[float]
+        tracks_risk: bool
         rate: list[float]
         item_rate: list[float]
         ver: list[int]

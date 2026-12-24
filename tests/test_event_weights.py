@@ -241,6 +241,18 @@ class WeaponCurves(unittest.TestCase):
         # The measurement scales both ends alike, so only the mean damage per swing matches the swapped weapon's.
         self.assertAlmostEqual(sheet.char["W_MIN"] + sheet.char["W_MAX"], char["W_MIN"] + char["W_MAX"])
 
+    def test_a_proc_rated_by_the_minute_keeps_its_rate_when_the_swing_time_changes(self):
+        """Fiery Weapon procs 6 times a minute (model/item_effects.py); a proc with a chance per hit keeps the chance."""
+        effects = [dict(trigger="hit", kind="damage", amount=40., school="Fire", targets=1, ppm=6., text="Fiery Weapon"),
+                   dict(trigger="hit", kind="damage", amount=40., school="Fire", targets=1, chance=.1, text="Per hit")]
+        case = replace(setup(), char=dict(self.CHAR), item_procs=ps.item_procs(effects, 2.0))
+        slower = gear_trials.weapon_sheet(case, speed=math.log(1.5)).item_procs
+        self.assertEqual([round(p.chance, 9) for p in slower], [.3, .1])
+        self.assertEqual([p.chance for p in ps.item_procs(effects, 3.0)], [.3, .1])
+        self.assertEqual(gear_trials.weapon_sheet(case, damage=.3).item_procs, case.item_procs)
+        unarmed = gear_trials.bare_sheet(case).item_procs
+        self.assertAlmostEqual(unarmed[0].chance, 6 * model_modes.UNARMED["speed"] / 60)
+
     def test_bare_hands_is_not_a_step_on_the_weapon_curves(self):
         bare = model_modes.weapon_char(self.CHAR, dict(min=50, max=90, speed=2.0), model_modes.UNARMED)
         self.assertIsNone(event_weights.weapon_change(self.CHAR, bare))

@@ -8,14 +8,34 @@
 - Advice and gear scores use measured rates of enemy dodges, parries and glancing blows, and let Judgement miss as a spell.
   Against enemies at or above your level, white swings and Holy Strike are worth less, and bosses three levels above you
   resist one Judgement in eight at your present hit.
+- With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
+- Librams and gloves with a line about a Paladin ability, such as "Increases the duration of your Seal spells by
+  4 sec", now count toward the gear score. The PC step that simulates those lines never ran. From level 57 on this
+  matters most for the Steadfast Libram (30% more block value during Holy Shield), which only an enchanter can make for
+  their own use, and the Libram of Hope from Dire Maul.
+- With Fiery Weapon on your weapon, slower weapons score higher and faster ones lower than before: the enchant
+  procs 6 times a minute at any weapon speed.
+- Items that deal Physical damage when you block, such as the Girdle of Extracted Answers, count for about twice as
+  much as before. That damage ignores the enemy's armor.
+- Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
+  Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
 
 ## 0.5.161 (2026-12-24)
 
+- On a boss with adds, the highlight now keeps the boss order, which has Consecration, until five or more enemies are on
+  you. It used to change to the 2-4 order, which has none. In the replay of your recorded runs that makes 8% more threat in
+  those pulls and costs your healer nothing extra.
+- The rotation reference has a page for a boss with adds. Every opening now starts with Holy Shield about a second before
+  you pull: 1.3% more threat over whole runs in the replay, with no more damage taken.
+- Preparation names the blessing for each party member who has none of yours: Wisdom for healers and priests, and Kings for
+  everyone else. If another paladin has already cast that one, it names the next best.
 - New run reviews report Holy Shield coverage and explain which spells to cast more or less often.
 - Judgement hints reflect your Seal. Rotation, threat, mana, and Blessing reminders explain what to do in fewer words.
 - Selected reminders now have a gold check box. Potion reminders show when the button lights up.
 - The panels use simpler icons and shorter explanations. Dungeon notes list likely casters and healers by name.
 - Preparation lists Atal'Byzal's enemies under The Drowned City, alongside the enemies on the upper floor.
+- Lightforge pieces now say Keep on loot rolls, with the Soulforge piece that a quest chain trades them for from level 58.
+  The bag list keeps them for that too, where it would have said Sell once you wore something better.
 
 ## 0.5.160 (2026-12-24)
 
