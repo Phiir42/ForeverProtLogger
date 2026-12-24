@@ -1,5 +1,5 @@
 # Enchants scored per profile beside the ones on your gear (pipeline/enchant_catalog.py).
-# Source: wowsims/forever assets/database/db.json (MIT licence), read 2026-12-16, with the effects in
+# Source: wowsims/forever assets/database/db.json (MIT licence), read 2026-12-24, with the effects in
 # enchant_catalog.EXTRA from Wowhead Forever's spell tooltips. id is the enchant ID in an item link.
 - {id: 463, spells: [Mithril Shield Spike (9782)], slots: [17], spike: true, name: Mithril Shield Spike}
 - {id: 803, spells: [Enchant Weapon - Fiery Weapon (13897)], slots: [16], effect: Fiery Weapon, name: Fiery Weapon}
@@ -12,7 +12,10 @@
 - {id: 925, spells: [Enchant Necklace - Deflection (13930), Enchant Bracer - Lesser Deflection (13930)], slots: [2, 9], stats: {Defense: 5}, name: +5 Defense}
 - {id: 929, spells: [Enchant Bracer - Greater Stamina (13827), Enchant Boots - Greater Stamina (13827), Enchant Shield - Stamina (13827)], slots: [8, 9, 17], stats: {Stamina: 7}, name: +7 Stamina}
 - {id: 943, spells: [Enchant Weapon - Striking (13693)], slots: [16], weapon_damage: 3, name: Striking}
+- {id: 1503, spells: [Lesser Arcane Amalgamation (15388)], slots: [1, 7], stats: {Health: 150}, name: +150 Health}
+- {id: 1504, spells: [Lesser Arcane Amalgamation (15390)], slots: [1, 7], stats: {Armor: 125}, name: +125 Armor}
 - {id: 1506, spells: [Lesser Arcane Amalgamation (15396)], slots: [1, 7], stats: {Strength: 8}, name: +8 Strength}
+- {id: 1507, spells: [Lesser Arcane Amalgamation (15399)], slots: [1, 7], stats: {Stamina: 8}, name: +8 Stamina}
 - {id: 1508, spells: [Lesser Arcane Amalgamation (15401)], slots: [1, 7], stats: {Agility: 8}, name: +8 Agility}
 - {id: 1509, spells: [Lesser Arcane Amalgamation (15403)], slots: [1, 7], stats: {Intellect: 8}, name: +8 Intellect}
 - {id: 1510, spells: [Lesser Arcane Amalgamation (15405)], slots: [1, 7], stats: {Spirit: 8}, name: +8 Spirit}
@@ -28,40 +31,25 @@
 - {id: 1897, spells: [Enchant Weapon - Superior Striking (20031)], slots: [16], weapon_damage: 5, name: Superior Striking}
 - {id: 1900, spells: [Enchant Weapon - Crusader (20007)], slots: [16], effect: Crusader, name: Crusader}
 - {id: 1901, spells: [Enchant Bracer - Superior Intellect (19987)], slots: [9], stats: {Intellect: 9}, name: +9 Intellect}
-- {id: 2503, spells: [Core Armor Kit (22725)], slots: [5, 7, 8, 10], stats: {Defense: 3}, name: +3 Defense}
 - {id: 2504, spells: [Enchant Weapon - Spell Power (22747)], slots: [16], stats: {Spell power: 30}, name: +30 Spell power}
+- {id: 2544, spells: [Arcanum of Focus (22843)], slots: [1, 7], stats: {Spell power: 8}, name: +8 Spell power}
+- {id: 2545, spells: [Arcanum of Protection (22847)], slots: [1, 7], stats: {Dodge (1%): 1}, name: Arcanum of Protection}
 - {id: 2563, spells: [Enchant Gloves - Superior Strength (23793), Enchant Weapon - Strength (23793)], slots: [10, 16], stats: {Strength: 15}, name: +15 Strength}
-- {id: 2564, spells: [Enchant Gloves - Superior Agility (23794), Enchant Weapon - Agility (23794)], slots: [10, 16], stats: {Agility: 15}, name: +15 Agility}
+- {id: 2564, spells: [Enchant Weapon - Agility (23794)], slots: [16], stats: {Agility: 15}, name: +15 Agility}
 - {id: 2565, spells: [Enchant Bracer - Mana Regeneration (23795)], slots: [9], stats: {MP5: 4}, name: +4 MP5}
 - {id: 2567, spells: [Enchant Weapon - Mighty Spirit (23797)], slots: [16], stats: {Spirit: 22}, name: +22 Spirit}
 - {id: 2568, spells: [Enchant Weapon - Mighty Intellect (23798)], slots: [16], stats: {Intellect: 22}, name: +22 Intellect}
-- {id: 2583, spells: [Presence of Might (24148)], slots: [1, 7], stats: {Stamina: 10, Defense: 7, Block value: 15}, name: '+10 Stamina, +7 Defense, +15 Block value'}
-- {id: 2584, spells: [Syncretist's Sigil (24151)], slots: [1, 7], stats: {Stamina: 10, Defense: 7}, name: '+10 Stamina, +7 Defense'}
-- {id: 2585, spells: [Death's Embrace (24153)], slots: [1, 7], stats: {Attack power: 28}, name: +28 Attack power}
-- {id: 2586, spells: [Falcon's Call (24154)], slots: [1, 7], stats: {Stamina: 10}, name: +10 Stamina}
-- {id: 2587, spells: [Vodouisant's Vigilant Embrace (24155)], slots: [1, 7], stats: {Intellect: 15, Spell power: 13}, name: '+15 Intellect, +13 Spell power'}
-- {id: 2588, spells: [Presence of Sight (24156)], slots: [1, 7], stats: {Spell power: 18}, name: +18 Spell power}
-- {id: 2589, spells: [Hoodoo Hex (24157)], slots: [1, 7], stats: {Stamina: 10, Spell power: 18}, name: '+10 Stamina, +18 Spell power'}
-- {id: 2590, spells: [Prophetic Aura (24158)], slots: [1, 7], stats: {Stamina: 10, MP5: 4}, name: '+10 Stamina, +4 MP5'}
-- {id: 2591, spells: [Animist's Caress (24159)], slots: [1, 7], stats: {Stamina: 10, Intellect: 10}, name: '+10 Stamina, +10 Intellect'}
-- {id: 2605, spells: [Zandalar Signet of Mojo (9346)], slots: [3], stats: {Spell power: 18}, name: +18 Spell power}
-- {id: 2606, spells: [Zandalar Signet of Might (9336)], slots: [3], stats: {Attack power: 30}, name: +30 Attack power}
-- {id: 2613, spells: [Enchant Gloves - Threat (25063)], slots: [10], stats: {Threat (%): 2}, name: Threat}
-- {id: 2622, spells: [Enchant Cloak - Dodge (25071)], slots: [15], stats: {Dodge (1%): 1}, name: Dodge}
-- {id: 2715, spells: [Resilience of the Scourge (29474)], slots: [3], stats: {MP5: 5}, name: +5 MP5}
-- {id: 2716, spells: [Fortitude of the Scourge (29481)], slots: [3], stats: {Stamina: 16}, name: +16 Stamina}
-- {id: 7603, spells: [Enchant Shield - Law of Nature (463873)], slots: [17], stats: {Spell power: 30}, name: +30 Spell power}
-- {id: 7645, spells: [Enchant Chest - Living Stats (1213613)], slots: [5], stats: {Strength: 4, Agility: 4, Stamina: 4, Intellect: 4, Spirit: 4}, name: +4 All Stats}
 - {id: 7646, spells: [Enchant Gloves - Holy Power (1213622)], slots: [10], stats: {Spell power: 20}, name: +20 Spell power}
-- {id: 7656, spells: [Enchant Bracer - Superior Agility (1248599), Enchant Bracer - Agility (1217203)], slots: [9], stats: {Agility: 9}, name: +9 Agility}
+- {id: 7656, spells: [Enchant Bracer - Superior Agility (1248599)], slots: [9], stats: {Agility: 9}, name: +9 Agility}
 - {id: 7663, spells: [Enchant Shield - Excellent Stamina (1219581)], slots: [17], stats: {Stamina: 12}, name: +12 Stamina}
 - {id: 7664, spells: [Enchant Shield - Critical Strike (1220596)], slots: [17], stats: {Crit (1%): 1}, name: Critical Strike}
 - {id: 7665, spells: [Enchant Bracer - Greater Spellpower (1220624)], slots: [9], stats: {Spell power: 16}, name: +16 Spell power}
 - {id: 7667, spells: [Enchant Cloak - Agility (1219587)], slots: [15], stats: {Agility: 5}, name: +5 Agility}
+- {id: 8206, spells: [Enchant Gloves - Greater Agility (20012)], slots: [10], stats: {Agility: 10}, name: +10 Agility}
 - {id: 8214, spells: [Enchant Bracer - Superior Deflection (1248665)], slots: [9], stats: {Defense: 9}, name: +9 Defense}
 - {id: 8218, spells: [Enchant Necklace - Spell Power (1249057)], slots: [2], stats: {Spell power: 6}, name: +6 Spell power}
-- {id: 8490, spells: [Rugged Armor Kit (19057)], slots: [5, 7, 8, 10], stats: {Stamina: 5, Armor: 40}, name: '+5 Stamina, +40 Armor'}
-- {id: 8491, spells: [Forceful Rugged Armor Kit (1254772)], slots: [5, 7, 8, 10], stats: {Attack power: 10, Armor: 40}, name: '+10 Attack power, +40 Armor'}
-- {id: 8492, spells: [Mystic Rugged Armor Kit (1254770)], slots: [5, 7, 8, 10], stats: {Spell power: 6, Armor: 40}, name: '+6 Spell power, +40 Armor'}
-- {id: 8719, spells: [Wild Leather Armor Kit (1306907)], slots: [5, 7, 8, 10], stats: {Stamina: 10, Defense: 4}, name: '+10 Stamina, +4 Defense'}
+- {id: 8490, spells: [Rugged Armor Kit (19057)], slots: [5, 7, 8, 10], stats: {Stamina: 5, Armor: 40}, level: 40, name: '+5 Stamina, +40 Armor'}
+- {id: 8491, spells: [Forceful Rugged Armor Kit (1254772)], slots: [5, 7, 8, 10], stats: {Attack power: 10, Armor: 40}, level: 50, name: '+10 Attack power, +40 Armor'}
+- {id: 8492, spells: [Mystic Rugged Armor Kit (1254770)], slots: [5, 7, 8, 10], stats: {Spell power: 6, Armor: 40}, level: 50, name: '+6 Spell power, +40 Armor'}
+- {id: 8719, spells: [Wild Leather Armor Kit (1306907)], slots: [5, 7, 8, 10], stats: {Stamina: 10, Defense: 4}, level: 60, name: '+10 Stamina, +4 Defense'}
 - {id: 8737, spells: [Enchant Boots - Speed (1328947)], slots: [8], stats: {Movement speed (%): 8}, name: Speed}

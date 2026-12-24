@@ -77,6 +77,38 @@ class Orders(unittest.TestCase):
         self.assertIn("survival", out[0])
 
 
+class SharedPulls(unittest.TestCase):
+    """Candidates of one run share the pulls that they play the same way (run_trials.play's known)."""
+
+    def setUp(self):
+        def plan(*order):
+            return dict(threat=(order, False), speed=(order, False), sustain=(order, False), survival=(order, True))
+        self.run_ = [run_pull(0.0), run_pull(40.0, boss="Gahz'rilla"), run_pull(80.0)]
+        self.base = {"1 attacker": plan(*ORDER), ro.BOSS: plan(*ORDER)}
+        self.boss = dict(self.base, **{ro.BOSS: plan(ps.STRIKE)})
+
+    def pulls_played(self, orders, known):
+        with patch.object(ps, "Pull", side_effect=ps.Pull) as pull:
+            out = ro.play(self.run_, orders, 3, 7, (0.0, 0.0), known=known)
+        return out, pull.call_count
+
+    def test_a_shared_pull_gives_the_totals_of_playing_it_again(self):
+        known = {}
+        for orders in (self.base, self.boss):
+            for carried in (True, False):
+                self.assertEqual(ro.play(self.run_, orders, 3, 7, (0.0, 0.0), carried, known),
+                                 ro.play(self.run_, orders, 3, 7, (0.0, 0.0), carried))
+        self.assertNotEqual(ro.play(self.run_, self.base, 3, 7, (0.0, 0.0)),
+                            ro.play(self.run_, self.boss, 3, 7, (0.0, 0.0)))
+
+    def test_only_the_pulls_from_the_changed_band_on_are_played_again(self):
+        known = {}
+        self.assertEqual(self.pulls_played(self.base, known)[1], 9)
+        self.assertEqual(self.pulls_played(self.base, known)[1], 0)
+        # The first pull of each trial comes before the boss pull, so it is not played again.
+        self.assertLessEqual(self.pulls_played(self.boss, known)[1], 6)
+
+
 class Choice(unittest.TestCase):
     def setUp(self):
         self.base, self.lean = label("2-4 attackers", ORDER), label("2-4 attackers", ORDER[:-1])

@@ -72,6 +72,10 @@ from model.pull_rules import (
 )
 
 
+# The spells with a condition of their own in Pull.target_allows, besides heals.
+CONDITIONAL = frozenset((*JUDGEMENTS, STRIKE, HAMMER, EXORCISM, HOLY_WRATH, TURN, HOLY_SHOCK, REPENTANCE, JUSTICE))
+
+
 class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
     """One run. Build it, call run(), read the Result. A policy is called with the Pull whenever something
     happened or became ready and casts through cast(); `casts` replays (second, name, enemy index or None) casts
@@ -167,11 +171,12 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         now = self.now
         if self.casting is not None:
             return False
-        if spell.gcd and (self.gcd_ready > now + EPS or now + EPS >= self.swap_due):
+        soon = now + EPS
+        if spell.gcd and (self.gcd_ready > soon or soon >= self.swap_due):
             return False
-        if self.ready.get(spell.family or name, 0.0) > now + EPS:
+        if self.ready.get(spell.family or name, 0.0) > soon:
             return False
-        if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:
+        if self.forbearance_end > soon and name in FORBEARANCE_SPELLS:
             return False
         if check_mana and self.mana + EPS < spell.cost:
             return False
@@ -179,6 +184,8 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
 
     def target_allows(self, name, spell, now):
         """Whether the target, your movement and the spell's own condition allow casting name now."""
+        if name not in CONDITIONAL and spell.heal is None:
+            return True
         if name in JUDGEMENTS:
             return self.engaged > 0 and self.seal is not None and self.seal_end > now + EPS
         if name == STRIKE:
@@ -298,11 +305,16 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
             self.low_mana += min(dt, self._mana_delay(self.cheapest))
         self.now = to
         rule_end = self.last_spend + FIVE_SECONDS
-        gain = self.base_mps * dt + self.spirit_mps * max(0.0, to - max(now, rule_end))
-        if self.setup.casting_regen and now < rule_end:
-            gain += self.setup.casting_regen * self.spirit_mps * (min(to, rule_end) - now)
-        if now < rule_end <= to:
-            gain += self.spirit_mps * SPIRIT_LEAD
+        gain = self.base_mps * dt
+        if now >= rule_end:
+            gain += self.spirit_mps * dt
+        else:
+            if to > rule_end:
+                gain += self.spirit_mps * (to - rule_end)
+            if self.setup.casting_regen:
+                gain += self.setup.casting_regen * self.spirit_mps * (min(to, rule_end) - now)
+            if rule_end <= to:
+                gain += self.spirit_mps * SPIRIT_LEAD
         if gain:
             before = self.mana
             self.mana = min(self.max_mana, self.mana + gain)
@@ -325,7 +337,7 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
             self._continuous_damage(now, to)
             if self.over:
                 return
-        if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
+        if self.tracks_risk:
             self._group_risk(now, to)
         f = self.focus
         if f is not None and self.const_dps:
@@ -382,7 +394,6 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         """Seconds in [now, to) that enemy i's group threat (top member plus recorded rival) exceeds 110% of yours."""
         mob = self.mobs[i]
         party, rival = mob.party, mob.rival
-        p0 = party.delivered(now) if party else 0.0
         r0 = rival.delivered(now) if rival else 0.0
         start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
         # Your threat grows only with steady item damage on this enemy; the group's terms only grow.
@@ -392,7 +403,8 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         # at the start means all of it.
         if not mine and start > 0:
             return to - now
-        if not mine and (start + share * ((party.delivered(to) if party else 0.0) - p0)
+        p0 = party.delivered(now) if party and share else 0.0
+        if not mine and (start + (share * (party.delivered(to) - p0) if party and share else 0.0)
                          + ((rival.delivered(to) if rival else 0.0) - r0) + steady * (to - now)) <= 0:
             return 0.0
         knots = {to}
@@ -404,7 +416,7 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
                     knots.add(curve.end)
         seconds, a = 0.0, now
         for b in sorted(knots):
-            excess = (start + share * ((party.delivered(a) if party else 0.0) - p0)
+            excess = (start + (share * (party.delivered(a) - p0) if party and share else 0.0)
                       + ((rival.delivered(a) if rival else 0.0) - r0) + steady * (a - now))
             slope = (steady + (share * party.tail_dps if party and a >= party.end else 0.0)
                      + (rival.tail_dps if rival and a >= rival.end else 0.0))
@@ -417,14 +429,19 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
 
     def _group(self, i, to):
         """Bring enemy i's health and group threat up to `to` at its current group damage rate."""
-        dt = to - self.hp_t[i]
+        if self.group_at[i] == to:
+            return              # already there: no time has passed and the recorded damage is paid
+        self.group_at[i] = to
         party = self.mobs[i].party
         if party:
             paid = party.delivered(to)
-            self.hp[i] -= paid - self.party_paid[i]
-            # The top group member's share of the recorded party damage is its threat (top_threat_share).
-            self.group_threat[i] += (paid - self.party_paid[i]) * self.enc.top_threat_share
-            self.party_paid[i] = paid
+            new = paid - self.party_paid[i]
+            if new:
+                self.hp[i] -= new
+                # The top group member's share of the recorded party damage is its threat (top_threat_share).
+                self.group_threat[i] += new * self.enc.top_threat_share
+                self.party_paid[i] = paid
+        dt = to - self.hp_t[i]
         if dt > 0:
             self.group_threat[i] += self.enc.rival_tps * dt
             rate = self.rate[i]
