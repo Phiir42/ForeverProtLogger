@@ -257,7 +257,9 @@ def near_levels(rows):
     """The (weight, row) pairs whose level weight is within LEVEL_GAP levels of the highest among them."""
     if not rows:
         return []
-    floor = max(r.get("level_weight", w) for w, r in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE)
+    # The weights are rounded exponentials, so a run exactly LEVEL_GAP levels below can come out a few 1e-17 under the
+    # floor. The allowance is far smaller than the 12% between one level and the next.
+    floor = max(r.get("level_weight", w) for w, r in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE) * (1 - 1e-9)
     return [(w, r) for w, r in rows if r.get("level_weight", w) >= floor]
 
 

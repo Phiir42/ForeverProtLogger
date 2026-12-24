@@ -2,7 +2,9 @@
 per-encounter swap deltas. The table and the addon's /fpl gear list and tooltip line read the same verdicts."""
 import re
 
+from model import enchants, item_effects
 from model.item_lines import PROFESSION_ONLY
+from model.model_modes import WEAPON_LOCS
 
 # Band profiles: the item must win all three present to be worn everywhere.
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
@@ -87,7 +89,7 @@ def _wins(scores, profiles, need):
     """Profile labels and scenario labels where the item beats the worn one by more than need x its margin."""
     fights, scenarios, best = [], [], None
     for i, profile in enumerate(profiles):
-        row = scores[i] if isinstance(scores, list) and i < len(scores) else (scores or {}).get(i + 1)
+        row = _row(scores, i)
         if not row or row.get("delta") is None:
             continue
         bar = need * (row.get("margin") or 0.0)
@@ -103,13 +105,61 @@ def _wins(scores, profiles, need):
     return fights, list(dict.fromkeys(scenarios)), best
 
 
-def _worn_name(cache, scores):
-    for row in scores if isinstance(scores, list) else (scores or {}).values():
-        if row and row.get("slot") is not None:
-            worn = (cache.get("equipped") or {}).get(row["slot"]) or (cache.get("equipped") or {}).get(str(row["slot"]))
-            if worn:
-                return worn.get("name")
-    return None
+def _row(scores, i):
+    """Profile number i's score row (from 0), from a list or the table's {1: row}."""
+    if isinstance(scores, list):
+        return scores[i] if i < len(scores) else None
+    return (scores or {}).get(i + 1)
+
+
+def _worn(cache, slot):
+    equipped = cache.get("equipped") or {}
+    return equipped.get(slot) or equipped.get(str(slot)) or {}
+
+
+def _fight_names(labels, profiles):
+    """The pull sizes by name, then the bosses: one by name, all as "bosses", else how many of them."""
+    names = [SHORT[label] for label in BANDS if label in labels]
+    bosses = [label for label in labels if label not in BANDS]
+    total = sum(p["label"] not in BANDS for p in profiles)
+    if bosses:
+        names.append(bosses[0] if len(bosses) == 1 else "bosses" if len(bosses) == total else
+                     f"{len(bosses)} of {total} bosses")
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _replaced(cache, scores, fights):
+    """The worn item to take off, with its fights when they differ: a ring or trinket can replace another one in each
+    pull size."""
+    profiles = cache.get("profiles") or []
+    by_name: dict[str | None, list[str]] = {}
+    for i, profile in enumerate(profiles):
+        if profile["label"] in fights:
+            name = _worn(cache, (_row(scores, i) or {}).get("slot")).get("name")
+            by_name.setdefault(name, []).append(profile["label"])
+    if None in by_name or not by_name:
+        return "beats worn gear"
+    if len(by_name) == 1:
+        return f"replaces {next(iter(by_name))}"
+    return "replaces " + ", ".join(f"{name} on {_fight_names(labels, profiles)}" for name, labels in by_name.items())
+
+
+def _assumes(item, cache, fights):
+    """What the item's scores count on in these fights and leave out: uses of a long cooldown, a lost weapon enchant."""
+    notes = []
+    pulls = [round(1 / use[0]) for p in cache.get("profiles") or [] if p["label"] in fights and p.get("effect_rates")
+             if (use := item_effects.long_use(item, p["effect_rates"]))]
+    if pulls:
+        few, many = min(pulls), max(pulls)
+        notes.append(f"counts on a use in about 1 in {few}" + (f" to {many}" if many > few else "") + " pulls")
+    if item.get("equip_loc") in WEAPON_LOCS:
+        worn = _worn(cache, 16)
+        lost = ((cache.get("enchants") or {}).get(worn.get("enchant")) or {}).get("name")
+        note = enchants.lost_note(worn.get("name"), lost, item.get("name"),
+                                  (enchants.enchant_part(item) or {}).get("name"))
+        if note:
+            notes.append(note)
+    return notes
 
 
 def _in_balanced_set(cache, key):
@@ -125,10 +175,9 @@ def _combat_use(item, cache, scores, level):
     fights, scenarios, _best = _wins(scores, profiles, _off_type(item, level))
     bands = [label for label in BANDS if any(p["label"] == label for p in profiles)]
     if bands and all(label in fights for label in bands) or fights and not bands:
-        worn = _worn_name(cache, scores)
-        return "Wear", f"replaces {worn}" if worn else "beats worn gear"
+        return "Wear", "; ".join([_replaced(cache, scores, fights), *_assumes(item, cache, fights)])
     if fights:
-        return "Keep", ", ".join(_short(label) for label in fights)
+        return "Keep", "; ".join([", ".join(_short(label) for label in fights), *_assumes(item, cache, fights)])
     if scenarios:
         return "Keep", ", ".join(scenarios)
     return None

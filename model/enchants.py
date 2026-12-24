@@ -116,6 +116,14 @@ def enchant_part(r):
                 partial=list(r.get("enchant_partial") or []))
 
 
+def lost_note(worn, lost, new, own):
+    """What a weapon swap leaves out of its score: the enchant name lost with the worn item, and own, the new item's
+    enchant name or None. None when nothing is lost."""
+    if not lost or lost == own:
+        return None
+    return f"not counted: you lose {lost} on {worn}" + (f" and gain {own} on {new}" if own else "")
+
+
 def load_catalog(path=CATALOGUE):
     """config/enchants.yaml's entries (written by pipeline/enchant_catalog.py)."""
     return yaml.safe_load(path.read_text(encoding="utf-8")) or []

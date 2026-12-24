@@ -5,7 +5,7 @@ from unittest.mock import patch
 from test_encounter_scores import item, measured_items
 from test_model_modes import inputs_file, m
 from pipeline.generated import lua
-from model.encounter_scores import score_profile
+from model.encounter_scores import encounter_inputs, score_profile
 from model import gear_sets as gs
 
 
@@ -234,6 +234,28 @@ class MeasuredRanking(unittest.TestCase):
             saved = table[field].pop("Use healing per pull")
             self.assertEqual(self.score(), baseline)
             table[field]["Use healing per pull"] = saved
+
+    def test_losing_the_block_heal_keeps_the_measured_values(self):
+        """Spares for two Krol'dok slots can take off the four-piece bonus, which has no trial. Item tooltips price that
+        part with the rate model, and so do the sets, instead of scoring every set with it."""
+        from model import model_modes as mm
+        line = dict(text="(2) Set: Blocking heals you.", effect="Krol'dok Resolve healing", stats={})
+        self.items["equipped"] = [dict(item(f"Krol'dok {i}", loc, slot, item_id=slot), set_id=77, set_name="Krol'dok",
+                                       set_lines=[line])
+                                  for i, (loc, slot) in enumerate((("INVTYPE_CLOAK", 15), ("INVTYPE_SHOULDER", 3)))]
+        self.items["bags"] = [item("Cape", "INVTYPE_CLOAK", item_id=5, Stamina=30),
+                              item("Mantle", "INVTYPE_SHOULDER", item_id=6, Stamina=4)]
+        fight = {"KROLDOK_HEAL_PER_BLOCK": 5}
+        plan = score_profile(m, self.data, fight, [(.8, 16)], sets_only=True)
+        inputs = encounter_inputs(m, dict(self.data, _event_weights=None), fight)
+        lost = mm.swap_values(m, inputs, [(.8, 16)], {0: {gs.RESOLVE: -5}}, general=False)[0]
+        self.assertLess(lost, 0)
+        self.assertEqual(plan["slots"], [15, 3])
+        self.assertAlmostEqual(plan["delta"], 34 + lost)
+        self.assertAlmostEqual(plan["objectives"]["survival"]["survival"], 34 + lost)
+        self.assertEqual(plan["threat_pct"], 0)
+        for choice in plan["objectives"].values():
+            self.assertNotIn("time to death", " ".join(choice["lines"]))
 
     def test_missing_weapon_or_stat_in_late_search_restarts_pruning(self):
         self.items["bank"] = [item("Back", "INVTYPE_CLOAK", item_id=4, Agility=10)]

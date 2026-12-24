@@ -652,6 +652,24 @@ def uses_per_pull(cooldown, interval, boss, defaults=None, kind="target", n_mobs
     return min(1.0, interval / cooldown)
 
 
+def long_use(item, r):
+    """(uses a pull, effect) of an item's use effect with a long cooldown, as the scores count it at rates r, or None
+    when it has none or none is counted there. r needs interval, boss, n_mobs and use_band (rates)."""
+    use = item.get("use_effect") or {}
+    # fpl_export keeps plain healing and mana uses apart from the effect records (model_modes.use_effect_stats).
+    plain = dict(kind="heal" if use.get("heal") else "mana", trigger="use", cooldown_s=use.get("cooldown_s"))
+    effects: list[dict] = [*(item.get("effects") or ()), plain]
+    found = []
+    for effect in effects:
+        if (effect["trigger"] == "use" and effect["kind"] not in ("none", "summon_weapon")
+                and (effect.get("cooldown_s") or 0) >= DEFAULTS["long_use_s"]):
+            uses = uses_per_pull(effect["cooldown_s"], r["interval"], r.get("boss"), kind=use_kind(effect),
+                                 n_mobs=r.get("n_mobs"), band=r.get("use_band"))
+            if uses > 0:
+                found.append((uses, effect))
+    return max(found, key=lambda pair: pair[0], default=None)
+
+
 # Seal of Fury hits that roll weapon procs, per landed white swing. LOG, 14 December (Maraudon): 1,630 Seal of Fury
 # hits beside 1,929 landed white swings (0.85). The same log's 756 Fiery Weapon procs make 19.0% of 3,986 rolls
 # counting the seal's hits (6.0 a minute at the 1.9 s sword worn in 6 of its 8 boss records, the 6 that
