@@ -13,7 +13,7 @@ from pipeline import dungeon_tips
 from pipeline import rotation_cumulative
 from pipeline import seal_events
 from model.pull_rules import (
-    CRUSADER, EXORCISM, FURY, GROUND, HAMMER, HOLY_WRATH, JUSTICE,
+    CRUSADER, EXORCISM, FURY, GROUND, HOLY_WRATH, JUSTICE,
 )
 from pipeline.rotation_table import ATTACKERS, addon_data, apply_timing, live_plans  # noqa: F401  (rd.addon_data etc.)
 
@@ -87,14 +87,12 @@ def encounter_durations(result):
 
 
 def band_order(selected, checks, character):
-    """The in-game order for a band: its chosen priority with Hammer of Wrath last unless the event simulator rejected
-    it, and Hammer of Justice where live_encounters.justice_check placed it."""
+    """The in-game order for a band: its chosen priority with Hammer of Justice where live_encounters.justice_check placed
+    it. Hammer of Wrath is in no group order. One pull at a time it passed on one enemy, because a pull's mana is priced
+    at a flat rate there. Over 8 whole runs of 5 to 19 December 2026 with mana carried and enemies that die from damage
+    (357 pulls, 48 trials, two standard errors), leaving it out changes the survival cost by -0.13 +/- 0.07% and threat by
+    +0.20 +/- 0.06% (research/whole_kills.py)."""
     order = list(selected["priority"])
-    tested = checks.get("hammer")
-    if HAMMER in character.spells and HAMMER not in order and not (tested and tested["rejected"]):
-        # Last, so it never displaces a measured ability, and left out where the finite health
-        # comparison found that its cast raises damage taken past the survival tolerance.
-        order.append(HAMMER)
     # Hammer of Justice on your target where live_encounters.justice_check placed it. Its "low" place needs
     # your health in the addon, which the order cannot carry, so it stays out of the table.
     justice = checks.get("justice")

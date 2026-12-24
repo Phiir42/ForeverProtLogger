@@ -189,56 +189,36 @@ class HammerOfWrath(unittest.TestCase):
         self.assertEqual(r.paid, 295)
 
 
-class PlaceInTheOrder(unittest.TestCase):
-    def check(self, taken, value=410.0):
-        from pipeline import event_report
+class LeftOutOfGroupOrders(unittest.TestCase):
+    """Hammer of Wrath costs more than it gives over whole runs (rotation_data.band_order), so nothing adds it."""
+
+    def test_the_tables_play_the_chosen_order_as_it_is(self):
+        from pipeline import rotation_data
+        order = [ps.JUDGE, ps.SHIELD]
+        choice = dict(priority=order, reserve=False)
+        bands = {"1 attacker": dict(choice=choice, event=dict(choice=choice, faults=[]), seconds=12.0, mobs=1)}
+        profiles: dict = {}
+        character = mock.Mock(spells={ps.HAMMER: HAMMER, ps.JUSTICE: HAMMER})
+        with mock.patch.object(rotation_data, "event_opening", return_value=dict(seal=ps.FURY)):
+            rotation_data._apply_band_orders(dict(zone="Test"), character, None, dict(mana_value=1.0), bands, profiles)
+        self.assertEqual(profiles["1 attacker"]["priority"], order)
+
+    def test_an_order_installed_with_them_is_compared_without_them(self):
         from pipeline import live_encounters as le
-        rows = {False: dict(taken=100.0, seconds=30.0, value=400.0, spend=1000.0, threat=450.0, dps=150.0),
-                True: dict(taken=taken, seconds=30.2, value=value, spend=1100.0, threat=452.0, dps=151.0)}
+        installed = ((ps.JUSTICE, ps.JUDGE, ps.SHIELD, ps.HAMMER), False)
+        spells = dict.fromkeys((ps.JUDGE, ps.SHIELD, ps.JUSTICE, ps.HAMMER))
+        for started in (le.incumbent({}, installed, spells), le.held_start({}, installed, spells)):
+            self.assertEqual(started["priority"], [ps.JUDGE, ps.SHIELD])
 
-        def measure(full, key, *rest):
-            return dict(rows[ps.HAMMER in key[0]], priority=key[0], reserve=key[1])
-        with mock.patch.object(le, "measure", measure):
-            tested = le.hammer_check([None] * 5, ((ps.JUDGE, ps.SHIELD, ps.HAMMER), False), 2.0, 0)
-        self.assertEqual((tested["without"]["priority"], tested["added"]["priority"]),
-                         ((ps.JUDGE, ps.SHIELD), (ps.JUDGE, ps.SHIELD, ps.HAMMER)))
-        choice = dict(tested["without"])
-        event = dict(choice=choice, original=choice, faults=[], pulls=5, sessions=2, weight=5.0, runs=8,
-                     candidates=1, agree=True, rejected=False, verification=None, without={}, hammer=tested)
-        return tested, "\n".join(event_report.lines(event))
-
-    def test_it_stays_out_past_the_survival_tolerance_and_last_otherwise(self):
-        tested, text = self.check(102.7)
-        self.assertTrue(tested["rejected"])
-        self.assertIn("102.7 damage taken against 100.0 without it (+2.7%)", text)
-        self.assertIn("It stays out of this order", text)
-        tested, text = self.check(101.5)
-        self.assertFalse(tested["rejected"])
-        self.assertIn("It stays last in this order.", text)
-
-    def test_it_stays_out_without_more_net_threat(self):
-        self.assertTrue(self.check(100.1, value=399.0)[0]["rejected"])
-
-    def test_a_gain_within_its_paired_error_is_a_tie_that_leaves_it_out(self):
-        from pipeline import live_encounters as le
-        seeds = []
-
-        def measure(full, key, mana_value, runs, seed):
-            hammer = ps.HAMMER in key[0]
-            if hammer:
-                seeds.append(seed)
-            # One seed block in four gains 6 net TPS and the others lose 1: mean +0.75, standard error 1.15.
-            gain = (6.0 if len(seeds) % 4 == 1 else -1.0) if hammer else 0.0
-            return dict(priority=key[0], reserve=key[1], taken=100.5 if hammer else 100.0, seconds=30.0,
-                        value=400.0 + gain, spend=1000.0, threat=450.0, dps=150.0)
-        with mock.patch.object(le, "measure", measure):
-            tested = le.hammer_check([None] * 5, ((ps.JUDGE, ps.SHIELD, ps.HAMMER), False), 2.0, 0)
-        self.assertEqual(len(set(seeds)), le.HAMMER_BLOCKS)
-        self.assertEqual(tested["runs"], le.HAMMER_RUNS * le.HAMMER_BLOCKS)
-        self.assertAlmostEqual(tested["gain"], 0.75)
-        self.assertGreater(tested["added"]["value"], tested["without"]["value"])
-        self.assertTrue(tested["rejected"])
-
+    def test_a_replay_of_the_advice_casts_only_what_its_order_lists(self):
+        from pipeline import switch_trials
+        sheet = setup()
+        sheet = replace(sheet, spells={**sheet.spells, ps.HAMMER: HAMMER})
+        policy = switch_trials.priority((ps.JUDGE,), False, sheet.spells)
+        low = ps.Pull(sheet, ps.Encounter(mobs=(target(1e6),), max_seconds=5), ps.Start(mana=1000, seal=None), policy)
+        low.hp[0] = 0.2 * 1e6
+        r = low.run()
+        self.assertEqual(r.counts["hammers"], 0)
 
 
 class ExorcismPlace(unittest.TestCase):

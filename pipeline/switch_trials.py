@@ -31,10 +31,7 @@ def band_of_count(n):
 JUDGE_SOON = 1.5    # s: a Judgement ready within this long lets Bank change the seal to Wisdom (a judgement)
 
 def priority(order, reserve, spells):
-    names = [n for n in order if n in spells]
-    if ps.HAMMER in spells and ps.HAMMER not in names:
-        names.append(ps.HAMMER)
-    return replay.policy_for(tuple(names), reserve, spells)
+    return replay.policy_for(tuple(n for n in order if n in spells), reserve, spells)
 
 
 class Switch(ps.Priority):

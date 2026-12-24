@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In a group, no order lists Hammer of Wrath. It was last for one enemy. Over eight of your dungeon runs in the simulator,
+  leaving it out saves 0.1% of the survival cost and adds 0.2% threat. The Solo order keeps it above 40% mana.
 - Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost
   nothing and is now worth up to half a point of Stamina, mana per 5 s is worth 1.3 to
   2.6 times what it was, and Intellect gains most on bosses and single enemies. No verdict on an item you own changes.

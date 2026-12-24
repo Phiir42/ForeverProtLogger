@@ -79,7 +79,7 @@ def child(folder):
     before = {p: p.stat().st_mtime_ns for p in inputs.rglob("*")}
     with (mock.patch.object(fpl_common, "load_constants", lambda *a, **k: consts),
           mock.patch.object(aura_comparison, "MAX_RUNS", aura_comparison.BLOCK_RUNS),
-          mock.patch.object(live_encounters, "HAMMER_BLOCKS", 2),
+          mock.patch.object(live_encounters, "CHECK_BLOCKS", 2),
           mock.patch.object(flip_gear, "UNIT_RUNS", flip_gear.RUNS)):
         flip_maps.main(["--inputs", str(inputs), "--sample", str(PULLS), "--assumptions", "damage", "--workers", "1",
                         "--json", str(folder / "maps.json"), "--html", str(folder / "maps.html")])
