@@ -8,6 +8,47 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Wins that the kill check rejected, 24 December 2026
+
+The pull library plays a recorded pull only when each enemy has one killing blow, the last hit on it, that the replay
+of its health reproduces. Of 1,173 pulls within the level range (28 logs to 18 December), 438 failed, and you survived
+428 of those. One faulty enemy rejects the pull, so large pulls were lost most often: 35% of the wins with 5 to 7
+enemies and 77% with 16 or more. In 338 of the 428 the log shows that every enemy died.
+
+**Causes.** In 60 of the 338 pulls the killing blow only lacks its mark. When a hit takes exactly the health that is
+left, the log usually marks it -1 like any other hit (58 of 82 such hits). In 173 the recorded damage does not add up to
+a death at the recorded time, 34 have both faults, and 71 have others, mostly several killing marks on one enemy. The
+history also lacked many deaths, because a pull ends at your last exchange and the reader ignored deaths in the five
+seconds after it: 333 of the 369 enemies without a recorded death died there.
+
+**The repair** (`kill_records.repaired`). The enemy dies at its last hit before the recorded death, and its health is
+the damage it took until then. An enemy that took less than half of its logged health is not
+repaired, because most of its fight was probably an earlier pull: 43 of the repairs were like that, and in 18 of them an
+enemy of the same name had been left alive less than two minutes before. The death record follows the killing blow by a median 0.02 seconds and at most 0.41
+(1,622 enemies), so hits up to 0.5 seconds after it count. Hiding the killing blow of one enemy in 60 clean pulls changed
+the simulated damage taken by +1.3% ± 0.4%. Clean enemies are unchanged. A pull you died in is never repaired: cutting
+the same pulls off as at a death changed damage taken by -15.6% ± 3.0%.
+
+**Before and after** (snapshot 321, private copies on the desktop, both tables built in full):
+
+| Attackers | Pulls near the level | Count before | Count after | Played before (recorded + projected) | Played after |
+|---|---:|---:|---:|---:|---:|
+| 1 | 163 | 96 | 141 | 15 + 29 | 18 + 32 |
+| 2-4 | 435 | 312 | 411 | 50 + 98 | 53 + 101 |
+| 5+ | 420 | 252 | 374 | 54 + 108 | 80 + 145 |
+| Boss | 155 | 75 | 107 | 15 + 27 | 23 + 35 |
+| 12 or more enemies (in any row above) | 60 | 17 | 46 | 14 | 42 |
+
+No ability order, aura, or verdict on an owned item changed. For 5+ attackers the plan's kill time went from 38.1 to
+42.0 seconds and its survival cost from 0.830 to 0.866; for bosses the survival cost went from 0.908 to 0.856. The one
+seal picked over all pull sizes became a tie in threat (-0.6 ± 24.4 a pull for Crusader), while the picks for each size
+stayed: Crusader for 1 to 4 attackers and bosses, Fury for 5 or more.
+
+**Limit.** Item scores for 5+ attackers moved by a median 5.0 points, and 99 of all 3,160 scores moved by more than their
+own margin. The gear simulation draws 24 pulls for each size, and the two builds share only 2 of the 24 for 5+. Between
+two versions of the repair whose pools were almost equal (221 and 225 pulls), 113 scores moved by more than their margin.
+So the margins don't cover which pulls are drawn, and these score changes are not evidence for or against an item.
+
 ## Why Seal of the Crusader was rarely shown, and how often the aura advice changes, 23 December 2026
 
 **What the client hides.** Across 92 saved pulls of 15 to 22 December (13 in a dungeon, all in Alcaz Prison), current

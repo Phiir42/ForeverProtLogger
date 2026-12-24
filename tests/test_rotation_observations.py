@@ -72,6 +72,23 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual([(e["target"], e["event"], e["t"]) for e in trace["aura_events"]],
                          [(MOB, "applied", 1), (MOB, "removed", 3.5)])
 
+    def test_deaths_just_after_the_pull_count_and_feign_death_does_not(self):
+        late = MOB[:-1] + "6"
+        damage = (100, 120, -1, 1, 0, 0, 0, "nil", "nil", "nil", "nil")
+        lines = [row(1, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB), suffix=damage),
+                 row(2, "UNIT_DIED", NULL, ALLY, suffix=(1,)), row(3, "UNIT_DIED", NULL, MOB, suffix=(0,)),
+                 row(5.4, "UNIT_DIED", NULL, late, suffix=(0,)), row(5.5, "UNIT_DIED", NULL, ME, suffix=(0,)),
+                 row(11, "UNIT_DIED", NULL, ALLY, suffix=(0,))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target"), late: dict(name="Late")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path], damage_tail=5)[LOG, 1]
+        self.assertEqual({guid: (enemy["death"], enemy["died"]) for guid, enemy in trace["targets"].items()},
+                         {MOB: (3, 3), late: (None, 5.4)})
+        self.assertEqual(trace["player_deaths"], [dict(t=5.5, target=ME, you=True)])
+
     def test_ogre_refresh_preserves_the_last_dose_across_pulls(self):
         spell = (1324308, "Ogre Dominance", 1)
         lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, spell, suffix=("BUFF",)),

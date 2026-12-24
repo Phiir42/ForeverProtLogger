@@ -154,6 +154,33 @@ class DungeonHistory(unittest.TestCase):
         self.assertIn("48 / 8311 (1)", report)
         self.assertIn("Cleave ×1", report)
 
+    def test_a_lost_pull_keeps_what_a_later_study_needs_without_names(self):
+        enemy = dict(name="Boss", npc_id=1, first=1, death=None, died=None, armor=100)
+        hit = dict(target="boss", amount=900, event="SWING_DAMAGE", name="Melee", t=2.0)
+        aura = dict(name="Sonic Burst", event="applied", t=3.0, target="Player-1-me")
+        trace = dict(targets={"boss": enemy}, damage=[], player_max_hp=5000,
+                     incoming_damage=[hit, dict(hit, event="SWING_MISSED", miss_type="DODGE")],
+                     party_heals=[dict(t=1.0, src="Player-1-druid", amount=50, over=0)]
+                     + [dict(t=t, src="Player-1-priest", amount=700, over=20) for t in (1.5, 4.0)],
+                     self_heals=[dict(t=5.0, name="Lay on Hands", amount=5000, over=9)],
+                     casts=[dict(t=2.5, name="Holy Shield")], before=[dict(t=-90.0, name="Templar's Bulwark")],
+                     aura_events=[aura, dict(aura, target="boss")], party_hits={"Player-1-priest": 300},
+                     player_deaths=[dict(t=8.0, target="Player-1-priest", you=False),
+                                    dict(t=9.0, target="Player-1-me", you=True)])
+        pull = dict(mana={}, start="1", index=3, t0=0, t1=10, t_start=0, t_end=10, zone="A", n_attackers=1,
+                    duration_s=10, health=dict(start=4900, died=True))
+        row = json.loads(json.dumps(history.observation(pull, trace)))
+        self.assertTrue(row["died"])
+        self.assertEqual(row["lost"], dict(
+            max_hp=5000, start_hp=4900, hits=[[2.0, 900, 0]], heals=[[1.0, 50, 0, 1], [1.5, 700, 20, 0], [4.0, 700, 20, 0]],
+            self_heals=[[5.0, "Lay on Hands", 5000, 9]], casts=[[2.5, "Holy Shield"]],
+            before=[[-90.0, "Templar's Bulwark"]], auras=[[3.0, "Sonic Burst", "applied"]], party_hits=[[0, 300]],
+            deaths=[[8.0, 0], [9.0, None]]))
+        self.assertNotIn("Player-", json.dumps(row))
+        pull["health"]["died"] = False
+        won = history.observation(pull, trace)
+        self.assertEqual((won["died"], "lost" in won), (False, False))
+
     def test_geilhast_kill_times_only_the_unambiguous_boss(self):
         boss = dict(name="Gelihast", npc_id=6243, first=1, death=None, armor=100)
         trace = dict(targets={"boss": boss, "add": dict(boss, name="Blindlight Oracle", npc_id=4820)},

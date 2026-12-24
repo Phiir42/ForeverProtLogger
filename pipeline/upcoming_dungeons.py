@@ -209,6 +209,11 @@ def _health_curve(kinds, known):
     return (my - b * mx, b)
 
 
+def full_health(enemy):
+    """The enemy's logged health. hp holds the damage it took instead after kill_records.repaired."""
+    return enemy.get("max_hp") or enemy.get("hp")
+
+
 def non_elite(enemy, fit):
     """Whether a recorded enemy is an ordinary (non-elite) creature: by the catalog when it lists the creature, else by
     its classic class when it is placed in a classic dungeon, otherwise by health under NORMAL_SHARE of an elite's at
@@ -218,10 +223,11 @@ def non_elite(enemy, fit):
         known = classic_classes().get(enemy.get("id"))
     if known is not None:
         return not known
-    if not enemy.get("hp") or not fit.get("elite") or not fit.get("curve"):
+    seen = full_health(enemy)
+    if not seen or not fit.get("elite") or not fit.get("curve"):
         return False
     level, hp = fit["elite"]
-    return enemy["hp"] < NORMAL_SHARE * hp * math.exp(fit["curve"][1] * ((enemy.get("level") or level) - level))
+    return seen < NORMAL_SHARE * hp * math.exp(fit["curve"][1] * ((enemy.get("level") or level) - level))
 
 
 def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
@@ -238,15 +244,15 @@ def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
         return kind["hp"] * math.exp(slope * (creature["level"] - seen))
     if creature["hp"]:
         return creature["hp"] * fit["ratio"]
-    if enemy and enemy.get("hp") and fit["curve"]:
-        return hp_scale * enemy["hp"] * math.exp(fit["curve"][1] * (creature["level"]
+    if enemy and full_health(enemy) and fit["curve"]:
+        return hp_scale * full_health(enemy) * math.exp(fit["curve"][1] * (creature["level"]
             - (enemy.get("level") or creature["level"])))
     return None
 
 
 def templates(sessions):
-    """The recorded rows that are projected: every row with a level and an attacker band from the sessions within
-    TEMPLATE_GAP of the highest median enemy level."""
+    """The recorded rows that are projected: every row of a pull you survived with a level and an attacker band, from
+    the sessions within TEMPLATE_GAP of the highest median enemy level."""
     typical = {}
     for key, session in sessions.items():
         levels = [r["level"] for r in session["rows"] if r.get("level")]
@@ -257,7 +263,7 @@ def templates(sessions):
     top = max(typical.values())
     return [(key, row) for key in sorted(typical) if typical[key] >= top - TEMPLATE_GAP
             for row in sessions[key]["rows"] if row.get("level") and (row.get("seconds") or 0) > 0
-            and row.get("profile") and band_of(row)]
+            and row.get("profile") and band_of(row) and not row.get("died")]
 
 
 def _scaled(pairs, factor):
@@ -350,8 +356,8 @@ def _projected_hit(enemy, creature, kinds, profile, scale):
 
 def _health_factor(enemy, hp, fit, levels_up):
     """The projected health over the recorded enemy's: from both healths, else the fitted growth per level."""
-    if enemy.get("hp") and hp:
-        return hp / enemy["hp"]
+    if full_health(enemy) and hp:
+        return hp / full_health(enemy)
     if fit["curve"]:
         return math.exp(fit["curve"][1] * levels_up)
     return 1.0

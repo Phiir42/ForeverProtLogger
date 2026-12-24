@@ -6,6 +6,8 @@
   dungeon it is the PC's seal for 2-4 enemies, with the seal for every pull size under it, and the seal buttons glow.
   Before, the icon usually showed Holy Shield. A missing Righteous Fury still comes first; other missing buffs move to a
   "Rebuff" note.
+- Before a dungeon pull, targeting an enemy keeps the seal that the icon named without a target. Before, the seal for a
+  targeted enemy followed one pick over all pull sizes and could differ.
 - The addon records which recommendations were on screen, and when, for the last 160 dungeon pulls and 30 outdoor pulls,
   so that later runs can show whether a cue is followed. It also records whether the game says which party member an
   enemy attacks. Neither shows anything in game.
@@ -44,6 +46,10 @@
 - Spare gear for two or more Krol'dok slots no longer switches every set to the older scoring method.
 - The advice again uses recorded runs that lie exactly five levels below the nearest one. A rounding error dropped the
   Maraudon run of 14 December.
+- Pulls you won count in the advice when each enemy died, also when the log marks a killing blow wrongly or misses some
+  damage. Before, one such enemy removed the whole pull, and most pulls of 12 or more enemies were missing.
+- Pulls you died in are kept apart with the damage, heals and casts around them, for later work on safety, the healer
+  and cooldowns. They never enter the averages.
 
 ## 2026-12-23
 

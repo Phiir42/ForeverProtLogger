@@ -447,13 +447,10 @@ local function sealPlan(rows, up, pct, left)
     if lowShort and lowLong and highShort and highLong then return plan end
 end
 
--- Before a trash pull inside a dungeon, the seal the PC picked over all recorded trash pulls (RotationData
--- prepull_seal, pipeline/live_encounters.prepull_pick). Inside a dungeon the target's name and ID are hidden and the
--- pull's size is unknown until it starts, so the pick covers every pull size at once.
+-- Before a pull inside a dungeon the target's name and ID are hidden and the pull's size is unknown, so an enemy you
+-- target gets the seal that the icon names between pulls.
 local function dungeonCrusade(d)
-    if R.pull or d.prepull_seal ~= CRUSADER or not d.spells[CRUSADER] then return false end
-    local inside, kind = call("prepull_instance", IsInInstance)
-    return inside == true and kind ~= "none"
+    return not R.pull and R.prepullSeal(d) == CRUSADER
 end
 
 -- The single-target comparison in docs/parser-validation.md gains 13 to 16% threat from 15 seconds. Outside a

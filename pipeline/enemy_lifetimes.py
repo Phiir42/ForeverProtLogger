@@ -8,24 +8,7 @@ from model import ability_formulas as af
 from model import pull_sim as ps
 from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
-
-
-def exclusion(enemy):
-    if not enemy.get("hp") or enemy["hp"] <= 0:
-        return "missing or changing maximum HP"
-    hits = enemy["health_events"]
-    # The log writes -1 for ordinary hits, 0 for a kill with no excess. Never use a pull boundary as death.
-    if not hits or hits[-1][3] < 0:
-        return "no final killing blow"
-    if any(hit[3] >= 0 for hit in hits[:-1]):
-        return "multiple killing blows"
-    if hits[-1][0] < enemy["first"] or any(hit[2] < 0 for hit in hits):
-        return "invalid damage timeline"
-    return None
-
-
-def complete(row):
-    return bool(row["enemies"]) and all(not exclusion(e) for e in row["enemies"])
+from pipeline.kill_records import complete, exclusion, party_curve, replay_death, reproducible
 
 
 def summary_for(weighted, level, band):
@@ -47,18 +30,6 @@ def summary_for(weighted, level, band):
     return dict(summary, available=len(rows), observed=observed, complete_pulls=len(selected),
                 complete_weight=summary["weight"], complete_sessions=len(sessions),
                 pulls=len(pool), sessions=len({r["session"] for _, r in pool}), weight=sum(w for w, _ in pool))
-
-
-def party_curve(enemy):
-    hits = enemy["health_events"]
-    party = [(t, amount) for t, mine, amount, _ in hits if not mine]
-    # A killing blow could do its full damage against a healthier target. Only its effective
-    # portion counts toward sustained DPS if the group must continue after the recording.
-    end = hits[-1][0]
-    duration = end - enemy["first"]
-    effective = sum(max(0, a - max(0, over)) for _, mine, a, over in hits if not mine)
-    return ps.PartyDamage(tuple(t for t, _ in party), tuple(accumulate(a for _, a in party)),
-                          end, effective / duration if duration > 0 else 0)
 
 
 def finite(mob, unit, index, melee_only=False):
@@ -140,25 +111,6 @@ def crossing(enemy, multiplier):
         if remaining <= 0:
             return t
     return None
-
-
-def replay_death(enemy):
-    """Use the simulator's cumulative party damage and substitute recorded player hits for generated hits."""
-    party = party_curve(enemy)
-    needed = enemy["hp"]
-    death = party.lethal_time(needed)
-    changes = [(t, -a) for t, mine, a, _ in enemy["health_events"] if mine]
-    changes.extend((t, amount) for t, amount, _ in enemy.get("heals", ()))
-    for t, change in sorted(changes):
-        if t >= death:
-            break
-        needed = min(needed + change, enemy["hp"] + party.delivered(t))
-        death = max(t, party.lethal_time(needed)) if needed > 0 else t
-    return death if death <= party.end else None
-
-
-def reproducible(row):
-    return all(replay_death(e) == e["health_events"][-1][0] for e in row["enemies"])
 
 
 def _before_corrections(e, hits, batches, points):

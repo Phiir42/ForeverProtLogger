@@ -10,7 +10,7 @@ from statistics import median
 from pipeline.pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
 from model.gear_limits import TAKEN_TOLERANCE, VALUE_TOLERANCE  # noqa: F401 (shared decision margins)
 from model.pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
-from pipeline import upcoming_dungeons
+from pipeline import kill_records, upcoming_dungeons
 
 
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
@@ -77,8 +77,8 @@ def behind_pools(sessions):
 
 
 def weigh(sessions, level):
-    """(weight, row) for every usable row. A session's character level is the highest median enemy level seen
-    up to then plus ABOVE, so a later run of a low dungeon reads as over-levelled and is left out. Each row
+    """(weight, row) for every usable row of a pull you survived. A session's character level is the highest median
+    enemy level seen up to then plus ABOVE, so a later run of a low dungeon reads as over-levelled and is left out. Each row
     carries its dungeon's lowest enemy level as grave_base. Projected sessions take their weight from
     upcoming_dungeons.projected_weights. Each row carries level_weight, the weight its level alone gives, which
     decides whose
@@ -105,7 +105,9 @@ def weigh(sessions, level):
         reached = min(level, max(reached, typical + ABOVE))
         weight = math.exp(-(level - reached) / LEVEL_SCALE)
         for row in rows:
-            if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
+            # A pull you died in stops at your death, so its damage and length are too low for an ordinary estimate.
+            if (row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row)
+                    and not row.get("died")):
                 out.append((weight, dict(row, session=key, level_offset=row["level"] - reached,
                                          level_shift=level - reached, grave_base=bases.get(row.get("zone")),
                                          level_weight=weight, behind_prior=behind.get(band_of(row)))))
@@ -165,6 +167,7 @@ def history_sessions(path, guid):
     from pipeline import enemy_observations
     kinds = enemy_observations.load_kinds(path.with_name("enemy-kinds.json"), guid)
     enemy_observations.mark(archive["sessions"], kinds=kinds)
+    kill_records.repair_wins(archive["sessions"])
     return archive["sessions"]
 
 

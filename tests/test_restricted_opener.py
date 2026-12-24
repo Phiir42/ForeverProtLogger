@@ -97,6 +97,24 @@ class RestrictedOpener(StyledBase):
                          dict(advice="Crusader 1-4 and bosses, Fury 5+", seal="Seal of Fury"))
         self.assertEqual(g.errors, [])
 
+    def test_a_targeted_enemy_keeps_the_seal_of_the_icon_between_pulls(self):
+        # The PC's pick over all pull sizes can be a tie, which leaves prepull_seal out, while 1 to 4 attackers take
+        # Crusader.
+        fury = "Seal of Fury"
+        for bands, seal in (((CRUSADER, CRUSADER, fury), CRUSADER), ((CRUSADER, fury, fury), fury)):
+            g = self.between_pulls(bands)
+            g.lua.execute("""
+                FPLRotationData.prepull_seal = nil
+                Mock.addon.rotation.R.rebuild()
+                Mock.addon.rotation.R.d.reserve = 200
+                Mock.setInstance("Maraudon")
+                UnitName = function() return Mock.secret("string", "target") end
+            """)
+            self.assertEqual(self.state().name, seal)
+            g.setTarget(dict(name="Hidden", classification="elite"))
+            self.assertEqual(self.state().name, seal)
+            self.assertEqual(g.errors, [])
+
     def between_pulls(self, bands):
         """No target and no seal up, with the PC's seal for each pull size in the order 1, 2-4 and 5 or more."""
         g = self.boss(500)

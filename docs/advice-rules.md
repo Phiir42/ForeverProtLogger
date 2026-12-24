@@ -21,6 +21,10 @@ decisions here are standing rules: ask before changing one.
   game shows, and an [independent review](../REVIEW.md) before it merges.
 - The enemy and the fight a calculation assumes come from all recorded pulls weighted toward the current
   level (`pipeline/rotation_cumulative.py`), never from the newest run or export alone. State the sample.
+- Every pull you survived in which each enemy died counts in the ordinary estimates, however large it was
+  (`kill_records.repair_wins`). A pull you died in never does, because its record stops at your death. It stays in
+  the history with `died` set and, under `lost`, the damage, heals, casts and deaths that a study of safety, the healer
+  or a cooldown rule needs (Chris, 24 December 2026).
 - Check a formula against the logs before it decides advice, and record the comparison in
   [parser validation](parser-validation.md). When two orders differ by less than that error, they are
   tied, and the tie goes to the documented rule.
