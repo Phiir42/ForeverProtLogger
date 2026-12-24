@@ -29,6 +29,26 @@ enemy of the same name had been left alive less than two minutes before. The dea
 the simulated damage taken by +1.3% ± 0.4%. Clean enemies are unchanged. A pull you died in is never repaired: cutting
 the same pulls off as at a death changed damage taken by -15.6% ± 3.0%.
 
+**Before and after** (snapshot 321, private copies on the desktop, both tables built in full):
+
+| Attackers | Pulls near the level | Count before | Count after | Played before (recorded + projected) | Played after |
+|---|---:|---:|---:|---:|---:|
+| 1 | 163 | 96 | 141 | 15 + 29 | 18 + 32 |
+| 2-4 | 435 | 312 | 411 | 50 + 98 | 53 + 101 |
+| 5+ | 420 | 252 | 374 | 54 + 108 | 80 + 145 |
+| Boss | 155 | 75 | 107 | 15 + 27 | 23 + 35 |
+| 12 or more enemies (in any row above) | 60 | 17 | 46 | 14 | 42 |
+
+No ability order, aura, or verdict on an owned item changed. For 5+ attackers the plan's kill time went from 38.1 to
+42.0 seconds and its survival cost from 0.830 to 0.866; for bosses the survival cost went from 0.908 to 0.856. The one
+seal picked over all pull sizes became a tie in threat (-0.6 ± 24.4 a pull for Crusader), while the picks for each size
+stayed: Crusader for 1 to 4 attackers and bosses, Fury for 5 or more.
+
+**Limit.** Item scores for 5+ attackers moved by a median 5.0 points, and 99 of all 3,160 scores moved by more than their
+own margin. The gear simulation draws 24 pulls for each size, and the two builds share only 2 of the 24 for 5+. Between
+two versions of the repair whose pools were almost equal (221 and 225 pulls), 113 scores moved by more than their margin.
+So the margins don't cover which pulls are drawn, and these score changes are not evidence for or against an item.
+
 ## Why Seal of the Crusader was rarely shown, and how often the aura advice changes, 23 December 2026
 
 **What the client hides.** Across 92 saved pulls of 15 to 22 December (13 in a dungeon, all in Alcaz Prison), current

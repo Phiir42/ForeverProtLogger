@@ -6,6 +6,8 @@
   dungeon it is the PC's seal for 2-4 enemies, with the seal for every pull size under it, and the seal buttons glow.
   Before, the icon usually showed Holy Shield. A missing Righteous Fury still comes first; other missing buffs move to a
   "Rebuff" note.
+- Before a dungeon pull, targeting an enemy keeps the seal that the icon named without a target. Before, the seal for a
+  targeted enemy followed one pick over all pull sizes and could differ.
 - The addon records which recommendations were on screen, and when, for the last 160 dungeon pulls and 30 outdoor pulls,
   so that later runs can show whether a cue is followed. It also records whether the game says which party member an
   enemy attacks. Neither shows anything in game.
