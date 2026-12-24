@@ -29,7 +29,7 @@ None of these changed the installed advice. All are from December 2026, near lev
 | Would attacking loose enemies have saved anyone? | Not measurably. Teammates take 3.1% less damage and you take 0.7% more than in the control, with no saving in deaths. | [`party_sim`](docs/party-sim.md), `82f7c5a`, [record](../docs/parser-validation.md#attacking-loose-enemies) |
 | How well does the simulator time kills? | The last kill was 1.31 s off on average. [Details](#fight-length-with-your-casts) | [`dynamic_fights`](docs/dynamic-fights.md), [pull request 489](https://github.com/Phiir42/ForeverProtLogger/pull/489) |
 | What would one different cast have changed? | A viewer for one run. The answer depends on the run. | [`dungeon_replay`](docs/dungeon-replay.md), [pull request 485](https://github.com/Phiir42/ForeverProtLogger/pull/485) |
-| What should you wear and press when you play alone? | A tool to run on request: it answers for the current character and gear. RESULT | [`solo_play`](docs/solo-play.md) |
+| What should you wear and press when you play alone? | A tool to run on request for the current character and gear. At level 54, alone: Retribution in every fight and no Hammer of Justice. Fighting without a break, that saves 3.8 ± 0.4% of the time. After long pauses, Consecration last (then Hammer of Wrath on one enemy) as well makes a fight 21% shorter, 18.1 s against 22.9 s. No owned item was better than the worn one. Packs are simulated only. | [`solo_play`](docs/solo-play.md), `46940b7a` |
 
 ## Checks behind values the advice uses
 

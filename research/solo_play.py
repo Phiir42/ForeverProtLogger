@@ -48,7 +48,8 @@ FIGHTS = 12            # fights in a row, starting rested
 PACK_SHARE = .25       # share of the fights with 2 or 3 enemies
 CHAINS = 120           # routes a plan plays in one set of random rolls
 HEALTH_RATE = 13.7     # health a second out of combat, measured at level 54
-DRINK, FOOD = 117.5, 72.     # mana and health a second while sitting: the level 45 vendor drink's tooltip, and assumed food
+DRINK = 117.5          # mana a second while sitting, from the level 45 vendor drink's tooltip
+FOOD = 72.             # health a second while sitting, an assumption
 DEATH_SECONDS = 210.   # median time from the owner's death to his next fight (6 cases). The reserve limits deaths
 
 # The reserve. Judgements. It is measured without your emergency buttons and heals, which come on top of it
@@ -392,7 +393,8 @@ def _faster(trials, now, tried, gains):
 
 def improve(trials, now, options):
     """(the best Option, the labels of the changes made, [(label, share saved, standard error, whether it keeps the
-    reserve or None for a slower one)] of what was tried last). options(option) gives the changes to try. The reserve comes first, then time."""
+    reserve or None for a slower one)] of what was tried last). options(option) gives the changes to try. The reserve
+    comes first, then time."""
     made: list[str] = []
     while True:
         tried = options(now)
@@ -418,7 +420,8 @@ def _orders(order, spells):
     judged = max((i + 1 for i, n in enumerate(order) if n in ps.JUDGEMENTS), default=0)
     for name, places in ((ps.JUSTICE, (0,)), (ps.SHIELD, (judged,)), (ps.HAMMER, (len(order),)),
                          (ps.GROUND, (judged + 1, len(order))), (RANK_1, (judged + 1, len(order)))):
-        if name in spells and name not in order and not (name in (ps.GROUND, RANK_1) and {ps.GROUND, RANK_1} & {*order}):
+        same = {ps.GROUND, RANK_1} if name in (ps.GROUND, RANK_1) else {name}
+        if name in spells and not same & {*order}:
             for at in places:
                 where = "first" if at == 0 else "last" if at == len(order) else f"after {order[at - 1]}"
                 out[f"{name} {where}"] = order[:at] + (name,) + order[at:]
@@ -495,8 +498,8 @@ def with_stats(ch, kit, stats):
 
 
 def wear(ch, kit, new, worn):
-    """(Kit with the item record new in place of worn, what isn't counted). The new item gets no enchant and the old one's
-    is ignored, except that a weapon's enchant stays on."""
+    """(Kit with the item record new in place of worn, what isn't counted). The new item gets no enchant and the old
+    one's is ignored, except that a weapon's enchant stays on."""
     bare, old = enchants.base_item(new), enchants.base_item(worn)
     gets, loses = effects_of(new, kit), effects_of(worn, kit)
     delta = model_modes.plus(bare.get("stats"), gets.stats, old.get("stats"), loses.stats, sign=[1, 1, -1, -1])
@@ -626,13 +629,15 @@ def _lines(found):
            "- The pauses restore you, so you never need to sit.")
     yield f"- Changed from the installed orders: {'; '.join(found['made']) or 'nothing'}."
     yield f"- Gear: {'; '.join(found['gear']) or 'keep what you wear'}."
-    yield (f"- Time saved against the installed orders: {_share(*found['gain'])}. A fight takes {each:.1f} s, of which "
-           f"{sat:.1f} s is sitting.")
+    if found["best"].kit.uses:
+        yield f"- Use as a fight starts, whenever ready: {', '.join(u.name for u in found['best'].kit.uses)}."
+    yield (f"- A fight takes {each:.1f} s, of which {sat:.1f} s is sitting. With the installed orders it takes "
+           f"{fmean(r['each'] for r in old):.1f} s. Time saved: {_share(*found['gain'])}.")
     yield (f"- Fights won an hour, pauses included: {_per_hour(new, found['pause']):.0f}, installed "
            f"{_per_hour(old, found['pause']):.0f}.")
-    yield (f"- When {UNEXPECTED[0]} more enemies join one, or {UNEXPECTED[1]} more a pack, the worst of 20 fights leaves "
-           f"{found['after'][0]:.0%} health and you die in {found['after'][1]:.1%} (installed {found['before'][0]:.0%} and "
-           f"{found['before'][1]:.1%}).")
+    yield (f"- When {UNEXPECTED[0]} more enemies join one, or {UNEXPECTED[1]} more a pack, the worst of 20 fights "
+           f"leaves {found['after'][0]:.0%} health and you die in {found['after'][1]:.1%} (installed "
+           f"{found['before'][0]:.0%} and {found['before'][1]:.1%}).")
     if not keeps(found["after"]):
         yield f"- **This is short of the reserve asked for: {LOWEST:.0%} health and at most {DEATHS:.0%} deaths.**"
     # A threshold the pauses never reach changes nothing at all.
@@ -665,15 +670,16 @@ def _lines(found):
 
 def report(founds, ch, count):
     lines = ["# What to wear and press alone", "",
-             f"Level {ch.char['LEVEL']:g}, snapshot {ch.snap['id']}, only your own buffs. Simulated against enemies up to "
-             f"{BELOW} levels below you, made from {count} measured outdoor enemies. ± is two standard errors and leaves "
-             "out the simulator's own error.", "",
-             f"A change is advised only when it saves {WORTH:.0%} of the time spent fighting and sitting in two sets of random "
-             "rolls and keeps the reserve. The reserve leaves out your emergency buttons and heals.", ""]
+             f"Level {ch.char['LEVEL']:g}, snapshot {ch.snap['id']}, only your own buffs. Simulated against enemies up "
+             f"to {BELOW} levels below you, made from {count} measured outdoor enemies. ± is two standard errors and "
+             "leaves out the simulator's own error. Time saved is a share of the time spent fighting and sitting, "
+             "without the pauses.", "",
+             f"A change is advised only when it saves {WORTH:.0%} in two sets of random rolls and keeps the reserve. The "
+             "reserve leaves out your emergency buttons and heals.", ""]
     for found in founds:
         lines += _lines(found)
-    lines += ["Not modelled: Seal of Righteousness, Seal of Command, a two-hander, enemies that flee, casters you interrupt, "
-              "elites, other blessings, potions, and healing yourself. No complete fight against 2 or 3 outdoor enemies "
+    lines += ["Not modelled: Seal of Righteousness, Seal of Command, a two-hander, enemies that flee, casters you "
+              "interrupt, elites, other blessings, potions, and healing yourself. No complete fight against 2 or 3 outdoor enemies "
               "near your level has checked the pack results."]
     return "\n".join(lines) + "\n"
 
