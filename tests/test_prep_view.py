@@ -139,6 +139,20 @@ class Preparation(Pages):
         self.lua("NS.gear.swaps = function() error('x') end; P.refresh()")
         self.assertEqual(self.lua("return P.gear.line:GetText()"), "The gear tables couldn't be read.")
 
+    def test_the_shrine_is_part_of_the_drowned_city(self):
+        self.lua("""R.d.dungeon_tips = {
+            ["Atal'Byzal"] = { long = { "Frenzy", "Explorer" } },
+            ["The Drowned City"] = { long = { "Explorer", "Marrow" } }
+        }""")
+        self.assertEqual(self.lua("return table.concat(P.zones())"), "The Drowned City")
+        self.g.setInstance(dict(name="Atal'Byzal"))
+        self.assertEqual(self.lua("return P.here()"), "The Drowned City")
+        text = self.lua("return P.notes(P.here())[1].text")
+        for name in ("Frenzy", "Explorer", "Marrow"):
+            self.assertEqual(text.count(name), 1)
+        self.lua("""R.d.dungeon_tips = { ["Atal'Byzal"] = { long = { "Frenzy" } } }""")
+        self.assertEqual(self.lua("return table.concat(P.zones())"), "The Drowned City")
+
     def test_the_plan_follows_the_dungeon_until_you_pick_another(self):
         self.lua(TIPS)
         names = self.lua("return table.concat(P.zones(), ', ')")

@@ -34,12 +34,18 @@ local function busy() return R.pull ~= nil or InCombatLockdown() == true end
 
 -- Which dungeon ------------------------------------------------------------------------------------------
 
+-- The shrine is the lower floor of The Drowned City. Older logs list its enemies separately.
+local CITY, SHRINE = "The Drowned City", "Atal'Byzal"
+local function dungeon(name)
+    return name:lower() == SHRINE:lower() and CITY or name
+end
+
 -- The dungeon you are in, or nil.
 function P.here()
     local inside, kind = read(IsInInstance)
     if inside ~= true or kind == "none" then return nil end
     local name = read(GetInstanceInfo)
-    return plainString(name) and name or nil
+    return plainString(name) and dungeon(name) or nil
 end
 
 -- The dungeons that the PC's notes cover, by name. The table holds a dungeon again under the game's other name for it
@@ -48,18 +54,39 @@ local function signature(tips)
     return table.concat(tips.long or {}, ",") .. ";" .. table.concat(tips.exorcism or {}, ",") .. ";"
         .. table.concat(tips.mana or {}, ",")
 end
-local zonesFor, zones
+local zonesFor, zones, cityTips
+local function addFloor(tips)
+    for _, kind in ipairs({ "long", "exorcism", "mana" }) do
+        local list = cityTips[kind]
+        for _, name in ipairs(tips[kind] or {}) do
+            local found = false
+            for _, old in ipairs(list) do if old == name then found = true; break end end
+            if not found then list[#list + 1] = name end
+        end
+    end
+end
 function P.zones()
     local tips = R.d and R.d.dungeon_tips
     if zones and zonesFor == tips then return zones end
-    zonesFor, zones = tips, {}
+    zonesFor, zones, cityTips = tips, {}, nil
     local names, seen = {}, {}
     for name, t in pairs(type(tips) == "table" and tips or {}) do
-        if type(name) == "string" and type(t) == "table" then names[#names + 1] = name end
+        if type(name) == "string" and type(t) == "table" then
+            if dungeon(name) == CITY then
+                if not cityTips then
+                    cityTips = { long = {}, exorcism = {}, mana = {} }
+                    names[#names + 1] = CITY
+                    if type(tips[CITY]) == "table" then addFloor(tips[CITY]) end
+                end
+                if name ~= CITY then addFloor(t) end
+            else
+                names[#names + 1] = name
+            end
+        end
     end
     table.sort(names)
     for _, name in ipairs(names) do
-        local key = signature(tips[name])
+        local key = name == CITY and CITY or signature(tips[name])
         if not seen[key] then
             seen[key], zones[#zones + 1] = true, name
         end
@@ -314,6 +341,10 @@ local NOTES = {
 }
 function P.notes(zone)
     local tips = zone and R.d and type(R.d.dungeon_tips) == "table" and R.d.dungeon_tips[zone]
+    if zone == CITY then
+        P.zones()
+        tips = cityTips
+    end
     local out = {}
     for _, n in ipairs(NOTES) do
         local names = type(tips) == "table" and tips[n.list]
