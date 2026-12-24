@@ -73,8 +73,8 @@ class YourAttacks(PullState):
 
     def _seal_hit(self, i):
         a = self.a
-        amount = (a["SOF_BASE"] + a["C_SOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "seal")
-        if self.rng_out.random() < self.spell_crit + self.tables[i]["level_crit"]:
+        amount = (a["SOF_BASE"] + a["C_SOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_seal_hit, "seal")
+        if self.rng_seal_hit.random() < self.spell_crit + self.tables[i]["level_crit"]:
             amount *= 2
             self._own_crit()
         self.counts["seal_hits"] += 1
@@ -136,12 +136,11 @@ class YourAttacks(PullState):
         spread = HIT_SPREAD[source]
         return rng.uniform(1 - spread, 1 + spread)
 
-    def _melee_roll(self, i, white):
+    def _melee_roll(self, i, white, u):
         """One roll for your melee attack on enemy i: 'miss', 'dodge', 'parry' or 'hit', and for a white swing
         also 'glance' and 'crit' (the sheet's crit chance plus the enemy level's term is a share of all white
         swings)."""
         tb = self.tables[i]
-        u = self.rng_out.random()
         # No dodge or parry on 270 white attacks during a confirmed stun. Seven missed.
         stuns = self.mobs[i].stuns
         stunned = ((self.stunned_until and self.now < self.stunned_until[i])
@@ -166,13 +165,16 @@ class YourAttacks(PullState):
 
     def _white(self, i):
         self.counts["swings_out"] += 1
-        outcome = self._melee_roll(i, True)
+        # Both draws are made for every swing, used or not, so that later swings meet the same rolls whatever became of
+        # this one (as _mob_swing).
+        rng = self.rng_white
+        u, weapon = rng.random(), rng.uniform(self.w_min, self.w_max)
+        outcome = self._melee_roll(i, True, u)
         self.counts["out_" + outcome] += 1
         if outcome in ("miss", "dodge", "parry"):
             if outcome == "parry":
                 self._hasten_mob(i)
             return False
-        weapon = self.rng_out.uniform(self.w_min, self.w_max)
         if self.seal == CRUSADER and self.seal_end > self.now + EPS:
             # On 447 swings the saved AP bonus and reciprocal haste predicted raw hits within 5.46 on average.
             weapon = (weapon + self.crusader_hit) / CRUSADER_HASTE
@@ -319,7 +321,9 @@ class YourAttacks(PullState):
         a, tb = self.a, self.tables[i]
         now = self.now
         self.counts["judgements"] += 1
-        if self.rng_out.random() < tb["judge_miss"]:
+        rng = self.rng_judge
+        miss, size, crit = rng.random(), rng.random(), rng.random()
+        if miss < tb["judge_miss"]:
             return False
         self._items(i, "spell")
         # One judgement debuff per paladin on an enemy: a new one replaces the other.
@@ -334,16 +338,17 @@ class YourAttacks(PullState):
             self.crus_end[i] = self.wis_end[i] = 0.0
         elif self.seal == COMMAND and self.setup.command:
             _, _, low, high = self.setup.command
-            amount = self.rng_out.uniform(low, high)
+            amount = low + (high - low) * size
             if self.stunned_until is not None and self.stunned_until[i] > now + EPS:
                 amount *= 2         # the tooltip's higher range on a stunned or incapacitated target
-            if self.rng_out.random() < tb["judge_crit"]:
+            if crit < tb["judge_crit"]:
                 amount *= 2
                 self._own_crit()
             self._deal(i, amount, "judgement")
         elif self.seal == FURY:
-            amount = (a["JOF_BASE"] + a["C_JOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "judgement")
-            if self.rng_out.random() < tb["judge_crit"]:
+            spread = HIT_SPREAD["judgement"]
+            amount = (a["JOF_BASE"] + a["C_JOF"] * (self.sp + self._bonus(i))) * (1 + spread * (2 * size - 1))
+            if crit < tb["judge_crit"]:
                 amount *= 2
                 self._own_crit()
             self._deal(i, amount, "judgement")
@@ -506,13 +511,15 @@ class YourAttacks(PullState):
         """Hammer of Wrath's hit at the end of its cast. It crits for twice the damage on the Holy spell crit
         chance (8 of 68 casts in the logs, all at 2.0 times)."""
         self.counts["hammers"] += 1
-        if self.rng_out.random() < self.tables[i]["judge_miss"]:
+        rng = self.rng_hammer
+        miss, size, crit = rng.random(), rng.random(), rng.random()
+        if miss < self.tables[i]["judge_miss"]:
             return
         # The learned rank's range from its tooltip where the spell carries one; rank 1's measured range otherwise.
         spell = self.spells.get(HAMMER)
         low, high = spell.holy_range if spell is not None and spell.holy_range else (HAMMER_MIN, HAMMER_MAX)
-        amount = self.rng_out.uniform(low, high) + HAMMER_COEFFICIENT * (self.sp + self._bonus(i))
-        if self.rng_out.random() < self.spell_crit:
+        amount = low + (high - low) * size + HAMMER_COEFFICIENT * (self.sp + self._bonus(i))
+        if crit < self.spell_crit:
             amount *= 2
             self._own_crit()
         self._deal(i, amount, "hammer")
@@ -538,17 +545,19 @@ class YourAttacks(PullState):
         self.counts["strikes"] += 1
         if self.creed:
             self.creed_end = self.now + self.setup.iron_creed_seconds
-        outcome = self._melee_roll(i, False)
+        rng = self.rng_strike
+        u, weapon, crit = rng.random(), rng.uniform(self.w_min, self.w_max), rng.random()
+        outcome = self._melee_roll(i, False, u)
         if outcome != "hit":
             self.counts["out_" + outcome] += 1
             if outcome == "parry":
                 self._hasten_mob(i)
             return
-        weapon = self.rng_out.uniform(self.w_min, self.w_max) + self.strike_ap
+        weapon += self.strike_ap
         # Judgement of the Crusader adds C_HSTRIKE_TARGET of its value here, not the spell power coefficient
         amount = (a["HSTRIKE_WPN"] * weapon + a["HSTRIKE_BASE"] + a["C_HSTRIKE"] * self.sp
                   + a["C_HSTRIKE_TARGET"] * self._bonus(i)) * self.setup.strike_damage
-        if self.rng_out.random() < self.spell_crit + self.tables[i]["level_crit"]:
+        if crit < self.spell_crit + self.tables[i]["level_crit"]:
             amount *= 2
             self._own_crit()
         self._deal(i, amount, "holy_strike")
@@ -597,12 +606,14 @@ class YourAttacks(PullState):
             if self.state[i] != 1 or not self.mobs[i].in_ground or (self.turned is not None and self.fleeing(i)):
                 continue
             rank += 1
-            if share < 1 and self.rng_out.random() >= share:
+            rng = self.rng_ground[i]
+            inside, miss, crit = rng.random(), rng.random(), rng.random()
+            if inside >= share:
                 continue
-            if self.rng_out.random() < self.tables[i]["cons_miss"]:
+            if miss < self.tables[i]["cons_miss"]:
                 continue
             amount = base + a["C_CONS"] * (self.sp + self._bonus(i)) if rank <= 4 else extra
-            if self.rng_out.random() < self.spell_crit:
+            if crit < self.spell_crit:
                 amount *= a["CONS_CRIT_MULT"]
             self.counts["ground_hits"] += 1
             self._deal(i, amount, "consecration")

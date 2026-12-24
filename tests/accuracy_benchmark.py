@@ -34,7 +34,7 @@ BENCH = os.path.join(HERE, "fixtures", "benchmark")
 BASELINE = os.path.join(BENCH, "baseline.json")
 ZONE = "Maraudon"
 BAND = "5+ attackers"           # every fixture pull has 5 to 19 attackers
-REPLAY_RUNS = 20                # trials per pull, as test_replay_fixture
+REPLAY_RUNS = 100               # trials per pull; at 20 the mean lowest health moved 2.5 points with the dice alone
 PREDICTION_RUNS = 20              # trials per shape, as holdout_runs.py; the three sources take about 10 s
 SOURCES = ("level", "dungeon")
 # Allowed growth of each score's absolute value before the test fails, a judgement from the trial noise: the same
