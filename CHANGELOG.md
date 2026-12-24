@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.161 (2026-12-24)
+
+- Preparation lists Atal'Byzal's enemies under The Drowned City, alongside the enemies on the upper floor.
+
 ## 0.5.160 (2026-12-24)
 
 - Cleanse and Purify now use the animated blue highlight around the dispel colour when the client allows it.
