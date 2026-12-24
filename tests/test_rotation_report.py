@@ -134,6 +134,21 @@ class RotationComparison(unittest.TestCase):
         self.assertFalse(boss["pulls"])
         self.assertNotIn("Other", complete["encounter_plans"])
 
+    def test_part_mana_is_played_only_for_a_profile_of_the_newest_run(self):
+        """These fights were 13% of a build, and nothing read them when the newest run gave no profile."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        pull = dict(duration=20., policy=dict(issues=[]))
+        data = dict(profiles={"2-4 attackers": dict(pulls=[pull, pull]), "Kolk": dict(pulls=[pull])}, level=52,
+                    combat_levels=[52], zone="Zone", boss_identities={})
+        chosen = dict(priority=["Judgement"], reserve=True)
+        plans = dict(plans=dict(sustain=dict(spend=10), survival=chosen), openings={25: dict(speed=chosen)})
+        with patch.object(rd.event_objectives, "event_band_plans", return_value=plans) as play:
+            found = rd._band_plans(data, SimpleNamespace(char={"LEVEL": 52}), {}, None, dict(data["profiles"]))
+        self.assertEqual({c.args[2]: c.kwargs["openings"] for c in play.call_args_list},
+                         {"1 attacker": False, "Single boss": False, "2-4 attackers": True, "5+ attackers": False})
+        self.assertEqual(found[2], {"2-4 attackers": plans["openings"]})
+
     def test_a_close_aura_comparison_keeps_the_installed_aura_of_its_pull_size(self):
         from types import SimpleNamespace
         from unittest.mock import patch
