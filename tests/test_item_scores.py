@@ -944,6 +944,18 @@ class ItemScoresTest(unittest.TestCase):
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 112 * 0.1 * 0.5 - 3, places=1)
         self.assertFalse(any((left or "").startswith("Assumed proc rate") for left, _ in lines))
 
+    def test_health_per_five_seconds_counts_as_steady_healing(self):
+        """The line is on items in Chris's saves ("Equip: Restores 12 Health per 5 sec."). The table prices such an item
+        by its healing a second, and the estimate has to say the same."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        self.effect_profile(1)
+        self.cache.profiles[1].effect_weights["Use healing per s"] = 3
+        lines = self.render("|Hitem:20200|h[Healing belt]|h",
+                            texts=["Healing belt", "Equip: Restores 12 Health per 5 sec."])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 12 / 5 * 3 - 3, places=1)
+        self.assertFalse(any((left or "").startswith("Assumed proc rate") for left, _ in lines))
+
     def test_two_hands_and_higher_level(self):
         self.game.lua.execute("""
             C_Item.GetItemInfo = function(link)

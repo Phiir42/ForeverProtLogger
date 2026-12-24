@@ -114,6 +114,17 @@ class EveryLineCounted(unittest.TestCase):
         self.assertEqual(reasons["Equip: Reduces the hit chance of Charm effects against you by 10%."],
                          "charm resistance (charms on you are not modeled)")
 
+    def test_the_addon_finds_lines_as_the_game_prints_them(self):
+        """A candidate list writes "(15s cooldown)" behind a line for the model. The game doesn't, so the addon, which
+        looks for the whole line, counted nothing for it."""
+        inputs = {"CHAR": {"LEVEL": 54}, "ASSUMPTIONS": {"ITEM_RATES": rates()}}
+        values = line_values.values_for(inputs, {s: 1.0 for s in MODEL_STATS},
+                                        {k: 1.0 for k in encounter_scores.EFFECT_UNITS})
+        energize = ("Equip: When struck in combat, has a chance to energize you for 66 to 110 mana. This effect cannot "
+                    "occur more than once every 15 sec.")
+        self.assertGreater(values[energize], 0)
+        self.assertEqual([key for key in values if key.endswith("s cooldown)")], [])
+
     def test_every_line_the_model_reads_has_a_value_for_the_addon(self):
         """line_values.values_for drops a line whose stats have no weight; with every model stat and item channel
         weighed, none may drop, so the in-game estimate never shows a read line as not counted."""
