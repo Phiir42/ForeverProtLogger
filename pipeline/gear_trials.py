@@ -8,6 +8,7 @@ from pipeline import enemy_lifetimes
 from pipeline import live_encounters
 from pipeline import sampling_errors
 from model.item_lines import EYE_HIT
+from model.pull_rules import FIVE_SECONDS, SPIRIT_LEAD, regen
 
 ps, rt = replay.ps, replay.theory
 
@@ -33,6 +34,20 @@ def changed(setup, delta, step):
         c[key] += step * delta.get("AP", 0) * (c.get("W_SPEED") or c["SPEED"]) / 14
     return replace(setup, char=c, values=a,
                    table=ps.formula_table(c["LEVEL"], c["HIT"], c["CRIT"], c["EXP"]))
+
+
+def rested(start, before, after, rest):
+    """The start of a pull played with the sheet `after`, where `start` was recorded with `before`. What the change adds
+    to mana regeneration also ran for the `rest` seconds between the last pull and this one, Spirit's part only outside
+    the five-second rule, counted from the end of the last pull. A pull that opened with full mana opens full again.
+    The simulator discards what does not fit. A visit's first pull (rest None) had no such time."""
+    (always, spirit), (more, more_spirit) = regen(before), regen(after)
+    rest = rest or 0.0
+    outside = max(0.0, rest - (FIVE_SECONDS - SPIRIT_LEAD))
+    extra = (more - always) * rest + (more_spirit - spirit) * outside
+    if start.mana >= before.char["MANA"]:
+        extra += max(0.0, after.char["MANA"] - before.char["MANA"])
+    return replace(start, item_mana=start.item_mana + extra) if extra else start
 
 
 def block_measurement(ch, base, fight, summary, choice, runs):
@@ -152,6 +167,10 @@ BLOCK_RUNS = 40
 # Paired runs per shape for the stat weights the item scores take. 40 runs on the 24 shapes of a band gave the
 # 2-4 attacker values to within about 0.1 of 100 runs (docs/parser-validation.md); a computation budget.
 EVENT_RUNS = 40
+# With 5 or more attackers 40 runs left Stamina's value, the unit of every score, 17% off from one seed set to the next
+# (one standard deviation, 32 sets on snapshot 324) and a score of a listed item swap about 4.5 Stamina off. 80 runs
+# leave 2.3. More seeds for Stamina alone leave 3.3 and cannot change which item wins, as every item is divided by it.
+PACK_RUNS = {"5+ attackers": 80}
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
@@ -448,7 +467,10 @@ def _weights_from(ch, summary, base, order, cases, runs, play, without=None):
             if not amount:
                 points.append((0.,) * (3 + len(OUTCOMES)))
                 continue
-            trials = [(w, (changed(case, delta, amount), enc, start)) for w, (case, enc, start) in cases]
+            trials = []
+            for (w, (case, enc, start)), shape in zip(cases, summary["shapes"]):
+                sheet = changed(case, delta, amount)
+                trials.append((w, (sheet, enc, rested(start, case, sheet, shape.get("rest")))))
             result = play(trials)
             if result["survival"] <= 0:
                 return None
@@ -499,7 +521,8 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
                 continue
             try:
                 summary, fight, base = finite
-                result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"], band=band)
+                result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"],
+                                      runs=PACK_RUNS.get(band, EVENT_RUNS), band=band)
             except ValueError as exc:
                 # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
                 if not str(exc).startswith("Unfinished encounter at "):

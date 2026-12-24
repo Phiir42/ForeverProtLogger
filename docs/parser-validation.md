@@ -8,6 +8,121 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Enemy armor by level, 24 December 2026
+
+**What was wrong.** An enemy whose armor no log gives took 50.4 a level less 217, a line through values at levels 20 and 41.
+Armor rises much faster from level 36 to 45, so the line was too low above 41: 2,303 at level 50, where most creatures
+have 3,018. Enemies you have met carry their logged armor. The line therefore only reached the enemies of
+dungeons not yet recorded and the averaged gear model.
+
+| Enemy level | Creatures | Quartiles in the logs | Most common | Line before | Now |
+|---:|---:|---:|---:|---:|---:|
+| 42 | 18 | 2,262 to 2,262 | 2,262 | 1,900 | 2,148 |
+| 45 | 26 | 2,221 to 2,742 | 2,742 | 2,051 | 2,577 |
+| 48 | 22 | 2,354 to 2,907 | 2,907 | 2,202 | 2,732 |
+| 50 | 14 | 2,444 to 3,018 | 3,018 | 2,303 | 2,836 |
+| 55 | 166 | 2,666 to 3,292 | 3,292 | 2,555 | 3,094 |
+| 60 | 62 | 3,566 to 3,566 | 3,566 | 2,807 | 3,352 |
+
+The rows to level 50 come from the dungeon history, those at 55 and 60 from all 49 logs to 22 December, mostly outdoors. At
+your level 54 a weapon hit on a level 56 enemy keeps 61.3% of its damage, where the line gave 65.7%.
+
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop). No ability order, aura, seal cell or verdict
+changed. Projected threat fell by 0.2 to 0.3% and the survival cost rose by 0.0 to 1.5%. On 40 fresh sets of seeds the
+threat value of weapon damage fell by 1.2 ± 0.3% for 2-4 attackers and 1.2 ± 0.8% for 5+ (one standard error). It is small
+partly because recorded enemies keep their logged armor. On the seven benchmark pulls, predicted from Maraudon's projection as
+if you had never been there, the error in damage dealt fell from 19.5% to 17.6% and in threat from 22.1% to 20.9%.
+
+## Mana restored between pulls, 24 December 2026
+
+The gear scores play recorded pulls one at a time. Every trial opened at the recorded mana whatever the sheet, so Spirit,
+mana per 5 s and Intellect earned nothing for the time between pulls. `gear_trials.rested` now opens a trial with what
+the change in regeneration restores in the seconds since the pull before (`rotation_cumulative.mark_rests`). Spirit
+counts outside the five-second rule. A pull that opened at full mana opens at the new maximum.
+
+`python -m research.mana_income --last 8 --trials 24 --zones ...` at 5bd997dd (snapshot 321) checked it on the last eight
+runs of Uldaman, Krol'dok Stronghold, Zul'Farrak, Maraudon, Alcaz Prison and the Temple of Atal'Hakkar, 354 pulls with a
+mean gap of 29.5 s, played with the installed advice. "One pull" is the old way, "rested" the new one, and "carried" a
+whole run in which each pull opens with what the last one left. ± is two standard errors over the dice. Value adds 2.25
+threat for each mana left at the end of a pull, as the scores do, to the first two.
+
+| Change | Threat, one pull | rested | carried | Survival cost, one pull | rested | carried | Share of the carried value, one pull | rested |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 40 Spirit | +0.11 ± 0.04% | +0.81 ± 0.06% | +1.63 ± 0.11% | -0.02 ± 0.12% | -0.10 ± 0.17% | -0.42 ± 0.16% | 9% | 86% |
+| 20 mana per 5 s | +1.59 ± 0.07% | +2.15 ± 0.07% | +4.08 ± 0.11% | -0.44 ± 0.22% | -0.34 ± 0.21% | -1.01 ± 0.23% | 60% | 87% |
+| 40 Intellect | +2.35 ± 0.08% | +2.44 ± 0.08% | +5.09 ± 0.13% | -0.43 ± 0.19% | -0.45 ± 0.19% | -0.90 ± 0.19% | 73% | 81% |
+
+Both builds of snapshot 321 (ace60a44 and 71c46a8f, same inputs): only the weights of these three stats and what is priced
+from them moved. In Stamina equivalents a point:
+
+| Fight | Spirit | Mana per 5 s | Intellect |
+|---|---:|---:|---:|
+| 1 attacker | 0.05 to 0.48 | 0.63 to 1.62 | 0.85 to 1.33 |
+| 2-4 attackers | 0.01 to 0.06 | 0.21 to 0.31 | 0.54 to 0.55 |
+| 5+ attackers | 0.00 to 0.27 | 0.92 to 1.23 | 1.12 to 1.16 |
+| Bosses | -0.02 to 0.17 | 0.66 to 0.96 | 0.60 to 0.76 |
+
+No verdict on an owned item, set, consumable, aura or cast order changed. Of 3,176 item and fight pairs, 70 changed sign,
+all inside their margin. For the Threat and Speed goals on 5+ attackers, Blessing of Wisdom passed Kings.
+
+The three now fall short of the carried run by about the same share, so they are weighed fairly against each other. They
+stay 13 to 19% low in threat, and their survival saving, about 1% of the cost for a step this large, is still counted at
+a third to a half. The carried runs themselves rest on the gap model, which the logs check
+(`carried_runs.gap_check`), and on advice that is followed at every cast.
+
+## Cannibalize between pulls, 24 December 2026
+
+`python -m research.cannibalize` on 49 logs that end before 22 December, 12:00 ET. The corpses that count are Undead and
+Humanoid by the classic creature types.
+
+- 134 casts, 114 of them between two pulls of a dungeon visit. 90 gave all five ticks: 35% of maximum mana and 35% of
+  maximum health (a median 886 of 1,475 healing was overhealing). The first tick comes after 2 s, the last after 10 s. The
+  shortest time between two casts was 120.0 s. 17 more casts failed for want of a corpse.
+- A cast 4 s after every pull that ended under 65% of maximum mana, with the spell ready and an edible corpse within 10
+  yards, would have added about 3 casts a run on the eight runs above. Carried through the runs that is +0.89 ± 0.08%
+  threat and -0.19 ± 0.07% survival cost. With a line of 80% it is +0.98% and -0.20%.
+- In six visits, 49 gaps with a cast lasted 13.7 s longer (95% interval 6.5 to 20.4) than 53 like gaps without one. You
+  may have cast when the group was going to wait anyway, so this is an upper bound for the delay.
+
+No cue was built: the gain is inside the margins by which the build changes advice, and it can cost the group time.
+## Your attacks by enemy level, 24 December 2026
+
+**What was wrong.** The hit table took enemy dodge and parry as 0.51 and 0.64 of Classic's chance at every level, which
+was fitted only on enemies 1 to 9 levels below you. It let Judgement miss as a melee attack, and it capped glancing blows
+at 40% of swings with one share of damage for every level.
+
+**Sample.** The combat logs of 9 to 22 December 2026 that have a saved snapshot, at your levels 48 to 54. Your level, hit and
+crit come from the snapshot, the enemy's level from its advanced log block. White swings:
+
+| Enemy level less yours | Swings | Dodged: log, before, now | Parried: log, before, now | Glancing: log, before, now |
+|---|---:|---:|---:|---:|
+| -7 to -5 | 1,497 | 1.7%, 2.0%, 2.2% | 2.3%, 2.5%, 1.8% | 0%, 0%, 0% |
+| -4 and -3 | 2,906 | 3.5%, 2.2%, 3.2% | 3.1%, 2.7%, 2.7% | 0%, 0%, 0% |
+| -2 and -1 | 1,854 | 3.7%, 2.4%, 4.2% | 3.1%, 3.0%, 3.5% | 1.2%, 0%, 0.2% |
+| 0 | 577 | 6.8%, 2.5%, 5.0% | 4.3%, 3.2%, 4.1% | 12.5%, 10.0%, 12.0% |
+| +1 and +2 | 618 | 6.0%, 2.9%, 5.7% | 5.3%, 3.6%, 4.6% | 27.5%, 23.4%, 27.4% |
+| +3 and +4 | 237 | 3.8%, 4.5%, 6.7% | 12.2%, 5.7%, 15.3% | 50.6%, 40.0%, 51.5% |
+| +5 to +9 | 209 | 9.6%, 8.8%, 8.8% | 30.1%, 11.1%, 27.9% | 48.8%, 40.0%, 50.5% |
+
+Holy Strike agrees (1,520 strikes, never glancing). Glancing blows dealt 0.96, 0.92, 0.73, 0.59 and 0.37 of an ordinary hit
+on the same enemy at 0 to 4 levels above; the model had 0.84 or the log's mean for every level.
+
+**Judgement** missed 11 of 64 enemies 3 and 4 levels above. The spell table expects 10.8 and the melee table 2.8.
+
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop). Every ability order, aura and verdict on an
+owned item stayed. Projected threat fell by 1.3% (1 attacker), 1.8% (2-4), 1.4% (5+) and 2.3% (bosses), and the survival
+cost rose by 0.5 to 1.3%. The mana-saving plan for 5+ attackers now uses Consecration Rank 3, a choice at the edge of its
+2% allowance. Of 3,160 item scores 12 moved by more than their margin. The scores for 5+ attackers shrank by about 17%
+between the two builds, by the draw of random numbers alone. On 40 fresh sets of seeds the value of armor changed by a factor of
+1.01 ± 0.03, defense 1.03 ± 0.04, block value 1.00 ± 0.02 and absorbs 1.00 ± 0.02 (one standard error). One build's draw
+moves such a value by 14 to 36%, and all values together. On the seven benchmark pulls the
+bias in damage dealt went from -0.4% to 0.0%, while the typical error in lowest health went from 5.2 to 5.4 points.
+
+**Limits.** Every enemy 3 or more levels above you was met outdoors. No dungeon boss of that level is in the logs, so the
+values for the bosses of Blackrock Depths and for raids are an extension. Exorcism, Holy Wrath, Holy Shock, Hammer of
+Wrath and Touch of the Grave use Judgement's chance without evidence of their own at those levels. Judgement's lower crit
+chance varies more between days than chance allows and is unchanged.
+
 ## Blessings for the party, 24 December 2026
 
 The logs of 8 grouped runs from 5 to 19 December (340 fights, 231 minutes of fighting) hold every member's health and
@@ -984,6 +1099,13 @@ standard errors) and the spread of one measurement:
 A larger step is steadier but reads Stamina low, by a different amount in each band. An error in the unit raises every
 other stat's score by the same share on every build, so the step stays at 10. Four times the runs at step 10 had about
 the error of step 30 without the bias (15 estimates a band); that is not adopted here.
+
+Runs for 5 or more attackers (24 December, snapshot 324). 32 seed sets of 40 runs gave Stamina values of 0.102 to 0.256
+with a spread of 17%. For 5,533 pairs of listed items of the same slot, the score difference from one set was 4.5
+Stamina off the mean of all sets (root mean square), and the better item was wrong in 2.5% of pairs. Taking Stamina's
+value from 4 to 16 sets left 3.3 and the same 2.5%, because every item is divided by the same number. Two sets for every
+stat left 2.3 and 1.6%, so this band now plays 80 runs. The wrong pairs were near ties: the mean loss was 0.04 Stamina a
+pair before and 0.02 after. Only Stamina, Defense, armor, Strength, dodge, block value and spell power were measured.
 
 Stat error margins. The errors behind `weight-errors.json` were recomputed on its 12 runs with growing and with fixed
 heals. Resampling the runs, every stat's change includes zero, and other seeds move most stats by more (Dodge 0.77

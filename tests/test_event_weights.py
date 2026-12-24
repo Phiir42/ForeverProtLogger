@@ -70,6 +70,20 @@ class Prices(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "broken data"):
                 gear_trials.pack_measurements(ch, {})
 
+    def test_large_pulls_play_more_runs_than_the_other_bands(self):
+        """One draw of 40 runs left the values for 5 or more attackers up to twice as large as another."""
+        from types import SimpleNamespace
+        bands = {b: dict(faults=[], choice={}) for b in ("1 attacker", "2-4 attackers", "5+ attackers")}
+        live = gear_trials.live_encounters
+        with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
+                patch.object(live, "orders", return_value=({}, bands)), \
+                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(gear_trials, "pack_blocks", return_value={}), \
+                patch.object(gear_trials, "stat_weights", return_value=None) as measure:
+            gear_trials.pack_measurements(SimpleNamespace(char=dict(LEVEL=52)), {})
+        self.assertEqual({c.kwargs["band"]: c.kwargs["runs"] for c in measure.call_args_list},
+                         {"1 attacker": 40, "2-4 attackers": 40, "5+ attackers": 80})
+
     def test_no_spell_sample_does_not_inherit_another_boss_school(self):
         d = inputs()
         data = dict(CHAR={}, _event_weights=d["event_weights"])
@@ -302,6 +316,41 @@ class WeaponCurves(unittest.TestCase):
             self.assertEqual(stamina.args[1:], normal.args[1:])
             self.assertEqual(bare.args[1], (("other",), 42))
             self.assertEqual(bare.args[2:], normal.args[2:])
+
+    def test_mana_stats_also_restore_mana_between_pulls(self):
+        base = setup()
+        steps = model.stat_steps(base.char, {}, base.talents, base.values)
+        a, full = base.values, base.char["MANA"]
+
+        def opening(name, amount, mana, rest):
+            sheet = gear_trials.changed(base, steps[name][0], amount)
+            return gear_trials.rested(ps.Start(mana=mana), base, sheet, rest).item_mana
+        self.assertAlmostEqual(opening("MP5", 5, 100, 30), 30)
+        # Spirit restores nothing for the first 4.6 s after the last pull's spells.
+        self.assertAlmostEqual(opening("Spirit", 10, 100, 24.6), 200 * a["KINGS"] * a["SPI_REGEN"])
+        self.assertEqual(opening("Spirit", 10, 100, 4), 0)
+        self.assertEqual(opening("Intellect", 10, 100, 30), 0)
+        self.assertAlmostEqual(opening("Intellect", 10, full, 30), 10 * a["MANA_PER_INT"] * a["KINGS"])
+        for name in ("Stamina", "Armor", "Spell power"):
+            self.assertEqual(opening(name, 10, full, 30), 0)
+        self.assertEqual(opening("MP5", 5, 100, None), 0)       # the first pull of a visit
+
+    def test_stat_trials_open_with_the_mana_restored_since_the_last_pull(self):
+        from types import SimpleNamespace
+        case = setup()
+        trial = (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100))
+        row = dict(survival=1, value=1, threat=1, dps=1, taken=1, seconds=1, spend=1)
+        live = gear_trials.live_encounters
+        with (patch.object(gear_trials.enemy_lifetimes, "dynamic_case", return_value=trial),
+              patch.object(live, "healed", return_value=trial),
+              patch.object(live, "measure", side_effect=[row, dict(row, survival=.9), StopIteration]),
+              patch.object(gear_trials, "_damage_share", return_value=1),
+              patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10), "MP5": ({"MP5": 1}, 5)})):
+            with self.assertRaises(StopIteration):
+                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{"rest": 20.}, {"rest": 40.}, {}]},
+                                         {}, case, dict(priority=["other"], reserve=42), 1)
+            opened = [[start.item_mana for _, (_, _, start) in call.args[0]] for call in live.measure.call_args_list]
+        self.assertEqual(opened, [[0, 0, 0], [0, 0, 0], [20, 40, 0]])
 
     def test_bare_hands_uses_unarmed_speed(self):
         orders = []

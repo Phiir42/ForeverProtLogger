@@ -2,9 +2,15 @@
 
 ## Unreleased
 
+- Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost
+  nothing and is now worth up to half a point of Stamina, mana per 5 s is worth 1.3 to
+  2.6 times what it was, and Intellect gains most on bosses and single enemies. No verdict on an item you own changes.
 - The enchants listed for a slot (Shift on a worn item) are ones a Paladin can get now. Zul'Gurub enchants for other
   classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
   +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.
+- Advice and gear scores use measured rates of enemy dodges, parries and glancing blows, and let Judgement miss as a spell.
+  Against enemies at or above your level, white swings and Holy Strike are worth less, and bosses three levels above you
+  resist one Judgement in eight at your present hit.
 - With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
 - Librams and gloves with a line about a Paladin ability, such as "Increases the duration of your Seal spells by
   4 sec", now count toward the gear score. The PC step that simulates those lines never ran. From level 57 on this
@@ -14,8 +20,11 @@
   procs 6 times a minute at any weapon speed.
 - Items that deal Physical damage when you block, such as the Girdle of Extracted Answers, count for about twice as
   much as before. That damage ignores the enemy's armor.
+- Gear scores for 5 or more enemies change about half as much by chance from one update to the next.
 - Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
+- Enemies of dungeons you haven't recorded have the armor that creatures of their level show in your logs, about a fifth more
+  than before. Your physical hits on them are about 7% smaller in the plan, which lowers its threat by 0.2 to 0.3%.
 
 ## 0.5.161 (2026-12-24)
 
@@ -31,6 +40,8 @@
 - Selected reminders now have a gold check box. Potion reminders show when the button lights up.
 - The panels use simpler icons and shorter explanations. Dungeon notes list likely casters and healers by name.
 - Preparation lists Atal'Byzal's enemies under The Drowned City, alongside the enemies on the upper floor.
+- Lightforge pieces now say Keep on loot rolls, with the Soulforge piece that a quest chain trades them for from level 58.
+  The bag list keeps them for that too, where it would have said Sell once you wore something better.
 
 ## 0.5.160 (2026-12-24)
 

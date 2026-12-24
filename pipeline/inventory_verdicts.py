@@ -22,6 +22,16 @@ PROFESSIONS = (("fishing", "fishing"), ("smelt", "smelting"), ("mining", "mining
                ("skinning", "skinning"), ("blacksmith", "blacksmithing"), ("engineering", "engineering"),
                ("enchanting", "enchanting"), ("leatherworking", "leatherworking"), ("tailoring", "tailoring"),
                ("alchemy", "alchemy"), ("cooking", "cooking"), ("first aid", "first aid"))
+# Lightforge pieces and the Protection version of the Soulforge piece that each is traded for. The quest chain starts at
+# level 58 with An Earnest Proposition (quest 97411, Mokvar in Orgrimmar), takes the named piece and gives back the
+# other one: bracers, then belt and gloves, then boots, legs and shoulders, then helm and chest. Read on 2026-12-24 at
+# https://outof.games/realms/forever/quest/97411-an-earnest-proposition/ and
+# https://www.warcrafttavern.com/forever/guides/dungeon-set-2-quests/. The pieces themselves score below
+# other level 50 to 60 gear.
+TRADE_UPS = {16722: "Soulforge Wristguards", 16723: "Soulforge Waistguard", 16724: "Soulforge Handguards",
+             16725: "Soulforge Sabatons", 16726: "Soulforge Chestguards", 16727: "Soulforge Faceguard",
+             16728: "Soulforge Legguards", 16729: "Soulforge Pauldrons"}
+TRADE_UP_LEVEL = 58
 # Travel uses that no fight scores: swim speed, run speed out of combat, mount speed, breathing underwater.
 UTILITY = ((re.compile(r"swim speed (?:increased|by \d)", re.I), "swimming"),
            (re.compile(r"water breathing|breathe underwater", re.I), "underwater breathing"),
@@ -183,6 +193,15 @@ def _combat_use(item, cache, scores, level):
     return None
 
 
+def trade_ups(cache, inventory):
+    """{item id: why to keep it} for each piece of TRADE_UPS whose reward isn't worn or in the bags or bank. The addon
+    reads it too, so that a piece on a loot roll shows the reason before a bag scan."""
+    owned = {item.get("name") for item in (cache.get("equipped") or {}).values()}
+    owned.update(item.get("name") for source in ("bags", "bank") for item in inventory.get(source) or ())
+    return {item_id: f"a level {TRADE_UP_LEVEL} quest trades it for {reward}"
+            for item_id, reward in TRADE_UPS.items() if reward not in owned}
+
+
 def verdict(item, cache, key):
     """(verdict, why) for one saved bag or bank item: Wear, Keep or Sell, and the situation or vendor price."""
     if profession := PROFESSION_ONLY.get(item.get("item_id")):
@@ -201,6 +220,8 @@ def verdict(item, cache, key):
             return use
     if _in_balanced_set(cache, key):
         return "Keep", "part of a best set (/fpl gear)"
+    if traded := (cache.get("trade_ups") or {}).get(item.get("item_id")):
+        return "Keep", traded
     if utility:
         return "Keep", utility
     if profession:

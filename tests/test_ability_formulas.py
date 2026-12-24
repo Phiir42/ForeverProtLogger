@@ -1,4 +1,5 @@
 """Tests for model/ability_formulas.py and pipeline/rotation_theory.py (no SavedVariables or logs needed)."""
+import math
 import unittest
 from types import SimpleNamespace
 
@@ -62,6 +63,22 @@ class RankBasesTest(unittest.TestCase):
         self.assertEqual(af.usable_rank("Holy Shield", {1: {}, 2: {}}, 39), 1)
 
 
+class EnemyArmorTest(unittest.TestCase):
+    # The armor most creatures of a level show in the logs (docs/parser-validation.md, "Enemy armor by level").
+    COMMON = {20: 861, 25: 1037, 30: 1212, 35: 1387, 38: 1724, 40: 1980, 42: 2262, 45: 2742, 48: 2907, 50: 3018,
+              52: 3128, 55: 3292, 58: 3457, 60: 3566}
+
+    def test_armor_follows_the_logged_values(self):
+        for level, armor in self.COMMON.items():
+            with self.subTest(level=level):
+                self.assertAlmostEqual(af.mob_armor(level) / (af.ARMOR_MIX * armor), 1, delta=0.015)
+
+    def test_armor_between_and_outside_the_logged_levels(self):
+        self.assertAlmostEqual(af.mob_armor(50.5), (af.mob_armor(50) + af.mob_armor(51)) / 2)
+        self.assertAlmostEqual(af.mob_armor(63) / af.ARMOR_MIX, 3731, delta=5)    # Classic's raid boss
+        self.assertGreaterEqual(af.mob_armor(1), 0)
+
+
 class HitTableTest(unittest.TestCase):
     def test_wailing_caverns_matches_the_log(self):
         # Level 48 against level 20: the 25 pulls had no misses, dodges, parries or glancing blows.
@@ -76,11 +93,34 @@ class HitTableTest(unittest.TestCase):
         t = af.hit_table(60, 63, hit=0)
         self.assertAlmostEqual(t["OWN_MISS"], 8.0)
         self.assertAlmostEqual(t["CONS_MISS"], 17.0)
-        self.assertAlmostEqual(t["GLANCE"], 0.40)
-        self.assertAlmostEqual(t["MOB_DODGE"], 0.51 * 8)
-        z = af.hit_table(47, 45, hit=4.5)          # Zul'Farrak's log: 2.9% and 4.1% (17 pulls)
-        self.assertAlmostEqual(z["MOB_DODGE"], 0.51 * 4.6)
-        self.assertAlmostEqual(z["MOB_PARRY"], 0.64 * 4.6)
+        self.assertAlmostEqual(t["JUDGE_MISS"], 17.0)
+        self.assertAlmostEqual(t["GLANCE"], 0.465)
+        self.assertAlmostEqual(t["MOB_DODGE"], 6.5)
+        self.assertAlmostEqual(t["MOB_PARRY"], 14.0)
+
+    # White swings of 9 to 22 December at levels 48 to 54, by enemy level less yours:
+    # swings, dodged, parried, glancing (docs/parser-validation.md, "Your attacks by enemy level").
+    WHITE = {-7: (303, 3, 7, 0), -6: (440, 7, 11, 0), -5: (754, 16, 17, 0), -4: (1581, 53, 45, 0),
+             -3: (1325, 48, 44, 0), -2: (986, 29, 27, 1), 0: (577, 39, 25, 72), 1: (408, 24, 18, 96),
+             2: (210, 13, 15, 74), 3: (134, 5, 13, 65), 4: (103, 4, 16, 55), 7: (98, 7, 30, 50), 9: (76, 10, 26, 34)}
+
+    def test_dodge_parry_and_glancing_match_the_logged_swings(self):
+        for diff, (n, *seen) in self.WHITE.items():
+            t = af.hit_table(50, 50 + diff, hit=4.5)
+            for key, count, scale in zip(("MOB_DODGE", "MOB_PARRY", "GLANCE"), seen, (100, 100, 1)):
+                p = t[key] / scale
+                with self.subTest(diff=diff, key=key):
+                    self.assertLess(abs(count - n * p), 3 * math.sqrt(n * p * (1 - p)) + 1e-9 + (diff < 0))
+
+    def test_judgement_misses_as_a_spell(self):
+        # 11 of 64 Judgements missed enemies 3 and 4 levels above: 17%, where the melee table gives 4%.
+        self.assertAlmostEqual(af.hit_table(50, 53, hit=4.5)["JUDGE_MISS"], 12.5)
+        self.assertAlmostEqual(af.hit_table(50, 54, hit=4.5)["JUDGE_MISS"], 23.5)
+
+    def test_a_glancing_blow_loses_more_on_a_higher_enemy(self):
+        shares = [af.hit_table(50, 50 + diff, hit=4.5)["GLANCE_DMG"] for diff in range(5)]
+        for share, logged in zip(shares, (0.955, 0.915, 0.733, 0.590, 0.374)):
+            self.assertAlmostEqual(share, logged, delta=0.05)
 
     def test_spare_hit_survives_a_hit_swap(self):
         # 10% hit against enemies 8 levels below: losing 1% still leaves no misses, so the model must see the spare.
@@ -88,7 +128,7 @@ class HitTableTest(unittest.TestCase):
         self.assertLess(t["OWN_MISS"], -1)
 
     def test_spare_expertise_survives_an_expertise_swap(self):
-        t = af.hit_table(48, 48, hit=10, expertise=5)
+        t = af.hit_table(48, 48, hit=10, expertise=7)
         self.assertLess(t["MOB_DODGE"], -1)
         self.assertLess(t["MOB_PARRY"], -1)
 
@@ -101,9 +141,10 @@ class HitTableTest(unittest.TestCase):
         t = af.hit_table(30, 48, hit=4.5)
         self.assertLessEqual(t["OWN_MISS"] + t["MOB_DODGE"] + t["MOB_PARRY"], 100)
         self.assertLessEqual(t["CONS_MISS"], 100)
-        self.assertLessEqual(t["GLANCE"], 0.40)
+        self.assertGreaterEqual(t["GLANCE"], 0)
+        self.assertLessEqual(100 * t["GLANCE"] + t["OWN_MISS"] + t["MOB_DODGE"] + t["MOB_PARRY"], 100 + 1e-9)
         self.assertAlmostEqual(af.hit_table(60, 63, hit=9)["OWN_MISS"], -1.0)   # 1% spare hit
-        self.assertAlmostEqual(af.hit_table(47, 45, hit=4.5)["JUDGE_MISS"], 0.1)    # the log: 0 of 84
+        self.assertLess(af.hit_table(47, 45, hit=4.5)["JUDGE_MISS"], 0)    # the log: 0 of 84
 
     def test_judgement_crit_from_the_sheet_with_the_logs_offset(self):
         # Zul'Farrak: sheet 10.83%, mobs 2 levels below: the log had 4.8% (n 84).

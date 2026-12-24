@@ -194,6 +194,7 @@ class Timing:
     """Global cooldown and cooldown facts of the pull's spells."""
     spells: dict
     scale: float
+    seal_seconds: float = 30.0
 
     def gcd(self, name):
         spell = self.spells.get(name)
@@ -220,7 +221,7 @@ def ps_modeled():
 
 
 def timing(case):
-    return Timing(case.setup.spells, ps.gcd_scale(case.setup.char))
+    return Timing(case.setup.spells, ps.gcd_scale(case.setup.char), case.setup.seal_seconds)
 
 
 def first_gcd(wanted, tm):
@@ -376,7 +377,7 @@ def apply(casts, instances, tm, length):
                moves later by its global cooldown, until a gap in your casts takes up the delay; a later cast of the
                advice's spell that this puts on cooldown goes (the two swapped places)
       idle     the advice's spell goes into the unused moment, and a later cast of it that this puts on cooldown
-               goes (you cast it earlier instead)
+               goes (you cast it earlier instead); so does your own next cast of a seal that this keeps up
       extra    your spell goes, leaving its global cooldown unused
 
     A later cast that a change puts on cooldown moves to its ready time (pushing the casts after it the same way).
@@ -387,13 +388,18 @@ def apply(casts, instances, tm, length):
 
 def apply_counted(casts, instances, tm, length):
     """(apply's casts, [instances that took effect]). An instance takes no effect when an earlier one of the same
-    pattern already removed the cast it replaces, or when its spell is dropped because the earlier one put it on
-    cooldown; only those that take effect count toward the pattern."""
+    pattern already removed the cast it replaces, when its spell is dropped because the earlier one put it on
+    cooldown, or when it asks for the seal an earlier one already put up: the advice was asked in the recording, which
+    never has that seal, so it asks again at every global cooldown. Only those that take effect count toward the
+    pattern."""
     marks = _legal_marks(casts, tm)
     out = [[t, name, target, not marks[i], i] for i, (t, name, target) in enumerate(casts)]
     tried: list[tuple[Instance, tuple[str, int] | None]] = []
     for k, inst in enumerate(sorted(instances, key=lambda i: i.t)):
         mark = ("advice", k)
+        at = next((c[0] for c in out if c[4] == inst.cast_index), inst.t) if inst.kind == "instead" else inst.t
+        if _seal_already_up(out, inst.advice, at, tm):
+            continue
         if inst.kind == "extra":
             if any(c[4] == inst.cast_index for c in out):
                 out = [c for c in out if c[4] != inst.cast_index]
@@ -409,8 +415,32 @@ def apply_counted(casts, instances, tm, length):
             at_cast[0] += QUERY_LEAD     # yours now follows the advice's spell
         tried.append((inst, mark))
         out = _push(sorted(out, key=lambda c: c[0]), tm, length, tm.family(inst.advice))
+        out = _without_late_seal(out, mark, tm)
     present = {c[4] for c in out}
     return [tuple(c[:3]) for c in out], [inst for inst, mark in tried if mark is None or mark in present]
+
+
+def _seal_already_up(casts, seal, t, tm):
+    """Whether `seal`, asked for at second t, was put up by an earlier instance and still holds: the last seal in
+    `casts` (apply_counted's, in time order) before t is the same one, added by the edit, less than its duration ago.
+    A Judgement leaves the seal up. False when `seal` is another spell or None."""
+    if seal not in ps.SEALS:
+        return False
+    last = next((c for c in reversed(casts) if c[0] <= t + EPS and c[1].startswith("Seal of ")), None)
+    return (last is not None and last[1] == seal and isinstance(last[4], tuple)
+            and t < last[0] + tm.seal_seconds - EPS)
+
+
+def _without_late_seal(casts, mark, tm):
+    """casts without your own next seal when it is the seal that the change `mark` put up and that still holds: you
+    cast it earlier instead. The seal then ends that much earlier than in the recording."""
+    added = next((c for c in casts if c[4] == mark), None)
+    if added is None or added[1] not in ps.SEALS:
+        return casts
+    late = next((c for c in casts if c[0] > added[0] and c[1].startswith("Seal of ")), None)
+    if late is None or late[1] != added[1] or late[0] >= added[0] + tm.seal_seconds - EPS:
+        return casts
+    return [c for c in casts if c is not late]
 
 
 def _legal_marks(casts, tm):
