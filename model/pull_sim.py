@@ -723,9 +723,13 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         while heap and not self.over:
             when, _, kind, arg = heapq.heappop(heap)
             if when > end:
+                if kind == EV_HEALER:
+                    heapq.heappush(heap, (when, _, kind, arg))
                 break
             self._advance(when)
             if self.over or kind == EV_END:
+                if kind == EV_HEALER:
+                    heapq.heappush(heap, (when, _, kind, arg))
                 break
             ogre = self.ogre
             if ogre is not None and ogre.counted and when >= ogre.expires:
@@ -951,6 +955,9 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         if self.healer:
             self.healing["healer_mana"] = self.healer.mana
             self.healing["healer_casts"] = float(sum(self.healer.casts.values()))
+            if self.health is not None and self.died_at is None:   # study only: health missing at the end, heals under way
+                self.healing["end_missing"] = self.max_hp - self.health
+                self.healing["end_paid"] = sum(x[3][1] for x in heap if x[2] == EV_HEALER and x[3][0] != "free")
         if self.ogre:
             self.counts.update(ogre_gains=self.ogre.gains, ogre_seconds=self.ogre.stack_seconds(seconds))
         total = sum(self.threat)
