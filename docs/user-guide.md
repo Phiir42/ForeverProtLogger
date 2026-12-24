@@ -49,8 +49,8 @@ ticked at first. The "Prep reminders" setting turns all of these reminders off a
 **Equipment.** Values are in Stamina equivalents. "Check" means that the saved verdict can't be used yet: the item is new, or
 the gear it was compared with changed. "Uncertain" means that the gain is within the scores' error.
 
-**Rotation reference.** The opening is the seal before the pull, Judgement, then the order as it falls with nothing on
-cooldown. Choosing a tab does not change the pull size that the panel detects.
+**Rotation reference.** The opening is the seal before the pull, Holy Shield about a second before you pull, Judgement,
+then the order as it falls with nothing on cooldown. Choosing a tab does not change the pull size that the panel detects.
 
 ## Encounter gear scores
 
@@ -135,7 +135,8 @@ The large icon is the cast to press now, with the goal above its name. An icon o
 together with it. "Likely next" is a forecast from what is ready now and changes with the fight. Below it stand at most
 one red cue and two blue ones. The panel is compact by default; with Compact off (`/fpl rotation compact`) it also lists
 the abilities in order, their conditions and the mana reminders. The cross hides the panel and `/fpl rotation show` brings
-it back. Auto mode uses the attacker count to select Single trash, Single boss, 2-4 mobs or 5+ mobs. It marks an
+it back. Auto mode uses the attacker count to select Single trash, 2-4 mobs or 5+ mobs. A boss keeps the boss order until
+five or more enemies are on you. It marks an
 unknown count. A named boss needs a matching encounter ID, creature ID or name.
 
 Before combat, buttons glow for missing Righteous Fury, a blessing and the recommended paladin aura.

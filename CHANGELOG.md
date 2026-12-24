@@ -12,6 +12,11 @@
 
 ## 0.5.161 (2026-12-24)
 
+- On a boss with adds, the highlight now keeps the boss order, which has Consecration, until five or more enemies are on
+  you. It used to change to the 2-4 order, which has none. In the replay of your recorded runs that makes 8% more threat in
+  those pulls and costs your healer nothing extra.
+- The rotation reference has a page for a boss with adds. Every opening now starts with Holy Shield about a second before
+  you pull: 1.3% more threat over whole runs in the replay, with no more damage taken.
 - Preparation names the blessing for each party member who has none of yours: Wisdom for healers and priests, and Kings for
   everyone else. If another paladin has already cast that one, it names the next best.
 - New run reviews report Holy Shield coverage and explain which spells to cast more or less often.

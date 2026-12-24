@@ -247,7 +247,7 @@ end
 local function combatAura(profile, why)
     local p = R.pull
     local count, boss
-    if why == "auto" and not p.uncertain and p.attackers and p.attackers > 1 then
+    if (why == "auto" or why == "boss") and not p.uncertain and p.attackers and p.attackers > 1 then
         if p.bossProfile then
             count = p.attackers
         elseif not p.bossEnded and (p.named or not p.boss) then
@@ -648,7 +648,7 @@ local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, h
         if #timers > 0 then st.timers = table.concat(timers, "|") end
     end
     -- The badge and the explanation use the same count from this refresh.
-    local pull = why == "auto" and (R.pull or R.last)
+    local pull = (why == "auto" or why == "boss") and (R.pull or R.last)
     st.count = pull and pull.attackers or nil
     st.uncertain = pull and pull.uncertain or nil
     st.because, st.taunt = nil, nil
