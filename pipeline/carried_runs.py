@@ -4,8 +4,9 @@ next (whole_runs.py, run_orders.py).
 Mana: the first pull opens at its recorded mana. Each later pull opens at what the pull before it left, plus
 out-of-combat regeneration over the gap (pull_rules.regen: MP5 and Mana Spring always, Spirit once five seconds have
 passed since the last spend), plus your logged mana changes between the two pulls (seals, blessings, Righteous
-Fury, Cleanse, a pre-pull Consecration, Cannibalize), the drinks its openings show (DRINK_SHARE) and the run's fitted
-outside gains (fit_outside). No other drinking is added: Chris pulls on low mana and climbs back with Wisdom. Cooldowns: whatever a pull's casts leave cooling down
+Fury, Cleanse, a pre-pull Consecration, Cannibalize), the drinks its openings show (DRINK_SHARE) and the run's
+fitted outside gains (fit_outside). No other drinking is added: Chris pulls on low mana and climbs back with Wisdom.
+Cooldowns: whatever a pull's casts leave cooling down
 (Pull.ready), worn item procs' internal cooldowns (Pull.item_ready) and Forbearance carry over, less the gap.
 Health, seal, Holy Shield and Consecration at the start stay as recorded.
 """
@@ -263,8 +264,8 @@ def own_mana(path, guid):
 
 
 # The log records neither the Drink aura nor its mana, so an opening this share of maximum mana above what the gap
-# explains is read as a drink. Of 257 gaps in the dungeon runs of 1 to 18 December 2026, 245 openings lay at most 0.09
-# above the gap model and 12 between 0.20 and 0.71. Those 12 followed pulls that ended at 1 to 44% mana.
+# explains is read as a drink. Of 366 gaps in the dungeon runs of 1 to 18 December 2026, 344 openings lay at most 0.09
+# above the gap model and 22 between 0.18 and 0.71. Those 22 followed pulls that ended at 1 to 58% mana.
 DRINK_SHARE = 0.15
 
 
