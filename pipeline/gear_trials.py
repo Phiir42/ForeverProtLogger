@@ -1,5 +1,6 @@
 """Compare rate and event stat changes on the cumulative rotation's melee pulls."""
 from dataclasses import replace
+from functools import partial
 import math
 
 from pipeline import pull_replay as replay
@@ -182,6 +183,20 @@ UNIT_SEED = 50_000_000
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
+# Points of Defense and armor per measurement, for the same reason. The gear model's steps (5 and 100) are worth 5
+# Stamina, against 13 to 21 for the other defensive stats, so the rolls moved these two values most. Over every recorded
+# pull a point is worth the same with either step, within two standard errors.
+EVENT_STEPS = {"Defense": 15, "Armor": 300}
+# Pulls the stat values of DRAWN_BANDS are measured on, drawn from every qualifying pull (survival_draw), and the share
+# of the band's runs each plays. Long and heavy pulls make up much of the survival cost. Drawn by level weight alone, 24
+# pulls held one more or one fewer of them from build to build, which moved the value of every defensive stat. The
+# drawn pulls take 22 to 25% more processor time a fight, so 48 of them at two fifths of the runs take the time of the
+# 24. Over 1,500 resampled builds this and EVENT_STEPS cut the error of an item's score by 34 to 38% and made
+# every stat steadier. With 2 to 4 enemies the draw made Intellect less steady, and one half by cost and half by weight
+# steadied Block value less than asked, so that band keeps its 24 pulls. One enemy was not tested.
+DRAWN_PULLS = 48
+DRAWN_RUNS = .4
+DRAWN_BANDS = ("5+ attackers", live_encounters.BOSS_BAND)
 
 
 
@@ -394,20 +409,35 @@ def outcome_change(reference, row, step):
 
 
 def threat_unit(ch, every, base, order, mana_value):
-    """What a point of Stamina saves over every qualifying pull (live_encounters.qualifying_cases), in the units of
-    stat_weights' effects, or None. It prices threat in Stamina. On the 24 shapes this value fell by a third between two
-    builds of 24 December 2026, from the rolls and from one long pull with 10 enemies that was drawn in one of them, and
-    the threat of every item rose with it. A survival stat keeps the shapes' own Stamina as its divisor, because both are
-    measured on the same pulls and rolls."""
+    """What a point of Stamina saves over every qualifying pull, in the units of stat_weights' effects, and each pull's
+    mean survival cost, or None. every holds their (weight, case). The first prices threat in Stamina. On 24 shapes it
+    fell by a third between two builds of 24 December 2026, from the rolls and from one long pull with 10 enemies that
+    was drawn in one of them, and the threat of every item rose with it. A survival stat keeps the drawn pulls' own
+    Stamina as its divisor, because both are measured on the same pulls and rolls."""
     delta, step = ch.model.stat_steps(base.char, {}, base.talents, base.values)["Stamina"]
     runs = math.ceil(UNIT_FIGHTS / len(every))
     more = [(w, (changed(sheet, delta, step), enc, start)) for w, (sheet, enc, start) in every]
-    rows = [_unless_unfinished(live_encounters.measure, cases, order, mana_value, runs, UNIT_SEED)
+    rows = [_unless_unfinished(partial(live_encounters.measure, paired=True), cases, order, mana_value, runs, UNIT_SEED)
             for cases in (every, more)]
     if any(row is None or row["survival"] <= 0 for row in rows):
         return None
     unit = 100 * math.log(rows[0]["survival"] / rows[1]["survival"]) / step
-    return unit if unit > 0 else None
+    return (unit, [math.fsum(costs) / len(costs) for _, costs in rows[0]["paired_costs"]]) if unit > 0 else None
+
+
+def survival_draw(weights, costs, seconds, count=DRAWN_PULLS):
+    """[(index, weight)] of count pulls, drawn evenly along their length, each with a chance equal to its share of the
+    survival cost. A pull keeps its level weight divided by that chance, so a mean over the draw estimates the mean over
+    every pull. A pull can be drawn more than once; each time it plays other rolls."""
+    total, cost = math.fsum(weights), math.fsum(w * c for w, c in zip(weights, costs, strict=True))
+    chance = [w * c / cost for w, c in zip(weights, costs)]
+    out: list[tuple[int, float]] = []
+    seen = 0.
+    for i in sorted(range(len(weights)), key=lambda i: seconds[i]):
+        seen += chance[i]
+        while len(out) < count and seen >= (len(out) + .5) / count - 1e-12:
+            out.append((i, weights[i] / total / chance[i] / count))
+    return out
 
 
 def _normalized_weights(measured, curves, stamina, per_threat, scale, pulls, shapes, runs):
@@ -443,8 +473,8 @@ def _whole_effects(weights, aura, ogre, weapon, stamina, per_threat, bare=None):
 
 
 def _damage_share(cases, reference, base):
-    raw = sum(sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
-              for _, (_, enc, _) in cases) / len(cases)
+    raw = sum(w * sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
+              for w, (_, enc, _) in cases) / sum(w for w, _ in cases)
     return min(1., raw * reference["seconds"] / base.char["HP"])
 
 
@@ -454,12 +484,24 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     As in talent_events.Scorer, scale survival by raw damage relative to health and charge the
     cumulative threat value of mana spent. Each step uses the same order, healer and party damage.
     An active sampling_errors recorder keeps the values' sampling errors under band.
-    every holds the band's qualifying pulls, which price threat (threat_unit); without them the shapes do.
+    every holds the band's qualifying pulls (live_encounters.qualifying_shapes). They price threat (threat_unit), and
+    in DRAWN_BANDS the pulls to measure on are drawn from them (survival_draw), with DRAWN_RUNS of the runs each.
+    Without them the summary's shapes serve for both.
     """
-    cases = [(1., live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape)))
-             for shape in summary["shapes"]]
+    def case_of(shape):
+        return live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape))
+
     order = tuple(choice["priority"]), choice["reserve"]
-    unit = threat_unit(ch, every, base, order, mana_value) if every else None
+    unit, drawn = None, [(1., shape) for shape in summary["shapes"]]
+    found = threat_unit(ch, [(w, case_of(shape)) for w, shape in every], base, order, mana_value) if every else None
+    if found:
+        unit, costs = found
+    if found and band in DRAWN_BANDS:
+        runs = round(runs * DRAWN_RUNS)
+        drawn = [(w, every[i][1]) for i, w in survival_draw([w for w, _ in every], costs,
+                                                           [shape["seconds"] for _, shape in every])]
+    summary = dict(summary, shapes=[shape for _, shape in drawn])
+    cases = [(w, case_of(shape)) for w, shape in drawn]
 
     def simulate(trials, key=order):
         return live_encounters.measure(trials, key, mana_value, runs, seed)
@@ -489,7 +531,7 @@ def _weights_from(ch, summary, base, order, cases, runs, play, without=None, uni
     measured, curves = {}, {}
     for name, (delta, step) in ch.model.stat_steps(base.char, {}, base.talents, base.values).items():
         field = {"Hit (1%)": "HIT", "Expertise (1%)": "EXP"}.get(name)
-        steps = cap_steps(cases, field) if field else [PERCENT_STEP if step == 1 else step]
+        steps = cap_steps(cases, field) if field else [PERCENT_STEP if step == 1 else EVENT_STEPS.get(name, step)]
         points = []
         for amount in steps:
             if not amount:
@@ -552,7 +594,7 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
                 summary, fight, base = finite
                 result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"],
                                       runs=PACK_RUNS.get(band, EVENT_RUNS), band=band,
-                                      every=live_encounters.qualifying_cases(weighted, band, summary, fight, base))
+                                      every=live_encounters.qualifying_shapes(weighted, band, summary["start"]))
             except ValueError as exc:
                 # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
                 if not str(exc).startswith("Unfinished encounter at "):
