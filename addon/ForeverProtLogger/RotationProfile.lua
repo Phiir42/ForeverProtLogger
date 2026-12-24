@@ -340,6 +340,16 @@ function R.prepullSplit(d)
     return SPLIT
 end
 
+-- The seal to put on between dungeon pulls, when the next pull's size isn't known yet: the PC's seal for 2-4 attackers,
+-- or nil outside a dungeon. With the snapshot 321 table that is Crusader, which also covers 1 attacker and bosses:
+-- 66 of the last 117 recorded dungeon pulls (23 December 2026). R.prepullSeals names every size's seal beside it.
+function R.prepullSeal(d)
+    local inside, kind = call("prepull_instance", IsInInstance)
+    if inside ~= true or kind == "none" then return nil end
+    local seal = d.prepull_bands and d.prepull_bands["2-4 attackers"] or d.prepull_seal or FURY
+    return d.spells[seal] and seal or nil
+end
+
 -- The PC's seal for each kind of dungeon pull as text ("Crusader 1-4 and bosses, Fury 5+"), or nil outside a dungeon,
 -- in a pull and when none takes Crusader. It names bosses because the game hides which target is one (30 of 30 reads
 -- in Sunken Temple, 19 December 2026). Built once per installed table.

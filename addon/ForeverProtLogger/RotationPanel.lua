@@ -380,6 +380,24 @@ local function opener(profile, d, now, buffs)
     return name, "Before pull, then Judgement"
 end
 
+-- Between pulls with no enemy targeted and no seal up, the seal to put on is the Next action until one is: 22 of the
+-- last 117 recorded dungeon pulls began with none (23 December 2026). In a dungeon it is the PC's seal before a pull,
+-- elsewhere the first seal of the shown order. Returns the seal, its line and whether the player is in a dungeon.
+local function missingSeal(profile, d, now, buffs)
+    if buffs then syncSeal(now, buffs) end
+    if R.casts.seal and R.casts.seal > now + 1.5 then return end
+    local name, inside = R.prepullSeal(d), true
+    if not name then
+        inside = false
+        for _, spell in ipairs(profile.priority) do
+            if SEALS[spell] and d.spells[spell] and (spell ~= CRUSADER or R.canCrusade(d)) then name = spell; break end
+        end
+    end
+    if not name then return end
+    local sizes = R.prepullSeals(d)
+    return name, sizes and "Before a pull: " .. sizes or "Before the pull", inside
+end
+
 -- Keep only the closest simulated opening percentage. It is never a current mana reading.
 local function openingBand(power, cap)
     if plainNumber(power) and plainNumber(cap) and cap > 0 and power >= 0 and power <= cap then
@@ -412,8 +430,12 @@ local function finishReads()
     R.refreshTarget, R.refreshPreview = nil, nil
 end
 
+-- "dungeon" or "world" while missingSeal fills the Next line, else nil. Set by nextAction on each refresh.
+local sealDue
+
 local function nextAction(profile, why, d, plain)
     local pick, opening, survival
+    sealDue = nil
     local casting
     if R.pull or why == "target" then
         casting = call("casting", UnitCastingInfo, "player") or call("channel", UnitChannelInfo, "player")
@@ -443,7 +465,12 @@ local function nextAction(profile, why, d, plain)
     -- Before a dungeon pull whose sizes take different seals, the line names both with their sizes.
     local seals = R.prepullSeals(d)
     local sizes = seals and R.prepullSplit(d) and "  (" .. seals .. ")" or ""
-    if opening then opening = opening .. sizes end
+    if opening then opening = opening .. sizes
+    elseif not R.pull and not casting and not hasTarget() then
+        local inside
+        pick, opening, inside = missingSeal(profile, d, GetTime(), current)
+        sealDue = pick and (inside and "dungeon" or "world") or nil
+    end
     -- Only a recovery decision from this refresh can suppress the warning about another enemy.
     -- R.pick also sets the mode when the best available action is melee.
     R.mode = nil
@@ -519,14 +546,15 @@ local function highlights(profile, why, pick, opening, casting, current, plain)
             end
         end
         if not okB then R.glow_error = tostring(need) end
-        -- With a living enemy targeted, the next ability glows beside the missing self-buffs.
-        if pick and (opening or hasTarget()) then
+        -- With a living enemy targeted, or a seal missing between dungeon pulls, the next ability glows beside the
+        -- missing self-buffs. Elsewhere a missing seal is on the panel only, so the bars don't glow while you travel.
+        if pick and (sealDue == "dungeon" or hasTarget()) then
             glowing = GLOWING
             glowing[1] = pick
             for _, buff in ipairs(buffs) do glowing[#glowing + 1] = buff end
         end
         -- Pull sizes that take different seals: both seals glow with their sizes, except the one already up.
-        local split = (opening or hasTarget()) and R.prepullSplit(R.d)
+        local split = (sealDue or hasTarget()) and R.prepullSplit(R.d)
         if split then
             local now = GetTime()
             local up = R.casts and R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
@@ -577,7 +605,7 @@ local function highlights(profile, why, pick, opening, casting, current, plain)
     return buffs, fury, ok, hint
 end
 
-local function panelState(st, d, profile, why, pick, casting, fury, ok, hint)
+local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, hint)
     st.groundRank = (pick == GROUND or (pick and R.pair == GROUND)) and R.groundRank or nil
     st.groundKey = ok and st.groundRank and hint or nil
     st.blockedKey = st.groundKey and R.blockedKey or nil
@@ -626,6 +654,13 @@ local function panelState(st, d, profile, why, pick, casting, fury, ok, hint)
             end
         else
             st.rebuff = table.concat(R.rebuff, ", ")
+        end
+    elseif sealDue then
+        -- The seal has the Next line, so the other missing buffs move to a note. The aura has its own.
+        for _, name in ipairs(buffs) do
+            if name ~= "Righteous Fury" and name ~= auraName(R.aura) then
+                st.rebuff = (st.rebuff and st.rebuff .. ", " or "") .. name
+            end
         end
     end
     if R.pull and not R.lost then
@@ -712,7 +747,7 @@ function R.refresh()
     if not R.view then nextDue(); finishReads(); return end
     -- One state table, filled in place: the panel compares it with its own copy of the last one.
     local st = STATE
-    panelState(st, d, profile, why, pick, casting, fury, ok, hint)
+    panelState(st, d, profile, why, pick, casting, fury, buffs, ok, hint)
     nextDue()
     finishReads()
     st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
