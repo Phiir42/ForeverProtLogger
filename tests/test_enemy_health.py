@@ -8,6 +8,7 @@ from unittest.mock import patch
 import checkout_paths  # noqa: F401
 from pipeline import history_store
 from pipeline import enemy_lifetimes as health
+from pipeline import kill_records
 from pipeline import live_encounters as live
 from model.ability_formulas import physical_share
 from model import pull_sim as ps
@@ -128,6 +129,49 @@ class Health(unittest.TestCase):
         self.assertIsNone(health.replay_death(dict(enemy, hp=101)))
         self.assertFalse(health.reproducible(dict(enemies=[dict(enemy, hp=50)])))
         self.assertFalse(health.complete(dict(enemies=[dict(enemy, hp=None)])))
+
+    def enemy(self, hits, **fields):
+        return dict(dict(name="Target", hp=100, first=0.0, life=None, died=5.02, heals=[], corrections=[],
+                         health_events=hits), **fields)
+
+    def test_a_kill_that_takes_exactly_the_health_left_is_a_kill(self):
+        # The log marks such a hit -1 like any other.
+        enemy = self.enemy([(1.0, True, 40, -1), (5.0, False, 60, -1)])
+        self.assertIsNotNone(health.exclusion(enemy))
+        self.assertTrue(health.complete(dict(enemies=[kill_records.repaired(enemy)])))
+        self.assertTrue(health.reproducible(dict(enemies=[kill_records.repaired(enemy)])))
+        self.assertEqual(kill_records.repaired(enemy)["hp"], 100)
+
+    def test_a_clean_kill_keeps_its_record(self):
+        enemy = self.enemy([(1.0, True, 40, -1), (5.0, False, 70, 10)])
+        self.assertIs(kill_records.repaired(enemy), enemy)
+
+    def test_several_killing_marks_and_missing_damage_still_end_at_the_last_hit(self):
+        # Each marked hit counts what it took off: 30 of 50 and 1 of 20. 40 of the 100 health were never logged.
+        enemy = self.enemy([(1.0, True, 29, -1), (4.99, False, 50, 20), (5.0, False, 20, 19), (6.5, False, 9, -1)],
+                           heals=[(2.0, 5, None)], corrections=[(0, 1)])
+        fixed = kill_records.repaired(enemy)
+        self.assertEqual(fixed["health_events"], [(1.0, True, 29, -1), (4.99, False, 30, -1), (5.0, False, 1, 0)])
+        self.assertEqual((fixed["hp"], fixed["max_hp"], fixed["heals"], fixed["corrections"]), (60, 100, [], []))
+        self.assertEqual(health.replay_death(fixed), 5.0)
+        self.assertEqual(len(enemy["health_events"]), 4)            # the recorded enemy is left as it was
+
+    def test_a_death_is_taken_from_the_log_only(self):
+        hits = [(1.0, True, 40, -1), (5.0, False, 30, -1)]
+        self.assertIsNone(kill_records.repaired(self.enemy(hits, died=None)))
+        self.assertEqual(kill_records.repaired(self.enemy(hits, died=None, first=.5, life=4.6))["hp"], 70)
+        self.assertEqual(kill_records.repaired(self.enemy([hits[0], (5.0, False, 30, 0)], died=None))["hp"], 70)
+        self.assertIsNone(kill_records.repaired(self.enemy([])))
+        self.assertIsNone(kill_records.repaired(self.enemy([(9.0, True, 40, -1)])))   # nothing hit it before its death
+
+    def test_only_a_win_in_which_every_enemy_died_is_repaired(self):
+        exact = self.enemy([(1.0, True, 40, -1), (5.0, False, 60, -1)])
+        fled = self.enemy([(1.0, True, 40, -1)], died=None)
+        rows = dict(win=dict(died=False, enemies=[exact, exact]), lost=dict(died=True, enemies=[exact]),
+                    fled=dict(died=False, enemies=[exact, fled]), older=dict(enemies=[exact]))
+        kill_records.repair_wins({"a": dict(rows=list(rows.values()))})
+        self.assertEqual([name for name, row in rows.items() if health.complete(row) and health.reproducible(row)], ["win"])
+        self.assertIs(rows["fled"]["enemies"][0], exact)
 
     def test_display_rounding_needs_adjacent_samples_and_one_side(self):
         enemy = dict(health=[dict(t=0, hp=100), dict(t=1, hp=88), dict(t=2, hp=81)])

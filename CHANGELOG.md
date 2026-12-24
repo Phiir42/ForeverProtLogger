@@ -44,6 +44,10 @@
 - Spare gear for two or more Krol'dok slots no longer switches every set to the older scoring method.
 - The advice again uses recorded runs that lie exactly five levels below the nearest one. A rounding error dropped the
   Maraudon run of 14 December.
+- Pulls you won count in the advice when each enemy died, also when the log marks a killing blow wrongly or misses some
+  damage. Before, one such enemy removed the whole pull, and most pulls of 12 or more enemies were missing.
+- Pulls you died in are kept apart with the damage, heals and casts around them, for later work on safety, the healer
+  and cooldowns. They never enter the averages.
 
 ## 2026-12-23
 

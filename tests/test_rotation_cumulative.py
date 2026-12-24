@@ -1,5 +1,8 @@
 """The order choice from all recorded pulls, on synthetic history and a hand-built character."""
+import json
 import math
+from pathlib import Path
+import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401
@@ -60,6 +63,25 @@ class Weights(unittest.TestCase):
         weighted = rc.weigh(sessions, 49)
         self.assertEqual([r["level"] for _, r in weighted], [20] * 3 + [45] * 3)
         self.assertLess(weighted[0][0], weighted[-1][0])
+
+    def test_a_pull_you_died_in_is_kept_out_of_the_ordinary_estimates(self):
+        sessions = {"a": dict(rows=[dict(row("5+", 45), died=False), dict(row("5+", 45, seconds=9), died=True)])}
+        self.assertEqual([r["seconds"] for _, r in rc.weigh(sessions, 49)], [30])
+        self.assertEqual([r["seconds"] for _, r in rc.upcoming_dungeons.templates(sessions)], [30])
+        self.assertEqual(len(sessions["a"]["rows"]), 2)
+
+    def test_the_history_file_gives_its_wins_repaired(self):
+        hits = [[1.0, True, 40, -1], [5.0, False, 60, -1]]          # the kill took exactly the health left
+        enemy = dict(id=1, name="A", hp=100, first=0.0, life=None, died=5.0, level=45, health_events=hits, heals=[],
+                     corrections=[])
+        rows = [dict(row("Solo", 45), died=False, enemies=[enemy])]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "dungeon-history.json"
+            path.write_text(json.dumps(dict(guid="me", version=3, sessions={"a": dict(rows=rows)})), encoding="utf-8")
+            before = path.read_bytes()
+            read = rc.history_sessions(path, "me")["a"]["rows"][0]
+            self.assertEqual(path.read_bytes(), before)
+        self.assertTrue(le.enemy_lifetimes.complete(read) and le.enemy_lifetimes.reproducible(read))
 
     def test_rows_without_an_enemy_level_are_not_used(self):
         self.assertEqual(rc.weigh({"a": dict(rows=[row("Solo", None)])}, 49), [])

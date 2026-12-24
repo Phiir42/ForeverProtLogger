@@ -149,10 +149,34 @@ def _enemy_row(trace, guid, enemy, kills):
         if e["school"] != 1:
             schools[str(e["school"])].update(damage=e["amount"], resisted=e["resisted"])
     return dict(**health_record(trace, guid, enemy),
-                id=enemy["npc_id"], name=enemy["name"], life=life, armor=enemy["armor"],
+                id=enemy["npc_id"], name=enemy["name"], life=life, died=enemy.get("died"), armor=enemy["armor"],
                 hits=len(incoming), damage=sum(e["amount"] for e in incoming),
                 peak=max((e["amount"] for e in incoming), default=0),
                 spells=Counter(e["name"] for e in incoming), schools=schools, resisted=resisted)
+
+
+def lost_record(p, trace):
+    """What a pull you died in needs, beyond its history row, to study safety, the healer or a cooldown rule after the
+    game has deleted the log: your health at the start, the damage and heals on you, your casts (also in the 10 minutes
+    before, which say what was on cooldown), your debuffs, and who died when. Group members are numbers."""
+    members: dict[str, int] = {}
+
+    def member(guid):
+        return members.setdefault(guid, len(members))
+    enemies = {guid: n for n, guid in enumerate(trace["targets"])}
+    healers = Counter(h["src"] for h in trace["party_heals"])
+    for guid, _ in healers.most_common():           # 0 is the member who healed you most often
+        member(guid)
+    return dict(
+        max_hp=trace.get("player_max_hp"), start_hp=(p.get("health") or {}).get("start"),
+        hits=[(h["t"], h["amount"], enemies.get(h["target"])) for h in trace["incoming_damage"]
+              if h["event"] in combatlog_lines.DAMAGE_EVENTS],
+        heals=[(h["t"], h["amount"], h["over"], member(h["src"])) for h in trace["party_heals"]],
+        self_heals=[(h["t"], h["name"], h["amount"], h["over"]) for h in trace["self_heals"]],
+        casts=[(c["t"], c["name"]) for c in trace["casts"]], before=[(c["t"], c["name"]) for c in trace["before"]],
+        auras=[(a["t"], a["name"], a["event"]) for a in trace["aura_events"] if a["target"] not in enemies],
+        party_hits=[(member(guid), amount) for guid, amount in trace["party_hits"].items()],
+        deaths=[(d["t"], None if d["you"] else member(d["target"])) for d in trace["player_deaths"]])
 
 
 def _supplemental(trace):
@@ -182,7 +206,9 @@ def observation(p, trace):
     arcs = {side: sum((Counter(group) for group in states.values()), Counter())
             for side, states in (p.get("incoming_arc") or {}).items()}
     grants = list(ro.fury_grants(trace))
-    return dict(supplemental=_supplemental(trace), arcs=arcs,
+    died = bool((p.get("health") or {}).get("died"))
+    return dict(died=died, **(dict(lost=lost_record(p, trace)) if died else {}),
+                supplemental=_supplemental(trace), arcs=arcs,
                 lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants), shield=sum(a for _, _, a in grants)),
                 other_hits=ro.other_hits(trace), start=p["start"], index=p["index"], zone=p["zone"],
                 profile=label, seconds=p["duration_s"],
@@ -405,7 +431,7 @@ def _update_sessions(cfg, zones, sessions):
         fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
                        "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1",
                        # A session whose log is gone keeps its rows; those have no special contacts (Mob.contacts).
-                       "special-contacts-1", "ogre-carry-1"]
+                       "special-contacts-1", "ogre-carry-1", "outcome-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue

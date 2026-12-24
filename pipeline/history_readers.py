@@ -26,13 +26,18 @@ ENEMY_SHAPE = dict(
     swing_times=[SECONDS], raw="number?", other=[(SECONDS, AMOUNT)]) | {
     "heals?": [(SECONDS, AMOUNT, "number?")], "corrections?": [("number", AMOUNT)], "sides?": ["flag?"],
     "swing_bases?": ["number?"], "switches?": [SECONDS], "rolls?": "number", "misses?": "number", "offhand?": "flag",
-    "magic?": [(SECONDS, AMOUNT)], "contacts?": [SECONDS]}
+    "magic?": [(SECONDS, AMOUNT)], "contacts?": [SECONDS], "died?": "number?"}
+LOST_SHAPE = dict(
+    max_hp="number?", start_hp="number?", hits=[(SECONDS, AMOUNT, "number?")], heals=[(SECONDS, AMOUNT, AMOUNT, "number")],
+    self_heals=[(SECONDS, "text", AMOUNT, AMOUNT)], casts=[(SECONDS, "text")], before=[(SECONDS, "text")],
+    auras=[(SECONDS, "text", "text")], party_hits=[("number", AMOUNT)], deaths=[(SECONDS, "number?")])
 PULL_SHAPE = dict(
     start="text", index="number", zone="text", profile="text", seconds=SECONDS, boss_exclusion="text?",
     level="number?", swings="number", raw="number?", t0=SECONDS, t1=SECONDS, duration_s=SECONDS, damage=AMOUNT,
     threat="number?", cap="number?", mana="number?", end="number?", enemies=[ENEMY_SHAPE]) | {
     "supplemental?": {"*": AMOUNT}, "arcs?": {"*": {"*": "number"}}, "other_hits?": [(SECONDS, AMOUNT)],
-    "lf?": dict(n="number", damage=AMOUNT, shield=AMOUNT), "ogre_open?": ("number", SECONDS)}
+    "lf?": dict(n="number", damage=AMOUNT, shield=AMOUNT), "ogre_open?": ("number", SECONDS),
+    "died?": "flag", "lost?": LOST_SHAPE}
 # The addon's archived texts (Snap.archive in SnapshotStore.lua) by kind, and the snapshots that first and last showed each.
 SEEN = {"first": "number", "first_time?": "number?", "last": "number", "last_time?": "number?", "name?": "text"}
 LINES = [{"l": "text", "r?": "text", "c?": "text"}]

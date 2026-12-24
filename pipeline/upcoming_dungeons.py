@@ -218,10 +218,11 @@ def non_elite(enemy, fit):
         known = classic_classes().get(enemy.get("id"))
     if known is not None:
         return not known
-    if not enemy.get("hp") or not fit.get("elite") or not fit.get("curve"):
+    seen = enemy.get("max_hp") or enemy.get("hp")       # hp is the recorded damage after kill_records.repaired
+    if not seen or not fit.get("elite") or not fit.get("curve"):
         return False
     level, hp = fit["elite"]
-    return enemy["hp"] < NORMAL_SHARE * hp * math.exp(fit["curve"][1] * ((enemy.get("level") or level) - level))
+    return seen < NORMAL_SHARE * hp * math.exp(fit["curve"][1] * ((enemy.get("level") or level) - level))
 
 
 def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
@@ -245,8 +246,8 @@ def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
 
 
 def templates(sessions):
-    """The recorded rows that are projected: every row with a level and an attacker band from the sessions within
-    TEMPLATE_GAP of the highest median enemy level."""
+    """The recorded rows that are projected: every row of a pull you survived with a level and an attacker band, from
+    the sessions within TEMPLATE_GAP of the highest median enemy level."""
     typical = {}
     for key, session in sessions.items():
         levels = [r["level"] for r in session["rows"] if r.get("level")]
@@ -257,7 +258,7 @@ def templates(sessions):
     top = max(typical.values())
     return [(key, row) for key in sorted(typical) if typical[key] >= top - TEMPLATE_GAP
             for row in sessions[key]["rows"] if row.get("level") and (row.get("seconds") or 0) > 0
-            and row.get("profile") and band_of(row)]
+            and row.get("profile") and band_of(row) and not row.get("died")]
 
 
 def _scaled(pairs, factor):

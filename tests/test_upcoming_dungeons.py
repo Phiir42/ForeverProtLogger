@@ -150,6 +150,8 @@ class Projection(unittest.TestCase):
         self.assertTrue(up.non_elite(add, fit))
         self.assertTrue(up.non_elite(listed, fit))
         self.assertFalse(up.non_elite(enemy(), fit))
+        # A repaired kill has the recorded damage as its health; the logged health still says that it was an elite.
+        self.assertFalse(up.non_elite(dict(enemy(hp=900), id=9, max_hp=6000), fit))
         creatures = CATALOG["Near Dungeon"] + [dict(id=104, name="Imp", level=49, elite=False, boss=False, hp=2000)]
         out = up.project("Near Dungeon", creatures, [("s1", row(enemies=[enemy(), add]))], KINDS, fit)
         self.assertEqual(out["rows"][0]["enemies"][1]["name"], "Imp")

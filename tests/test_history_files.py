@@ -291,14 +291,18 @@ class Scripts(Case):
 MOB = dict(id=5, unit=0, name="Rat", life=9.5, armor=None, hits=2, damage=80, peak=40, spells={"Bite": 2}, resisted={},
            schools={"32": {"damage": 80, "resisted": 0}}, heals=[[1.5, 20, None]], health_events=[[1.0, True, 50, 0]], corrections=[[0, 3]],
            hp=900, sides=[False, None], swing_bases=[40.5, None], offhand=False, rolls=2, misses=1, first=0.5, focus=None, switches=[],
-           level=50, swing_times=[1.0, 3.0], raw=40.5, other=[[2.0, 5]], magic=[], contacts=[1.0])
+           level=50, swing_times=[1.0, 3.0], raw=40.5, other=[[2.0, 5]], magic=[], contacts=[1.0], died=10.0)
 ROW = dict(supplemental={}, arcs={"front": {"hit": 1}}, lf=dict(n=0, damage=0, shield=0), other_hits=[[2.0, 5]],
            start="2026-12-14T23:58:34", index=1, zone="Maraudon", profile="Solo", seconds=10.0, boss_exclusion=None, level=50,
            swings=2, raw=40.5, t0=1.0, t1=11.0, duration_s=10.0, damage=80, threat=300.0, cap=1000, mana=900, end=700, enemies=[MOB],
-           ogre_open=[3, 1.5])
+           ogre_open=[3, 1.5], died=True,
+           lost=dict(max_hp=5000, start_hp=4900, hits=[[2.0, 80, 0]], heals=[[1.5, 700, 20, 0]],
+                     self_heals=[[5.0, "Lay on Hands", 5000, 9]], casts=[[2.5, "Holy Shield"]],
+                     before=[[-90.0, "Holy Shield"]], auras=[[3.0, "Sonic Burst", "applied"]], party_hits=[[0, 300]],
+                     deaths=[[8.0, None]]))
 # What later scans of the same format added to a pull and to its enemies.
 LATER = {"supplemental", "arcs", "lf", "other_hits", "ogre_open", "heals", "corrections", "sides", "swing_bases", "switches",
-         "offhand", "rolls", "misses", "magic", "contacts"}
+         "offhand", "rolls", "misses", "magic", "contacts", "died", "lost"}
 TRIAL = dict(n=20, hits=5, effect="Seal of Wisdom", trigger="Melee", rank=2, weapon=1)
 GAP = dict(log="a", zone="Maraudon", instance=True, end=1.0, start=9.0, pull_before=5.0, healer=None, you=[], healer_readings=[],
            gains={}, gain_times=[], healer_gains=[], casts=[], last_spend=None, healer_costs=[], hostile=0)

@@ -385,6 +385,7 @@ class _Events(TypedDict):
     priest_spell_absorbs: NotRequired[list[tuple[float, int]]]
     resolve: NotRequired[dict[str, int]]
     party_hits: NotRequired[dict[str, int]]
+    player_deaths: list[dict]
 
 
 class _Pull:
@@ -401,10 +402,12 @@ class _Pull:
         self.heals = defaultdict(list)
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
+        self.deaths: dict[str, float] = {}      # each enemy's first death, also in the tail after the pull
         self.events: _Events = dict(
             absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[],
             melee=[], damage=[], aura_events=[],
-            mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[], party_hits={})
+            mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[], party_hits={},
+            player_deaths=[])
 
     def begin(self, casts, auras, energizes, last_mana, rules):
         self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules, self.saved.get("haste"))
@@ -428,6 +431,15 @@ class _Pull:
             self.health_events[e.dst].append((t, e.src == me, amount, overkill))
             if e.src != me and (e.src or "").startswith(("Player-", "Pet-")):
                 self.other_damage[e.dst].append((t, e.src, amount))
+
+    def record_death(self, e, me):
+        """An enemy's or a player's death. The group's killing blow and the death it causes often come just after your
+        last exchange, which ends the pull. The flag 1 marks Feign Death."""
+        t = _rel(e.ts, self.start)
+        if not (e.dst or "").startswith("Player-"):
+            self.deaths.setdefault(e.dst, t)
+        elif not (e.sfx and combatlog_lines.int_or_none(e.sfx[-1])):
+            self.events["player_deaths"].append(dict(t=t, target=e.dst, you=e.dst == me))
 
     def _swings_and_heals(self, e, me, t, order, source_hostile, target_hostile):
         events = self.events
@@ -562,6 +574,7 @@ class _Pull:
                 self.activity[e.src].append((t, "activity", None))
         if e.ev == "UNIT_DIED" and _unit(e.dst):
             self.activity[e.dst].append((t, "death", None))
+            self.record_death(e, me)
         if e.adv and (e.adv[combatlog_lines.A_GUID] in (e.src, e.dst)) and (source_hostile or target_hostile):
             guid = e.adv[combatlog_lines.A_GUID]
             hp, maximum = _adv_num(e, combatlog_lines.A_HP), _adv_num(e, combatlog_lines.A_HPMAX)
@@ -609,6 +622,7 @@ class _Pull:
                                  name=info.get("name"), npc_id=info.get("npc_id"), level=info.get("level"),
                                  armor=info.get("armor"), first=min(times, default=None), last=max(times, default=None),
                                  death=next((t for t, k, _ in activity if k == "death"), None),
+                                 died=self.deaths.get(guid),
                                  health=[dict(t=t, hp=hp, max_hp=maximum) for t, kind, sample in activity
                                          if kind == "health" for hp, maximum in (sample,)])
             creature = (self.saved.get("creature_types") or {}).get(guid)
@@ -729,6 +743,8 @@ class _TimelineReader:
             delay = (e.ts - p.end).total_seconds()
             if delay <= self.tail and e.dst in p.targets:
                 p.record_damage(e, self.me)
+            if delay <= self.tail and e.ev == "UNIT_DIED":
+                p.record_death(e, self.me)
             if (delay <= self.armor_tail and e.ev == "SWING_DAMAGE_LANDED" and e.dst == self.me
                     and combatlog_lines.is_hostile_npc(e.src, e.src_flags)):
                 p.record_armor(e, self.me, order)
