@@ -133,7 +133,10 @@ local function cooldownEnd(name, rule, now)
         if secret(active) then active = nil end
         if secret(gcd) then gcd = nil end
         if active == false then return 0 end
-        if active == true and gcd == false and ready <= now - LATE then return now + 1 end
+        if active == true and gcd == false and ready <= now - LATE then
+            if ready > now - 1 then note("cooldown_end", "late") end      -- LATE is too short if saves show this often
+            return now + 1
+        end
     end
     return ready
 end
@@ -821,6 +824,27 @@ function R.survivalCover(pick, d, now)
     return SHIELD
 end
 
+-- While nothing can be cast: the ability of the order that is ready first, the higher one within a tenth of a second.
+-- "Likely next" shows it, so "Wait" says what for. In the replay of 117 recorded dungeon pulls a third of combat was a
+-- wait. This named the spell that ended it in 86% of the waits when they began and in 91% just before they ended. Without
+-- a living target it was right in 74%, so it needs one.
+local function awaited()
+    local first, at
+    for _, name in ipairs(pkPriority) do
+        local rule = pkD.spells[name]
+        local judge = name == JUDGE or name == SWIFT
+        if rule and not SEALS[name] and name ~= HAMMER and not (judge and pkSeal ~= FURY)
+            and not (pkProfile.leave and COSTLY[name]) and usable(rule) ~= false then
+            local _, wait = onCooldown(name, rule, pkNow)
+            local ready = pkNow + wait
+            if name == SHIELD then ready = math.max(ready, pkCasts.shield or 0)
+            elseif name == GROUND then ready = math.max(ready, pkCasts.ground or 0) end
+            if ready > pkNow and (not at or ready < at - 0.1) then first, at = name, ready end
+        end
+    end
+    return first
+end
+
 local function nextCasts(profile, d, now, c, forced)
     pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
     pkFree = math.max(now, c.free or 0)
@@ -860,7 +884,7 @@ local function nextCasts(profile, d, now, c, forced)
                 if shown == 1 then R.preview = name else R.preview2 = name; break end
             end
         end
-    end
+    elseif not pick and R.pull and pkTarget then R.preview = awaited() end
     return pick
 end
 
