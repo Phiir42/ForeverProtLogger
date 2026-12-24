@@ -260,7 +260,7 @@ Still assumed:
 - Whether Forever has expertise on gear, and its conversion.
 - A level-45 combat log to recalibrate mob levels, hit sizes, block rates and mana.
 - Judgement's low crit rate (4.9%).
-- Spirit's value between pulls: less time drinking. Not a threat or survival effect, so it isn't scored.
+- Spirit's value between pulls is in the simulated scores since 24 December 2026 (`gear_trials.rested`), not in this averaged model.
 
 ## Takeaways (v3.10)
 

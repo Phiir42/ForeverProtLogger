@@ -8,6 +8,46 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Mana restored between pulls, 24 December 2026
+
+The gear scores play recorded pulls one at a time. Every trial opened at the recorded mana whatever the sheet, so Spirit,
+mana per 5 s and Intellect earned nothing for the time between pulls. `gear_trials.rested` now opens a trial with what
+the change in regeneration restores in the seconds since the pull before (`rotation_cumulative.mark_rests`). Spirit
+counts outside the five-second rule. A pull that opened at full mana opens at the new maximum.
+
+`python -m research.mana_income --last 8 --trials 24 --zones ...` at 5bd997dd (snapshot 321) checked it on the last eight
+runs of Uldaman, Krol'dok Stronghold, Zul'Farrak, Maraudon, Alcaz Prison and the Temple of Atal'Hakkar, 354 pulls with a
+mean gap of 29.5 s, played with the installed advice. "One pull" is the old way, "rested" the new one, and "carried" a
+whole run in which each pull opens with what the last one left. ± is two standard errors over the dice. Value adds 2.25
+threat for each mana left at the end of a pull, as the scores do, to the first two.
+
+| Change | Threat, one pull | rested | carried | Survival cost, one pull | rested | carried | Share of the carried value, one pull | rested |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 40 Spirit | +0.11 ± 0.04% | +0.81 ± 0.06% | +1.63 ± 0.11% | -0.02 ± 0.12% | -0.10 ± 0.17% | -0.42 ± 0.16% | 9% | 86% |
+| 20 mana per 5 s | +1.59 ± 0.07% | +2.15 ± 0.07% | +4.08 ± 0.11% | -0.44 ± 0.22% | -0.34 ± 0.21% | -1.01 ± 0.23% | 60% | 87% |
+| 40 Intellect | +2.35 ± 0.08% | +2.44 ± 0.08% | +5.09 ± 0.13% | -0.43 ± 0.19% | -0.45 ± 0.19% | -0.90 ± 0.19% | 73% | 81% |
+
+The three now fall short of the carried run by about the same share, so they are weighed fairly against each other. They
+stay 13 to 19% low in threat, and their survival saving, about 1% of the cost for a step this large, is still counted at
+a third to a half. The carried runs themselves rest on the gap model, which the logs check
+(`carried_runs.gap_check`), and on advice that is followed at every cast.
+
+## Cannibalize between pulls, 24 December 2026
+
+`python -m research.cannibalize` on 49 logs that end before 22 December, 12:00 ET. The corpses that count are Undead and
+Humanoid by the classic creature types.
+
+- 134 casts, 114 of them between two pulls of a dungeon visit. 90 gave all five ticks: 35% of maximum mana and 35% of
+  maximum health (a median 886 of 1,475 healing was overhealing). The first tick comes after 2 s, the last after 10 s. The
+  shortest time between two casts was 120.0 s. 17 more casts failed for want of a corpse.
+- A cast 4 s after every pull that ended under 65% of maximum mana, with the spell ready and an edible corpse within 10
+  yards, would have added about 3 casts a run on the eight runs above. Carried through the runs that is +0.89 ± 0.08%
+  threat and -0.19 ± 0.07% survival cost. With a line of 80% it is +0.98% and -0.20%.
+- In six visits, 49 gaps with a cast lasted 13.7 s longer (95% interval 6.5 to 20.4) than 53 like gaps without one. You
+  may have cast when the group was going to wait anyway, so this is an upper bound for the delay.
+
+No cue was built: the gain is inside the margins by which the build changes advice, and it can cost the group time.
+
 ## Wins that the kill check rejected, 24 December 2026
 
 The pull library plays a recorded pull only when each enemy has one killing blow, the last hit on it, that the replay
