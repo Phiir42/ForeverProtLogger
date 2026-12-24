@@ -30,6 +30,7 @@ local judgement = {
 function L.judgementNote(seal)
     return judgement[seal] or "Applies the Judgement effect of your active Seal"
 end
+local GLOBAL = 1.5       -- seconds of global cooldown; haste shortens it, so an icon timed with it is at most early
 local WHEN = {
     [CRUSADER] = "Judgement missing",
     [WISDOM] = "recover mana",
@@ -130,6 +131,14 @@ local function call(kind, fn, ...)
     local p = R.pull
     if p and p.reads[kind] ~= "plain" then note(kind, "plain") end
     return a, b
+end
+
+-- The instance's name as the combat log and the PC's tables have it, and its kind. The client called this dungeon
+-- "Sunken Temple" in all 75 records of December 2026, while the log enters "The Temple of Atal'Hakkar".
+L.LOG_NAMES = { ["Sunken Temple"] = "The Temple of Atal'Hakkar" }
+function L.instance(kind)
+    local name, where = call(kind, GetInstanceInfo)
+    return name and L.LOG_NAMES[name] or name, where
 end
 
 local function plainNumber(v) return type(v) == "number" and not secret(v) end
@@ -513,6 +522,8 @@ function R.onCast(unit, _, spellID)
     end
     local pair = R.pull and R.recordPair(R.pull, name, now)
     c[name] = now
+    -- When the global cooldown of this cast ends. The two spells with a cast time started theirs before now.
+    if rule.gcd ~= false and name ~= HAMMER and name ~= HOLY_WRATH then c.free = now + GLOBAL end
     if SEALS[name] then
         if R.pull then
             local hint = R.pull.holdHint

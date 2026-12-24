@@ -169,12 +169,16 @@ def cue_checks(db):
     out.append(("Seal before dungeon pulls", "pass" if dungeon else "no data",
                 f"{len(bare)} of {len(dungeon)} dungeon pulls began without a seal; a seal icon had been up before "
                 f"{told} of them"))
-    asked = [r["victims"] for r in dungeon if isinstance(r.get("victims"), dict)]
-    plain, hidden, failed, party = (sum(v[key] for v in asked if isinstance(v.get(key), (int, float)))
-                                    for key in ("plain", "hidden", "failed", "party"))
-    out.append(("Enemy's target readable in dungeons",
-                "no data" if not plain + hidden + failed else "pass" if plain and not hidden + failed else "fail",
-                f"{plain:.0f} plain, {hidden:.0f} hidden, {failed:.0f} unanswered; {party:.0f} named a party member"))
+    asked = [r["holders"] for r in dungeon if isinstance(r.get("holders"), dict)]
+    n = {key: sum(v[key] for v in asked if isinstance(v.get(key), (int, float)))
+         for key in ("held", "loose", "party", "both", "none", "hidden")}
+    # The status can be plain and still name nobody: a client that says "on you" for every enemy says it for the others too.
+    seen = n["held"] + n["loose"]
+    out.append(("Enemy's holder readable in dungeons",
+                "no data" if not seen + n["hidden"] + n["none"]
+                else "pass" if n["loose"] and not n["hidden"] and n["both"] <= seen * .1 else "fail",
+                f"{n['held']:.0f} on you, {n['loose']:.0f} not on you, {n['party']:.0f} on a party member only, "
+                f"{n['both']:.0f} on both, {n['none']:.0f} unanswered, {n['hidden']:.0f} hidden"))
     return out
 
 

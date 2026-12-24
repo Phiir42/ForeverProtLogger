@@ -51,6 +51,27 @@ class Visits(unittest.TestCase):
         self.assertLess(ready[.5], ready[.2])
         self.assertGreaterEqual(ready[None], ready[.2])
 
+    def test_a_kit_changes_only_its_own_cue(self):
+        self.assertEqual(ev.rules("installed"), ev.rules(.2))
+        for name, changes in ev.KITS.items():
+            mine, base = ({r.name: r for r in ev.rules(s)} for s in (name, "installed"))
+            self.assertEqual({n for n in base if mine[n] != base[n]}, set(changes), name)
+
+    def test_a_varied_share_follows_the_state_of_the_pull(self):
+        rule = {r.name: r for r in ev.rules("hands 30% with 12+")}[ps.LAY_ON_HANDS]
+        dead = {r.name: r for r in ev.rules("hands 30% once the healer is dead")}[ps.LAY_ON_HANDS]
+        held = {r.name: r for r in ev.rules("Bulwark 40% while hands can't be cast")}[ps.BULWARK]
+        cues = ev.Cues(None, (), SPENDS)
+
+        def limit(rule, engaged=5, away=(100., ev.ad.FOREVER), now=0., ready=0.):
+            return cues._limit(mock.Mock(engaged=engaged, now=now, healer=mock.Mock(away=away), forbearance_end=50.,
+                                         ready={ps.LAY_ON_HANDS: ready}, spells={ps.LAY_ON_HANDS: mock.Mock(family=None)}),
+                               rule)
+        self.assertEqual([limit(rule, n) for n in (1, 11, 12, 20)], [.2, .2, .3, .3])
+        self.assertEqual([limit(dead, now=t) for t in (0., 101.)], [.2, .3])
+        self.assertEqual(limit(dead, away=(0., 8.), now=1.), .2)
+        self.assertEqual([limit(held, ready=r) for r in (0., 60.)], [.7, .4])
+
     def test_the_report_compares_with_the_first_share(self):
         text = "\n".join(ev.report(ev.compare(self.study, (.2, .4), (1.5,)), (.2, .4)))
         self.assertIn("+0.00 ± 0.00", text)

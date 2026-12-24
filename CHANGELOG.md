@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- For an item that is not in the score table, the tooltip now counts "Restores 12 Health per 5 sec" (about 7 Stamina's
+  worth) and the mana that armor such as the Zealot Plate restores when you are struck. Both counted as nothing.
+- For such an item, the tooltip also counts how unsure the value of a proc, use or other effect line is. Its margin was
+  more than 30% too small on about one in six such items, so Mindtap Talisman, for example, read as a clear upgrade
+  where the PC is unsure.
+- The recovery report no longer reads your mana one cast too high when a pull opened with your own cast (about one opening
+  in ten). No advice uses it.
 - Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
   Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
   (was 56). No order changes at level 54; gear scores move as you near level 60.
@@ -43,6 +50,25 @@
 
 ## 0.5.161 (2026-12-24)
 
+- In a dungeon, an arrow at the left of a nameplate marks an enemy that attacks a party member. Red is an enemy on your
+  healer, and gold is one on anyone else. Beside it is the spell that brings the enemy back: Judgement or Swift Judgement, or
+  Seal of Fury first when it isn't up. Gold shows only while a Judgement is ready. In four dungeon visits of 14 to 18
+  December, an enemy on the healer for a second stayed about seven more, and you went for one in seven of them within
+  five seconds. `/fpl targetmark off` turns the marks off.
+- The note "Not on you" becomes "On your healer" when that is where the enemy is. In dungeons it shows only for the healer,
+  and only if the game lets the addon read who holds an enemy there.
+- In a pull, the highlight asks for Seal of Fury 1.5 seconds before it runs out, at its place in the order. Until now it
+  waited until no seal was up, and the seal was then missing for about four seconds each time. In the simulator a renewal
+  that late costs 0.5% more survival cost and 0.5% threat. Outside a pull nothing changes.
+- While the panel says "Wait" on a living target, "Likely next" shows the ability that will be ready first. It used to be
+  empty then, which is about 30% of your time in combat.
+- The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about
+  to be ready, the icon names it at once instead of a lower ability first. Judgement and Swift Judgement also show up about
+  a quarter of a second sooner. In a replay of 117 of your dungeon pulls, the next cast is on the icon for the whole global
+  cooldown in 82% of cases, up from 69%.
+- In Sunken Temple, the list of mobs to open on shows between pulls, Preparation has the dungeon's notes and picture, and a
+  boss that has its own order gets it. The game and the combat log use different names for this dungeon, so none of these
+  were found.
 - Hammer of Justice shows in blue while it is ready and an enemy with mana casts within its reach: a row on the panel, its
   button, and a mark over the caster's nameplate. Your own target goes first. The game hides which spell it is, so read the
   name on the cast bar. Bosses are left out, because most are immune. `/fpl stuncue off` turns it off.

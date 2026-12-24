@@ -1,6 +1,10 @@
-r"""At which share of health should the Lay on Hands cue come? Whole recorded visits, with one pull at a time going wrong.
+r"""When should the emergency cues come? Whole recorded visits, with one pull at a time going wrong.
 
     python -m research.emergency_visits --work <folder with the history, export and rotation> --trials 16
+        [--shares 0.2 0.25 | --kits installed "hands 30% with 12+"]
+
+--shares moves the Lay on Hands cue for every pull. --kits plays the named cues of KITS, whose shares follow what the addon
+can read in a pull: the enemies fighting you, which spells are cooling down and whether the healer is dead.
 
 A cue that comes early saves you more often in a pull that goes wrong, but Lay on Hands may still be cooling down from a
 pull that did not need it. research/adversity.py leaves that out, because its pulls start with everything ready.
@@ -9,7 +13,7 @@ the planner's visits with the installed cues and the potion cue, cooldowns carri
 with 5 or more enemies or a boss is also played once from the same start with each trouble. That play leads nowhere, so
 troubles don't add up over the visit."""
 import argparse
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import functools
 import math
 from pathlib import Path
@@ -25,17 +29,77 @@ LEAST = 5
 TROUBLES = (
     ad.BY_KEY["dead"], ad.BY_KEY["hard"], ad.BY_KEY["adds"],
     ad.Trouble("together", "Adds, 20% harder hits, healer away for 8 s", healer_out=(ad.ANYWHERE, 8.), adds=.5, damage=1.2),
+    ad.Trouble("swarm", "Twice as many enemies, healer away for 8 s", healer_out=(ad.ANYWHERE, 8.), adds=1.),
 )
 
 
+@dataclass(frozen=True)
+class Varied(cs.Rule):
+    """A Rule whose share follows the state of the pull. The first that holds counts: `dead` once the healer is dead,
+    `spent` while its spell can't be cast (cooling down or Forbearance), the last of `crowd` whose number of enemies is
+    fighting you, then the Rule's own limits."""
+    dead: float | None = None
+    spent: tuple = ()
+    crowd: tuple = ()
+
+
+class Cues(cs.Planner):
+    """The Planner that also plays Varied rules."""
+
+    def _limit(self, sim, rule):
+        if not isinstance(rule, Varied):
+            return super()._limit(sim, rule)
+        away = getattr(sim.healer, "away", None)
+        if rule.dead is not None and away and away[0] <= sim.now and away[1] >= ad.FOREVER:
+            return rule.dead
+        if rule.spent and self._spent(sim, rule.spent[0]):
+            return rule.spent[1]
+        crowd = [share for enemies, share in rule.crowd if sim.engaged >= enemies]
+        return crowd[-1] if crowd else super()._limit(sim, rule)
+
+    @staticmethod
+    def _spent(sim, name):
+        """Cooling down or under Forbearance. The global cooldown and a cast under way don't count."""
+        ready = sim.ready.get(sim.spells[name].family or name, 0.) if name in sim.spells else math.inf
+        return max(ready, sim.forbearance_end if name in ps.FORBEARANCE_SPELLS else 0.) > sim.now + cs.EPS
+
+
+BULWARK, HANDS, POTION = ps.BULWARK, ps.LAY_ON_HANDS, cs.HEALING_POTION
+# {name: the cues that differ from the installed ones: a share for every pull, or what Varied adds to the installed share}
+KITS = {
+    "installed": {},
+    "hands 25%": {HANDS: .25},
+    "hands 30% with 8+": {HANDS: dict(crowd=((8, .3),))},
+    "hands 30% with 12+": {HANDS: dict(crowd=((12, .3),))},
+    "hands 40% with 12+": {HANDS: dict(crowd=((12, .4),))},
+    "hands 30% once the healer is dead": {HANDS: dict(dead=.3)},
+    "hands 30% while Bulwark can't be cast": {HANDS: dict(spent=(BULWARK, .3))},
+    "Bulwark 50%": {BULWARK: .5},
+    "Bulwark 85%": {BULWARK: .85},
+    "Bulwark 50% up to 4 enemies": {BULWARK: dict(limits=(.5, .5, .7))},
+    "Bulwark never up to 4 enemies": {BULWARK: dict(limits=(None, None, .7))},
+    "Bulwark 85% with 8+": {BULWARK: dict(crowd=((8, .85),))},
+    "Bulwark 50% with 12+": {BULWARK: dict(crowd=((12, .5),))},
+    "Bulwark 40% while hands can't be cast": {BULWARK: dict(spent=(HANDS, .4))},
+    "potion 40% with 8+": {POTION: dict(crowd=((8, .4),))},
+    "potion 50% with 8+": {POTION: dict(crowd=((8, .5),))},
+}
+
+
 def rules(share):
-    """The installed cues and the healing potion's, with Lay on Hands under `share` of health; None: never."""
+    """The installed cues and the healing potion's, with Lay on Hands under `share` of health; None: never. Or the cues
+    of KITS by name."""
     cues = cs.ladder()
-    if share is None:
+    cues[POTION] = cs.Rule(POTION, (POTION_SHARE,) * 3)
+    if isinstance(share, str):
+        for name, change in KITS[share].items():
+            old = cues[name]
+            cues[name] = (Varied(**{**vars(old), **change}) if isinstance(change, dict)
+                          else replace(old, limits=(change,) * 3))
+    elif share is None:
         del cues[ps.LAY_ON_HANDS]
     else:
         cues[ps.LAY_ON_HANDS] = replace(cues[ps.LAY_ON_HANDS], limits=(share,) * 3)
-    cues[cs.HEALING_POTION] = cs.Rule(cs.HEALING_POTION, (POTION_SHARE,) * 3)
     return tuple(cues[n] for n in cs.ORDER if n in cues)
 
 
@@ -59,7 +123,7 @@ def _visit(job):
     study = cp._study
     visit, kit, spends = study.visits[v], rules(share), study.spends
     carry, left = None, {n: s.stock for n, s in spends.items() if s.stock is not None}
-    total = dict(cost=0., died=0, threat=0., hands=0, seconds=0.)
+    total = dict(cost=0., died=0, threat=0., hands=0, potions=0, seconds=0.)
     branches = []
     for i, pull in enumerate(visit.pulls):
         start, seed = cs.opening(visit, i, carry), cs.seed_of(visit, trial, i, study.seed + cp.SEEDS * v)
@@ -67,6 +131,7 @@ def _visit(job):
         def planner(left=left, i=i, pull=pull):
             made = cs.policy(pull, i, study.orders, kit, spends, left=left)
             made.reaction = reaction
+            made.__class__ = Cues
             return made
         if pull.encounter.healer is not None and (pull.boss or len(pull.encounter.mobs) >= LEAST):
             ready = start.cooldowns.get(ps.LAY_ON_HANDS, 0.) <= 0.
@@ -83,7 +148,8 @@ def _visit(job):
         total["died"] += got.died
         total["threat"] += got.threat
         total["seconds"] += got.seconds
-        total["hands"] += sum(name == ps.LAY_ON_HANDS for _, name, _ in got.uses)
+        total["hands"] += sum(name == HANDS for _, name, _ in got.uses)
+        total["potions"] += sum(name == POTION for _, name, _ in got.uses)
     return total, branches
 
 
@@ -113,7 +179,7 @@ def compare(study, shares, reactions, workers=1):
 
 
 def named(share):
-    return "never" if share is None else f"{share:.0%}"
+    return share if isinstance(share, str) else "never" if share is None else f"{share:.0%}"
 
 
 def report(found, shares):
@@ -126,14 +192,16 @@ def report(found, shares):
         yield (f"Whole visits ({len(base['visits']['cost'])}) without trouble. Changes are against {named(shares[0])}, ± two "
                "standard errors over visits. Cost in pools of the healer's mana.")
         yield ""
-        yield "| Under | Cost a visit | Change | Deaths a visit | Change | Threat a visit | Lay on Hands a visit |"
-        yield "|---|---:|---:|---:|---:|---:|---:|"
+        yield ("| Under | Cost a visit | Change | Deaths a visit | Change | Threat a visit | Lay on Hands a visit | "
+               "Potions a visit |")
+        yield "|---|---:|---:|---:|---:|---:|---:|---:|"
         for share in shares:
             mine = found[reaction, share]["visits"]
             yield (f"| {named(share)} | {cell(paired(mine['cost'], base['visits']['cost']))} | "
                    f"{cell(paired(mine['died'], base['visits']['died']))} | "
                    f"{paired(mine['threat'], base['visits']['threat'])[1]:+,.0f} | "
-                   f"{fmean(fmean(x) for x in mine['hands'].values()):.2f} |")
+                   f"{fmean(fmean(x) for x in mine['hands'].values()):.2f} | "
+                   f"{fmean(fmean(x) for x in mine['potions'].values()):.2f} |")
         for t in TROUBLES:
             yield ""
             yield f"{t.title}: {len(base[t.key]['died'])} pulls, each in its place in the visit. Deaths per 100."
@@ -157,6 +225,7 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--last", type=int)
     p.add_argument("--shares", type=float, nargs="+", default=SHARES)
+    p.add_argument("--kits", nargs="+", choices=list(KITS), help="play these cues instead of --shares; the first is the base")
     p.add_argument("--reactions", type=float, nargs="+", default=(1.5, .5, 3.))
     p.add_argument("--workers", type=int, default=sim_pool.workers())
     a = p.parse_args(argv)
@@ -166,7 +235,7 @@ def main(argv=None):
     orders = run_trials.installed(carried_runs.rotation_input(a.work))
     study = cp.study_of(visits, cs.available(template.base.snap), orders, template.base.char, a.trials, last=a.last,
                         seed=a.seed)
-    shares = [*a.shares, None]
+    shares = a.kits or [*a.shares, None]
     print("\n".join(report(compare(study, shares, a.reactions, a.workers), shares)))
 
 

@@ -15,19 +15,17 @@ def spans(text):
 
 
 class RotationCues(StyledBase):
-    # Two enemies on nameplates; TestVictim answers "is this enemy's target that party member".
+    # Two enemies on nameplates; TestStatus is the simple threat status of a member against one of them.
     PARTY = display.RotationDisplay.PLATES + """
         IsInRaid = function() return false end
         IsInGroup = function() return true end
         GetNumSubgroupMembers = function() return 2 end
-        local same = UnitIsUnit
-        UnitIsUnit = function(a, b)
-            if a:find("^nameplate%dtarget$") and b:find("^party%d$") then return TestVictim(a, b) end
-            return same(a, b)
+        TestStatus = function(who, unit) return who == "player" and 3 or 0 end
+        local status = UnitThreatSituation
+        UnitThreatSituation = function(who, unit)
+            if unit and unit:find("^nameplate") then return TestStatus(who, unit) end
+            return status(who, unit)
         end
-        local attack = UnitCanAttack
-        UnitCanAttack = function(a, b) return b:find("^nameplate") ~= nil or attack(a, b) end
-        TestVictim = function(a, b) return a == "nameplate1target" and b == "party2" end
     """
 
     def rows(self, kind):
@@ -111,34 +109,34 @@ class RotationCues(StyledBase):
             self.pull(1.0)
         self.assertEqual((len(self.rows("dungeon")), len(self.rows("world"))), (3, 2))
 
-    def test_the_party_question_is_counted_and_shows_nothing(self):
-        for answer, want in (("a == 'nameplate1target' and b == 'party2'", ("plain", 1)),
-                             ('Mock.secret("boolean", "same")', ("hidden", 0)), ("nil", ("failed", 0))):
+    def test_the_threat_status_is_counted_in_dungeons(self):
+        for answer, want in (("who == 'player' and 3 or 0", {"held": 2}),
+                             ("who == 'player' and 1 or who == 'party2' and 3 or 0", {"loose": 2, "party": 2}),
+                             ("3", {"held": 2, "both": 2}), ("nil", {"none": 2}),
+                             ('Mock.secret("number", "status")', {"hidden": 2})):
             with self.subTest(answer=answer):
                 g = self.start(HIDDEN_COOLDOWNS + self.PARTY)
-                g.lua.execute('Mock.setInstance("Maraudon"); TestVictim = function(a, b) return %s end' % answer)
+                g.lua.execute('Mock.setInstance("Maraudon"); TestStatus = function(who, unit) return %s end' % answer)
                 g.enter_combat()
                 for i in (1, 2):
                     g.lua.execute(f'TestPlates["nameplate{i}"] = true')
                     g.fire("NAME_PLATE_UNIT_ADDED", f"nameplate{i}")
                 g.advance(10.0)
-                self.assertIsNone(g.ns.rotation.R.pull.loose)
                 g.leave_combat()
-                kind, party = want
-                seen = dict(self.rows("dungeon")[0].victims.items())
-                looks = seen[kind] // 2
+                seen = dict(self.rows("dungeon")[0].holders.items())
+                looks = max(seen.values()) // 2
                 self.assertGreaterEqual(looks, 4)           # every 2 s, not on every count
                 self.assertLessEqual(looks, 6)
-                self.assertEqual(seen, dict(dict(plain=0, hidden=0, failed=0), **{kind: seen[kind], "party": party * looks}))
+                self.assertEqual({k: n for k, n in seen.items() if n}, {k: n * looks for k, n in want.items()})
                 self.assertEqual(g.errors, [])
 
     def test_the_question_is_not_asked_outdoors_or_alone(self):
         g = self.start(HIDDEN_COOLDOWNS + self.PARTY)
         self.pull()
-        self.assertIsNone(self.rows("world")[0].victims)
+        self.assertIsNone(self.rows("world")[0].holders)
         g.lua.execute('Mock.setInstance("Maraudon"); GetNumSubgroupMembers = function() return 0 end')
         self.pull()
-        self.assertIsNone(self.rows("dungeon")[0].victims)
+        self.assertIsNone(self.rows("dungeon")[0].holders)
 
     def test_the_pc_report_reads_the_saved_rows(self):
         g = self.start(HIDDEN_COOLDOWNS + self.PARTY)
@@ -147,6 +145,7 @@ class RotationCues(StyledBase):
             Mock.addon.rotation.R.rebuild()
             Mock.setInstance("Maraudon")
             TestPlates.nameplate1 = true
+            TestStatus = function(who) return who == "player" and 0 or 3 end
         """)
         g.advance(30)
         g.setTarget({})
@@ -163,7 +162,7 @@ class RotationCues(StyledBase):
         self.assertEqual(out["Shown recommendations recorded"], ("pass", "2 dungeon and 0 outdoor pulls"))
         self.assertEqual(out["Seal before dungeon pulls"],
                          ("pass", "1 of 2 dungeon pulls began without a seal; a seal icon had been up before 1 of them"))
-        self.assertEqual(out["Enemy's target readable in dungeons"][0], "pass")
+        self.assertEqual(out["Enemy's holder readable in dungeons"][0], "pass")
 
 
 if __name__ == "__main__":
