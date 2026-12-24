@@ -22,6 +22,16 @@
 - Match EllesmereUI style now uses its background and border on the rotation panel and its accent colour on the
   suggested action, row numbers, highlight, count badge, inner border and dividers.
 
+## 2026-12-24
+
+- Wear, Keep or Sell names the right trinket or ring to take off for each pull size. Before, it named one for all fights.
+- Recommended sets and the verdicts say when a score counts on a use with a long cooldown, such as Chained Essence of
+  Eranikus: in how many pulls and, in the sets, on how many enemies and what the use is worth.
+- Weapon swaps in the sets and the verdicts name the enchant you would lose. It stays out of the score.
+- Spare gear for two or more Krol'dok slots no longer switches every set to the older scoring method.
+- The advice again uses recorded runs that lie exactly five levels below the nearest one. A rounding error dropped the
+  Maraudon run of 14 December.
+
 ## 2026-12-23
 
 - The working rules are one page (`AGENTS.md`). A second agent reviews only changes that could lose recorded history,

@@ -81,6 +81,14 @@ class Weights(unittest.TestCase):
         self.assertEqual({s["seconds"] for s in every["shapes"]}, {10, 40})
         self.assertEqual(rc.near_levels([]), [])
 
+    def test_a_run_exactly_at_the_level_gap_is_kept_whatever_the_rounding(self):
+        # At level 54 the 14 December Maraudon run lies five levels below the nearest one and was dropped.
+        for level in range(40, 61):
+            for nearest in range(level - 12, level + 1):
+                rows = [(math.exp(-(level - n) / rc.LEVEL_SCALE), dict(n=n))
+                        for n in (nearest, nearest - rc.LEVEL_GAP, nearest - rc.LEVEL_GAP - 1)]
+                self.assertEqual([r["n"] for _, r in rc.near_levels(rows)], [nearest, nearest - rc.LEVEL_GAP])
+
     def test_a_pull_recorded_at_a_lower_level_has_its_enemies_lifted_to_the_current_level(self):
         enemy = dict(level=44, raw=200, swing_bases=[None, 180], other=[[3.0, 100]], damage=380, peak=200, hp=5000,
                      kind=dict(hit=210, speed=2.0))
