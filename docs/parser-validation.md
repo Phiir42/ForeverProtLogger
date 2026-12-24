@@ -22,7 +22,9 @@ history also lacked many deaths, because a pull ends at your last exchange and t
 seconds after it: 333 of the 369 enemies without a recorded death died there.
 
 **The repair** (`kill_records.repaired`). The enemy dies at its last hit before the recorded death, and its health is
-the damage it took until then. The death record follows the killing blow by a median 0.02 seconds and at most 0.41
+the damage it took until then. An enemy that took less than half of its logged health is not
+repaired, because most of its fight was probably an earlier pull: 43 of the repairs were like that, and in 18 of them an
+enemy of the same name had been left alive less than two minutes before. The death record follows the killing blow by a median 0.02 seconds and at most 0.41
 (1,622 enemies), so hits up to 0.5 seconds after it count. Hiding the killing blow of one enemy in 60 clean pulls changed
 the simulated damage taken by +1.3% ± 0.4%. Clean enemies are unchanged. A pull you died in is never repaired: cutting
 the same pulls off as at a death changed damage taken by -15.6% ± 3.0%.

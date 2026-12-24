@@ -57,10 +57,14 @@ def reproducible(row):
 # The death record follows the killing blow by a median 0.02 s and at most 0.41 s (1,622 enemies with both, 28 logs to
 # 18 December 2026). A judgement a little above that.
 KILL_SLACK = .5
+# An enemy that took less than this share of its logged health was mostly fought in an earlier pull: on 24 December 2026,
+# 18 of 43 such enemies had one of the same name left alive in a pull that ended under 2 minutes before. A judgement.
+PART_FIGHT = .5
 
 
 def repaired(enemy):
-    """The enemy with one killing blow that the replay reproduces, or None when the log shows no death or no damage.
+    """The enemy with one killing blow that the replay reproduces, or None when the log shows no death, no damage
+    or only the end of a longer fight (PART_FIGHT).
 
     A clean record stays as it is. Three things spoil the others: a hit that takes exactly the health left is mostly
     marked -1 like any other (58 of 82 such hits), several hits can carry a killing mark, and the recorded damage can
@@ -79,10 +83,12 @@ def repaired(enemy):
         return None
     # An earlier hit with a killing mark counts only what it took off.
     kept = [(t, mine, amount - max(0, over), -1) for t, mine, amount, over in hits if t <= died + KILL_SLACK]
-    if not kept or kept[-1][0] <= enemy["first"] or any(hit[2] < 0 for hit in kept):
+    if not kept or kept[-1][0] < enemy["first"] or any(hit[2] < 0 for hit in kept):
         return None
     kept[-1] = (*kept[-1][:3], 0)
     health = sum(hit[2] for hit in kept)
+    if health < PART_FIGHT * (enemy.get("hp") or 0):
+        return None
     out = dict(enemy, health_events=kept, hp=health, max_hp=enemy.get("hp"), heals=[], corrections=[])
     return out if health > 0 and replay_death(out) == kept[-1][0] else None
 

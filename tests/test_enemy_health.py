@@ -164,6 +164,16 @@ class Health(unittest.TestCase):
         self.assertIsNone(kill_records.repaired(self.enemy([])))
         self.assertIsNone(kill_records.repaired(self.enemy([(9.0, True, 40, -1)])))   # nothing hit it before its death
 
+    def test_the_end_of_a_longer_fight_is_not_a_kill(self):
+        half = [(1.0, True, 20, -1), (5.0, False, 30, -1)]
+        self.assertEqual(kill_records.repaired(self.enemy(half))["hp"], 50)
+        self.assertIsNone(kill_records.repaired(self.enemy(half, hp=101)))
+        self.assertEqual(kill_records.repaired(self.enemy(half, hp=None))["hp"], 50)     # its health was never logged
+
+    def test_an_enemy_can_die_to_its_first_hit(self):
+        fixed = kill_records.repaired(self.enemy([(5.0, True, 8, -1)], hp=8, first=5.0))
+        self.assertEqual((fixed["hp"], health.replay_death(fixed)), (8, 5.0))
+
     def test_only_a_win_in_which_every_enemy_died_is_repaired(self):
         exact = self.enemy([(1.0, True, 40, -1), (5.0, False, 60, -1)])
         fled = self.enemy([(1.0, True, 40, -1)], died=None)

@@ -143,6 +143,15 @@ class Projection(unittest.TestCase):
         self.assertIsNone(first["rows"][0]["lf"])
         self.assertEqual((first["typical"], first["base"]), (50.5, 50))
 
+    def test_missing_damage_of_a_repaired_kill_does_not_inflate_the_projection(self):
+        # 4,500 of the 6,000 health were logged. The creature has 1.5 times the logged health, so the recorded damage
+        # grows by 1.5 as well.
+        fit, brute = self.fit, dict(CATALOG["Near Dungeon"][0], measured_hp=9000)
+        e = dict(enemy(hp=4500, mine=1500, party=3000), max_hp=6000)
+        self.assertAlmostEqual(up.project_enemy(e, brute, KINDS, fit)["hp"], 6750)
+        unseen = dict(brute, measured_hp=None, hp=None, level=45)
+        self.assertAlmostEqual(up.health(unseen, KINDS, fit, e), 6000)
+
     def test_ordinary_enemies_stay_ordinary(self):
         fit = dict(self.fit, elite=(45, 7000), classes={7: False})
         add = dict(enemy(name="Peon", hp=2500, party=500), id=9)

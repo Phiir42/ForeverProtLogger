@@ -209,6 +209,11 @@ def _health_curve(kinds, known):
     return (my - b * mx, b)
 
 
+def full_health(enemy):
+    """The enemy's logged health. hp holds the damage it took instead after kill_records.repaired."""
+    return enemy.get("max_hp") or enemy.get("hp")
+
+
 def non_elite(enemy, fit):
     """Whether a recorded enemy is an ordinary (non-elite) creature: by the catalog when it lists the creature, else by
     its classic class when it is placed in a classic dungeon, otherwise by health under NORMAL_SHARE of an elite's at
@@ -218,7 +223,7 @@ def non_elite(enemy, fit):
         known = classic_classes().get(enemy.get("id"))
     if known is not None:
         return not known
-    seen = enemy.get("max_hp") or enemy.get("hp")       # hp is the recorded damage after kill_records.repaired
+    seen = full_health(enemy)
     if not seen or not fit.get("elite") or not fit.get("curve"):
         return False
     level, hp = fit["elite"]
@@ -239,8 +244,8 @@ def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
         return kind["hp"] * math.exp(slope * (creature["level"] - seen))
     if creature["hp"]:
         return creature["hp"] * fit["ratio"]
-    if enemy and enemy.get("hp") and fit["curve"]:
-        return hp_scale * enemy["hp"] * math.exp(fit["curve"][1] * (creature["level"]
+    if enemy and full_health(enemy) and fit["curve"]:
+        return hp_scale * full_health(enemy) * math.exp(fit["curve"][1] * (creature["level"]
             - (enemy.get("level") or creature["level"])))
     return None
 
@@ -351,8 +356,8 @@ def _projected_hit(enemy, creature, kinds, profile, scale):
 
 def _health_factor(enemy, hp, fit, levels_up):
     """The projected health over the recorded enemy's: from both healths, else the fitted growth per level."""
-    if enemy.get("hp") and hp:
-        return hp / enemy["hp"]
+    if full_health(enemy) and hp:
+        return hp / full_health(enemy)
     if fit["curve"]:
         return math.exp(fit["curve"][1] * levels_up)
     return 1.0
