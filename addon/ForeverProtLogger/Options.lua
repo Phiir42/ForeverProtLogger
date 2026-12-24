@@ -113,7 +113,7 @@ O.CONTROLS = {
         true, function() return rotationSettings().health_potion ~= false end,
         function(v) if (rotationSettings().health_potion ~= false) ~= v then rotation("healthpotion") end end },
     { "check", "mana_potion", "Mana potion cue",
-        "The same in blue for a mana potion while your mana is under 20%. It uses the cooldown of the healing potion.",
+        "The same in blue for a mana potion while your mana is under 20%, which can use up all you carry in one dungeon. It shares the healing potion's cooldown.",
         false, function() return rotationSettings().mana_potion == true end,
         function(v) if (rotationSettings().mana_potion == true) ~= v then rotation("manapotion") end end },
     { "check", "use_items", "Worn item cues",

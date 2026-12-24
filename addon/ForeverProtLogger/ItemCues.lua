@@ -20,6 +20,10 @@ I.POTIONS = {
     mana = { { 13444, 49, "Major Mana Potion" }, { 13443, 41, "Superior Mana Potion" } },
 }
 local POTION_SECONDS = 120
+-- Simulated on 8 recorded visits, 357 pulls (docs/parser-validation.md, "When to prompt for a potion"): a healing potion
+-- under 20% is drunk 0.5 times a visit, under 30% 1.3 times and under 50%, which saves the most, 3.5 times. Deaths do
+-- not tell them apart. 30% is a judgement: it stays an emergency, comes before Lay on Hands at 20% and leaves more time
+-- to press than the simulator's half second. A mana potion gains the same at every share from 20 to 60%.
 I.HEALTH_SHARE, I.MANA_SHARE = 0.30, 0.20
 -- Worn items with a use effect that the gear scores count (model/item_effects.py; tests/test_item_cues.py compares this
 -- list with the item lists in config/candidates). seconds: the cooldown on the tooltip. rule: when the use is worth it.

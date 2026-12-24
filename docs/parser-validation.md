@@ -88,6 +88,37 @@ against 70.2%, 6.0 points of mean absolute error a pull). It had 1.5 deaths agai
 85,231 against 89,324. An immunity's price for the group's damage came to 24,368 against 26,835 logged over 8 uses. In
 one of those uses 4 other members died, which has no price, so an immunity keeps the habit.
 
+### When to prompt for a potion, 24 December 2026
+
+The same planner on the desktop with a fixed share for each potion: 8 visits, 357 pulls, 8 trials, snapshot #321. Changes
+are against the habit (4 potions over these visits), ± two standard errors over the visits. Five of each are carried.
+
+| Healing potion under | Saved a visit (pools) | Deaths a visit | Potions a visit |
+|---|---:|---:|---:|
+| 20% health | +0.16 ± 0.13 | -0.06 ± 0.07 | 0.5 |
+| 30% | +0.23 ± 0.20 | -0.05 ± 0.07 | 1.3 |
+| 40% | +0.44 ± 0.26 | -0.06 ± 0.07 | 2.4 |
+| 50% | +0.60 ± 0.28 | -0.06 ± 0.07 | 3.5 |
+| 60% | +0.53 ± 0.18 | -0.03 ± 0.06 | 4.1 |
+
+Each potion saves the most at 20%. The cue (`ItemCues.lua`) uses 30%, a judgement: it is still for emergencies, it comes
+before Lay on Hands at 20%, and it leaves more time to press than the simulator's half second. A mana potion saves 0.22
+to 0.24 pools and adds 28,000 to 32,000 threat at every share from 20 to 60%, and drinks all five each time, so that cue
+is off by default. No score, set or order counts a potion.
+
+### When the Essence cue comes, 24 December 2026
+
+Attacker count rules replayed on the 16 visits and 369 pulls behind `item_effects.USE_POLICY`. An enemy counts from its
+first hit on you. Ticks are those of the cloud of Chained Essence of Eranikus.
+
+| Rule | Uses | Ticks | Uses a boss pull | Uses a pull of 5+ |
+|---|---:|---:|---:|---:|
+| the scores' policy | 44 | 1,395 | 0.184 | 0.196 |
+| 5 enemies for 2 s, or 5 s into a boss pull (the cue) | 44 | 1,216 | 0.237 | 0.176 |
+| 5 enemies for 2 s | 33 | 1,153 | 0.039 | 0.203 |
+| 4 enemies for 2 s, or 5 s into a boss pull | 46 | 1,125 | 0.224 | 0.155 |
+| on cooldown | 50 | 699 | 0.118 | 0.176 |
+
 ## Plans for spending mana over whole runs, 22 December 2026
 
 [`python -m research.run_planner`](../research/docs/run-planner.md) at 37ed8fc on the desktop: 32 runs with 1,306 pulls, 894 of them

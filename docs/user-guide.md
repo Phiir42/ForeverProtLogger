@@ -226,8 +226,8 @@ A small icon over the panel's top edge, and a tint on the item's action bar butt
 
 | Cue | When it shows in a pull |
 |---|---|
-| Health potion (red) | Under 30% health |
-| Mana potion (blue, off by default) | Under 20% mana |
+| Health potion (red) | Under 30% health, simulated at about one a dungeon run |
+| Mana potion (blue, off by default) | Under 20% mana, simulated at all five carried in a run |
 | Worn item with area damage or a defensive effect, such as Chained Essence of Eranikus (green) | Five enemies on you for 2 seconds, or 5 seconds into a boss pull |
 | Worn item that raises your damage (green) | Two enemies on you for 2 seconds, or a boss |
 | Worn item with a cooldown under 5 minutes (green) | Whenever it is ready |
