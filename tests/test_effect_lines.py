@@ -172,5 +172,27 @@ class ControlAndSummons(unittest.TestCase):
         self.assertAlmostEqual(three, one / 3)
 
 
+
+class HitRates(unittest.TestCase):
+    def hits(self, attackers, **talents):
+        inputs = dict(CHAR=dict(SPEED=1.9, DEF=300, LEVEL=54, DODGE=12, PARRY=14), TALENTS=talents,
+                      FIGHT=dict(N_MOBS=attackers, MOB_SPEED=2.0, MOB_LVL=54, BEHIND=0.2),
+                      ASSUMPTIONS=dict(MOB_DODGE=5, MOB_PARRY=4, HSTRIKE_CD_TRUE=7))
+        r = ie.rates(inputs)
+        return 60 * r["hits"], 60 * r["struck"]
+
+    def test_reckonings_attacks_roll_weapon_procs(self):
+        # 240 logged minutes at level 48 and above had 74.9 landed hits a minute at 54 enemy swings that struck you.
+        hits, struck = self.hits(2.5, RECK_BLOCK=0.4, RECK_CRIT=1.0)
+        self.assertAlmostEqual(struck, 54, delta=2)
+        self.assertAlmostEqual(hits, 74.9, delta=9)
+        self.assertLess(self.hits(2.5)[0], 56)
+
+    def test_more_attackers_bring_more_extra_attacks_up_to_the_lockout(self):
+        one, three, six = (self.hits(n, RECK_BLOCK=0.4, RECK_CRIT=1.0)[0] for n in (1, 3, 6))
+        self.assertLess(one, three)
+        self.assertLess(three, six)
+        self.assertLess(six - three, 3 * (three - one) / 2)
+
 if __name__ == "__main__":
     unittest.main()

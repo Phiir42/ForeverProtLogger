@@ -8,6 +8,15 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Hits that roll weapon procs, 24 December 2026
+
+The averaged gear model counted your white swings, their Seal of Fury hits and Holy Strike, and left out the attacks that
+Reckoning adds. In 12 logs of 9 to 22 December (240 minutes of swinging at level 48 and above) 74.9 hits a minute landed: 38.5
+white swings, 30.4 Seal of Fury hits and 6.0 Holy Strikes. Reckoning gave 9.0 extra attacks a minute, while 54.2 enemy
+swings struck you and 18.4 of them were blocked. The tooltip's chances on those blocks and on 2.0 critical hits, with
+1.5 seconds between gains from blocks, give 8.2. For a character of level 54 the model now has 59, 69 and 82 hits a
+minute against 1, 3 and 6 attackers, where it had 54 for each.
+
 ## Enemy armor by level, 24 December 2026
 
 **What was wrong.** An enemy whose armor no log gives took 50.4 a level less 217, a line through values at levels 20 and 41.
