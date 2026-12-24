@@ -55,7 +55,8 @@ def charged(a, C, OUT, charge):
             r = next(it)
             if isinstance(r, ValueError): raise r
             return dict(r, survival=r["survival"] + x * r[charge.get("field", "net")])
-        res[k, b] = gt._weights_from(ch, s, base, (tuple(c["priority"]), c["reserve"]), cases, a.runs, play)
+        try: res[k, b] = gt._weights_from(ch, s, base, (tuple(c["priority"]), c["reserve"]), cases, a.runs, play)
+        except StopIteration: res[k, b] = None      # the recorded calculation stopped early (no gain from Stamina on these rolls)
     return res
 
 def tables(a, C):
@@ -67,10 +68,10 @@ def tables(a, C):
         W = charged(a, C, OUT, c); base = {(k, b): OUT[k, b]["made"][0] for k, b in OUT}
         print(f"\n### {n} {c}")
         for b in ev["weights"]:
-            z = [W[k, b] for k in ks if (k, b) in W and W[k, b]]
+            z = [W[k, b] for k in ks if W.get((k, b))]
             if not z: continue
             print(f"  {b}: Stamina's saving, % of cost per point {st.fmean(x['stamina_log_cost'] for x in z):.4f} +- {2 * st.stdev([x['stamina_log_cost'] for x in z]) / math.sqrt(len(z)) if len(z) > 1 else 0:.4f}; survival value in Stamina", {s: round(st.fmean(x["survival"].get(s, 0.) for x in z), 3) for s in SHOW[1:] if s in z[0]["survival"]})
-            print("      in pools of healer mana per point x 1000", {s: round(1000 * st.fmean((OUT[k, b]["made"][0]["survival"] + c.get(b, 0.) * OUT[k, b]["made"][0]["net"]) * W[k, b]["stamina_log_cost"] / 100 * (1 if s == "Stamina" else W[k, b]["survival"][s]) for k in ks if (k, b) in W), 3) for s in SHOW if s in z[0]["survival"]})
+            print("      in pools of healer mana per point x 1000", {s: round(1000 * st.fmean((OUT[k, b]["made"][0]["survival"] + c.get(b, 0.) * OUT[k, b]["made"][0]["net"]) * W[k, b]["stamina_log_cost"] / 100 * (1 if s == "Stamina" else W[k, b]["survival"][s]) for k in ks if W.get((k, b))), 3) for s in SHOW if s in z[0]["survival"]})
         for k in ks:
             e2 = dict(ev, weights={b: W[k, b] for b in ev["weights"] if W.get((k, b))}); cache, pr, PRO, inv, _ = desk.tables(C, a, e2)
             V = iv.verdicts(cache, inv, item_key); S = {}
@@ -116,9 +117,10 @@ def report(a, C=None):
         sh = []
         for i, r in enumerate(key0["rows"]):
             z = [{(x["name"], x["place"]): x for x in RES[m, k]["rows"]}.get((r["name"], r["place"])) for m in (N[0], n) for k in ks]
-            if all(z): x, y = st.fmean(q["score"] for q in z[:len(ks)]), st.fmean(q["score"] for q in z[len(ks):]); sh.append((y - x, r["margin"] or 0, x, y, r["name"], r["slot"], r["off_type"]))
+            u = st.fmean(w[1] / RES[N[0], k]["auras"][b][1] * (RES[n, k]["auras"][b][2] / RES[N[0], k]["auras"][b][2]) for k in ks for b, w in RES[n, k]["auras"].items() if b in RES[N[0], k]["auras"])
+            if all(z): x, y = st.fmean(q["score"] for q in z[:len(ks)]), u * st.fmean(q["score"] for q in z[len(ks):]); sh.append((y - x, r["margin"] or 0, x, y, r["name"], r["slot"], r["off_type"]))
         if not sh: continue
-        q = sorted(abs(s[0]) / max(s[1], .5) for s in sh); print(f"\nitem list, {n}: {len(sh)} rows; shift over margin median {st.median(q):.2f}, 90th {q[int(.9 * len(q))]:.2f}, above one margin {sum(x > 1 for x in q)}; sign changes in the mean {sum(s[2] * s[3] < 0 for s in sh)}; of them beyond the margin before and after {sum(s[2] * s[3] < 0 and abs(s[2]) > s[1] and abs(s[3]) > s[1] for s in sh)}")
+        q = sorted(abs(s[0]) / max(s[1], .5) for s in sh); print(f"\nitem list, {n}: {len(sh)} rows, new scores put back in today's Stamina; shift over margin median {st.median(q):.2f}, 90th {q[int(.9 * len(q))]:.2f}, above one margin {sum(x > 1 for x in q)}; sign changes in the mean {sum(s[2] * s[3] < 0 for s in sh)}; of them beyond the margin before and after {sum(s[2] * s[3] < 0 and abs(s[2]) > s[1] and abs(s[3]) > s[1] for s in sh)}")
         for s in sorted([s for s in sh if s[2] * s[3] < 0], key=lambda s: -abs(s[0]))[:25]: print(f"     {s[4]} ({s[5]}{', ' + s[6][:7] if s[6] else ''}) {s[2]:+.1f} -> {s[3]:+.1f}, margin {s[1]:.1f}")
         print("   largest shifts:", [f"{s[4]} {s[2]:+.1f} -> {s[3]:+.1f} ({s[1]:.1f})" for s in sorted(sh, key=lambda s: -abs(s[0]))[:12]])
     print("\nRetribution against Devotion per band (survival, threat; Stamina units, threat unweighted)"); [print("  ", n, {b: x[0] for b, x in RES[n, ks[0]]["auras"].items()}) for n in N]
