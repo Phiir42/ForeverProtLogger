@@ -7,6 +7,14 @@ objective, branch or worktree, commit, and any uncommitted paths. Record what
 was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 
+## Interface redesign, 24 December 2026
+
+Assigned by Chris on 24 December. The design files are private and stay on the PC. `UIKit.lua`, `UIGlyphs.lua` and
+`UIGlow.lua` hold the shared parts. The combat panel, the highlights, and the preparation, consumables, rotation,
+equipment, settings and run review pages are built on them in separate pull requests; a page file with only a header
+comment has not been merged yet. Next: merge the pages, connect them with `/fpl` commands, measure the pull scenario,
+release. Everything is checked on the mock client only until a self-check or Chris confirms it in game.
+
 ## Worn slots the game can't name, 22 December 2026
 
 `ItemEstimate.lua` `wornSlot` and its readers are verified on the mock client only. After the first sessions that load

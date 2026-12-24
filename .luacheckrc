@@ -26,7 +26,7 @@ read_globals = {
     "CreateSettingsButtonInitializer", "CreateSettingsListSectionHeaderInitializer",
     "ERR_OUT_OF_MANA", "EllesmereUI", "debugprofilestop", "Enum", "EnumerateFrames", "FPLAdvice", "FPLGearScores",
     "FPLRunReview", "FPLServiceHealth",
-    "FPLRotationData", "GameTooltip", "GetActionInfo", "GetActionText", "GetAddOnMetadata",
+    "FPLRotationData", "GameFontNormal", "GameTooltip", "GetActionInfo", "GetActionText", "GetAddOnMetadata",
     "GetBindingAction", "GetBuildInfo", "GetCursorPosition", "GetInstanceInfo",
     "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemTexture", "GetInventorySlotInfo", "GetMacroBody", "GetMacroIndexByName",
     "GetMacroInfo", "GetMacroSpell", "GetNumShapeshiftForms", "GetNumSubgroupMembers",
