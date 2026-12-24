@@ -1198,6 +1198,13 @@ A larger step is steadier but reads Stamina low, by a different amount in each b
 other stat's score by the same share on every build, so the step stays at 10. Four times the runs at step 10 had about
 the error of step 30 without the bias (15 estimates a band); that is not adopted here.
 
+Whole runs, 24 December 2026. Recorded pulls had the same fault until then: a study that gave them other gear left the
+healer without a reference. `simulation_residuals.ReplayCase` now holds the recorded size. On 24 pull shapes with five or more
+attackers (level 51 fixture sheet, 24 seed sets of 20 runs), 20 Stamina saved 3.7 +/- 0.2% of the survival cost with fixed
+heals and 5.9 +/- 0.2% with growing heals. The check with a known answer: with growing heals and without absorbs, 6.1% more
+maximum health gave the same healer mana (0.3139 against 0.3140 pools) and the same lowest health (60.92%) as 5.8% less
+damage of every kind, which is what a heal that scales with your health implies.
+
 Runs for 5 or more attackers (24 December, snapshot 324). 32 seed sets of 40 runs gave Stamina values of 0.102 to 0.256
 with a spread of 17%. For 5,533 pairs of listed items of the same slot, the score difference from one set was 4.5
 Stamina off the mean of all sets (root mean square), and the better item was wrong in 2.5% of pairs. Taking Stamina's

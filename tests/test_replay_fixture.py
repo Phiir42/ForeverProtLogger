@@ -94,6 +94,12 @@ class ReplayFixture(unittest.TestCase):
             with self.subTest(experiment=name):
                 self.assertTrue({"zone", "log", "index", "start", "level"} <= set(got[name][1]))
 
+    def test_recorded_pulls_keep_the_heals_when_a_study_changes_your_health(self):
+        # Without a reference a heal grows with maximum health, and a whole-run study then credits Stamina with it.
+        held = self.result["experiments"]["heals held"]
+        self.assertTrue(held)
+        self.assertTrue(all(held))
+
 
 if __name__ == "__main__":
     unittest.main()
