@@ -91,7 +91,7 @@ class Preparation(Pages):
         self.open()
         self.assertTrue(self.lua("return P.win:IsShown()"))
         self.assertEqual(self.lua("return P.menu.text:GetText()"), "Any dungeon")
-        self.assertEqual(self.lua("return P.opening.line:GetText()"), "No opening from your PC yet.")
+        self.assertEqual(self.lua("return P.opening.line:GetText()"), "No opener available yet.")
         self.assertTrue(self.lua("return P.gear.line:IsShown()"))
 
     def test_the_group_shows_whose_blessing_is_yours(self):
@@ -126,14 +126,14 @@ class Preparation(Pages):
                 pullNames = function(pulls) return pulls[1] end }
             R.buffs = function() return {} end""")
         self.open()
-        self.assertEqual((self.status(), self.g.G.Goal), ("Ready for pull", "balanced"))
+        self.assertEqual((self.status(), self.g.G.Goal), ("Ready to pull", "balanced"))
         self.lua("""Swaps = { { slot = 14, from = { name = "Old Charm" }, to = { name = "New Charm", where = "bank" },
                 pulls = { "5+ attackers" } },
             { slot = 17, from = { name = "Old Shield" }, to = { name = "New Shield" }, uncertain = true } }
             R.savedSettings().objective = "sustain"; P.refresh()""")
         self.assertEqual((self.status(), self.g.G.Goal), ("1 swap", "mana"))    # an uncertain one isn't counted
         self.assertEqual(self.rows("P.gear.list", "row.action:GetText()"), ["In bank", "Uncertain"])
-        self.assertEqual(self.rows("P.gear.list", "row.sub:GetText()")[0], "Trinket  ·  Replace Old Charm\nOn 5+ attackers")
+        self.assertEqual(self.rows("P.gear.list", "row.sub:GetText()")[0], "Replace Old Charm\n5+ attackers")
         self.lua("NS.gear.swaps = function() return nil, 'Scores for another character.' end; P.refresh()")
         self.assertEqual(self.lua("return P.gear.line:GetText()"), "Scores for another character.")
         self.lua("NS.gear.swaps = function() error('x') end; P.refresh()")
@@ -158,9 +158,10 @@ class Preparation(Pages):
         names = self.lua("return table.concat(P.zones(), ', ')")
         self.assertEqual(names, "Quiet Mine, Sunken Hall")           # one dungeon under two names is listed once
         self.open()
-        self.assertEqual(self.lua("return P.dungeon.line:GetText()"), "Choose a dungeon above for its enemies.")
+        self.assertEqual(self.lua("return P.dungeon.line:GetText()"), "Choose a dungeon to see which enemies to watch for.")
         self.lua("P.menu.set('Quiet Mine')")
-        self.assertEqual(self.rows("P.dungeon.list", "row.text:GetText()"), ["Most of these cast or heal: Digger Mage."])
+        self.assertEqual(self.rows("P.dungeon.list", "row.text:GetText()"), ["Digger Mage"])
+        self.assertEqual(self.rows("P.dungeon.list", "row.name:GetText()"), ["Likely casters and healers"])
         self.g.setInstance(dict(name="The Hall Below"))
         self.g.advance(1)
         self.assertEqual(self.lua("return P.menu.text:GetText()"), "The Hall Below")
@@ -180,7 +181,7 @@ class Preparation(Pages):
                          ("2-4", "Boss + adds"))
         self.lua("local b = P.tabs.tabs[3]; b:GetScript('OnClick')(b)")
         self.assertEqual(self.rows("P.opening.list", "row.note:GetText()"), [])
-        self.assertIn("no order", self.lua("return P.opening.line:GetText()"))
+        self.assertIn("No opener", self.lua("return P.opening.line:GetText()"))
         self.lua("local b = P.tabs.tabs[1]; b:GetScript('OnClick')(b)")
         self.assertEqual(self.rows("P.opening.list", "row.note:GetText()"), ["Order 1"])
         self.assertFalse(self.lua("return P.opening.line:IsShown()"))
@@ -261,7 +262,7 @@ class Checklist(Pages):
         self.open()
         self.assertEqual(self.names("C.cues"), ["Superior Healing Potion", "Major Mana Potion"])
         self.assertEqual(self.rows("C.cues", "row.check.sub:GetText()"),
-                         ["Emergency cue  ·  4 in bags", "Low mana cue  ·  None in bags"])
+                         ["Below 30% health  ·  4 in bags", "Below 20% mana  ·  Out of stock"])
         self.click("Superior Healing Potion")
         self.click("Major Mana Potion")
         settings = self.g.G.FPLRotationDB.settings

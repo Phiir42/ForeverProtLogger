@@ -175,11 +175,11 @@ end
 
 local function footnote(key, available, goal)
     if key == "boss_adds" then
-        return "Your tables have no order for a boss with adds. In a pull the live highlight follows the number of enemies "
+        return "There's no order for a boss with adds yet. The highlight follows the number of enemies "
             .. "attacking you."
-    elseif not available then return "Your tables have no order for this pull size." end
+    elseif not available then return "No rotation available for this pull size yet." end
     local objectives = L.objectives or {}
-    return (goal ~= "auto" and "The order for the " .. (objectives[goal] or goal) .. " objective chosen in settings. " or "")
+    return (goal ~= "auto" and "Your current goal is " .. (objectives[goal] or goal) .. ". " or "")
         .. "Follow the live highlight when threat, health or mana changes."
 end
 

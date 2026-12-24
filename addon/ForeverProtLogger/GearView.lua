@@ -9,7 +9,7 @@ local G = {}
 ns.gear = G
 
 local GOALS = { balanced = "Balanced", survival = "Survival", threat = "Threat", damage = "Damage", mana = "Mana" }
-local NO_TABLE = "No gear scores yet: the PC builds them after a /reload, and the next /reload loads them."
+local NO_TABLE = "No gear scores yet. Use /reload to send your gear for scoring. Once the scores are ready, use /reload again."
 local IN_COMBAT = "Equipment advice shows out of combat."
 
 -- The bags and the bank -----------------------------------------------------------------------------------------
@@ -198,7 +198,7 @@ local function allSwaps(goal)
     if read(InCombatLockdown) then return nil, IN_COMBAT end
     if not GOALS[goal] then return nil, "No such set." end
     local sets = parse(cache, goal)
-    if sets.pulls == 0 then return nil, "The installed scores hold no " .. goal .. " set." end
+    if sets.pulls == 0 then return nil, "No set has been scored for " .. goal .. " yet." end
     for _, swap in ipairs(sets.swaps) do refresh(cache, swap) end
     return sets.swaps
 end
@@ -226,7 +226,7 @@ function G.pullNames(labels)
             local short = C.SHORT[profile.label]
             if not short then total = total + 1 end
             if listed[profile.label] then
-                if short then names[#names + 1] = short:lower()
+                if short then names[#names + 1] = short:lower() == "single target" and "one enemy" or short:lower()
                 else bosses, first = bosses + 1, first or tostring(profile.label) end
             else every = false end
         end
@@ -246,12 +246,14 @@ function G.notes(goal)
     if not cache then return {} end
     local sets, out = parse(cache, goal or "balanced"), {}
     for _, use in ipairs(sets.uses) do
-        out[#out + 1] = string.format("Counts on you using %s in about 1 in %s pulls. Without the use it is worth less.",
-            use.name, use.lo == use.hi and tostring(use.lo) or use.lo .. " to " .. use.hi)
+        local interval = use.lo == use.hi and tostring(use.lo) or use.lo .. " to " .. use.hi
+        local when = interval == "1" and "every pull" or "about once every " .. interval .. " pulls"
+        out[#out + 1] = "This score assumes you use " .. use.name .. " " .. when
+            .. ". If you use it less often, it's worth less."
     end
     for _, line in ipairs(sets.notes) do out[#out + 1] = line:find("[.!?]$") and line or line .. "." end
     if sets.swaps[1] and sets.keep[1] then
-        out[#out + 1] = "Your worn gear stays best on " .. (G.pullNames(sets.keep) or "every pull") .. "."
+        out[#out + 1] = "Keep your current gear for " .. (G.pullNames(sets.keep) or "every pull") .. "."
     end
     return out
 end
@@ -484,7 +486,7 @@ local function paint()
         local current, changed = S.baseline(cache)
         warn = (current == false or changed) and changed
             and changed .. (current == false and " " .. S.RELOAD_AGAIN or "")
-            or S.newerRecords(cache) and "Your bags or bank changed since the scores were built." or nil
+            or S.newerRecords(cache) and "Your bags or bank have changed since your gear was scored." or nil
     end
     local notes = swaps and sentences(G.notes(goal), 6) or ""
     win.noteHead:SetShown(warn ~= nil or notes ~= "")

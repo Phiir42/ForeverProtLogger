@@ -90,6 +90,9 @@ class UiKit(unittest.TestCase):
             Check:Click(); Menu:Click()
         """)
         self.assertEqual(self.lua("return Value, Check.mark:IsShown(), Menu.text:GetText()"), (True, True, "Two"))
+        self.assertTrue(self.lua("return Check.selected:IsShown() and Check.box:GetWidth() == Check.box:GetHeight()"))
+        self.lua("Check:Click()")
+        self.assertEqual(self.lua("return Check.mark:IsShown(), Check.selected:IsShown()"), (False, False))
         self.lua("UI.popup.rows[1]:Click(); Tabs.tabs[2]:Click()")
         self.assertEqual(self.lua("return Choice, Menu.text:GetText(), UI.popup:IsShown(), Picked, Tabs.selected"),
                          ("a", "One", False, 2, 2))
@@ -121,8 +124,10 @@ class UiKit(unittest.TestCase):
 
     def test_symbols_are_drawn_with_lines(self):
         for name in ("guard", "gear", "party", "cross", "notes", "check", "heal", "flask", "down", "right", "close",
-                     "tune", "loot", "chart"):
-            self.assertGreater(self.lua("return #UI.glyph(UIParent, '%s', 16).lines" % name), 1, name)
+                     "tune", "loot", "chart", "bolt"):
+            lines = self.lua("return #UI.glyph(UIParent, '%s', 16).lines" % name)
+            self.assertGreater(lines, 1, name)
+            self.assertLessEqual(lines, 12, name)
 
     # The highlight.
 

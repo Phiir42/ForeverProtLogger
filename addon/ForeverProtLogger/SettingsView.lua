@@ -15,18 +15,18 @@ local win
 -- { the control's key in Options.lua, label, line under it }
 local COMBAT = {
     { "buttons", "Action highlights", "Mark the recommended button in gold." },
-    { "upcoming", "Upcoming actions", "Show two likely next abilities." },
+    { "upcoming", "Upcoming actions", "Preview your next two abilities." },
     { "emergency", "Emergency cues", "Mark urgent healing and defense in red." },
-    { "use_items", "Worn item cues", "Show when to use a worn trinket or item." },
+    { "use_items", "Equipped items", "Highlight items when it's time to use them." },
     { "target_mark", "Target mark", "Mark an enemy worth switching to." },
     { "cleanse_overlay", "Cleanse cue", "Color Cleanse by the effect it can remove." },
 }
 local DISPLAY = {
-    { "shown", "Rotation panel", "Also a right-click on the minimap button." },
+    { "shown", "Rotation panel", "Right-click the minimap button to toggle it." },
     { "item_tooltips", "Item comparisons", "Add advice to equipment tooltips." },
     { "review_popup", "Run review", "Show once after a new report arrives." },
     { "minimap", "Minimap button", "Left-click for settings. Right-click for rotation." },
-    { "eui", "Match EllesmereUI style", "Use its font, texture and meter or chat border." },
+    { "eui", "Match EllesmereUI style", "Use its font, background and border." },
 }
 
 local function sayNote(text) win.message:SetText(text or "") end
@@ -128,7 +128,7 @@ local function build()
     local about = UI.text(body, "body", UI.C.muted)
     about:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -16)
     about:SetWidth(width)
-    about:SetText("Detailed analysis stays on the PC. No prompts during combat.")
+    about:SetText("You can review the run after the dungeon.")
 
     local status = section("check", "Advice status", about)
     win.advice = statusRow(body, UI.spellTexture("Holy Shield"), "Rotation and gear", status, width)
