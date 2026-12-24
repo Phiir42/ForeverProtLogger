@@ -1,6 +1,6 @@
 """Worn item procs the pull simulator rolls: ItemProc records and item_procs, which builds them from the item_effects
 records of the worn items' lines. pull_rules re-exports both."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from model.guardians import GUARDIANS, Guardian
 
@@ -13,7 +13,8 @@ class ItemProc:
     takes the Holy threat multiplier, other schools the physical one; vs: (creature type, multiplier) pairs), heals
     `heal`, returns `mana`, adds `extra_attacks` to your next swing (as Reckoning's are) or summons `guardian`
     (model/guardians.py) against the enemy hit. A damage over time is dealt at the proc. A timed all-school reduction
-    applies to each subsequent hit while active."""
+    applies to each subsequent hit while active. per_minute says that chance is a rate per minute at the weapon's
+    swing time (at_speed)."""
     name: str
     triggers: tuple
     chance: float
@@ -28,6 +29,12 @@ class ItemProc:
     reduction: float = 0.0
     reduction_seconds: float = 0.0
     guardian: Guardian | None = None
+    per_minute: bool = False
+
+    def at_speed(self, factor):
+        """The proc with a weapon whose swing time is factor times as long. A proc with a rate per minute rolls more
+        often per hit on a slower weapon; one with a chance per event does not change."""
+        return replace(self, chance=min(1.0, self.chance * factor)) if self.per_minute else self
 
 
 SIM_TRIGGERS = {"hit": ("hit",), "attack": ("hit", "spell"), "spell": ("spell",), "struck": ("struck",),
@@ -76,6 +83,7 @@ def item_procs(effects, weapon_speed, defaults=None):
         if e.get("per_cast") or e.get("self_share") or e.get("zone_only"):
             continue
         chance = e.get("chance")
+        per_minute = chance is None and bool(e.get("ppm") or e["trigger"] == "hit")
         if chance is None and e.get("ppm"):
             chance = e["ppm"] * weapon_speed / 60
         if chance is None:
@@ -84,6 +92,6 @@ def item_procs(effects, weapon_speed, defaults=None):
         if kw is None:
             continue
         out.append(ItemProc(name=e["text"].removeprefix("Equip: "), triggers=triggers,
-                            chance=min(1.0, chance),
+                            chance=min(1.0, chance), per_minute=per_minute,
                             cooldown=e.get("cooldown_s") or 0.0, **kw))
     return tuple(out)

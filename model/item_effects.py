@@ -869,6 +869,11 @@ def _damage(effect, r, rate):
     per = effect["amount"] * _type_factor(effect, r) * min(effect.get("targets") or 1, r["n_mobs"])
     per *= 1 - (effect.get("self_share") or 0)
     school = effect.get("school") or "Physical"
+    if effect["trigger"] == "block" and school == "Physical" and r["blocks"]:
+        # Physical damage at a block passes the enemy's armor, as a shield spike's does: the Girdle of Extracted
+        # Answers ("Deals 20 to 30") did 25.0 on average over 779 hits in Sunken Temple on 18 December, one with every
+        # Mithril Shield Spike hit (778, 17.9 on average).
+        return {"Shield spike damage": per * rate / r["blocks"]}
     name = {"Physical": "Item physical damage per s", "Holy": "Item Holy damage per s"}.get(
         school, "Item magic damage per s")
     out = {name: per * rate}
