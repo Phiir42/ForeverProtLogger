@@ -431,8 +431,9 @@ def _use_bonus(r):
     if m:
         return [dict(kind="stats", stats={"Fire damage taken (%)": _n(m.group(1))}, seconds=_n(m.group(3)))]
     # Chained Essence of Eranikus (facts item.chained_essence_cloud): the tooltip's 140 Nature every 2 s for 20 s.
-    # The cloud stays where it was cast. targets=4 is a judgement: in the one logged use on a boss with adds every
-    # enemy within 4.4 yd was hit every 2 s until it died, and one 7.0 yd away was never hit. Ticks can crit and
+    # The cloud stays where it was cast. targets=4 for all ten ticks, or the enemies on you when fewer: LOG, the cloud
+    # placed in recorded fights lands 39.1 hits a use on 5 or more attackers (40 counted, 311 pulls) and 16.0 on bosses
+    # (16.1 counted, 204 pulls). It assumes that a tick has no limit on enemies (research/cloud_hits.py). Ticks can crit and
     # deal twice the base to Trolls (measured): the Troll share comes from config/creature_races.txt by creature ID
     # (_type_factor). The crits are not counted.
     m = re.match(r"^Creates a cloud of poison .* Enemies inside the cloud suffer " + NUM + r" (\w+) damage every " +

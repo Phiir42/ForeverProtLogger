@@ -402,6 +402,25 @@ first hit on you. Ticks are those of the cloud of Chained Essence of Eranikus.
 | 4 enemies for 2 s, or 5 s into a boss pull | 46 | 1,125 | 0.224 | 0.155 |
 | on cooldown | 50 | 699 | 0.118 | 0.176 |
 
+### Hits of one Essence use, 24 December 2026
+
+A study of simulated runs had put a use at 31 hits on pulls of 5 or more and 26 on bosses, against the 40 that the gear
+scores count on 5 or more. That simulation let a tick hit at most 4 enemies. `research/cloud_hits.py` places the cloud in the
+recorded fights instead (enemies within 6 yd of the spot, until they die). A hit is one tick on one enemy. "Counted" is 10
+times the mean number of enemies on you, rounded and at most 4, as the scores count a profile. A use at the cue in every
+pull that shows it, the cooldown ignored:
+
+| Pulls | 16 visits (29 logs, 6 to 19 December): hits | counted | 43 visits (46 logs to 22 December): hits | counted | Hits with 4 a tick at most |
+|---|---:|---:|---:|---:|---:|
+| 5 or more | 38.2 (105 pulls) | 40 | 39.1 (311 pulls) | 40 | 28.9 |
+| all bosses | 15.7 (71 pulls) | 15.9 | 16.0 (204 pulls) | 16.1 | 14.5 |
+
+With the cooldown respected, a use lands 41.0 ± 4.7 hits on 5 or more (75 uses) and 18.3 ± 4.7 on bosses (64 uses).
+So the count stays as it is. Single bosses scatter widely around it, with one or two pulls each. Two things stay open:
+whether a tick has a limit on enemies, because the 3 logged uses neither show nor rule one out, and the moment you
+press. On the 16 visits this script finds the cue's 44 uses with 1,308 hits, and the table above says 1,216. That table's
+script looked once a second, which probably explains the difference (not checked).
+
 ## Plans for spending mana over whole runs, 22 December 2026
 
 [`python -m research.run_planner`](../research/docs/run-planner.md) at 37ed8fc on the desktop: 32 runs with 1,306 pulls, 894 of them
