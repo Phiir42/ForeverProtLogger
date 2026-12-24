@@ -137,18 +137,21 @@ def _band_plans(result, character, sessions, cumulative, profiles):
         band = bands.get(label)
         if band:
             seconds, mobs = band["seconds"], band["mobs"]
+        names = [n for n in durations if (n if ATTACKERS.fullmatch(n) else "Single boss") == label]
+        # The plans for a pull that opens at part mana are read only for a profile measured in the newest run. They are
+        # over half of these fights, so without such a profile they are not played.
         trial = event_objectives.event_band_plans(character, weighted, label, band,
-                                                   (cumulative or {}).get("mana_value", 0.), reserve, mobs, seconds)
+                                                   (cumulative or {}).get("mana_value", 0.), reserve, mobs, seconds,
+                                                   openings=bool(names))
         if not trial:
             continue
         plans[label] = trial["plans"]
         event_bands[label] = trial
         if label == "1 attacker":
             reserve = max(0., trial["plans"]["sustain"]["spend"])
-        for name in durations:
-            if (name if ATTACKERS.fullmatch(name) else "Single boss") == label:
-                measured[name] = trial["plans"]
-                openings[name] = trial["openings"]
+        for name in names:
+            measured[name] = trial["plans"]
+            openings[name] = trial["openings"]
         if label == "Single boss":
             # Failed utility comparisons exclude timing samples, but the panel still needs the boss IDs.
             for name, identity in result.get("boss_identities", {}).items():

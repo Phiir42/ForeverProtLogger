@@ -85,8 +85,9 @@ def reserve_choice(rows, fastest, fixed):
     return min(safe, key=lambda r: (-r["dps"] if fixed else r["seconds"], r["spend"])), False
 
 
-def trial_plans(cases, keys, mana_value, reserve, *, fixed=False, single=False):
-    """Play all candidates on paired streams. Fixed-duration pulls compare DPS because kill time is fixed."""
+def trial_plans(cases, keys, mana_value, reserve, *, fixed=False, single=False, openings=True):
+    """Play all candidates on paired streams, at full mana and, with openings, at each of OPENING_MANA.
+    Fixed-duration pulls compare DPS because kill time is fixed."""
     seed = (2 * len(cases) * le.TRIALS + le.CONFIRM_RUNS) * 6000
 
     # Two batches of TRIALS on each qualifying pull, the same trial budget as the priority check.
@@ -113,11 +114,11 @@ def trial_plans(cases, keys, mana_value, reserve, *, fixed=False, single=False):
             result["reserved_sustain"] = dict(le.plan_entry(pick), ground_reserve=reserve, meets_floor=meets)
         return result
 
-    return dict(plans=plans(100), openings={pct: plans(pct) for pct in le.OPENING_MANA},
+    return dict(plans=plans(100), openings={pct: plans(pct) for pct in le.OPENING_MANA if openings},
                 shapes=len(cases), orders=len(keys), fixed=fixed, runs=full_runs)
 
 
-def event_band_plans(character, weighted, label, band, mana_value, reserve, mobs, seconds):
+def event_band_plans(character, weighted, label, band, mana_value, reserve, mobs, seconds, openings=True):
     """Use measured health when possible. Otherwise play the cumulative lengths and finally the sheet defaults."""
     finite = le.finite_setup(character, weighted, label) if weighted else None
     if finite:
@@ -151,5 +152,5 @@ def event_band_plans(character, weighted, label, band, mana_value, reserve, mobs
     if not keys:
         return None
     result = trial_plans(cases, keys, mana_value, reserve, fixed=finite is None,
-                         single=label in ("1 attacker", le.BOSS_BAND))
+                         single=label in ("1 attacker", le.BOSS_BAND), openings=openings)
     return dict(result, pulls=summary["pulls"])
