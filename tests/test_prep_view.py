@@ -138,11 +138,13 @@ class Preparation(Pages):
 
     def test_opening_tabs_say_when_the_tables_have_no_order(self):
         self.lua("""local list = { { key = "1", label = "Single", available = true },
-                { key = "2-4", label = "2-4", available = true }, { key = "adds", label = "Boss + adds", available = false } }
+                { key = "2-4", label = "2-4 enemies", available = true }, { key = "adds", label = "Boss with adds", available = false } }
             NS.reference = { scenarios = function() return list end, opening = function(key)
                 return { { spell = "Judgement", note = "Order " .. key } } end }""")
         self.open()
         self.assertEqual(self.rows("P.opening.list", "row.note:GetText()"), ["Order 2-4"])
+        self.assertEqual(self.lua("return P.tabs.tabs[2].text:GetText(), P.tabs.tabs[3].text:GetText()"),
+                         ("2-4", "Boss + adds"))
         self.lua("local b = P.tabs.tabs[3]; b:GetScript('OnClick')(b)")
         self.assertEqual(self.rows("P.opening.list", "row.note:GetText()"), [])
         self.assertIn("no order", self.lua("return P.opening.line:GetText()"))

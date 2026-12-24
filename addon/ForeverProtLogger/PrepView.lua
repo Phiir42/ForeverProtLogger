@@ -484,7 +484,8 @@ function P.drawOpening()
     end
     if not P.tabs then
         local labels = {}
-        for i, s in ipairs(list) do labels[i] = s.label end
+        -- The rotation page's names, shortened to fit a column.
+        for i, s in ipairs(list) do labels[i] = s.label:gsub(" enemies$", ""):gsub(" with ", " + ") end
         P.tabs = UI.tabs(b, labels, pickScenario)
         P.tabs:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -HEAD)
         P.tabs:SetPoint("RIGHT", b, "RIGHT", 0, 0)
