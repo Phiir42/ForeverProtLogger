@@ -19,6 +19,8 @@
   much as before. That damage ignores the enemy's armor.
 - Out of combat, `/fpl` now names every higher rank to look for at a trainer among the spells you use in a group, such as
   Hammer of Justice, blessings, heals and auras. It covered five spells. Ranks that only a book teaches are left out.
+- Enemies of dungeons you haven't recorded have the armor that creatures of their level show in your logs, about a fifth more
+  than before. Weapon damage and attack power are worth about 7% less against them.
 
 ## 0.5.161 (2026-12-24)
 

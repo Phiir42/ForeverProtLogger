@@ -33,6 +33,21 @@ facts:
 
 # ---- Armor, avoidance and the attack table ----
 
+- id: armor.enemy_level
+  fact: Most enemies of a level share one armor value; about a third have 0.81 of it.
+  value: 861 at level 20, 1387 at 35, 1980 at 40, 2742 at 45, 3566 at 60, straight lines between; 0.94 of it expected
+  source: logs
+  confidence: A
+  evidence: The armor in each enemy's advanced log block, 49 logs to 22 December. The lines are within 1.1% of the most
+    common value at 45 levels from 15 to 60. The mean over creatures is 0.92 of it at levels 40 to 47 (123) and 0.95 at
+    55 (156). White hits imply the same armor (2,868 at level 48 where the log says 2,907). Used only for an enemy whose
+    armor no log gives, such as every enemy of a dungeon not yet recorded.
+  feeds: [model/ability_formulas.py]
+  checks:
+    - {at: model/ability_formulas.py, expr: "round(mob_armor(50))", equals: 2836}
+    - {at: model/ability_formulas.py, expr: ARMOR_MIX, equals: 0.94}
+  refit_if: Creatures of level 55 or above in a dungeon whose mean differs by more than 5%.
+
 - id: armor.constant
   fact: Armor removes armor / (armor + K) of a physical hit, at most 75%.
   value: K = 400 + 85 x attacker level

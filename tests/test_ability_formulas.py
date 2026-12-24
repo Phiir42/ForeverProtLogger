@@ -63,6 +63,22 @@ class RankBasesTest(unittest.TestCase):
         self.assertEqual(af.usable_rank("Holy Shield", {1: {}, 2: {}}, 39), 1)
 
 
+class EnemyArmorTest(unittest.TestCase):
+    # The armor most creatures of a level show in the logs (docs/parser-validation.md, "Enemy armor by level").
+    COMMON = {20: 861, 25: 1037, 30: 1212, 35: 1387, 38: 1724, 40: 1980, 42: 2262, 45: 2742, 48: 2907, 50: 3018,
+              52: 3128, 55: 3292, 58: 3457, 60: 3566}
+
+    def test_armor_follows_the_logged_values(self):
+        for level, armor in self.COMMON.items():
+            with self.subTest(level=level):
+                self.assertAlmostEqual(af.mob_armor(level) / (af.ARMOR_MIX * armor), 1, delta=0.015)
+
+    def test_armor_between_and_outside_the_logged_levels(self):
+        self.assertAlmostEqual(af.mob_armor(50.5), (af.mob_armor(50) + af.mob_armor(51)) / 2)
+        self.assertAlmostEqual(af.mob_armor(63) / af.ARMOR_MIX, 3731, delta=5)    # Classic's raid boss
+        self.assertGreaterEqual(af.mob_armor(1), 0)
+
+
 class HitTableTest(unittest.TestCase):
     def test_wailing_caverns_matches_the_log(self):
         # Level 48 against level 20: the 25 pulls had no misses, dodges, parries or glancing blows.

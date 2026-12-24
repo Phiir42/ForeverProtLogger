@@ -22,6 +22,7 @@ enemy level has a result:
 
 Otherwise the combat logs only check these values: see pipeline/rotation_theory.py --check.
 """
+import bisect
 import re
 
 # Spell power coefficients: tooltip slopes within levels 47 and 48 (fpl_export.py, 9 Dec 2026, +/- 0.004-0.005).
@@ -81,6 +82,14 @@ PARRY_HIGH = (5.0, 3.0)         # from 3 levels above you
 GLANCE = (12.0, 11.5)
 GLANCE_SHARE = (1.10, -0.18, 0.35, 0.95)    # at equal level, per level, least and greatest; the least is a judgement
 
+# Enemy armor by level. The log gives each enemy's armor, and most creatures of a level share one value: 105 of 166 at
+# level 55, 49 of 62 at 60. Straight lines between these levels are within 1.3% of it at every level from 15 to 60.
+ARMOR_LEVELS = (20, 35, 40, 45, 60)
+ARMOR_COMMON = (861, 1387, 1980, 2742, 3566)
+# A second group, about a third of the creatures, has 0.81 of the common value, and a few much less or more. The mean over
+# creatures is 0.92 of it at levels 40 to 47 (123 creatures), 0.95 at 55 (156) and 0.96 to 0.98 below 40.
+ARMOR_MIX = 0.94
+
 
 ASSUMED_RULES = {
     "melee miss": "5% at equal level, 0.04% per skill point below, 0.1% per point above up to 10, then 0.4%; less hit",
@@ -92,8 +101,8 @@ ASSUMED_RULES = {
                                "crit for the other abilities)",
     "Judgement miss": "the spell miss chance (11 of 64 missed at 3 and 4 levels above)",
     "spell miss": "4% at equal level, 1% less per level below, 5%/6%/17% at +1/+2/+3; less hit; no 1% floor",
-    "mob armor": "when only the mob level is known: 50.4 x level - 217, the line through the logs' medians "
-                 "(791 at level 20, 1849 at level 41)",
+    "mob armor": "when only the mob level is known: 0.94 of the value most creatures of that level show in the logs "
+                 "(861 at level 20, 1980 at 40, 3018 at 50, 3566 at 60)",
 }
 
 
@@ -114,8 +123,12 @@ def spell_base_miss(level_diff):
 
 
 def mob_armor(mob_level):
-    """Armor of a mob of this level: 50.4 per level less 217, never below 0."""
-    return max(0.0, 50.4 * mob_level - 217)
+    """Expected armor of an enemy when only its level is known: the logs' common value for the level (ARMOR_LEVELS,
+    straight lines between them and past the ends) times ARMOR_MIX, never below 0."""
+    k = min(max(bisect.bisect_right(ARMOR_LEVELS, mob_level) - 1, 0), len(ARMOR_LEVELS) - 2)
+    a, b = ARMOR_LEVELS[k:k + 2]
+    x, y = ARMOR_COMMON[k:k + 2]
+    return max(0.0, ARMOR_MIX * (x + (y - x) * (mob_level - a) / (b - a)))
 
 
 def enemy_dodge(level_diff):

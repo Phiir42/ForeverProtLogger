@@ -8,6 +8,25 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Enemy armor by level, 24 December 2026
+
+**What was wrong.** An enemy whose armor no log gives took 50.4 a level less 217, a line through values at levels 20 and 41.
+Armor rises much faster from level 36 to 45, so the line was too low above 41: 2,303 at level 50, where most creatures
+have 3,018. Enemies you have met carry their logged armor. The line therefore only reached the enemies of
+dungeons not yet recorded and the averaged gear model.
+
+| Enemy level | Creatures | Quartiles in the logs | Most common | Line before | Now |
+|---:|---:|---:|---:|---:|---:|
+| 42 | 18 | 2,262 to 2,262 | 2,262 | 1,900 | 2,148 |
+| 45 | 26 | 2,221 to 2,742 | 2,742 | 2,051 | 2,577 |
+| 48 | 22 | 2,354 to 2,907 | 2,907 | 2,202 | 2,732 |
+| 50 | 14 | 2,444 to 3,018 | 3,018 | 2,303 | 2,836 |
+| 55 | 166 | 2,666 to 3,292 | 3,292 | 2,555 | 3,094 |
+| 60 | 62 | 3,566 to 3,566 | 3,566 | 2,807 | 3,352 |
+
+The rows to level 50 come from the dungeon history, those at 55 and 60 from all 49 logs to 22 December, mostly outdoors. At
+your level 54 a weapon hit on a level 56 enemy keeps 61.3% of its damage, where the line gave 65.7%.
+
 ## Your attacks by enemy level, 24 December 2026
 
 **What was wrong.** The hit table took enemy dodge and parry as 0.51 and 0.64 of Classic's chance at every level, which
