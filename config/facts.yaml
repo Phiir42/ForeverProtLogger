@@ -127,7 +127,10 @@ facts:
   checks:
     - {at: model/pull_rules.py, expr: BEHIND_BY_ENEMIES, equals: [[1, 0.049], [4, 0.101], [.inf, 0.136]]}
     - {at: model/pull_rules.py, expr: BEHIND_PRIOR_SWINGS, equals: 250}
-  refit_if: A band's share in newer pulls more than 3 points from these.
+  refit_if: A band's share in newer pulls more than 3 points from these, once weighting newer runs more forecasts the next
+    run better.
+  notes: Five runs since 10 December had 20.2% (17.4 to 24.3) with 5 or more enemies. Weighting recent runs forecast 7 of
+    12 runs better and the same dungeon's share 5, with 5 ties, so neither replaced the pooled share.
 
 - id: avoid.level_shift
   fact: Your dodge, parry and block against an enemy change by 0.2 percentage points per level it is below or above
@@ -136,7 +139,9 @@ facts:
   source: classic data
   confidence: B
   evidence: Classic's rule (0.04% per point of weapon skill, 5 points per level). The logs give 0.150 +/- 0.035
-    over 1,238 pulls.
+    over 1,238 pulls. By outcome, on 7,368 swings from the front at levels 48 to 54 - miss 0.18 (0.07 to 0.24),
+    dodge 0.13 (0.01 to 0.22), parry 0.24 (0.14 to 0.42). Those swings missed 5.98% (5.57 to 6.60) where the rule
+    gives 6.0%.
   feeds: [model/pull_incoming.py]
   refit_if: A fit at level 52 or above more than two standard errors from 0.2.
 
@@ -176,7 +181,9 @@ facts:
   source: logs
   confidence: B
   evidence: 11 of 64 Judgements missed enemies 3 and 4 levels above. The spell chance expects 10.8, the melee chance 2.8
-    (p 0.00006). Consecration and Seal of Fury fit the same spell chance with 4.5% hit up to 9 levels above.
+    (p 0.00006). Consecration and Seal of Fury fit the same spell chance with 4.5% hit up to 9 levels above. The notes
+    of 11 November 2026 say that it uses ranged hit, but the ranged table fits far worse (log likelihood -129.7 against
+    -110.4 on 2,039 Judgements). At 4 or more levels above 30 of 84 missed where this expects 42. All outdoors.
   feeds: [model/ability_formulas.py]
   checks:
     - {at: model/ability_formulas.py, expr: "hit_table(60, 63, 0)['JUDGE_MISS']", equals: 17.0}
@@ -504,12 +511,16 @@ facts:
   refit_if: A new rank.
 
 - id: judgement.crit_offset
-  fact: Judgement crits less often than the sheet's crit plus the level term.
+  fact: Judgement crits as a ranged attack, so Conviction's 6 points on the sheet don't count for it. Agility, crit rating
+    and Rallying Cry do.
   value: -6.6 percentage points
   source: logs
   confidence: B
   evidence: 6.6 +/- 1.4 points below - Wailing Caverns 26.2% (84, sheet 20.8), Zul'Farrak 4.8% (84, sheet 10.8),
-    Krol'dok 4.9% (155, sheet 11.5).
+    Krol'dok 4.9% (155, sheet 11.5). Blizzard's hotfix notes of 11 and 13 November 2026 make every Judgement but
+    Judgement of Command a ranged attack. On 1,996 later hits (11 to 22 December, 219 crits) the sheet without Conviction
+    expects 237 and this offset 222.5, a tie in log likelihood (-663.3 and -663.1), and with Conviction it expects 354.
+    White swings, Seal of Fury, Holy Strike, Consecration and Shieldsworn's hit do get the 6 points.
   feeds: [model/ability_formulas.py]
   checks:
     - {at: model/ability_formulas.py, expr: "LOG_CALIBRATION['JUDGE_CRIT_OFFSET']", equals: -6.6}
@@ -597,6 +608,39 @@ facts:
   checks:
     - {at: model/pull_rules.py, expr: COMMAND_PPM, equals: 7.0}
   refit_if: Logged casts with the talent.
+
+- id: healer.heal_start
+  fact: A party healer starts a heal at a share of your maximum health, not at a fixed amount missing.
+  value: missing health at the start ~ maximum health ^ 1
+  source: judgement
+  confidence: E
+  evidence: Unsettled. Heals on the other players of 32 runs started at missing health ~ maximum health to the power 0.59
+    (95% 0.29 to 0.81 over 877 heals; -0.04 to 0.98 with one point per run and target), heals on you at 0.56 (0.05 to
+    1.06). With 0.6 Stamina would be worth 11 to 18% more in pulls of 2 or more. Raising its value by up to 20% changed
+    no verdict on an owned item, best owned set, first five upgrades or level 60 pick (24 December 2026).
+  feeds: [model/pull_healer.py]
+  refit_if: An exponent whose interval excludes 0.5, for example from runs in gear with 10% more health.
+
+- id: stun.diminishing
+  fact: A stun on an enemy that anyone in the group stunned in the last 15 to 20 seconds runs half its time.
+  value: Hammer of Justice x 0.5 after one earlier stun
+  source: logs
+  confidence: A
+  evidence: After one earlier stun 35 of 40 Hammers ran half and 1 a quarter; without one 3 of 264 ran half (49 logs, 7
+    November to 22 December 2026). Cheap Shot shortened 26 of 27. Kidney Shot seems not to count, on 2 cases. A halved
+    Hammer still stopped all 15 casts under way. The simulator plays your stuns at full length.
+  feeds: [model/pull_rules.py]
+  refit_if: Ten or more Hammers after two earlier stuns, which show whether a third is immune.
+
+- id: resist.holy
+  fact: Your Holy spells hit for full damage or miss; none is partly resisted.
+  value: no partial resist
+  source: logs
+  confidence: A
+  evidence: None of 184,468 Holy hits in 49 logs (7 November to 22 December 2026) was partly resisted, and damage over the
+    unmodified amount does not fall with the enemy's level.
+  feeds: [model/pull_attacks.py]
+  refit_if: Any partly resisted Holy hit.
 
 - id: seal_justice.ppm
   fact: Seal of Justice stuns on 5 procs per minute of swing time.
