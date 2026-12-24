@@ -124,20 +124,47 @@ facts:
   feeds: [model/pull_incoming.py]
   refit_if: A fit at level 52 or above more than two standard errors from 0.2.
 
-- id: avoid.enemy_scale
-  fact: Enemies below your level dodge and parry your attacks at a share of the classic chance.
-  value: dodge 0.51, parry 0.64 of the classic chance
+- id: avoid.enemy_attacks
+  fact: How often an enemy dodges or parries your white swings and Holy Strikes, by its level less yours.
+  value: dodge 5% + 0.5% a level; parry 4.1% + 0.4% a level, and 5% + 3% a level from 3 levels above you
   source: logs
-  confidence: B
-  evidence: White swings and Holy Strikes on enemies 1 to 9 levels below, 8 and 9 December, character levels 47 and
-    48 - 40 dodges and 50 parries in 1,976 where the classic chance expects 78.5 each (+/- 0.08 and 0.09). None at
-    27 to 29 levels below (0 of 521). Above your level unmeasured.
+  confidence: A
+  evidence: 9,400 white swings and 1,520 Holy Strikes at levels 48 to 54, 9 to 22 December. Up to 2 levels
+    above, dodge 4.9% at equal level (95% 4.5 to 5.7) and 0.5 a level (0.4 to 0.65), parry 4.1% (3.7 to 4.7) and 0.4
+    (0.3 to 0.5). At 3 and 4 levels above 6.9% and 12.4% of 275, at 5 to 9 levels 9.6% and 31.0% of 239. Every enemy
+    3 or more levels above was met outdoors, so the values against dungeon bosses are confidence C.
   feeds: [model/ability_formulas.py]
   checks:
-    - {at: model/ability_formulas.py, expr: DODGE_SCALE, equals: 0.51}
-    - {at: model/ability_formulas.py, expr: PARRY_SCALE, equals: 0.64}
-  refit_if: A fit at level 52 or above outside those intervals, or any swings against enemies above your level.
+    - {at: model/ability_formulas.py, expr: "enemy_dodge(0), enemy_dodge(3)", equals: [5.0, 6.5]}
+    - {at: model/ability_formulas.py, expr: "enemy_parry(0), enemy_parry(3)", equals: [4.1, 14.0]}
+  refit_if: 200 or more swings at dungeon bosses 2 or more levels above you, more than two standard errors off.
   recipe: pipeline/level_gap_outcomes.py
+
+- id: avoid.enemy_glance
+  fact: Your white swings glance off enemies of your level and above, for less damage the higher the enemy.
+  value: 12% + 11.5% a level of the swings, up to all that land; 0.95 of a hit at equal level, 0.18 less a level
+  source: logs
+  confidence: B
+  evidence: 12.5% of 577 swings at equal level, 23.5% of 408 at 1 above, 35.2% of 210 at 2, 48.5% of 134 at 3, 53.4%
+    of 103 at 4, and every one of the 92 landed swings at 7 to 9. The damage is from 194 blows - 0.96, 0.92, 0.73,
+    0.59 and 0.37 of the same enemy's ordinary hits at 0 to 4 levels (15 and 20 blows at 3 and 4).
+  feeds: [model/ability_formulas.py]
+  checks:
+    - {at: model/ability_formulas.py, expr: "round(hit_table(50, 52, 4.5)['GLANCE'], 3)", equals: 0.35}
+    - {at: model/ability_formulas.py, expr: "round(glance_share(2), 2)", equals: 0.74}
+  refit_if: 50 or more blows at 3 levels above whose mean is more than 0.1 off.
+
+- id: judgement.miss
+  fact: Judgement misses as a spell does, not as a melee attack.
+  value: the spell miss chance less hit (17% at 3 levels above before hit)
+  source: logs
+  confidence: B
+  evidence: 11 of 64 Judgements missed enemies 3 and 4 levels above. The spell chance expects 10.8, the melee chance 2.8
+    (p 0.00006). Consecration and Seal of Fury fit the same spell chance with 4.5% hit up to 9 levels above.
+  feeds: [model/ability_formulas.py]
+  checks:
+    - {at: model/ability_formulas.py, expr: "hit_table(60, 63, 0)['JUDGE_MISS']", equals: 17.0}
+  refit_if: 100 or more Judgements at 2 or more levels above, more than two standard errors off.
 
 - id: crush.chance
   fact: An enemy 3 or more levels above you lands crushing blows for 150% damage.
