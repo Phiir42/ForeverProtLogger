@@ -187,13 +187,15 @@ PERCENT_STEP = 4
 # Stamina, against 13 to 21 for the other defensive stats, so the rolls moved these two values most. Over every recorded
 # pull a point is worth the same with either step, within two standard errors.
 EVENT_STEPS = {"Defense": 15, "Armor": 300}
-# Pulls the stat values of DRAWN_BANDS are measured on, drawn from every qualifying pull (survival_draw). Long and heavy
-# pulls make up much of the survival cost. Drawn by level weight alone, 24 pulls held one more or one fewer of them
-# from build to build, which moved the value of every defensive stat. The fights per step stay the same: twice the
-# pulls, half the runs. Over 1,500 resampled builds this and EVENT_STEPS cut the error of an item's score by a third or
-# more in both bands. With 2 to 4 enemies the draw made Intellect and mana per 5 s less steady, so that band keeps its
-# 24 pulls. One enemy was not tested.
+# Pulls the stat values of DRAWN_BANDS are measured on, drawn from every qualifying pull (survival_draw), and the share
+# of the band's runs each plays. Long and heavy pulls make up much of the survival cost. Drawn by level weight alone, 24
+# pulls held one more or one fewer of them from build to build, which moved the value of every defensive stat. The
+# drawn pulls take 22 to 25% more processor time a fight, so 48 of them at two fifths of the runs take the time of the
+# 24. Over 1,500 resampled builds this and EVENT_STEPS cut the error of an item's score by 37% in both bands and made
+# every stat steadier. With 2 to 4 enemies the draw made Intellect less steady, and one half by cost and half by weight
+# steadied Block value less than asked, so that band keeps its 24 pulls. One enemy was not tested.
 DRAWN_PULLS = 48
+DRAWN_RUNS = .4
 DRAWN_BANDS = ("5+ attackers", live_encounters.BOSS_BAND)
 
 
@@ -483,8 +485,8 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     cumulative threat value of mana spent. Each step uses the same order, healer and party damage.
     An active sampling_errors recorder keeps the values' sampling errors under band.
     every holds the band's qualifying pulls (live_encounters.qualifying_shapes). They price threat (threat_unit), and
-    in DRAWN_BANDS the pulls to measure on are drawn from them (survival_draw), with as many fights per step as runs on
-    each of the summary's shapes. Without them the summary's shapes serve for both.
+    in DRAWN_BANDS the pulls to measure on are drawn from them (survival_draw), with DRAWN_RUNS of the runs each.
+    Without them the summary's shapes serve for both.
     """
     def case_of(shape):
         return live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape))
@@ -495,7 +497,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     if found:
         unit, costs = found
     if found and band in DRAWN_BANDS:
-        runs = math.ceil(runs * len(drawn) / DRAWN_PULLS)
+        runs = round(runs * DRAWN_RUNS)
         drawn = [(w, every[i][1]) for i, w in survival_draw([w for w, _ in every], costs,
                                                            [shape["seconds"] for _, shape in every])]
     summary = dict(summary, shapes=[shape for _, shape in drawn])

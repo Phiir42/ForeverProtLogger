@@ -428,7 +428,7 @@ class WeaponCurves(unittest.TestCase):
                                          band="5+ attackers")
             calls = [c.args for c in live.measure.call_args_list[2:]]
         reference, _, mp5, defense, armor = [c[0] for c in calls[:5]]
-        self.assertEqual([(len(c[0]), c[3]) for c in calls[:5]], [(48, 20)] * 5)     # as many fights as 24 at 40 runs
+        self.assertEqual([(len(c[0]), c[3]) for c in calls[:5]], [(48, 16)] * 5)     # two fifths of the 40 runs
         # Drawn by cost, 1 to 3, and each pull's weights add up to its own half.
         self.assertEqual([round(w * 48, 6) for w, _ in reference], [2.] * 12 + [round(2 / 3, 6)] * 36)
         self.assertEqual([start.item_mana for _, (_, _, start) in mp5], [20.] * 12 + [40.] * 36)  # its own rest
