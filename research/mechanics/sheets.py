@@ -29,7 +29,7 @@ for s in snaps:
     tal = s.get("talents")
     out.append(dict(id=s["id"], time=s["time"], level=sv.level_of(s), stats=s.get("stats"), gear=gear,
                     auras=few(s.get("auras"), ("name", "spell_id", "duration", "v_remaining", "count", "filter")),
-                    talents=tal, spells=few(s.get("spellbook"), ("name", "rank", "spell_id", "mana_cost", "tooltip", "lines", "text"))))
+                    talents=tal, spells=few((s.get("spellbook") or {}).get("spells"), ("name", "rank", "spell_id", "mana_cost", "tooltip", "lines", "text"))))
 text = json.dumps(out)
 print(len(out), "snapshots, 'Player-' in text:", "Player-" in text, "keys of equipped/spell samples:",
       [sorted(r) for r in rows_of(snaps[-1].get("equipped"))[:1] if isinstance(r, dict)],

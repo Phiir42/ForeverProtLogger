@@ -72,7 +72,7 @@ bases = DD(list)
 creedrows = []
 days = C()
 for path in sorted(glob.glob(os.path.join(rows_dir, "*.jsonl.gz"))):
-    log = os.path.basename(path)[13:26]
+    log = os.path.basename(path).replace("Archive-", "")[13:26]
     aura = {}
     last_strike = -99
     mob_sw = DD(list)       # enemy -> [(t)]

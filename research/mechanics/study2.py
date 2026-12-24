@@ -42,7 +42,7 @@ print("\n== D. Judgement of Fury crits: what goes with them ==")
 J = []
 FE = DD(list)
 for path in sorted(glob.glob(os.path.join(rows_dir, "*.jsonl.gz"))):
-    log = os.path.basename(path)[13:26]
+    log = os.path.basename(path).replace("Archive-", "")[13:26]
     aura, casts, foe_aura = {}, [], DD(dict)
     hits = []
     for line in gzip.open(path, "rt", encoding="utf-8"):
