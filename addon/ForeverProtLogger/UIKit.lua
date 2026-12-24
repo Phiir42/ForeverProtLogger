@@ -466,9 +466,30 @@ local function setZone(h, zone)
     end
     h.art:SetShown(shown and true or false)
     h.artShown = shown and true or false
+    if h.sigil then h.sigil:SetShown(not h.artShown) end
 end
 
-function UI.hero(w, height)
+-- The page's symbol in a double diamond, where there is no picture.
+local function sigil(h, glyph, height)
+    local s = UI.glyph(h, glyph, 44, { 0.55, 0.42, 0.30, 0.9 })
+    s:SetPoint("CENTER", h, "RIGHT", -96, 0)
+    for _, r in ipairs({ height / 2 - 1, height / 2 - 6 }) do
+        for _, e in ipairs({ { 0, r, r, 0 }, { r, 0, 0, -r }, { 0, -r, -r, 0 }, { -r, 0, 0, r } }) do
+            local line = s.CreateLine and s:CreateLine(nil, "ARTWORK")
+            if line then
+                line:SetColorTexture(1, 1, 1, 1)
+                line:SetVertexColor(0.55, 0.42, 0.30, 0.45)
+                line:SetThickness(1)
+                line:SetStartPoint("CENTER", s, e[1], e[2])
+                line:SetEndPoint("CENTER", s, e[3], e[4])
+            end
+        end
+    end
+    return s
+end
+
+-- `glyph` is drawn at the right until SetZone finds a picture.
+function UI.hero(w, height, glyph)
     local h = CreateFrame("Frame", nil, w)
     h.width = w.body:GetWidth()
     h:SetPoint("TOPLEFT", w, "TOPLEFT", BORDER, -BORDER - HEADER)
@@ -499,6 +520,7 @@ function UI.hero(w, height)
     h.right:SetPoint("RIGHT", h, "RIGHT", -left, 0)
     h.right:SetJustifyH("RIGHT")
     h.SetZone = setZone
+    if glyph and UI.glyph then h.sigil = sigil(h, glyph, height) end
     w.hero = h
     layout(w)
     return h
@@ -515,9 +537,10 @@ function UI.section(parent, glyph, text)
         s.glyph:SetPoint("LEFT", s, "LEFT", 0, 2)
         left = 23
     end
-    s.text = UI.text(s, "head")
+    s.text = UI.text(s, "body", C.gold)
     s.text:SetPoint("LEFT", s, "LEFT", left, 2)
-    s.text:SetText(text or "")
+    s.SetText = function(self, label) self.text:SetText((label:upper())) end
+    s:SetText(text or "")
     local rule = UI.fill(s, "BORDER", C.rule)
     rule:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT")
     rule:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT")
