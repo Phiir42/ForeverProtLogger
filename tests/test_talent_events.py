@@ -41,6 +41,22 @@ class SimulatorTalents(unittest.TestCase):
         self.assertGreater(sworn.mana_gained["talent"], 0)
         self.assertEqual(plain.mana_gained["talent"], 0)
 
+    def test_only_shieldsworns_own_shield_hit_can_crit(self):
+        # 73 of the 370 hits of spell 456544 crit at 1.5 times; 0 of 4,727 Holy Shield hits from blocks did.
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=12.0)
+        start, policy = ps.Start(mana=1000, seal=None), ps.Priority((ps.SHIELD, ps.STRIKE))
+
+        def shield_damage(crit, block=0, sworn=True):
+            sheet = setup(char=dict(CRIT=0, BLOCK=block, DODGE=0, PARRY=0), shieldsworn=sworn)
+            sheet = replace(sheet, char=dict(sheet.char, HOLY_CRIT=crit))
+            return one(sheet, enc, start, policy=policy).damage_by_source["holy_shield"]
+        self.assertAlmostEqual(shield_damage(100), 1.5 * shield_damage(0))
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=(1.0, 2.0, 3.0)), max_seconds=12.0)
+        policy = ps.Priority((ps.SHIELD,))
+        blocks = [shield_damage(crit, block=100, sworn=False) for crit in (0, 100)]
+        self.assertGreater(blocks[0], 0)
+        self.assertAlmostEqual(*blocks)
+
     def test_shared_cooldown_is_only_applied_in_the_optional_sensitivity_run(self):
         sheet = setup(char=dict(CRIT=0), shieldsworn=True)
         enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=2)

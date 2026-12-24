@@ -35,7 +35,7 @@ import math
 from pathlib import Path
 import re
 
-from model.ability_formulas import physical_share
+from model.ability_formulas import enemy_crit, physical_share
 from model import biomes as biomes_mod
 from model import conditions
 from model.effect_text import NUM, SCHOOL, outcomes, stat_targets, value_range
@@ -46,7 +46,7 @@ from model import item_effect_values
 from model import paladin_mods
 from model.guardians import GUARDIANS, summon_damage, summons_per_pull
 from model.item_products import PRODUCTS
-from model.procs import Proc
+from model.procs import RECKONING_LOCKOUT, Proc
 
 # ---------------------------------------------------------------------------
 # Reading a line
@@ -677,12 +677,26 @@ def long_use(item, r):
 SEAL_ROLLS = 0.85
 
 
-def _attack_rates(c, a):
+# Landed enemy swings that a shield blocks, as the averaged model takes them. LOG: 0.34 of 13,030 at level 48 and above.
+BLOCK_SHARE = 0.3
+
+
+def reckoning_attacks(c, f, t, struck):
+    """Extra attacks a second from Reckoning when `struck` enemy swings reach you a second. A block brings one at the
+    tooltip's chance and then none from blocks for RECKONING_LOCKOUT seconds; a critical hit taken brings one at its own
+    chance. LOG, 240 minutes at level 48 and above (9 to 22 December): 9.0 a minute, where the logged blocks (18.4) and
+    crits (2.0) give 8.2."""
+    blocks = struck * BLOCK_SHARE * (t.get("RECK_BLOCK") or 0.0)
+    crit = enemy_crit(c.get("DEF") or 0, f.get("MOB_LVL") or 0, c.get("LEVEL") or 1) / 100
+    return blocks / (1 + blocks * RECKONING_LOCKOUT) + struck * crit * (t.get("RECK_CRIT") or 0.0)
+
+
+def _attack_rates(c, a, extra=0.0):
     """(landing hits a second, harmful spells a second, white swings a second, landing share, weapon speed) from
-    the CHAR and ASSUMPTIONS inputs."""
+    the CHAR and ASSUMPTIONS inputs. extra is Reckoning's attacks a second: each is a white swing with its own seal hit."""
     speed = c.get("SPEED") or 2.0
     landing = max(0.0, 1 - ((a.get("OWN_MISS") or 0) + (a.get("MOB_DODGE") or 0) + (a.get("MOB_PARRY") or 0)) / 100)
-    white = (a.get("MELEE_ACTIVE") or 0.87) / speed
+    white = (a.get("MELEE_ACTIVE") or 0.87) / speed + extra
     strike = 0.0 if c.get("UNARMED") else 1 / (a.get("HSTRIKE_CD_TRUE") or 10.0)
     hits = (white * (1 + SEAL_ROLLS) + strike) * landing
     # Harmful spells you cast: Judgement on cooldown and Consecration at its measured uptime (8 s per cast).
@@ -715,9 +729,10 @@ def rates(inputs, defaults=None):
     """The event rates the effects of one encounter's inputs (CHAR, FIGHT, TALENTS, ASSUMPTIONS) roll on."""
     c, f, a = inputs.get("CHAR") or {}, inputs.get("FIGHT") or {}, inputs.get("ASSUMPTIONS") or {}
     d = {**DEFAULTS, **(defaults or {})}
-    hits, spells, white, landing, speed = _attack_rates(c, a)
     struck, landed_hit, magic_dps, magic_hits = _struck_rates(c, f)
-    return dict(hits=hits, spells=spells, attacks=hits + spells, struck=struck, blocks=struck * 0.3,
+    extra = reckoning_attacks(c, f, inputs.get("TALENTS") or {}, struck)
+    hits, spells, white, landing, speed = _attack_rates(c, a, extra)
+    return dict(hits=hits, spells=spells, attacks=hits + spells, struck=struck, blocks=struck * BLOCK_SHARE,
                 swings=white * landing, weapon_speed=c.get("W_SPEED") or speed,
                 magic_hits=magic_hits, landed_hit=landed_hit, phys_dps=struck * landed_hit, magic_dps=magic_dps,
                 t_pull=a.get("T_PULL") or 37.0, interval=a.get("PULL_INTERVAL") or 92.0,

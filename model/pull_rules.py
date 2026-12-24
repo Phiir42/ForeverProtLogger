@@ -81,10 +81,10 @@ PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
 # Judgement of Fury 117-127, Mithril Shield Spike 15-20). The other abilities vary by 1 or 2 points.
 HIT_SPREAD = dict(seal=0.05, judgement=0.04, shield_spike=0.14)
 # Rank 5 talent tooltips, snapshot 201. The logs also show Redoubt after
-# avoidance. The Reckoning lockout applies only to gains from blocks.
+# avoidance. Reckoning's lockout, which applies only to gains from blocks, is in model/procs.py.
 REDOUBT_CHANCE = 0.10
 REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
-RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
+RECKONING_MAX = 4
 # An aura's global cooldown before haste, as every paladin spell's but Holy Strike's (Spell.gcd). Changing aura costs
 # no mana but takes the global cooldown (owner's observation, 18 December 2026); not measured in the logs yet.
 AURA_GCD = 1.5
