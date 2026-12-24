@@ -8,7 +8,9 @@ behaviour itself during normal play (`SelfCheck.lua`), and each refresh writes t
   and AdviceData tables are the ones the client loaded, and the styled panel attached;
 - no action blocked by the client and no Lua error in the addon, per session;
 - the panel ran every pull without an error, and its longest refresh stayed under one frame;
-- each highlighted action button still held the highlighted spell (checked every 2 s in a pull).
+- each highlighted action button still held the highlighted spell (checked every 2 s in a pull);
+- how many dungeon pulls began without a seal and with the seal icon up before them, and whether the client says which
+  party member an enemy attacks.
 
 What still needs Chris is below: things only a person can see, or that need a particular action in game. Each is
 one check on the current build. Tell the thread what you saw, or tick the box. Checks named by older builds, and

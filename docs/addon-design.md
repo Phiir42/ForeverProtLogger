@@ -96,7 +96,7 @@ after the pull (`meter`, see [Pull](#pull)).
   against the gear worn now), `ItemEnchants.lua` (enchant lines in item
   tooltips) and `ItemScores.lua` (item tooltips);
   `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`,
-  `RotationBuffs.lua`, `RotationPanel.lua` and `RotationEvents.lua` (the rotation logic; `Rotation.lua`
+  `RotationBuffs.lua`, `RotationPanel.lua`, `RotationEvents.lua` and `RotationCues.lua` (the rotation logic; `Rotation.lua`
   describes the split); `Workarounds.lua` (checks of client calls that could stand in for hidden combat
   values); `Emergency.lua` (emergency cues on action bar buttons); `CleanseOverlay.lua` (colour on the Cleanse button for
   removable effects on the group);
@@ -417,8 +417,9 @@ The rotation display is seven files that the `.toc` loads in this order. "`Rotat
 | `RotationBuffs.lua` | Out of combat: auras and blessings, the prep list, the talent line. |
 | `RotationPanel.lua` | The frame, `R.refresh`, the opener and the aura reminder. |
 | `RotationEvents.lua` | API tests, pull start and end, `R.command`, the event frame. |
+| `RotationCues.lua` | The record of which recommendations were on screen in each pull (`R.cue`). |
 
-Functions other addon files call are fields of `ns.rotation.R` (`R`). Names only these seven files share
+Functions other addon files call are fields of `ns.rotation.R` (`R`). Names only these eight files share
 go through `ns.rotation`: a file adds what later files use at its end, and each later file copies what it needs
 into locals when it loads, so a call costs the same as a call to a local in one file. The panel's frame is created
 after load, so the other files read it as `L.frame`. A function that a later file needs is added to the export
@@ -659,6 +660,11 @@ pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent i
            casts (own casts matched to the table), picks (times the highlight changed), profile (label),
            data_snapshot (the table's snapshot id), instance (the instance type, absent in the open world), reads,
            error (the pull's first error, up to 200 characters)
+cues       what was on screen: { dungeon = the last 160 pulls, world = the last 30 }, each row with start, seconds,
+           attackers, boss, snapshot, version, build, seal (the seal up when the pull began, or "none"),
+           cues (cue name -> "from to;from to", seconds from the pull's start, from 60 s before it; the names are at the
+           top of RotationCues.lua) and victims (dungeon groups: how often the client answered whether an enemy's
+           target is a party member: plain, hidden, failed, and party, the answers that named one; read, not shown)
 reads      kind -> "plain", "secret", "missing" or "error", joined with "+" when a pull saw more than one:
            cast_unit, cast_id, spell_name, cooldown (the table), cooldown_fields (its start and duration), usable,
            target, plates, plate_threat, target_threat, boss, action_info; encounter is "seen" when
