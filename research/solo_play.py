@@ -1,0 +1,724 @@
+"""What to wear and press when you play alone: the gear and orders that kill fastest, recovery included.
+
+    python -m research.solo_play enemies LOG... [--out FILE]
+    python -m research.solo_play advice [--pause 20 300] [--out FILE]
+
+`enemies` measures the ordinary outdoor enemies in combat logs and writes inputs/solo-enemies.json. `advice` reads that
+file, the newest export, the save and the installed orders, and writes a Markdown report. Nothing in the game changes.
+Method, assumptions and limits: research/docs/solo-play.md.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field, replace
+import json
+import math
+import multiprocessing
+from pathlib import Path
+import random
+import re
+from statistics import fmean, median, stdev
+
+from model import ability_formulas as af
+from model import enchants, item_effects, model_modes, pull_rules
+from model import pull_sim as ps
+from pipeline import aura_comparison, fpl_common, fpl_sv, gear_trials, history_store, item_events, kit_spells
+from pipeline import locations, priority_comparison, pull_replay, run_predictions, seal_comparison, sim_pool
+from pipeline import rotation_character as rt
+from pipeline.cooldown_runs import CONTINENTS
+from pipeline.generated import write_atomic
+from pipeline.replay_experiment import load_orders
+
+RETRIBUTION, DEVOTION = "Retribution", "Devotion"
+RANK_1 = f"{ps.GROUND} (Rank 1)"
+ENEMIES = locations.INPUTS / "solo-enemies.json"
+
+# Outdoor enemies. 363 of them in 12 logs of November and December 2026 (levels 45 to 55) had a median health of 4,495
+# at level 54 and 4.25% more a level. Their hits before armor grew 4.6% a level.
+HEALTH_54, HEALTH_GROWTH, HIT_GROWTH = 4495., .0425, .046
+ORDINARY = .7, 1.3     # share of that health an ordinary enemy has. Elites have two to three times as much
+LEAST_LEVEL = 45
+# Enemies you meet: up to this many levels below you. A judgement
+BELOW = 3
+
+# The route. All judgements but the two measured recovery rates
+FIGHTS = 12            # fights in a row, starting rested
+PACK_SHARE = .25       # share of the fights with 2 or 3 enemies
+CHAINS = 120           # routes a plan plays in one set of random rolls
+HEALTH_RATE = 13.7     # health a second out of combat, measured at level 54
+DRINK, FOOD = 117.5, 72.     # mana and health a second while sitting: the level 45 vendor drink's tooltip, and assumed food
+DEATH_SECONDS = 210.   # median time from the owner's death to his next fight (6 cases). The reserve limits deaths
+
+# The reserve. Judgements. It is measured without your emergency buttons and heals, which come on top of it
+STRESSED = 200         # fights with unexpected enemies, for each of the two kinds of fight
+SAMPLED = 25           # routes whose fights give the mana and health these fights start with
+UNEXPECTED = 2, 1      # enemies that join a fight against one enemy, and one against a pack
+LOWEST = .20           # health left in the worst of 20 such fights
+DEATHS = .01
+
+# A change must save this share of the time you spend fighting and sitting, in two sets of random rolls, and stand two
+# standard errors clear of zero. A judgement: the simulator's own error is larger, so a smaller gain is no reason to
+# change what you do
+WORTH = .01
+ROUNDS = 6
+
+
+# Enemies
+
+
+def usual_health(level):
+    return HEALTH_54 * math.exp(HEALTH_GROWTH * (level - 54))
+
+
+def outdoor_zones(path):
+    """Names of the zones of a combat log that are not instances."""
+    pattern = re.compile(r'ZONE_CHANGE,(\d+),"([^"]*)"')
+    with open(path, encoding="utf-8", errors="replace") as lines:
+        found = [m for line in lines if "ZONE_CHANGE" in line and (m := pattern.search(line))]
+    return {m[2] for m in found if int(m[1]) in CONTINENTS}
+
+
+def measured(rows):
+    """The ordinary enemies of history rows that swung at you at least three times."""
+    out = []
+    for row in rows:
+        for e in row["enemies"]:
+            level, times = e.get("level") or 0, e["swing_times"]
+            if level < LEAST_LEVEL or not e["hp"] or not e["raw"] or len(times) < 3:
+                continue
+            if not ORDINARY[0] <= e["hp"] / usual_health(level) <= ORDINARY[1]:
+                continue
+            gaps = [b - a for a, b in zip(times, times[1:]) if b > a]
+            speed = min(3.5, max(1., median(gaps))) if gaps else 2.
+            end = e["health_events"][-1][0] if e["health_events"] else row["seconds"]
+            spells = sum(hit[1] for hit in e["other"]) + sum(hit[1] for hit in e["magic"])
+            out.append(dict(name=e["name"], level=level, hp=e["hp"], raw=e["raw"],
+                            armor=e["armor"] or af.mob_armor(level), speed=speed,
+                            uptime=min(1., (len(times) - 1) * speed / max(1., times[-1] - times[0])),
+                            other=spells / max(3., end - e["first"])))
+    return out
+
+
+def scan(paths, cfg):
+    out = []
+    for path in paths:
+        zones = outdoor_zones(path)
+        if zones:
+            out += measured(r for r in history_store.scan(path, cfg, zones) if r["zone"] in zones)
+    return out
+
+
+def at_level(enemy, level):
+    """The enemy moved to another level, with its health, hits and armor scaled as outdoor enemies grow."""
+    old = enemy["level"]
+    hits = math.exp(HIT_GROWTH * (level - old))
+    return dict(enemy, level=level, hp=enemy["hp"] * usual_health(level) / usual_health(old), raw=enemy["raw"] * hits,
+                other=enemy["other"] * hits, armor=enemy["armor"] * af.mob_armor(level) / af.mob_armor(old))
+
+
+def mob(enemy, arrive):
+    # Spell damage lands every 8 s. As a steady stream it would set every cast back without end.
+    hits = tuple((arrive + 8. * k, 8. * enemy["other"]) for k in range(1, 100)) if enemy["other"] else ()
+    return ps.Mob(level=enemy["level"], name=enemy["name"], hp=enemy["hp"], armor=enemy["armor"], swing=enemy["raw"],
+                  speed=enemy["speed"], swing_uptime=max(.05, enemy["uptime"]), arrive=arrive, other_hits=hits)
+
+
+def meet(rng, enemies, level, count, first=0.):
+    """count enemies near your level that arrive within two seconds of each other."""
+    times = [first] + sorted(first + rng.uniform(0, 2) for _ in range(count - 1))
+    return tuple(mob(at_level(rng.choice(enemies), level - rng.randint(0, BELOW)), t) for t in times)
+
+
+# Plans and the character
+
+
+@dataclass(frozen=True)
+class Play:
+    """What you press in one kind of fight."""
+    order: tuple
+    aura: str
+    opener: str = ps.CRUSADER
+    reserve: bool = False      # Consecration leaves Holy Shield's mana
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What you press against one enemy and against a pack, and the shares of mana and health under which you sit."""
+    one: Play
+    pack: Play
+    drink: float = .3
+    eat: float = .6
+
+
+@dataclass(frozen=True)
+class Use:
+    """An item you use when a fight starts and it is ready: damage each reached enemy takes over some seconds."""
+    name: str
+    cooldown: float
+    damage: float
+    seconds: float
+    targets: int
+
+
+@dataclass(frozen=True)
+class Kit:
+    """Your character and what it meets. The setup has no aura."""
+    setup: ps.Setup
+    devotion: float
+    enemies: tuple
+    uses: tuple = ()
+    pause: float = 20.
+    joins: tuple = (10., 25.)     # when unexpected enemies join a fight against one enemy, and one against a pack
+    health_rate: float = HEALTH_RATE
+    drink: float = DRINK
+    food: float = FOOD
+
+    def sheet(self, aura):
+        s = self.setup
+        if aura == RETRIBUTION:
+            return replace(s, values=dict(s.values, RET=True))
+        return replace(s, char=dict(s.char, ARMOR=s.char["ARMOR"] + self.devotion))
+
+
+def solo_kit(data, db, consts, enemies):
+    """(the Kit with only your own buffs, its rotation_character.Character)."""
+    ch = rt.Character(data, db, consts, "buff_independent")
+    level = ch.char["LEVEL"]
+    setup = pull_replay.event_setup(ch, dict(ch.fight, MOB_LVL=level - 1, MOB_ARMOR=af.mob_armor(level - 1), N_MOBS=1))
+    spells, fields = seal_comparison.seal_setup(ch)
+    try:
+        spells[ps.JUSTICE] = kit_spells.justice_rule(ch)
+    except ValueError:
+        pass                      # not learned, so no plan can use it
+    worn = aura_comparison.worn_devotion(ch, setup) or 0.
+    setup = replace(setup, char=dict(setup.char, ARMOR=setup.char["ARMOR"] - worn),
+                    values=dict(setup.values, RET=False), spells={**setup.spells, **spells}, **fields)
+    devotion = aura_comparison.devotion_armor(ch)
+    if not devotion:
+        raise fpl_common.Stop("The export has no Devotion Aura to compare with.")
+    kit = Kit(setup, devotion, tuple(enemies))
+    parts = [effects_of(r, kit) for r in data["items"]["equipped"]]
+    stats = {k: v for k, v in model_modes.plus(*(p.stats for p in parts)).items() if k in steps_of(ch, kit)}
+    return replace(kit, setup=with_stats(ch, kit, stats), uses=tuple(u for p in parts for u in p.uses)), ch
+
+
+def installed_plan(orders, setup):
+    def play(band, aura):
+        order, reserve = orders[band]["threat"]
+        return Play(tuple(n for n in order if n in setup.spells and n != ps.CRUSADER), aura, reserve=reserve)
+    return Plan(play("1 attacker", RETRIBUTION), play("2-4 attackers", DEVOTION))
+
+
+# Fights
+
+
+def _with_use(mobs, use):
+    """The enemies with the item's damage on them, two seconds apart from the third second of the fight."""
+    ticks = max(1, round(use.seconds / 2))
+    out = []
+    for i, m in enumerate(mobs):
+        times = tuple(t for t in (3. + 2 * k for k in range(ticks)) if t > m.arrive) if i < use.targets else ()
+        each = use.damage / ticks
+        out.append(replace(m, party=ps.PartyDamage(times, tuple(each * (k + 1) for k in range(len(times))),
+                                                   times[-1], 0.)) if times else m)
+    return tuple(out)
+
+
+def fight(kit, play, mobs, mana, health, cooldowns, seed):
+    """(Pull, Result) of one fight. The opening seal is cast before it when the mana allows."""
+    sheet = kit.sheet(play.aura)
+    cost = sheet.spells[play.opener].cost
+    sealed = mana >= cost
+    start = ps.Start(mana=mana - cost * sealed, seal=play.opener if sealed else None, health=health,
+                     cooldowns=cooldowns, since_spend=ps.AURA_GCD if sealed else None)
+    template = pull_replay.described_pull(sheet, dict(MOB_SPEED=2., MOB_LVL=1, MOB_ARMOR=0, MOB_RAW_HIT=1), 1, 20.)[1]
+    enc = replace(template, mobs=mobs, max_seconds=900., behind_share=ps.band_behind(len(mobs)))
+    pull = ps.Pull(sheet, enc, start, priority_comparison.policy_for(play.order, play.reserve, sheet.spells), seed=seed)
+    result = pull.run()
+    if result.died_at is None and len(result.deaths) != len(mobs):
+        raise ValueError(f"A fight did not end within {enc.max_seconds:g} s.")
+    return pull, result
+
+
+def route(kit, plan, seed):
+    """One route of FIGHTS fights with your mana, health and cooldowns carried along. each is the seconds of fighting,
+    sitting and dying for each fight won, without the pauses. starts holds the mana and health at each fight's start."""
+    rng = random.Random(seed)
+    top = kit.setup.char
+    mana, health, cooldowns = top["MANA"], top["HP"], {}
+    seconds = sitting = 0.
+    won, starts, lengths = 0, [], {1: [], 2: []}
+    for n in range(FIGHTS):
+        # Drawn before anything the plan decides, so every plan meets the same enemies.
+        count = rng.choice((2, 3)) if rng.random() < PACK_SHARE else 1
+        mobs = meet(rng, kit.enemies, top["LEVEL"], count)
+        if n:
+            if mana < plan.drink * top["MANA"] or health < plan.eat * top["HP"]:
+                sat = max((top["MANA"] - mana) / kit.drink, (top["HP"] - health) / kit.food)
+                mana, health = top["MANA"], top["HP"]
+                cooldowns = {k: left - sat for k, left in cooldowns.items()}
+                seconds, sitting = seconds + sat, sitting + sat
+        starts.append((mana, health))
+        for use in kit.uses:
+            if cooldowns.get(use.name, 0.) <= 0:
+                mobs = _with_use(mobs, use)
+                cooldowns = {**cooldowns, use.name: use.cooldown}
+        spells = {k: left for k, left in cooldowns.items() if left > 0 and k in kit.setup.spells}
+        pull, result = fight(kit, plan.one if count == 1 else plan.pack, mobs, mana, health, spells, seed * 100 + n)
+        lengths[min(count, 2)].append(result.seconds)
+        seconds += result.seconds
+        if result.died_at is not None:
+            seconds += DEATH_SECONDS
+            mana, health, cooldowns = top["MANA"], top["HP"], {}
+            continue
+        won += 1
+        # Spirit gives mana again five seconds after the last cast.
+        idle = max(0., kit.pause - max(0., 5. - (pull.now - pull.last_spend)))
+        mana = min(top["MANA"], result.mana_end + pull.base_mps * kit.pause + pull.spirit_mps * idle)
+        health = min(top["HP"], pull.health + kit.health_rate * kit.pause)
+        items = {k: left for k, left in cooldowns.items() if k not in kit.setup.spells}
+        cooldowns = {k: left - pull.now - kit.pause for k, left in (items | pull.ready).items()}
+    return dict(each=seconds / max(won, 1), sitting=sitting / FIGHTS, died=FIGHTS - won, starts=starts,
+                one=lengths[1], pack=lengths[2])
+
+
+def routes(kit, plan, rolls):
+    return [route(kit, plan, rolls * 1_000_003 + c) for c in range(CHAINS)]
+
+
+def stressed(kit, plan, rolls=0):
+    """(health share left in the worst of 20 fights, share of deaths) for the worse of the two kinds of fight, when
+    unexpected enemies join halfway. You start with the mana and health the plan has at the start of a fight."""
+    top, out = kit.setup.char, []
+    starts = [s for c in range(SAMPLED) for s in route(kit, plan, rolls * 1_000_003 + 500_000 + c)["starts"]]
+    for play, extra, when, pack in ((plan.one, UNEXPECTED[0], kit.joins[0], False),
+                                    (plan.pack, UNEXPECTED[1], kit.joins[1], True)):
+        lows, died = [], 0
+        for n in range(STRESSED):
+            rng = random.Random(rolls * 7_000_003 + n)
+            mobs = meet(rng, kit.enemies, top["LEVEL"], rng.choice((2, 3)) if pack else 1)
+            mobs += meet(rng, kit.enemies, top["LEVEL"], extra, when)
+            _, result = fight(kit, play, mobs, *starts[n % len(starts)], {}, rolls * 7_000_003 + n)
+            lows.append(0. if result.died_at is not None else result.lowest_share)
+            died += result.died_at is not None
+        out.append((sorted(lows)[STRESSED // 20], died / STRESSED))
+    return min(low for low, _ in out), max(died for _, died in out)
+
+
+def keeps(found):
+    """Whether what stressed() found is the reserve asked for."""
+    return found[0] >= LOWEST and found[1] <= DEATHS
+
+
+# The search
+
+
+def _job(job):
+    what, args = job
+    return {"routes": routes, "stressed": stressed}[what](*args)
+
+
+class Trials:
+    """Plays plans in worker processes and keeps what it played. FPL_SIM_WORKERS sets their number."""
+
+    def __init__(self):
+        self.done, self.pool = {}, None
+
+    def __enter__(self):
+        if sim_pool.workers() > 1:
+            self.pool = ProcessPoolExecutor(sim_pool.workers(), mp_context=multiprocessing.get_context("spawn"))
+        return self
+
+    def __exit__(self, *_):
+        if self.pool:
+            self.pool.shutdown(cancel_futures=True)
+
+    def play(self, jobs):
+        """The results of (name, "routes" or "stressed", kit, plan, rolls) jobs. name stands for the kit."""
+        new = [j for j in dict.fromkeys((n, w, p, r) for n, w, _, p, r in jobs) if j not in self.done]
+        kits = {n: kit for n, _, kit, _, _ in jobs}
+        calls = [(w, (kits[n], p, r)) for n, w, p, r in new]
+        self.done.update(zip(new, self.pool.map(_job, calls) if self.pool else map(_job, calls)))
+        return [self.done[n, w, p, r] for n, w, _, p, r in jobs]
+
+
+@dataclass(frozen=True)
+class Option:
+    """A change to try: another plan, or other gear (a kit under its own name)."""
+    label: str
+    name: str
+    kit: Kit = field(compare=False)
+    plan: Plan = field(compare=False)
+
+
+def saved(old, new):
+    """(share of the time a change saves, its standard error), on the same routes."""
+    gaps = [a["each"] - b["each"] for a, b in zip(old, new, strict=True)]
+    mean = fmean(r["each"] for r in old)
+    return fmean(gaps) / mean, stdev(gaps) / math.sqrt(len(gaps)) / mean
+
+
+def _clear(gain):
+    return gain[0] >= WORTH and gain[0] > 2 * gain[1]
+
+
+def _reserve(trials, options):
+    return trials.play([(o.name, "stressed", o.kit, o.plan, 0) for o in options])
+
+
+def _safer(trials, now, tried, gains):
+    """The change to make while the reserve is short, or None: the quickest that restores it, or else the one with the
+    fewest deaths."""
+    found = dict(zip(tried, _reserve(trials, tried)))
+    enough = [o for o in tried if keeps(found[o])]
+    if enough:
+        return max(enough, key=lambda o: gains[o][0])
+    best = min(tried, key=lambda o: (found[o][1], -found[o][0]), default=None)
+    # Two of the simulated fights fewer, so that chance alone rarely decides it.
+    return best if best and found[best][1] <= _reserve(trials, [now])[0][1] - 2 / STRESSED else None
+
+
+def _faster(trials, now, tried, gains):
+    """The largest gain that keeps the reserve and that a second set of rolls confirms, or None."""
+    for o in sorted(filter(lambda o: _clear(gains[o]), tried), key=lambda o: -gains[o][0]):
+        if keeps(_reserve(trials, [o])[0]):
+            again = trials.play([(x.name, "routes", x.kit, x.plan, 1) for x in (now, o)])
+            if _clear(saved(*again)):
+                return o
+    return None
+
+
+def improve(trials, now, options):
+    """(the best Option, the labels of the changes made, [(label, share saved, standard error, whether it keeps the
+    reserve or None for a slower one)] of what was tried last). options(option) gives the changes to try. The reserve comes first, then time."""
+    made: list[str] = []
+    while True:
+        tried = options(now)
+        played = trials.play([(o.name, "routes", o.kit, o.plan, 0) for o in (now, *tried)])
+        gains = {o: saved(played[0], rows) for o, rows in zip(tried, played[1:])}
+        short = not keeps(_reserve(trials, [now])[0])
+        better = (_safer if short else _faster)(trials, now, tried, gains) if len(made) < ROUNDS else None
+        if better is None:
+            ranked = sorted(tried, key=lambda o: -gains[o][0])
+            quicker = [o for o in ranked if gains[o][0] > 0]
+            enough = dict(zip(quicker, map(keeps, _reserve(trials, quicker))))
+            return now, made, [(o.label, *gains[o], enough.get(o)) for o in ranked]
+        now = better
+        made.append(better.label)
+
+
+def _orders(order, spells):
+    """{what changes: order} for the abilities you could leave out, add or move."""
+    out = {}
+    for name in order:
+        if name not in (ps.JUDGE, ps.SWIFT, ps.FURY, ps.WISDOM, ps.LIGHT):
+            out[f"without {name}"] = tuple(n for n in order if n != name)
+    judged = max((i + 1 for i, n in enumerate(order) if n in ps.JUDGEMENTS), default=0)
+    for name, places in ((ps.JUSTICE, (0,)), (ps.SHIELD, (judged,)), (ps.HAMMER, (len(order),)),
+                         (ps.GROUND, (judged + 1, len(order))), (RANK_1, (judged + 1, len(order)))):
+        if name in spells and name not in order and not (name in (ps.GROUND, RANK_1) and {ps.GROUND, RANK_1} & {*order}):
+            for at in places:
+                where = "first" if at == 0 else "last" if at == len(order) else f"after {order[at - 1]}"
+                out[f"{name} {where}"] = order[:at] + (name,) + order[at:]
+    seals = [n for n in (ps.FURY, ps.WISDOM, ps.LIGHT) if n in spells]
+    for old in set(order) & set(seals):
+        for new in seals:
+            if new != old:
+                out[f"{new} instead of {old}"] = tuple(new if n == old else n for n in order)
+    return out
+
+
+def plays(play, spells):
+    """{what changes: Play} one change away."""
+    out = {k: replace(play, order=o) for k, o in _orders(play.order, spells).items()}
+    other = DEVOTION if play.aura == RETRIBUTION else RETRIBUTION
+    out[f"{other} Aura"] = replace(play, aura=other)
+    for seal in (ps.CRUSADER, ps.FURY):
+        if seal in spells and seal != play.opener:
+            out[f"open with {seal}"] = replace(play, opener=seal)
+    return out
+
+
+def changes(now):
+    """The plans one change away from an Option."""
+    plan, spells = now.plan, now.kit.setup.spells
+    out = [(f"One enemy: {k}", replace(plan, one=p)) for k, p in plays(plan.one, spells).items()]
+    out += [(f"2-3 enemies: {k}", replace(plan, pack=p)) for k, p in plays(plan.pack, spells).items()]
+    out += [(f"Drink under {x:.0%} mana", replace(plan, drink=x)) for x in (.1, .2, .3, .45, .6) if x != plan.drink]
+    out += [(f"Eat under {x:.0%} health", replace(plan, eat=x)) for x in (.4, .5, .6, .7, .8) if x != plan.eat]
+    return [Option(k, now.name, now.kit, p) for k, p in out]
+
+
+# Gear
+
+
+@dataclass(frozen=True)
+class Effects:
+    """An item's effects as the trials play them. left_out names what they don't."""
+    stats: dict
+    procs: tuple = ()
+    uses: tuple = ()
+    left_out: tuple = ()
+
+
+def effects_of(record, kit):
+    """Procs roll in the trials. Stats that come and go count at their average uptime against one enemy."""
+    char = kit.setup.char
+    speed = (record.get("weapon") or {}).get("speed") or char.get("W_SPEED") or char["SPEED"]
+    fighting = dict(CHAR=char, ASSUMPTIONS=kit.setup.values, FIGHT=dict(N_MOBS=1, MOB_SPEED=2., MOB_LVL=char["LEVEL"]))
+    rates = item_effects.rates(fighting)
+    stats, procs, uses, left = {}, [], [], []
+    for e in model_modes.item_effects_of(enchants.base_item(record)):
+        if e["kind"] == "none":
+            continue
+        if e["trigger"] == "use" and e["kind"] == "damage" and e.get("cooldown_s"):
+            uses.append(Use(record["name"], e["cooldown_s"], e["amount"], e.get("over_s") or 2., e.get("targets") or 1))
+        elif e["trigger"] != "use" and e["kind"] == "stats":
+            stats = model_modes.plus(stats, item_effects.stats_for([e], rates))
+        elif found := pull_rules.item_procs([e], speed):
+            procs += found
+        else:
+            left.append(e["text"])
+    if record.get("use_effect"):
+        left.append("its use")
+    return Effects(stats, tuple(procs), tuple(uses), (*left, *(enchants.base_item(record).get("unscored") or ())))
+
+
+def steps_of(ch, kit):
+    return ch.model.stat_steps(kit.setup.char, {}, kit.setup.talents, kit.setup.values)
+
+
+def with_stats(ch, kit, stats):
+    return gear_trials.changed(kit.setup, item_events.sheet_delta(steps_of(ch, kit), stats), 1)
+
+
+def wear(ch, kit, new, worn):
+    """(Kit with the item record new in place of worn, what isn't counted). The new item gets no enchant and the old one's
+    is ignored, except that a weapon's enchant stays on."""
+    bare, old = enchants.base_item(new), enchants.base_item(worn)
+    gets, loses = effects_of(new, kit), effects_of(worn, kit)
+    delta = model_modes.plus(bare.get("stats"), gets.stats, old.get("stats"), loses.stats, sign=[1, 1, -1, -1])
+    known = steps_of(ch, kit)
+    missing = [f"{v:+g} {k}" for k, v in delta.items() if k not in known]
+    setup = with_stats(ch, kit, {k: v for k, v in delta.items() if k in known})
+    gone, procs = Counter(p.name for p in loses.procs), []
+    for p in setup.item_procs:
+        if gone[p.name]:
+            gone[p.name] -= 1
+        else:
+            procs.append(p)
+    if model_modes.complete_weapon(new) and model_modes.complete_weapon(worn):
+        setup = replace(setup, char=model_modes.weapon_char(setup.char, worn["weapon"], new["weapon"]))
+    uses = [u for u in kit.uses if u.name != worn["name"]]
+    return (replace(kit, setup=replace(setup, item_procs=(*procs, *gets.procs)), uses=(*uses, *gets.uses)),
+            (*missing, *gets.left_out, *(f"{worn['name']}: {text}" for text in loses.left_out)))
+
+
+def refusal(new, worn, equipped):
+    """Why the trials can't compare an item with the worn one, or None."""
+    if not new.get("usable", True):
+        return new.get("why_not") or "you can't use it"
+    if worn is None:
+        return "the slot is empty"
+    if new.get("equip_loc") == "INVTYPE_2HWEAPON":
+        return "the simulator has no two-hander without a shield"
+    if (new.get("equip_loc") == "INVTYPE_SHIELD") != (worn.get("equip_loc") == "INVTYPE_SHIELD"):
+        return "the simulator needs a shield in the off hand"
+    if model_modes.complete_weapon(new) != model_modes.complete_weapon(worn):
+        return "the damage or speed of a weapon is unknown"
+    if not model_modes.can_equip_copy(new, equipped, worn["slot"]):
+        return "you can wear only one of it"
+    sets = Counter(r["set_id"] for r in equipped.values() if r.get("set_id"))
+    if worn.get("set_id") != new.get("set_id") and (sets[worn.get("set_id")] > 1 or sets[new.get("set_id")]):
+        return "it changes how many pieces of a set you wear, and the trials don't play set bonuses"
+    return None
+
+
+def owned(ch, kit, data):
+    """({label: (slot, worn record, item record)} of the swaps the trials can play, {label: why not} of the others)."""
+    items = data["items"]
+    equipped = {r["slot"]: r for r in items["equipped"]}
+    fits, left = {}, {}
+    for r in (*(items.get("bags") or ()), *(items.get("bank") or ())):
+        for slot in items["slots"].get(r.get("equip_loc") or "") or ():
+            if slot not in model_modes.SLOT_NAMES or r["name"] == (equipped.get(slot) or {}).get("name"):
+                continue
+            worn = equipped.get(slot)
+            label = f"{r['name']} for {worn['name'] if worn else model_modes.SLOT_NAMES[slot]}"
+            reason = refusal(r, worn, equipped)
+            if not reason:
+                unknown = wear(ch, kit, r, worn)[1]
+                serious = [text for text in unknown if not text.endswith(" resistance")]
+                reason = f"not counted: {'; '.join(serious)}" if serious else None
+            if reason:
+                left[label] = reason
+            else:
+                fits[label] = slot, worn, r
+    return fits, left
+
+
+def stat_values(trials, ch, now):
+    """[(stat, amount, share saved, standard error)] of more of each stat, largest first."""
+    options = []
+    for stat, amount in (("Strength", 30), ("Agility", 30), ("Stamina", 30), ("Intellect", 30), ("Spirit", 30),
+                         ("Spell power", 30), ("Attack power", 60), ("Hit (1%)", 2), ("Crit (1%)", 4),
+                         ("Expertise (1%)", 2), ("Armor", 500), ("Defense", 20)):
+        if stat in steps_of(ch, now.kit):
+            name = f"{now.name} +{amount} {stat}"
+            options.append((stat, amount, Option(stat, name, replace(now.kit, setup=with_stats(
+                ch, now.kit, {stat: amount})), now.plan)))
+    base, *played = trials.play([(o.name, "routes", o.kit, o.plan, 0) for o in (now, *(o for _, _, o in options))])
+    return sorted(((stat, amount, *saved(base, rows)) for (stat, amount, _), rows in zip(options, played)),
+                  key=lambda row: -row[2])
+
+
+# The study
+
+
+def study(trials, ch, kit, plan, data, pause):
+    """The advice for one pause between fights."""
+    name = f"{pause:g}"
+    kit = replace(kit, pause=pause)
+    first = trials.play([(f"{name} first", "routes", kit, plan, 0)])[0]
+    kit = replace(kit, joins=tuple(fmean([t for r in first for t in r[k]] or [20.]) / 2 for k in ("one", "pack")))
+    today = Option("today", name, kit, plan)
+    best, made, tried = improve(trials, today, changes)
+    fits, left = owned(ch, kit, data)
+
+    def swaps(now):
+        done = set(now.name.split(" | ")[1:])
+        out = []
+        for label, (slot, worn, record) in fits.items():
+            if any(slot == fits[d][0] or record["name"] == fits[d][2]["name"] for d in done):
+                continue
+            out.append(Option(label, f"{now.name} | {label}", wear(ch, now.kit, record, worn)[0], now.plan))
+        return out
+
+    geared, gear, swapped = improve(trials, best, swaps)
+    old, new = trials.play([(o.name, "routes", o.kit, o.plan, 2) for o in (today, geared)])
+    before, after = trials.play([(o.name, "stressed", o.kit, o.plan, 2) for o in (today, geared)])
+    return dict(pause=pause, best=geared, made=made, gear=gear, gain=saved(old, new), old=old, new=new, before=before,
+                after=after, tried=tried, swapped=swapped, left=left, stats=stat_values(trials, ch, geared))
+
+
+def _share(gain, se):
+    return f"{100 * gain:+.1f}% ± {200 * se:.1f}"
+
+
+def _per_hour(rows, pause):
+    return 3600 / (pause + fmean(r["each"] for r in rows))
+
+
+def _lines(found):
+    plan, old, new = found["best"].plan, found["old"], found["new"]
+    yield f"## {found['pause']:g} seconds between fights"
+    yield ""
+    yield "| | One enemy | 2 or 3 enemies |"
+    yield "|---|---|---|"
+    for title, get in (("Open with", lambda p: p.opener), ("Then, in this order", lambda p: ", ".join(p.order)),
+                       ("Aura", lambda p: p.aura)):
+        yield f"| {title} | {get(plan.one)} | {get(plan.pack)} |"
+    yield ""
+    each, sat = (fmean(r[k] for r in new) for k in ("each", "sitting"))
+    yield (f"- Drink under {plan.drink:.0%} mana and eat under {plan.eat:.0%} health." if sat else
+           "- The pauses restore you, so you never need to sit.")
+    yield f"- Changed from the installed orders: {'; '.join(found['made']) or 'nothing'}."
+    yield f"- Gear: {'; '.join(found['gear']) or 'keep what you wear'}."
+    yield (f"- Time saved against the installed orders: {_share(*found['gain'])}. A fight takes {each:.1f} s, of which "
+           f"{sat:.1f} s is sitting.")
+    yield (f"- Fights won an hour, pauses included: {_per_hour(new, found['pause']):.0f}, installed "
+           f"{_per_hour(old, found['pause']):.0f}.")
+    yield (f"- When {UNEXPECTED[0]} more enemies join one, or {UNEXPECTED[1]} more a pack, the worst of 20 fights leaves "
+           f"{found['after'][0]:.0%} health and you die in {found['after'][1]:.1%} (installed {found['before'][0]:.0%} and "
+           f"{found['before'][1]:.1%}).")
+    if not keeps(found["after"]):
+        yield f"- **This is short of the reserve asked for: {LOWEST:.0%} health and at most {DEATHS:.0%} deaths.**"
+    # A threshold the pauses never reach changes nothing at all.
+    tried = [row for row in found["tried"] if row[1] or row[2]]
+    for title, rows in (("Other ways to play, against this plan", tried),
+                        ("Other gear you own, against this plan", found["swapped"])):
+        yield ""
+        yield f"### {title}"
+        yield ""
+        if not rows:
+            yield "None that the trials can play."
+            continue
+        yield "| Change | Time saved | |"
+        yield "|---|---:|---|"
+        for label, gain, se, enough in rows:
+            yield f"| {label} | {_share(gain, se)} | {'short of the reserve' if enough is False else ''} |"
+    if found["left"]:
+        yield ""
+        yield "Not compared:"
+        yield ""
+        yield from (f"- {label}: {reason}" for label, reason in found["left"].items())
+    yield ""
+    yield "### What stats are worth alone"
+    yield ""
+    yield "| More of | Time saved |"
+    yield "|---|---:|"
+    yield from (f"| {amount} {stat} | {_share(gain, se)} |" for stat, amount, gain, se in found["stats"])
+    yield ""
+
+
+def report(founds, ch, count):
+    lines = ["# What to wear and press alone", "",
+             f"Level {ch.char['LEVEL']:g}, snapshot {ch.snap['id']}, only your own buffs. Simulated against enemies up to "
+             f"{BELOW} levels below you, made from {count} measured outdoor enemies. ± is two standard errors and leaves "
+             "out the simulator's own error.", "",
+             f"A change is advised only when it saves {WORTH:.0%} of the time spent fighting and sitting in two sets of random "
+             "rolls and keeps the reserve. The reserve leaves out your emergency buttons and heals.", ""]
+    for found in founds:
+        lines += _lines(found)
+    lines += ["Not modelled: Seal of Righteousness, Seal of Command, a two-hander, enemies that flee, casters you interrupt, "
+              "elites, other blessings, potions, and healing yourself. No complete fight against 2 or 3 outdoor enemies "
+              "near your level has checked the pack results."]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    make = sub.add_parser("enemies", help="measure outdoor enemies in combat logs")
+    make.add_argument("logs", type=Path, nargs="+")
+    make.add_argument("--out", type=Path, default=ENEMIES)
+    ask = sub.add_parser("advice", help="compare ways to play and owned gear")
+    ask.add_argument("--enemies", type=Path, default=ENEMIES)
+    ask.add_argument("--inputs", type=Path, help="the export to use (default: the newest whole one in inputs/auto)")
+    ask.add_argument("--sv", type=Path, help="the save that holds the export's snapshot (default: the game's)")
+    ask.add_argument("--rotation", type=Path, default=locations.WORK / "RotationData.lua")
+    ask.add_argument("--pause", type=float, nargs="+", default=[20., 300.], help="seconds between two fights")
+    ask.add_argument("--drink", type=float, default=DRINK, help="mana a second while drinking")
+    ask.add_argument("--food", type=float, default=FOOD, help="health a second while eating")
+    ask.add_argument("--out", type=Path, help="write the report here instead of printing it")
+    args = parser.parse_args(argv)
+    consts = fpl_common.load_constants()
+    try:
+        if args.command == "enemies":
+            found = scan(args.logs, consts)
+            write_atomic(args.out, json.dumps(found) + "\n")
+            print(f"{len(found)} enemies of {len({e['name'] for e in found})} kinds in {args.out}")
+            return
+        enemies = json.loads(args.enemies.read_text(encoding="utf-8"))
+        if not enemies:
+            raise fpl_common.Stop(f"{args.enemies} holds no enemies.")
+        db = fpl_sv.load_sv(args.sv or consts["paths"]["saved_variables"])
+        path = args.inputs or run_predictions.template(consts, db)[1]
+        data = model_modes.load_inputs(path)
+        kit, ch = solo_kit(data, db, consts, enemies)
+        kit = replace(kit, drink=args.drink, food=args.food)
+        plan = installed_plan(load_orders(args.rotation), kit.setup)
+        with Trials() as trials:
+            text = report([study(trials, ch, kit, plan, data, pause) for pause in args.pause], ch, len(enemies))
+    except (fpl_common.Stop, OSError, ValueError, KeyError) as exc:
+        parser.error(repr(exc))
+    if args.out:
+        write_atomic(args.out, text)
+    else:
+        print(text, end="")
+
+
+if __name__ == "__main__":
+    main()

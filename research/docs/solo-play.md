@@ -1,0 +1,60 @@
+# What to wear and press alone
+
+`research.solo_play` compares ways to play and the gear you own for fights without a group. It looks for the plan that
+wins the most fights an hour, with the time to recover mana and health counted, among plans that keep a reserve for
+unexpected enemies. Nothing in the game changes. You read the report and press the buttons yourself.
+
+Run it on the desktop from the checkout root.
+
+```powershell
+.venv\Scripts\python -m research.solo_play enemies (Get-ChildItem LOGFOLDER\*.txt)
+.venv\Scripts\python -m research.solo_play advice --out inputs/solo-advice.md
+```
+
+The first command measures outdoor enemies in combat logs and writes `inputs/solo-enemies.json`. Repeat it only when new
+outdoor logs should count, and leave out logs that a frozen experiment reserves. The second reads that file, the
+newest whole export and the installed orders in `inputs/auto`, and the game's save. Run it again after a level, a talent
+change or new gear. `--inputs`, `--sv` and `--rotation` name other files. `FPL_SIM_WORKERS` sets the number of processes.
+
+| Flag | Meaning |
+|---|---|
+| `--pause 20 300` | seconds between two fights. Each value gets its own advice |
+| `--drink`, `--food` | mana and health a second while you sit. Set them to what you carry |
+
+## What it plays
+
+A route is twelve fights in a row that start rested. Mana, health and cooldowns carry over. One fight in four is
+against 2 or 3 enemies, the others against one. You walk for the pause and recover as you do out of combat, and sit down
+to eat and drink when mana or health is under the plan's line. Every plan meets the same enemies.
+
+The enemies are the ordinary ones measured in the logs, moved to your level or up to three below it. They die only from
+your damage. Elites are left out by their health. The character is your sheet with your own buffs, without a priest's
+Fortitude.
+
+The search starts from the installed orders for 1 and for 2-4 attackers. It changes one thing at a time: leaving out,
+adding or moving an ability, the seal, the opening seal, the aura, and when you eat and drink. Then it tries each
+item in your bags and bank in place of the worn one, on the same routes. Whole items are compared, with their
+procs and any damaging use. Stats that come and go count at their average.
+
+## The reserve and the margin
+
+For the reserve, two more enemies join a fight against one enemy halfway, or one more joins a pack. These fights start with
+the mana and health the plan has on its routes. At least 20% health must be left in the worst of 20 such fights, and
+at most 1% may end in death. Your emergency buttons, heals and potions are left out, so they come on top. When the
+installed orders miss the reserve, the search restores it first.
+
+A change is advised when it saves at least 1% of the time spent fighting and sitting in two independent sets of random
+rolls and is more than two standard errors from zero. Everything else stays as installed. These limits and the
+route are judgements, written at the top of the module.
+
+## What it can't tell
+
+- Outdoor fights near your level against 2 or 3 enemies have not been recorded whole, so nothing checks the pack results.
+  In 9 near-level fights against one enemy the simulator's kill time was 23.2 s against 23.9 s in the log, and the
+  damage taken was 15% low.
+- Seal of Righteousness, Seal of Command, a two-hander without a shield, other blessings, healing yourself, enemies that
+  flee, casters and elites are not modelled.
+- An item is refused, with the reason, when it changes how many pieces of a set you wear or has an effect the
+  simulator lacks. Resistances are ignored. Items are compared without their enchants, and a weapon swap keeps the worn
+  weapon's enchant.
+- The table of stats shows what more of a stat saves for the advised plan. It says nothing about group play.
