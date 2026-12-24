@@ -76,6 +76,16 @@ class IconTiming(Base):
         g.advance(0.1)
         self.assertEqual(self.pick("Seal of Fury", "Holy Strike"), "Seal of Fury")
 
+    def test_a_wait_names_the_seal_that_comes_up_first(self):
+        g = self.begin()
+        g.advance(26)
+        self.cooling("Judgement", 3.5)                       # ready at 29.5 s; the seal is asked for at 28.5 s
+        self.assertIsNone(self.pick("Judgement", "Seal of Fury"))
+        self.assertEqual(self.R.preview, "Seal of Fury")
+        self.cooling("Judgement", 2)
+        self.assertIsNone(self.pick("Judgement", "Seal of Fury"))
+        self.assertEqual(self.R.preview, "Judgement")
+
     def test_the_panel_wakes_for_the_ending_seal_without_an_event(self):
         g = self.begin()
         g.advance(20)

@@ -846,7 +846,9 @@ local function awaited()
             local ready = pkNow + wait
             if name == SHIELD then ready = math.max(ready, pkCasts.shield or 0)
             elseif name == GROUND then ready = math.max(ready, pkCasts.ground or 0)
-            elseif name == FURY then ready = pkSeal and pkCasts.seal or 0 end       -- due when the running seal ends
+            elseif name == FURY then       -- due when another seal ends, or shortly before its own end
+                ready = pkSeal and pkCasts.seal - (pkSeal == FURY and R.RENEW_FURY or 0) or 0
+            end
             if ready > pkNow and (not at or ready < at - 0.1) then first, at = name, ready end
         end
     end
