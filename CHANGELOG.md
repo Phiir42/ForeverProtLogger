@@ -49,7 +49,7 @@
 ## 0.5.161 (2026-12-24)
 
 - While the panel says "Wait" on a living target, "Likely next" shows the ability that will be ready first. It used to be
-  empty then, which was a third of your time in combat.
+  empty then, which is about 30% of your time in combat.
 - The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about
   to be ready, the icon names it at once instead of a lower ability first. Judgement and Swift Judgement also show up about
   a quarter of a second sooner. In a replay of 117 of your dungeon pulls, the next cast is on the icon for the whole global

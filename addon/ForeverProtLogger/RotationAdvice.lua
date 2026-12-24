@@ -825,9 +825,9 @@ function R.survivalCover(pick, d, now)
 end
 
 -- While nothing can be cast: the ability of the order that is ready first, the higher one within a tenth of a second.
--- "Likely next" shows it, so "Wait" says what for. In the replay of 117 recorded dungeon pulls a third of combat was a
--- wait. This named the spell that ended it in 86% of the waits when they began and in 91% just before they ended. Without
--- a living target it was right in 74%, so it needs one.
+-- "Likely next" shows it, so "Wait" says what for. In the replay of 117 recorded dungeon pulls 30% of combat was a wait.
+-- With a living target and a wait of half a second or more this named the spell that ended it in 88% when the wait began
+-- and in 87% just before it ended. Without a target Judgement and Holy Strike can't be named, so nothing shows.
 local function awaited()
     local first, at
     for _, name in ipairs(pkPriority) do
