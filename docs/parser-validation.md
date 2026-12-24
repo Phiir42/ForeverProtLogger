@@ -1021,6 +1021,13 @@ A larger step is steadier but reads Stamina low, by a different amount in each b
 other stat's score by the same share on every build, so the step stays at 10. Four times the runs at step 10 had about
 the error of step 30 without the bias (15 estimates a band); that is not adopted here.
 
+Runs for 5 or more attackers (24 December, snapshot 324). 32 seed sets of 40 runs gave Stamina values of 0.102 to 0.256
+with a spread of 17%. For 5,533 pairs of listed items of the same slot, the score difference from one set was 4.5
+Stamina off the mean of all sets (root mean square), and the better item was wrong in 2.5% of pairs. Taking Stamina's
+value from 4 to 16 sets left 3.3 and the same 2.5%, because every item is divided by the same number. Two sets for every
+stat left 2.3 and 1.6%, so this band now plays 80 runs. The wrong pairs were near ties: the mean loss was 0.04 Stamina a
+pair before and 0.02 after. Only Stamina, Defense, armor, Strength, dodge, block value and spell power were measured.
+
 Stat error margins. The errors behind `weight-errors.json` were recomputed on its 12 runs with growing and with fixed
 heals. Resampling the runs, every stat's change includes zero, and other seeds move most stats by more (Dodge 0.77
 against 0.45, Attack power 0.30 against 0.19). The stored errors stay. How far they depend on the seeds is a separate

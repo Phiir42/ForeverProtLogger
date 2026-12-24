@@ -70,6 +70,20 @@ class Prices(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "broken data"):
                 gear_trials.pack_measurements(ch, {})
 
+    def test_large_pulls_play_more_runs_than_the_other_bands(self):
+        """One draw of 40 runs left the values for 5 or more attackers up to twice as large as another."""
+        from types import SimpleNamespace
+        bands = {b: dict(faults=[], choice={}) for b in ("1 attacker", "2-4 attackers", "5+ attackers")}
+        live = gear_trials.live_encounters
+        with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
+                patch.object(live, "orders", return_value=({}, bands)), \
+                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(gear_trials, "pack_blocks", return_value={}), \
+                patch.object(gear_trials, "stat_weights", return_value=None) as measure:
+            gear_trials.pack_measurements(SimpleNamespace(char=dict(LEVEL=52)), {})
+        self.assertEqual({c.kwargs["band"]: c.kwargs["runs"] for c in measure.call_args_list},
+                         {"1 attacker": 40, "2-4 attackers": 40, "5+ attackers": 80})
+
     def test_no_spell_sample_does_not_inherit_another_boss_school(self):
         d = inputs()
         data = dict(CHAR={}, _event_weights=d["event_weights"])
