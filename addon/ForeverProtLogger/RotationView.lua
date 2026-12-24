@@ -139,7 +139,7 @@ end
 local UI = ns.ui
 if not UI then return end
 
-local W, H = 780, 500
+local W = 780
 local GAP, ICON, ROW = 22, 32, 46
 local V = {}
 ns.rotationPage = V
@@ -158,8 +158,8 @@ local function makeRow(list)
     row.line = row:CreateTexture(nil, "BORDER")
     row.line:SetColorTexture(1, 1, 1, 0.05)
     row.line:SetHeight(1)
-    row.line:SetPoint("TOPLEFT")
-    row.line:SetPoint("TOPRIGHT")
+    row.line:SetPoint("TOPLEFT", row, "TOPLEFT")
+    row.line:SetPoint("TOPRIGHT", row, "TOPRIGHT")
     return row
 end
 
@@ -184,7 +184,7 @@ local function footnote(key, available, goal)
 end
 
 local function paint()
-    local pick = win.scenarios[win.tabs.selected or 2]
+    local pick = win.scenarios[win.tabs.selected]
     local opening, order = REF.opening(pick.key), REF.priority(pick.key)
     for _, item in ipairs(opening) do item.number = true end
     local left = win.opening:Fill(opening, paintRow)
@@ -195,24 +195,23 @@ local function paint()
     win.note:ClearAllPoints()
     if pick.available then win.note:SetPoint("TOPLEFT", win.order, "BOTTOMLEFT", 0, -10)
     else win.note:SetPoint("TOPLEFT", win.tabs, "BOTTOMLEFT", 0, -GAP) end
-    win.note:SetWidth(pick.available and win.column or win.column * 2)
     win.note:SetText(footnote(pick.key, pick.available, goal))
-    win:SetBodyHeight(math.max(left, right + 50) + 110)
+    local note = UI.textHeight(win.note, pick.available and win.column or win.column * 2)
+    win:SetBodyHeight(math.max(left, right + note + 10) + 112)
     win:SetCount(L.R.d and L.R.d.from_pc and L.R.d.level and "Orders built at level " .. L.R.d.level or "Built-in orders")
 end
 
 local function build()
-    local d = REF.scenarios()
-    win = UI.window("rotation", { title = "Rotation reference", glyph = "cross", width = W, height = H })
+    win = UI.window("rotation", { title = "Rotation reference", glyph = "cross", width = W })
     V.frame = win
-    win.scenarios = d
     local labels = {}
-    for i, s in ipairs(d) do labels[i] = s.label end
+    for i, s in ipairs(SCENARIOS) do labels[i] = s.label end
     local body = win.body
     win.tabs = UI.tabs(body, labels, paint)
     win.tabs:SetPoint("TOPLEFT", GAP, -14)
-    win.tabs:SetPoint("TOPRIGHT", -GAP, -14)
-    win.column = (W - 4 * GAP) / 2
+    win.tabs:Select(2)
+    local half = body:GetWidth() / 2
+    win.column = half - 2 * GAP
     win.split = body:CreateTexture(nil, "BORDER")
     win.split:SetColorTexture(1, 1, 1, 0.1)
     win.split:SetWidth(1)
@@ -222,7 +221,7 @@ local function build()
     win.leftHead:SetPoint("TOPLEFT", GAP, -62)
     win.leftHead:SetWidth(win.column)
     win.rightHead = UI.section(body, "guard", "During the fight")
-    win.rightHead:SetPoint("TOPLEFT", W / 2 + GAP, -62)
+    win.rightHead:SetPoint("TOPLEFT", half + GAP, -62)
     win.rightHead:SetWidth(win.column)
     win.opening = UI.list(body, makeRow)
     win.opening:SetPoint("TOPLEFT", win.leftHead, "BOTTOMLEFT", 0, -4)
@@ -231,7 +230,6 @@ local function build()
     win.order:SetPoint("TOPLEFT", win.rightHead, "BOTTOMLEFT", 0, -4)
     win.order:SetWidth(win.column)
     win.note = UI.text(body, "body", UI.C.muted)
-    win.note:SetJustifyH("LEFT")
     win:SetFooter(40)
     win.prep = UI.link(win.footer, "View preparation", function() UI.open("prep") end)
     win.prep:SetPoint("LEFT", GAP, 0)
@@ -240,7 +238,7 @@ local function build()
     win.hint:SetText("Choosing a tab does not change the live pull size.")
     win.OnOpen = function(key)
         win.scenarios = REF.scenarios()
-        local at = win.tabs.selected or 2
+        local at = win.tabs.selected
         for i, s in ipairs(win.scenarios) do
             if s.key == key then at = i end
         end
@@ -255,4 +253,8 @@ function V.refresh()
     if win and win:IsShown() then paint() end
 end
 
-UI.register("rotation", function() return win or build() end)
+UI.register("rotation", function(key)
+    local page = win or build()
+    page:Open(key)
+    return page
+end)

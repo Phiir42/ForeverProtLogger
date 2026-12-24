@@ -42,9 +42,9 @@ local function main(key)
 end
 
 -- The switches that no other file writes, by their key in the panel's saved settings: on unless saved as false. Read by
--- the combat display (upcoming), the item tooltips (item_tooltips) and the run review (review_popup).
-local SWITCHES = { upcoming = "likely next abilities", item_tooltips = "item comparisons in tooltips",
-    review_popup = "run review opening by itself" }
+-- the combat display (upcoming), the nameplate mark (target_mark), the item tooltips (item_tooltips) and the run review (review_popup).
+local SWITCHES = { upcoming = "likely next abilities", target_mark = "mark on the enemy to switch to",
+    item_tooltips = "item comparisons in tooltips", review_popup = "run review opening by itself" }
 
 function O.on(key) return rotationSettings()[key] ~= false end
 
@@ -140,6 +140,9 @@ O.CONTROLS = {
         "Shows a worn item with a use effect, such as Chained Essence of Eranikus, when it is ready and the pull is worth it.",
         true, function() return rotationSettings().use_items ~= false end,
         function(v) if (rotationSettings().use_items ~= false) ~= v then rotation("useitems") end end },
+    { "check", "target_mark", "Target mark",
+        "Marks the nameplate of an enemy worth switching to, when the game says which one it is.", true,
+        function() return O.on("target_mark") end, function(v) O.set("target_mark", v) end },
     { "check", "cleanse_overlay", "Cleanse button colour",
         "Colours your Cleanse button while you or a party member has a magic, poison or disease effect it removes: blue, green or brown.",
         true, function() return rotationSettings().cleanse_overlay ~= false end,

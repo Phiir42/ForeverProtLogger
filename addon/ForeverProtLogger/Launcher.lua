@@ -1,4 +1,4 @@
--- The minimap button. Left-click opens settings, right-click shows or hides the rotation panel.
+-- The minimap button. Left-click opens or closes the settings window, right-click shows or hides the rotation panel.
 --
 -- EllesmereUIMinimap collects named Buttons on the Minimap that are at least 20 px wide and whose names don't
 -- end in a digit, plus anything named LibDBIcon10_*. It rescans after the first PLAYER_ENTERING_WORLD and on
@@ -45,8 +45,8 @@ function L.click(button)
             R.command(shown and "hide" or "show", function() end)
             if type(FPLOptions) == "table" and FPLOptions.refresh then FPLOptions.refresh() end
         end
-    elseif type(FPLOptions) == "table" then
-        FPLOptions.open()
+    elseif not (ns.ui and ns.ui.toggle and ns.ui.toggle("settings")) and type(FPLOptions) == "table" then
+        FPLOptions.openPage()
     end
 end
 

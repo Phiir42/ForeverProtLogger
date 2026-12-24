@@ -5,8 +5,9 @@ local _, ns = ...
 local UI, O = ns.ui, FPLOptions
 if not UI or type(O) ~= "table" then return end
 
-local W, H = 780, 560
+local W = 780
 local GAP, ICON = 22, 32
+local LEFT, RIGHT = 536, 356       -- the height of each column, without the problem lines
 local V = {}
 ns.settingsPage = V
 local win
@@ -17,6 +18,7 @@ local COMBAT = {
     { "upcoming", "Upcoming actions", "Show two likely next abilities." },
     { "emergency", "Emergency cues", "Mark urgent healing and defense in red." },
     { "use_items", "Worn item cues", "Show when to use a worn trinket or item." },
+    { "target_mark", "Target mark", "Mark an enemy worth switching to." },
     { "cleanse_overlay", "Cleanse cue", "Color Cleanse by the effect it can remove." },
 }
 local DISPLAY = {
@@ -49,13 +51,13 @@ local function menuItems(options)
     return items
 end
 
-local function statusRow(parent, spell, title, anchor, width)
+local function statusRow(parent, icon, title, anchor, width)
     local row = CreateFrame("Frame", nil, parent)
     row:SetSize(width, 44)
     row:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4)
-    row.icon = UI.icon(row, ICON)
+    row.icon = UI.icon(row, ICON, true)
     row.icon:SetPoint("LEFT", 3, 0)
-    row.icon:SetSpell(spell)
+    row.icon:SetTexture(icon)
     row.title = UI.text(row, "body")
     row.title:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 11, -1)
     row.title:SetText(title)
@@ -77,19 +79,23 @@ local function paintStatus()
     win.review.sub:SetText(review and "Available: " .. tostring(review.zone or "last run") or "None installed")
     win.openReview:SetShown(review ~= nil)
     win.problems:SetText(table.concat(lines, "\n"))
+    win:SetBodyHeight(math.max(LEFT, RIGHT + UI.textHeight(win.problems, win.column)))
 end
 
 local function paint()
     for _, box in ipairs(win.checks) do box:Refresh() end
-    if win.logging.Refresh then win.logging:Refresh() end
+    win.logging:Refresh()
     paintStatus()
 end
 
 local function build()
-    win = UI.window("settings", { title = "Settings", glyph = "tune", width = W, height = H })
+    win = UI.window("settings", { title = "Settings", glyph = "tune", width = W })
     V.frame, win.checks = win, {}
     win:SetCount(O.version() or "")
-    local body, width = win.body, (W - 4 * GAP) / 2
+    local body = win.body
+    local half = body:GetWidth() / 2
+    local width = half - 2 * GAP
+    win.column = width
     local split = body:CreateTexture(nil, "BORDER")
     split:SetColorTexture(1, 1, 1, 0.1)
     split:SetWidth(1)
@@ -108,7 +114,7 @@ local function build()
     win.consumables:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -6)
     checks(DISPLAY, body, section("gear", "Display", win.consumables), width)
 
-    local right = section("notes", "Recording", nil, W / 2 + GAP)
+    local right = section("notes", "Recording", nil, half + GAP)
     local label = UI.text(body, "body")
     label:SetPoint("TOPLEFT", right, "BOTTOMLEFT", 0, -14)
     label:SetText("Combat logging")
@@ -118,20 +124,17 @@ local function build()
     local about = UI.text(body, "body", UI.C.muted)
     about:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -16)
     about:SetWidth(width)
-    about:SetJustifyH("LEFT")
     about:SetText("Detailed analysis stays on the PC. No prompts during combat.")
 
     local status = section("check", "Advice status", about)
-    win.advice = statusRow(body, "Holy Shield", "Rotation and gear", status, width)
-    win.review = statusRow(body, "Blessing of Wisdom", "Run review", win.advice, width)
-    win.fresh = statusRow(body, "Devotion Aura", "New advice", win.review, width)
+    win.advice = statusRow(body, UI.spellTexture("Holy Shield"), "Rotation and gear", status, width)
+    win.review = statusRow(body, "Interface\\Icons\\INV_Misc_Book_09", "Run review", win.advice, width)
+    win.fresh = statusRow(body, UI.spellTexture("Devotion Aura"), "New advice", win.review, width)
     win.fresh.sub:SetText("Loads at the next /reload or login")
     win.openReview = UI.link(body, "Open latest review", function() UI.open("review") end)
     win.openReview:SetPoint("TOPLEFT", win.fresh, "BOTTOMLEFT", 0, -6)
     win.problems = UI.text(body, "small", UI.C.bad)
     win.problems:SetPoint("TOPLEFT", win.openReview, "BOTTOMLEFT", 0, -8)
-    win.problems:SetWidth(width)
-    win.problems:SetJustifyH("LEFT")
 
     win:SetFooter(40)
     local reset = O.control("reset")
@@ -149,4 +152,8 @@ function V.refresh()
     if win and win:IsShown() then paint() end
 end
 
-UI.register("settings", function() return win or build() end)
+UI.register("settings", function()
+    local page = win or build()
+    page:Open()
+    return page
+end)

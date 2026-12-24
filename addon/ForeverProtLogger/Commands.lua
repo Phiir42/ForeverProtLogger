@@ -28,6 +28,7 @@ function Cmd.help()
     print("  /fpl tooltips [on|off]      scores and comparisons in item tooltips")
     print("  /fpl rotation [help]        show or hide the rotation panel")
     print("  /fpl upcoming [on|off]      the two likely next abilities on the rotation panel")
+    print("  /fpl targetmark [on|off]    a mark on the nameplate of an enemy worth switching to")
     print("  /fpl review                 the review of your last dungeon run")
     print("  /fpl review auto [on|off]   let a new review open by itself")
     print("  /fpl options                settings (also Esc > Options > AddOns)")
@@ -242,6 +243,9 @@ function Cmd.probe(sub, sub2)
     end
 end
 
+-- Commands that turn one of Options.lua's switches on or off, or over without a word after them.
+Cmd.SWITCHES = { upcoming = "upcoming", tooltips = "item_tooltips", targetmark = "target_mark" }
+
 function Cmd.run(msg)
     local args = {}
     for w in (msg or ""):gmatch("%S+") do args[#args + 1] = w:lower() end
@@ -272,8 +276,8 @@ function Cmd.run(msg)
         local R = ns.rotation and ns.rotation.R
         if type(R) == "table" then R.command(args[2], U.say, args[3])
         else U.say("the rotation panel (Rotation.lua) is not installed") end
-    elseif cmd == "upcoming" or cmd == "tooltips" or (cmd == "review" and args[2] == "auto") then
-        local key = cmd == "upcoming" and "upcoming" or cmd == "tooltips" and "item_tooltips" or "review_popup"
+    elseif Cmd.SWITCHES[cmd] or (cmd == "review" and args[2] == "auto") then
+        local key = Cmd.SWITCHES[cmd] or "review_popup"
         local value = args[cmd == "review" and 3 or 2]
         if value ~= nil and value ~= "on" and value ~= "off" then
             U.say("/fpl " .. (cmd == "review" and "review auto" or cmd) .. " on|off"); return

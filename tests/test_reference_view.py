@@ -33,6 +33,7 @@ class Views(Base):
 
 class Reference(Views):
     TABLES = """
+        d.seal_rows = {}             -- as in the installed tables: every seal's rule is kept
         boss.generic, boss.opening = true, { seal = "Seal of the Crusader" }
         boss.priority = { "Judgement", "Seal of Fury", "Swift Judgement", "Holy Shield" }
         few.priority = { "Judgement", "Swift Judgement", "Holy Shield", "Hammer of Wrath", "Seal of Fury", "Holy Strike" }
@@ -114,15 +115,21 @@ class SettingsWindow(Views):
         g = self.start(data=False)
         g.ns.ui.open("settings")
         page = g.ns.settingsPage.frame
-        self.assertEqual(len(page.checks), 9)
-        g.slash("/fpl rotation emergency")
+        self.assertEqual(len(page.checks), 10)
+        emergency = page.checks[3]
+        emergency.GetScript(emergency, "OnClick")(emergency)
         self.assertIs(g.G.FPLRotationDB.settings.emergency, False)
+        self.assertFalse(emergency.on)
+        g.slash("/fpl rotation emergency")                                     # an open window follows the command
+        self.assertTrue(emergency.on)
         g.slash("/fpl autolog instance")
+        self.assertEqual(page.logging.text.GetText(page.logging.text), "Dungeons and raids")
         self.assertEqual(g.errors, [])
 
     def test_switches_are_on_until_turned_off(self):
         g = self.start(data=False)
-        for command, key in (("upcoming", "upcoming"), ("tooltips", "item_tooltips"), ("review auto", "review_popup")):
+        for command, key in (("upcoming", "upcoming"), ("targetmark", "target_mark"),
+                             ("tooltips", "item_tooltips"), ("review auto", "review_popup")):
             with self.subTest(setting=key):
                 self.assertTrue(g.G.FPLOptions.on(key))
                 g.slash("/fpl %s off" % command)
