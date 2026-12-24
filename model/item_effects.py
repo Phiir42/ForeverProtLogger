@@ -839,10 +839,11 @@ def _equivalents(effect, r):
     if kind == "stats":
         return _stat_equivalents(effect, r)
     rate = _event_rate(effect, r)
-    if rate <= 0:
-        return {}
     if kind in _RATED:
-        return _RATED[kind](effect, r, rate)
+        return _RATED[kind](effect, r, rate) if rate > 0 else {}
+    if rate <= 0 and effect["trigger"] != "equip":
+        return {}
+    # An "Equip:" line works all the time and happens at no rate: item_effect_values decides what it is worth.
     return item_effect_values.equivalents(effect, r, proc_rate, uptime)
 
 

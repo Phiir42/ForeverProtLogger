@@ -2,6 +2,7 @@
 value modifier and pipeline/modifier_events.py's changes to a simulator setup."""
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from pipeline import fpl_common
@@ -55,6 +56,28 @@ class Values(unittest.TestCase):
         # a band the table lacks takes the mean of the bands it has
         self.assertAlmostEqual(paladin_mods.value(stun, dict(r, n_mobs=8)), 28 / 3)
         self.assertIsNone(paladin_mods.value(dict(kind="ability_mod", mod="seal_s", amount=4), dict(r, n_mobs=1)))
+
+    def test_the_simulated_value_reaches_the_score_of_an_item_with_the_line(self):
+        """Its "Equip:" lines happen at no rate, and the score dropped every effect without a rate."""
+        paladin_mods.load(TABLE)
+        inputs = {"CHAR": {}, "FIGHT": {"N_MOBS": 1, "MOB_SPEED": 2.0}, "ASSUMPTIONS": {}}
+        line = "Equip: Increases the duration of Hammer of Justice by 0.5 sec."
+        self.assertEqual(item_effects.stats_for(item_effects.parse(line), item_effects.rates(inputs)), {"Stamina": 20.0})
+        with mock.patch.object(line_values, "_candidate_lines", return_value=[(line, 1, "Test Libram")]):
+            values = line_values.values_for(inputs, {"Stamina": 1.0}, {})
+        self.assertEqual(values[line_values.addon_key(line)], 20.0)
+
+    def test_a_pack_profile_takes_the_band_its_label_names(self):
+        """The 5+ attackers profile has 4 enemies on you at once on average and took the 2-4 attackers value."""
+        table = {b: {"seal_s=4": v} for b, v in (("2-4 attackers", 2.7), ("5+ attackers", 9.5))}
+        seal = dict(kind="ability_mod", mod="seal_s", amount=4.0)
+        self.assertEqual(paladin_mods.value(seal, dict(ability_mods=table, n_mobs=4.0, use_band="5+")), 9.5)
+        self.assertEqual(paladin_mods.value(seal, dict(ability_mods=table, n_mobs=4.0, use_band="")), 2.7)
+
+    def test_a_lower_mana_cost_on_equip_counts_although_it_happens_at_no_rate(self):
+        r = item_effects.rates({"CHAR": {}, "FIGHT": {"N_MOBS": 3, "MOB_SPEED": 2.0}, "ASSUMPTIONS": {}})
+        got = item_effects.stats_for(item_effects.parse("Equip: Reduces the Mana cost of spells by 1%."), r)
+        self.assertAlmostEqual(got["MP5"], 0.01 * r["mana_cost"] * r["spell_casts"] * 5)
 
     def test_reason_names_why_a_modifier_is_worth_nothing(self):
         cleanse = [dict(kind="ability_mod", mod="cost:Cleanse", amount=25.0)]
