@@ -191,8 +191,8 @@ the [rotation comparison](tools/refresh.md#rotation-comparison), run `.\tools\de
 The generator fills missing pull sizes from your character export. See the
 [addon design](addon-design.md#rotation-display-rotationlua) for details.
 
-No group order lists Hammer of Wrath or Hammer of Justice. Over whole dungeon runs in the simulator they save no
-survival cost and lower your threat ([study](../research/README.md#orders-with-enemies-that-die-from-damage)). Use the stun on an enemy that is casting.
+No group order lists Hammer of Wrath. Over whole dungeon runs in the simulator its mana and the second without avoidance
+cost slightly more than its damage saves ([study](../research/README.md#orders-with-enemies-that-die-from-damage)).
 
 ## Before the pull
 

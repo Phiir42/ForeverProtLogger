@@ -36,7 +36,7 @@ Only the row that says so changed the addon. All are from December 2026, near le
 | Would aiming for the fastest safe run change the advice? | No. Over 8 recorded visits, 1% less survival cost saves about 1.8 s of a 45-pull run and 1% more threat about 2.0 s, so the gear score's equal weights already stand in for time. The weight for threat that fits run time best moves between 0.3 and 2.4 with the assumed pauses. Retribution saves 15 ± 6 s a run for 4.4 ± 1.6% more survival cost. Survival cost ranks 37 choices alike on other dice (0.98) and simulated deaths do not (0.02 to 0.32). Two pulls played as one come out more dangerous than recorded pulls with as much enemy health, so the tool can't price bigger pulls. | `safe_time`, `fabeedb3`, 24 December 2026 |
 | What should you wear and press when you play alone? | A tool to run on request for the current character and gear. At level 54, alone: Retribution in every fight and no Hammer of Justice. With 20 s between fights, that saves 3.8 ± 0.4% of the time spent fighting and sitting. After long pauses, Consecration last (then Hammer of Wrath on one enemy) as well makes a fight 21% shorter, 18.1 s against 22.9 s. No owned item was better than the worn one. Packs are simulated only. | [`solo_play`](docs/solo-play.md), `46940b7a` |
 | Which casts belong before the pull, and which order fits a boss with adds? | Changed the addon. Holy Shield 1.5 s before every pull makes 1.3 ± 0.2% more threat for no more survival cost, in all 8 runs. Consecration before the pull costs 1.9 ± 0.3% threat. A boss with adds plays best on the boss or the 5+ order. [Details](#casts-before-the-pull-and-the-order-for-each-number-of-enemies) | `whole_openers` (whole runs), `openers` (one pull at a time), `101001f3`, [pull request 553](https://github.com/Phiir42/ForeverProtLogger/pull/553) |
-| Do the installed orders hold when damage can end a fight sooner? | Changed the addon. Every order holds, but Hammer of Wrath and Hammer of Justice left the order for one enemy: over 8 runs they save no survival cost and cost 1.4 ± 0.2% threat. [Details](#orders-with-enemies-that-die-from-damage) | `whole_kills` (whole runs), `extra_damage` (logged kill times, no simulation), `968336dc` |
+| Do the installed orders hold when damage can end a fight sooner? | Changed the addon: no group order has Hammer of Wrath. The others hold. Hammer of Justice serves better last on 2 or more enemies than first on one: 1.3 ± 0.2% less survival cost for the same threat, not installed. [Details](#orders-with-enemies-that-die-from-damage) | `whole_kills` (whole runs), `extra_damage` (logged kill times, no simulation), `d4c0e12a` |
 | How far are the installed orders from the best next cast? | One pull at a time, choosing each cast by playing every option to the end 16 times saves 5.5 ± 4.5% of the survival cost with 1 enemy, 2.4 ± 1.1% with 2-4, 1.0 ± 0.9% with 5 or more and 0.6 ± 2.1% on a boss alone. With 2-4 nearly all of it is Consecration, whose mana is missed later in whole runs. On a boss with adds it made 13.6 ± 4.3% more net threat than the order shown before pull request 553, against 11.6 ± 4.0% for the boss order. | `best_casts`, `274eec4e` and `06e865c7` |
 | Does anything change when a pull goes wrong? | No. Under ten kinds of trouble (healer late, attacked, away for 8 s or dead, harder hits, more enemies, silence, cooldowns spent, several at once) no other aura or order costs less survival with 5 or more enemies or a boss, and Stamina and block value stay the best stats. Without the emergency cues, 17.6 ± 7.0 more pulls in 100 of 5 or more enemies end in death when the healer dies. [Record](../docs/parser-validation.md#pulls-that-go-wrong-24-december-2026) | `adversity`, `6cf3a72b` |
 | Should the Lay on Hands cue come before 20% health? | No. At 25% it saves 1.1 ± 1.0 deaths in 100 pulls in which everything goes wrong at once and nothing you would notice elsewhere. At 30% it costs 1.2 ± 1.0 in 100 when the healer dies, because it is spent more often. [Record](../docs/parser-validation.md#the-lay-on-hands-cue-over-whole-visits-24-december-2026) | `emergency_visits`, `76d5c403` |
@@ -115,29 +115,31 @@ threat. One pull at a time, last gains 11 to 12% net threat. All pulls use the l
 
 `run_orders.py` and `whole_openers` replay enemies that leave at their recorded death, so damage can't end a fight sooner there
 and Hammer of Wrath is never cast. `whole_kills` plays the same 8 runs (357 pulls, 5 to 19 December) with mana carried and
-enemies that die from damage. Every change is against the installed way. Negative cost is better. The first four rows play 24
-trials on seeds that the search did not use, the others 12.
+enemies that die from damage. Every change is against the installed way, and less cost is better. The first five rows play 48
+trials at `d4c0e12a` on seeds that the search did not use. The others play 12 at `968336dc`. The order for one enemy also plays when
+one enemy of a larger pull is left, where 93% of its stuns land.
 
 | Change | Survival cost | Threat | Fight time |
 |---|---:|---:|---:|
-| 1 enemy: without Hammer of Wrath | -0.23 ± 0.11% | +0.24 ± 0.07% | +0.02 ± 0.01% |
-| 1 enemy: without Hammer of Justice | +0.10 ± 0.23% | +1.13 ± 0.15% | -0.25 ± 0.05% |
-| 1 enemy: without both | -0.22 ± 0.22% | +1.44 ± 0.14% | -0.20 ± 0.05% |
-| 2-4: Hammer of Justice last | -0.82 ± 0.18% | -0.41 ± 0.14% | -0.03 ± 0.04% |
+| 1 enemy: without Hammer of Wrath | -0.13 ± 0.07% | +0.20 ± 0.06% | +0.03 ± 0.01% |
+| 1 enemy: without Hammer of Justice | +0.14 ± 0.19% | +1.17 ± 0.11% | -0.26 ± 0.02% |
+| 1 enemy: without both | -0.08 ± 0.17% | +1.48 ± 0.10% | -0.20 ± 0.02% |
+| 2 or more: Hammer of Justice last | -0.93 ± 0.22% | -0.75 ± 0.10% | -0.01 ± 0.03% |
+| 2 or more: Hammer of Justice last, 1 enemy: without both | -1.31 ± 0.23% | +0.08 ± 0.12% | -0.05 ± 0.03% |
 | Every size: Hammer of Wrath last | +2.37 ± 0.47% | -1.96 ± 0.27% | +0.27 ± 0.07% |
 | 2-4: Consecration last | +1.43 ± 0.42% | -0.99 ± 0.33% | +0.03 ± 0.07% |
 | 2-4: Consecration last, above 50% mana | +0.11 ± 0.22% | +0.71 ± 0.26% | -0.13 ± 0.05% |
 | 5+: without Consecration | +1.61 ± 0.56% | -8.13 ± 0.18% | +0.82 ± 0.05% |
 
-The first two rows hold with other rules for which enemies die from damage and for when the next pull starts: Hammer of Wrath
--0.12 to -0.23% cost, Hammer of Justice +0.04 to +0.15%. Hammer of Justice is valued a little too low, because a stun that he
-really cast stays in the recorded swings (8 of the 29 pulls with one enemy). Its gain on 2-4 is below the build's margin. The
-simulator stuns every boss, although 7 of 9 logged casts on bosses met immunity. In the logs, 18 of 98 stuns stopped a spell.
+When enemies die from damage only in pulls whose log shows every death (`--kills whole`), Hammer of Wrath gives -0.11 ± 0.07% and the stun moved to
+2 or more enemies -1.22 ± 0.20%. The stun gains in all 8 runs and in both halves of them. Its gain may be overstated: the 98 stuns
+he landed himself stay in the recorded swings of every arm, and the simulated ones come on top. It leaves out the value of a stun
+kept for a dangerous cast. In the logs, 18 of the 98 stopped a spell, and 7 of 9 casts on bosses met immunity.
 
 `extra_damage` adds a hit to the logged enemies and counts how much sooner they die, an upper limit because nothing is given up
-for the cast. From 14 December, one Consecration on 2-4 enemies shortens the fight by 0.8 ± 0.3% and saves 1.1 ± 0.4% of the damage taken.
-Hammer of Wrath on one enemy gives 1.1 ± 0.5% and 0.9 ± 0.4% for 360 mana. Of the 39 Hammers of Wrath he started in the
-8 runs, 28 hit, 17 of them as the killing blow, and half of the other 11 targets lived less than 1.8 s longer.
+for the cast. From 14 December, one Consecration on 2-4 enemies shortens the fight by 0.8 ± 0.3% and saves 1.1 ± 0.4% of the
+damage taken. Hammer of Wrath on one enemy gives 1.1 ± 0.5% and 0.9 ± 0.4% for 360 mana. Of the 39 Hammers of Wrath he started
+in the 8 runs, 28 hit, 17 of them as the killing blow, and half of the other 11 targets lived less than 1.8 s longer.
 
 ### Fight length with your casts
 

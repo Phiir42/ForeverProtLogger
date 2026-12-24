@@ -74,8 +74,8 @@ def row_line(label, r):
 
 
 def check_lines(checks):
-    """Report lines for the Exorcism, Holy Wrath, aura and Turn Undead checks of a
-    band's event comparison."""
+    """Report lines for the Exorcism, Holy Wrath, Hammer of Justice, aura and Turn Undead checks of
+    a band's event comparison."""
     exorcism = checks.get("exorcism")
     if exorcism:
         labels: tuple[str, ...] = ("Without Exorcism", "Exorcism early", "Exorcism last")
@@ -93,6 +93,14 @@ def check_lines(checks):
                f"each{typed_note(wrath)}: " + ("left out" if wrath["place"] is None else wrath["place"])
                + ("; cast before the pull." if wrath.get("before") else "."))
         for label, r in zip(labels, wrath["rows"]):
+            yield row_line(label, r)
+    justice = checks.get("justice")
+    if justice:
+        labels = ("Without Hammer of Justice", "Hammer of Justice first", "Hammer of Justice early",
+                  "Hammer of Justice last", f"Hammer of Justice under {LOW_HEALTH:.0%} health")
+        yield (f"Hammer of Justice on your target, {justice['pulls']} pulls with {justice['runs']} trials each: "
+               + ("left out." if justice["place"] is None else f"{justice['place']}."))
+        for label, r in zip(labels, justice["rows"]):
             yield row_line(label, r)
     aura = checks.get("aura")
     if aura:

@@ -278,7 +278,7 @@ def load(files, mana_value=None, sample=None, gear=True):
 
 def order_keys(band):
     """The installed (order, reserve) first, then the rivals the build tries (live_encounters.variants), with Hammer of
-    Justice at the place it has in an order installed before 24 December 2026 (live_encounters.LEFT_OUT)."""
+    Justice at the place it has in the installed order (live_encounters.checked_order)."""
     order, reserve = band.key
     spells = band.cases[0][1][0].spells
     if ps.JUSTICE not in order:
