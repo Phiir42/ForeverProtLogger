@@ -166,7 +166,7 @@ class RestrictedOpener(StyledBase):
         glowed = []
         g.ns.rotation.R.glow = lambda names=None, kinds=None: glowed.append(list(names.values()) if names else [])
         state = self.state()
-        self.assertEqual((state.name, state.sub), ("Seal of Fury", "No seal is up"))
+        self.assertEqual((state.name, state.sub), ("Seal of Fury", "No Seal active"))
         self.assertNotIn("Seal of Fury", glowed[-1])
         self.assertEqual(g.errors, [])
 

@@ -50,15 +50,25 @@ class Reference(Views):
         self.assertEqual(self.rows("opening", "boss_adds"), [])
         self.assertEqual(self.rows("priority", "boss_adds"), [])
 
+    def test_wisdom_opener_explains_how_to_recover_mana(self):
+        self.start(change=self.TABLES + """
+            d.spells["Seal of Wisdom"] = {spell_id=20166, cost=0}
+            d.prepull_bands["2-4 attackers"] = "Seal of Wisdom"
+        """)
+        self.assertEqual(self.rows("opening", "2-4")[1][1], "Hitting the target restores mana")
+
     def test_opening_is_the_seal_then_judgement_then_the_order(self):
         self.start(change=self.TABLES)
         opening = self.rows("opening", "2-4")
-        self.assertEqual(opening[:2], [(CRUSADER, "Before the pull"), ("Judgement", "On the pull")])
+        self.assertEqual(opening[:2], [(CRUSADER, "Before the pull"), ("Judgement", "Target takes more Holy damage")])
         # The Crusader debuff is up after the first Judgement, so Swift Judgement waits for Fury as in the live display.
         self.assertEqual([name for name, _ in opening],
                          [CRUSADER, "Judgement", "Holy Shield", FURY, "Swift Judgement", "Holy Strike"])
         self.assertEqual(self.names("opening", "boss"),
                          [CRUSADER, "Judgement", FURY, "Swift Judgement", "Holy Shield"])
+        self.assertEqual(opening[4][1], "Deals damage and taunts")
+        self.assertEqual(self.rows("opening", "5+")[1][1], "Deals damage and taunts")
+        self.assertEqual(self.rows("priority", "2-4")[0][1], "Applies the Judgement effect of your active Seal")
         many = self.names("opening", "5+")
         self.assertEqual(many[:3], [FURY, "Judgement", "Swift Judgement"])       # Fury is up already
         self.assertEqual(many.count(FURY), 1)

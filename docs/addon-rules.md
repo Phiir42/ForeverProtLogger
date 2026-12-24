@@ -16,6 +16,17 @@ changing one.
   instead of asking Chris to test by hand. Keep the short list of what needs him in
   [in-game checks](../workflow/IN_GAME_CHECKS.md).
 
+## Player-facing text
+
+Write like an experienced WoW player. In combat, keep cues short and explain why the action matters now.
+Name the relevant Seal or effect when known. Use familiar terms like AoE, threat, and defensives.
+Use conversational sentences in explanations and run reviews. Keep settings and tooltips direct and factual.
+Use Oxford commas. Apply the same rules to text generated on the PC.
+
+Show useful numbers, such as potion thresholds and replay outcomes. Say “Cast Holy Shield more often”
+instead of giving fractional casts per pull. Distinguish replay estimates from recorded events. Holy Shield
+coverage counts incoming melee swings while the buff was active. Uptime measures elapsed time.
+
 ## Tests
 
 - Say whether a result comes from the mock client or from the Forever client. The Lua mock accepts calls the client

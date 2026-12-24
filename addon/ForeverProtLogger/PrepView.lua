@@ -252,7 +252,6 @@ local function memberRow(list)
     row.icon = UI.icon(row, 20)
     row.icon:SetPoint("LEFT", row, "LEFT", 24 + COL * 0.46, 0)
     row.spell = label(row, "body")
-    row.spell:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
     row.done = UI.glyph(row, "check", 13, UI.C.ok)
     row.done:SetPoint("RIGHT", row, "RIGHT", -4, 0)
     row.action = label(row, "small", UI.C.todo)
@@ -282,7 +281,9 @@ local function paintMember(row, m, i)
     end
     row.icon:SetShown(spell ~= nil)
     if spell then row.icon:SetSpell(id or spell) end
-    row.spell:SetText(spell and spell:gsub("^.*Blessing of ", "") or STATE[m.state] or "None of yours")
+    row.spell:ClearAllPoints()
+    row.spell:SetPoint("LEFT", spell and row.icon or row.name, "RIGHT", 8, 0)
+    row.spell:SetText(spell and spell:gsub("^.*Blessing of ", "") or STATE[m.state] or "Missing your Blessing")
     colour(row.spell, spell and UI.C.text or UI.C.muted)
     row.done:SetShown(m.state == "ok")
     row.action:SetText(m.state == "none" and "Cast" or m.state == "renew" and "Renew" or "")
@@ -296,6 +297,8 @@ local function castRow(list)
     row.icon = UI.icon(row, 26)
     row.icon:SetPoint("LEFT", row, "LEFT", 22, 0)
     row.note = label(row, "small", UI.C.muted)
+    row.note:SetWidth(170)
+    row.note:SetWordWrap(true)
     row.note:SetJustifyH("RIGHT")
     row.note:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row.name = label(row, "body", WHITE)
@@ -528,7 +531,7 @@ local function drawGear(swaps, why)
     for i = #few, 1, -1 do few[i] = nil end
     for i = 1, math.min(SWAPS, swaps and #swaps or 0) do few[i] = swaps[i] end
     local line = why
-    if swaps and #swaps == 0 then line = "You're wearing the best set we've found."
+    if swaps and #swaps == 0 then line = "You're wearing the best set."
     elseif swaps and #swaps > SWAPS then line = plural(#swaps - SWAPS, "more swap") .. " on the equipment page" end
     lay(P.gear, 0, P.gear.list:Fill(few, swapRow), line)
 end
@@ -570,7 +573,7 @@ end
 local function drawNotes(zone)
     local notes = P.notes(zone)
     lay(P.dungeon, 0, P.dungeon.list:Fill(notes, paintNote), #notes == 0
-        and (zone and "No notes for this dungeon yet." or "Choose a dungeon to see which enemies to watch for.") or nil)
+        and (zone and "No notes for this dungeon yet." or "Choose a dungeon to see specific advice.") or nil)
 end
 
 function P.fit()
@@ -625,14 +628,14 @@ function P.reasons()
             text = "Until your first simulation is ready, you'll see the rotation built into the addon." }
     end
     if type(scores) == "table" then
-        out[#out + 1] = { title = "Equipment", text = "The simulator compares your current gear with sets you can "
-            .. "make from your bags and bank. It accounts for lost enchants and set bonuses, and how often you can "
+        out[#out + 1] = { title = "Equipment", text = "The simulator compares your current gear with loadouts you can "
+            .. "make from your bags and bank. It accounts for enchants and set bonuses, and how often you can "
             .. "use items like trinkets." }
     end
     out[#out + 1] = { title = "Aura and blessings", text = "The simulator picks an aura for your usual pulls and "
         .. "a blessing for you. For party members, it shows who still needs a blessing from you. You choose which one." }
     out[#out + 1] = { title = "Opening", text = "Pick a pull size to see how to start the fight. Once you're in combat, "
-        .. "follow the highlights. They adjust to your cooldowns, mana and enemies." }
+        .. "follow the highlights. They adjust to your cooldowns, mana, and enemies." }
     out[#out + 1] = { title = "Dungeon notes", text = "These names come from your logs. For dungeons you haven't "
         .. "visited, they come from the dungeon's enemy list. The game hides names in dungeons, so you'll need to "
         .. "spot these enemies yourself." }

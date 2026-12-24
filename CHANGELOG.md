@@ -2,6 +2,7 @@
 
 ## 0.5.161 (2026-12-24)
 
+- Judgement hints reflect your Seal. Rotation, threat, mana, and Blessing reminders explain what to do in fewer words.
 - Selected reminders now have a gold check box. Potion reminders show when the button lights up.
 - The panels use simpler icons and shorter explanations. Dungeon notes list likely casters and healers by name.
 - Preparation lists Atal'Byzal's enemies under The Drowned City, alongside the enemies on the upper floor.

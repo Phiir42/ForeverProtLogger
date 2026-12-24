@@ -656,8 +656,10 @@ function V.recolor(key, color, white)
     if mine.row then paintArmed(mine.row, mine) end
 end
 
+local sealLabels = { ["Seal of Fury"] = "Fury", ["Seal of Wisdom"] = "Wisdom", ["Seal of the Crusader"] = "Crusader" }
 local function paintExtra(ui)
     local pair, name = V.pairName, V.focusName
+    if pair and V.pairSeal then pair = pair .. " (" .. V.pairSeal .. ")" end
     if pair and name and V.pairIsItem then ui.extra:SetText("On " .. name .. ", + " .. pair)   -- the enemy is the cast's
     elseif pair and name then ui.extra:SetText("+ " .. pair .. " on " .. name)
     elseif pair then ui.extra:SetText("+ " .. pair)
@@ -741,7 +743,7 @@ local function same(st, last)
     if V.missing then return false end
     if not last or V.drawnRevision ~= V.revision or st.empty ~= last.empty or st.profile ~= last.profile
         or st.why ~= last.why or st.pull ~= last.pull
-        or st.casting ~= last.casting or st.opening ~= last.opening or st.pair ~= last.pair or st.fury ~= last.fury
+        or st.casting ~= last.casting or st.opening ~= last.opening or st.pairSeal ~= last.pairSeal or st.pair ~= last.pair or st.fury ~= last.fury
         or st.objective ~= last.objective or st.reason ~= last.reason or st.history ~= last.history
         or st.budget ~= last.budget or st.lead ~= last.lead or st.upcoming ~= last.upcoming
         or st.preview ~= last.preview or st.preview2 ~= last.preview2 or st.timers ~= last.timers
@@ -815,7 +817,7 @@ local function idOf(spells, name)
     return rule and rule.spell_id or name
 end
 
--- "if not burning" -> "If not burning", once per text.
+-- Capitalize each hint once.
 local SENTENCES = setmetatable({}, { __index = function(t, s)
     local out = s:gsub("^%l", string.upper)
     t[s] = out
@@ -858,7 +860,7 @@ local function showAction(st, ui)
     elseif st.opening then
         V.action = pick
         showHero(ui, pick and idOf(spells, pick), "BEFORE THE PULL", pick or "Wait",
-            st.opening == "Before the pull" and "No seal is up" or st.opening, pick ~= nil)
+            st.opening == "Before the pull" and "No Seal active" or st.opening, pick ~= nil)
     elseif st.buffs and #st.buffs > 0 then
         V.action = st.buffs[1]
         showHero(ui, st.buffs[1], "BEFORE THE PULL", st.buffs[1],
@@ -905,6 +907,7 @@ local function showPair(st, ui, gold)
         name, ui.pair.spell = gold.title, nil
         ui.pair:SetTexture(gold.icon)
     end
+    V.pairSeal = sealLabels[st.pairSeal]
     V.pairName, V.pairIsItem = name, name ~= nil and not st.pair
     ui.pair:SetShown(name ~= nil)
     ui.pairGlow:Set(name and "gold" or nil)

@@ -100,7 +100,7 @@ class Preparation(Pages):
                  "Buffs.party2 = { Blessed('Greater Blessing of Might', 2000) }")
         self.open()
         # a blessing for a moment and another paladin's don't count, and no blessing is named for a member who has none
-        self.assertEqual(self.rows("P.buffs.list", "row.spell:GetText()")[1:], ["None of yours", "Might"])
+        self.assertEqual(self.rows("P.buffs.list", "row.spell:GetText()")[1:], ["Missing your Blessing", "Might"])
         self.assertEqual(self.rows("P.buffs.list", "row.action:GetText()")[1:], ["Cast", ""])
         blessed = self.lua("return P.blessed, P.asked")
         self.assertEqual(blessed, (2, 3))
@@ -158,7 +158,7 @@ class Preparation(Pages):
         names = self.lua("return table.concat(P.zones(), ', ')")
         self.assertEqual(names, "Quiet Mine, Sunken Hall")           # one dungeon under two names is listed once
         self.open()
-        self.assertEqual(self.lua("return P.dungeon.line:GetText()"), "Choose a dungeon to see which enemies to watch for.")
+        self.assertEqual(self.lua("return P.dungeon.line:GetText()"), "Choose a dungeon to see specific advice.")
         self.lua("P.menu.set('Quiet Mine')")
         self.assertEqual(self.rows("P.dungeon.list", "row.text:GetText()"), ["Digger Mage"])
         self.assertEqual(self.rows("P.dungeon.list", "row.name:GetText()"), ["Likely casters and healers"])

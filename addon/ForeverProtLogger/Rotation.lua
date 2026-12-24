@@ -22,15 +22,23 @@ local JUSTICE, HOLY_WRATH = "Hammer of Justice", "Holy Wrath"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
 local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true, [EXORCISM] = true,
     [JUSTICE] = true }
+local judgement = {
+    [FURY] = "Deals damage and taunts",
+    [WISDOM] = "Hitting the target restores mana",
+    [CRUSADER] = "Target takes more Holy damage",
+}
+function L.judgementNote(seal)
+    return judgement[seal] or "Applies the Judgement effect of your active Seal"
+end
 local WHEN = {
     [CRUSADER] = "Judgement missing",
     [WISDOM] = "recover mana",
-    [FURY] = "if no seal is up",
+    [FURY] = "No Seal active",
     [JUDGE] = "seal not yet judged",
     [SWIFT] = "second Judgement",
-    [SHIELD] = "if it's down",
-    [GROUND] = "if not burning",
-    [STRIKE] = "when ready",
+    [SHIELD] = "Block chance and damage",
+    [GROUND] = "AoE damage",
+    [STRIKE] = "Single-target damage",
     [HAMMER] = "target under 20%",
     [EXORCISM] = "Undead or Demon",
     [HOLY_WRATH] = "Undead or Demon pack",
