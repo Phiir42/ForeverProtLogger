@@ -61,6 +61,7 @@ class Arm:
     aura: str = auras.DEVOTION
     order: tuple | None = None          # (band, (order, reserve))
     points: tuple = ()
+    unknown: str | None = None          # a spell taken out of the spellbook
 
 
 def arms(orders, spells, blessings):
@@ -73,11 +74,11 @@ def arms(orders, spells, blessings):
             out.append(Arm(f"order, {band}: {told(orders[band]['threat'], key)}", order=(band, key)))
     for band, plans in orders.items():
         order, reserve = plans["threat"]
-        extra = [tuple(n for n in order if n != gone) for gone in (ps.SHIELD, ps.HAMMER) if gone in order]
-        if ps.HAMMER in spells and ps.HAMMER not in order:
-            extra.append((*order, ps.HAMMER))
-        out += [Arm(f"order, {band}: {told((order, reserve), (o, reserve))}", order=(band, (o, reserve))) for o in extra
-                if (band, (o, reserve)) not in seen]
+        bare = tuple(n for n in order if n != ps.SHIELD)
+        if bare != tuple(order) and (band, (bare, reserve)) not in seen:
+            out.append(Arm(f"order, {band}: {told((order, reserve), (bare, reserve))}", order=(band, (bare, reserve))))
+    if ps.HAMMER in spells:             # switch_trials.priority puts it last in every order that leaves it out
+        out.append(Arm("never Hammer of Wrath", unknown=ps.HAMMER))
     out += [Arm(f"blessing: {name}", points=tuple(p.items())) for name, p in blessings.items()]
     out += [Arm(f"+{v} {n}", points=((n, float(v)),)) for n, v in STATS.items()]
     out += [Arm(f"trade: {name}", points=tuple((n, float(v)) for n, v in p.items())) for name, p in TRADES.items()]
@@ -125,6 +126,8 @@ def dressed(pull, arm, armor, factor):
     if arm.points:
         steps = _steps(sheet)
         sheet = gear_trials.changed(sheet, item_events.sheet_delta(steps, dict(arm.points)), 1)
+    if arm.unknown:
+        sheet = replace(sheet, spells={n: s for n, s in sheet.spells.items() if n != arm.unknown})
     if factor != 1:
         enc = flip_assumptions.enemy_damage(enc, factor)
     if start.health is not None:
@@ -409,8 +412,29 @@ def report(docs):
                           cell(arm, 1, lambda p, a, b: run_seconds(p, a, b, 0, 0), RUN_PULLS),
                           cell(arm, 1, run_seconds, RUN_PULLS), cell(arm, 1, _less("low35"), 100, 2),
                           *(cell(arm, f, _less("died"), 100, 2) for f in hard)]) + " |"
+    yield from sizes(docs, pooled)
     yield from steadiness(docs, pooled, hard)
     yield from danger(docs, pooled)
+
+
+def sizes(docs, pooled):
+    """The installed way by the number of enemies, beside what the log shows for the same pulls."""
+    first = docs[0]["visits"]
+    yield ""
+    yield "The installed way by number of enemies. Simulated values at each strength of the hits, and the log of the same pulls."
+    yield ""
+    yield "| Enemies | Pulls | Hits | Deaths per 100 | Under 35% | Lowest | Log: under 35% | Log: lowest | Log: died |"
+    yield "|---|---|---|---|---|---|---|---|---|"
+    for lo, hi in ((1, 1), (2, 4), (5, 7), (8, 10), (11, 16), (17, 999)):
+        for f in docs[0]["harder"]:
+            z = [(first[v]["pulls"][i], _mean(r)) for (v, i), r in pooled["installed", f].items()
+                 if lo <= first[v]["pulls"][i]["n"] <= hi]
+            if z:
+                low = [p["low"] for p, _ in z if p["low"] is not None]
+                m = {n: 100 * statistics.fmean(r[IX[n]] for _, r in z) for n in ("died", "low35", "lowest")}
+                log = f"{sum(x < .35 for x in low)} of {len(low)} | {100 * statistics.fmean(low):.0f}" if low else "- | -"
+                yield (f"| {lo}-{hi} | {len(z)} | x{f:g} | {m['died']:.2f} | {m['low35']:.1f} | {m['lowest']:.0f} | {log} | "
+                       f"{sum(bool(p['died']) for p, _ in z)} |")
 
 
 def _ranks(values):
