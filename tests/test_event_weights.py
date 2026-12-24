@@ -70,6 +70,20 @@ class Prices(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "broken data"):
                 gear_trials.pack_measurements(ch, {})
 
+    def test_large_pulls_play_more_runs_than_the_other_bands(self):
+        """One draw of 40 runs left the values for 5 or more attackers up to twice as large as another."""
+        from types import SimpleNamespace
+        bands = {b: dict(faults=[], choice={}) for b in ("1 attacker", "2-4 attackers", "5+ attackers")}
+        live = gear_trials.live_encounters
+        with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
+                patch.object(live, "orders", return_value=({}, bands)), \
+                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(gear_trials, "pack_blocks", return_value={}), \
+                patch.object(gear_trials, "stat_weights", return_value=None) as measure:
+            gear_trials.pack_measurements(SimpleNamespace(char=dict(LEVEL=52)), {})
+        self.assertEqual({c.kwargs["band"]: c.kwargs["runs"] for c in measure.call_args_list},
+                         {"1 attacker": 40, "2-4 attackers": 40, "5+ attackers": 80})
+
     def test_no_spell_sample_does_not_inherit_another_boss_school(self):
         d = inputs()
         data = dict(CHAR={}, _event_weights=d["event_weights"])
@@ -240,6 +254,18 @@ class WeaponCurves(unittest.TestCase):
             self.assertAlmostEqual(sheet.char[key], char[key], msg=key)
         # The measurement scales both ends alike, so only the mean damage per swing matches the swapped weapon's.
         self.assertAlmostEqual(sheet.char["W_MIN"] + sheet.char["W_MAX"], char["W_MIN"] + char["W_MAX"])
+
+    def test_a_proc_rated_by_the_minute_keeps_its_rate_when_the_swing_time_changes(self):
+        """Fiery Weapon procs 6 times a minute (model/item_effects.py); a proc with a chance per hit keeps the chance."""
+        effects = [dict(trigger="hit", kind="damage", amount=40., school="Fire", targets=1, ppm=6., text="Fiery Weapon"),
+                   dict(trigger="hit", kind="damage", amount=40., school="Fire", targets=1, chance=.1, text="Per hit")]
+        case = replace(setup(), char=dict(self.CHAR), item_procs=ps.item_procs(effects, 2.0))
+        slower = gear_trials.weapon_sheet(case, speed=math.log(1.5)).item_procs
+        self.assertEqual([round(p.chance, 9) for p in slower], [.3, .1])
+        self.assertEqual([p.chance for p in ps.item_procs(effects, 3.0)], [.3, .1])
+        self.assertEqual(gear_trials.weapon_sheet(case, damage=.3).item_procs, case.item_procs)
+        unarmed = gear_trials.bare_sheet(case).item_procs
+        self.assertAlmostEqual(unarmed[0].chance, 6 * model_modes.UNARMED["speed"] / 60)
 
     def test_bare_hands_is_not_a_step_on_the_weapon_curves(self):
         bare = model_modes.weapon_char(self.CHAR, dict(min=50, max=90, speed=2.0), model_modes.UNARMED)

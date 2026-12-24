@@ -308,7 +308,8 @@ class EnemyActions(PullState):
         avoid = miss + dodge + parry
         # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever
         # you had up for this one.
-        u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
+        roll = rng.random
+        u, proc, reck, size, shield_roll, spike_roll, ret_roll = roll(), roll(), roll(), roll(), roll(), roll(), roll()
         if now < self.immune_end and (physical or not self.immune_physical):
             # Every swing misses as IMMUNE: it reaches no hit table, so it blocks nothing and procs nothing.
             counts["immune"] += 1

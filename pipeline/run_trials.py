@@ -34,9 +34,14 @@ def installed(path):
     return out
 
 
+def band_of(pull, orders):
+    """The band whose orders the pull plays: BOSS for a boss pull when there is a boss order, else its enemy count's."""
+    return BOSS if pull.boss and BOSS in orders else st.band_of_count(len(pull.encounter.mobs))
+
+
 def policy(pull, setup, orders):
     """whole_runs.make_policy's Auto switch and emergency ladder, with boss pulls on the boss order."""
-    key = BOSS if pull.boss and BOSS in orders else st.band_of_count(len(pull.encounter.mobs))
+    key = band_of(pull, orders)
     spells = setup.spells
     plans = {k: st.priority(order, reserve, spells) for k, (order, reserve) in orders[key].items()}
     order, reserve = orders[key]["sustain"]
@@ -57,30 +62,41 @@ def pull_cost(result, pull):
     return le.TAKEN_RATE * taken / hp + le.LOWEST_RATE * (1 - low)
 
 
-def play(run, orders, trials, seed, outside, carried=True):
+def _play_pull(run, i, start, orders, seed):
+    """(totals, carry) of pull i of the run: the measures play adds up and what the pull leaves the next one."""
+    pull = run[i]
+    sim = ps.Pull(pull.setup, pull.encounter, start, policy(pull, pull.setup, orders), pull.casts, seed)
+    result = sim.run()
+    hp = pull.setup.char["HP"]
+    return (dict(survival=pull_cost(result, pull), threat=result.threat, dealt=sum(result.damage_by_source.values()),
+                 taken=result.taken["melee"] + result.taken["other"], deaths=result.died_at is not None,
+                 lowest=1.0 if result.health_min is None else max(0.0, result.health_min) / hp,
+                 seconds=result.seconds, opening=start.mana / len(run)),
+            wr.after(pull, sim, result))
+
+
+def play(run, orders, trials, seed, outside, carried=True, known=None):
     """Per trial, the run's totals with mana, cooldowns and Forbearance carried: survival cost, threat, damage dealt
     and taken, deaths, the lowest health share, seconds and the mana the last pull left. carried=False opens every
-    pull at its recorded mana with every cooldown ready, as the one-pull comparison does."""
+    pull at its recorded mana with every cooldown ready, as the one-pull comparison does.
+
+    known: a dict shared by calls that play the same `run` object with other orders. A pull with the same dice, the
+    same opening and the same orders for its enemy count has the same result, so it is taken from there: a candidate
+    that changes one band replays only the pulls it can change."""
+    known = {} if known is None else known
     out = []
     for k in range(trials):
         carry, total = None, dict(survival=0.0, threat=0.0, dealt=0.0, taken=0.0, deaths=0, lowest=1.0,
                                   seconds=0.0, opening=0.0)
         for i, pull in enumerate(run):
             start = pull.start if carry is None or not carried else wr.opening(pull, pull.start, carry, outside)
-            sim = ps.Pull(pull.setup, pull.encounter, start, policy(pull, pull.setup, orders), pull.casts,
-                          seed + k * len(run) + i)
-            result = sim.run()
-            carry = wr.after(pull, sim, result)
-            hp = pull.setup.char["HP"]
-            total["survival"] += pull_cost(result, pull)
-            total["threat"] += result.threat
-            total["dealt"] += sum(result.damage_by_source.values())
-            total["taken"] += result.taken["melee"] + result.taken["other"]
-            total["deaths"] += result.died_at is not None
-            if result.health_min is not None:
-                total["lowest"] = min(total["lowest"], max(0.0, result.health_min) / hp)
-            total["seconds"] += result.seconds
-            total["opening"] += start.mana / len(run)
+            dice = seed + k * len(run) + i
+            key = i, dice, repr(start), repr(orders[band_of(pull, orders)])
+            if key not in known:
+                known[key] = _play_pull(run, i, start, orders, dice)
+            measures, carry = known[key]
+            for name, value in measures.items():
+                total[name] = min(total[name], value) if name == "lowest" else total[name] + value
         total["mana_left"] = carry.mana if carried else None
         out.append(total)
     return out

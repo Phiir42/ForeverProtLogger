@@ -64,6 +64,8 @@ SEALS = (FURY, CRUSADER, WISDOM, LIGHT, JUSTICE_SEAL, COMMAND)
 # All five saved ranks say 40% faster. The median interval ratio was 0.714 on 277 pairs.
 CRUSADER_HASTE = 1.4
 JUDGEMENTS = (JUDGE, SWIFT)
+# The casts that depend on the active seal and the target's Judgement debuffs (Priority.seal_allows).
+SEAL_RULED = frozenset((*SEALS, *JUDGEMENTS))
 
 # Seal of Fury tooltip with a shield. Dungeon scaling varies by zone and enemy level (shield_audit.py).
 LF_SHARE = 1.0
@@ -455,7 +457,8 @@ class PartyDamage:
 
     def delivered(self, when):
         n = bisect_right(self.times, when)
-        return (self.totals[n-1] if n else 0) + max(0, when - self.end) * self.tail_dps
+        total = self.totals[n-1] if n else 0
+        return total + (when - self.end) * self.tail_dps if when > self.end else total + 0.0
 
     def lethal_time(self, required, now=0.0, rate=0.0):
         """When the recorded damage plus `rate` per second from `now` first reaches `required` (cumulative)."""
@@ -692,6 +695,7 @@ def fixed_table(values):
     """One hit table for every enemy level, from the model's ASSUMPTIONS (an export's log values)."""
     row = dict(own_miss=max(0.0, values["OWN_MISS"]) / 100, mob_dodge=max(0.0, values["MOB_DODGE"]) / 100,
                mob_parry=max(0.0, values["MOB_PARRY"]) / 100, glance=max(0.0, values["GLANCE"]),
+               glance_share=values["GLANCE_DMG"],
                judge_miss=max(0.0, values["JUDGE_MISS"]) / 100, cons_miss=max(0.0, values["CONS_MISS"]) / 100,
                hsh_miss=max(0.0, values["HSH_MISS"]) / 100, ret_miss=max(0.0, values["RET_MISS"]) / 100,
                judge_crit=max(0.0, values["JUDGE_CRIT"]) / 100, level_crit=0.0)
@@ -737,6 +741,7 @@ class FormulaTable:
             row = self.rows[mob_level] = dict(
                 own_miss=max(0.0, t["OWN_MISS"]) / 100, mob_dodge=max(0.0, t["MOB_DODGE"]) / 100,
                 mob_parry=max(0.0, t["MOB_PARRY"]) / 100, glance=max(0.0, t["GLANCE"]),
+                glance_share=t["GLANCE_DMG"],
                 judge_miss=max(0.0, t["JUDGE_MISS"]) / 100, cons_miss=max(0.0, t["CONS_MISS"]) / 100,
                 hsh_miss=max(0.0, t["HSH_MISS"]) / 100, ret_miss=max(0.0, t["RET_MISS"]) / 100,
                 judge_crit=max(0.0, t["JUDGE_CRIT"]) / 100,
@@ -773,6 +778,11 @@ class Priority:
     reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
     number of engaged enemies it needs. below maps an ability to the share of maximum health you must be under
     for it to go out (only in a run that tracks your health)."""
+    # The order's known spells as (name, spell, family), all of them and those off the global cooldown, and the
+    # order and spellbook they were read from. __call__ runs after every event, so it doesn't look them up each time.
+    _read_from: tuple = (None, None)
+    _known: tuple = ()
+    _off_gcd: tuple = ()
 
     def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None, not_before=None, below=None):
         self.order = tuple(order)
@@ -792,26 +802,27 @@ class Priority:
         enemies are engaged, your health is under its line, and the seal, debuff and cooldown
         conditions for that spell hold."""
         now = sim.now
-        if now < self.not_before.get(name, 0):
+        if self.not_before and now < self.not_before.get(name, 0):
             return False
         spell = sim.spells[name]
         family = spell.family or name
         if check_mana and sim.mana + EPS < self.price(name, spell):
             return False
-        need = self.min_targets.get(name, self.min_targets.get(family, 0))
-        if need and sim.engaged < need:
-            return False
+        if self.min_targets:
+            need = self.min_targets.get(name, self.min_targets.get(family, 0))
+            if need and sim.engaged < need:
+                return False
         if name in self.below and (sim.health is None or sim.health >= self.below[name] * sim.max_hp):
             return False
-        seal = sim.seal if sim.seal_end > now + EPS else None
-        if not self.seal_allows(sim, name, seal, now):
+        if name in SEAL_RULED and not self.seal_allows(sim, name, sim.seal if sim.seal_end > now + EPS else None, now):
             return False
         if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
             return False
         return not (family == GROUND and sim.ground_ticks)
 
     def seal_allows(self, sim, name, seal, now):
-        """Whether the active seal and the target's Crusader, Light and Wisdom debuffs allow casting name now."""
+        """Whether the active seal and the target's Crusader, Light and Wisdom debuffs allow casting name, a seal or
+        a Judgement, now."""
         judged = sim.crusader_on_target()
         crusade = sim.crusader_target()
         if name in SEALS and not self.seal_change_allowed(sim, name, seal, now):
@@ -846,17 +857,24 @@ class Priority:
         return not (seal in self.below and seal != name and sim.health is not None
                     and sim.health < self.below[seal] * sim.max_hp)
 
+    def _read_order(self, spells):
+        known = [(name, spells[name], spells[name].family or name) for name in self.order if name in spells]
+        self._known, self._off_gcd = tuple(known), tuple(row for row in known if not row[1].gcd)
+        self._read_from = self.order, spells
+
     def __call__(self, sim, *, on_choice=None):
+        spells = sim.spells
+        order, book = self._read_from
+        if order is not self.order or book is not spells:
+            self._read_order(spells)
         used = set()
         while True:
             need = math.inf
             # Skip cooldowns before the full usable check. A cast can start either cooldown within this call.
             now = sim.now + EPS
-            locked = sim.gcd_ready > now
-            spells, ready = sim.spells, sim.ready
-            for name in self.order:
-                spell = spells.get(name)
-                if spell is None or (locked and spell.gcd) or ready.get(spell.family or name, 0.0) > now or name in used:
+            ready = sim.ready
+            for name, spell, family in self._off_gcd if sim.gcd_ready > now else self._known:
+                if ready.get(family, 0.0) > now or name in used:
                     continue
                 if not sim.usable(name, check_mana=False) or not self.wants(sim, name, check_mana=False):
                     continue

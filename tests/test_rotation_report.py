@@ -47,6 +47,16 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(report.trainer_check(snap, 50), ["Consecration rank 4"])
         self.assertEqual(report.trainer_check({}, 50), [])
 
+    def test_trainer_check_covers_group_spells_and_leaves_out_ranks_from_books(self):
+        snap = dict(spellbook=dict(spells=[dict(name="Hammer of Justice", rank="Rank 3"),
+                                           dict(name="Blessing of Wisdom", rank="Rank 4"),
+                                           dict(name="Holy Light", rank="Rank 8"),
+                                           dict(name="Devotion Aura", rank="Rank 6")]))
+        self.assertEqual(report.trainer_check(snap, 53), [])
+        self.assertEqual(report.trainer_check(snap, 54), ["Blessing of Wisdom rank 5", "Hammer of Justice rank 4"])
+        self.assertEqual(report.trainer_check(snap, 60), ["Blessing of Wisdom rank 5", "Devotion Aura rank 7",
+                                                          "Hammer of Justice rank 4"])
+
     def test_unusable_pulls_and_infeasible_orders_are_listed_without_blocking_other_groups(self):
         from unittest.mock import patch
         rows = [dict(saved=dict(log="log", index=i), trace={}, native={}) for i in (45, 7, 88)]
@@ -389,6 +399,7 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual((table["guid"], table["level"], table["snapshot_id"]), ("Player-1", 48, 22))
         self.assertEqual(table["known"], sorted(spells))
         self.assertEqual(table["rank_levels"][rr.SHIELD][2], 50)
+        self.assertEqual(table["rank_levels"]["Hammer of Justice"][3], 54)
         self.assertIn("FPLRotationData", "FPLRotationData = " + lua(table))
         del spells[rr.SHIELD]
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):

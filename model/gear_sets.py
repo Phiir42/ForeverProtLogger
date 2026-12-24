@@ -12,7 +12,8 @@ from model import model_modes as mm
 # Search sizes, a judgement on run time rather than a measurement: up to EXACT_LIMIT loadouts (and 65,536 loadout
 # samples in all) are scored exhaustively; above that the search keeps BEAM_PER_GOAL plans per goal after each
 # group of slots, and joins slots that share items or unique limits into groups of at most JOINT_LIMIT loadouts.
-# Unmeasured: how often the beam misses the exhaustive best.
+# Against an exact dynamic program on made-up bags of 20 to 60 spares, that search missed the best plan in none of 600
+# bags without a set and in 5 of 2,100 with sets (research/set_search_misses.py).
 EXACT_LIMIT = 16384
 BEAM_PER_GOAL = 10
 JOINT_LIMIT = 256
@@ -80,10 +81,21 @@ def linked_slots(slots, worn):
         yield block
 
 
+def set_pieces_changed(plan):
+    """{set ID: pieces gained or lost} for the sets a plan touches."""
+    change: Counter[object] = Counter()
+    for o in plan:
+        change[o["item"].get("set_id")] += 1
+        change[(o.get("old") or {}).get("set_id")] -= 1
+    return {sid: n for sid, n in change.items() if sid and n}
+
+
 def leaders(results):
-    """The results kept for the next step of the search: the BEAM_PER_GOAL best distinct plans for each goal. Two
+    """The results kept for the next step of the search: the BEAM_PER_GOAL best distinct plans for each goal, and the
+    best plan for each number of pieces of each set, since a set can lose until its last piece brings the bonus. Two
     plans that swap the same items between paired slots count once."""
     keep = set()
+    pieces = [set_pieces_changed(plan).items() for plan, _ in results]
     for goal in GOALS:
         ranked = sorted((i for i, (_, m) in enumerate(results) if goal in m),
                         key=lambda i: rank(goal, results[i]), reverse=True)
@@ -98,6 +110,11 @@ def leaders(results):
             keep.add(i)
             if len(seen) == BEAM_PER_GOAL:
                 break
+        counted: set[tuple[object, int]] = set()
+        for i in ranked:
+            if not counted.issuperset(pieces[i]):
+                counted.update(pieces[i])
+                keep.add(i)
     return [results[i] for i in sorted(keep)]
 
 

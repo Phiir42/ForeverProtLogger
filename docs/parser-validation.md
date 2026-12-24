@@ -8,6 +8,7 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+<<<<<<< HEAD
 ## Mana restored between pulls, 24 December 2026
 
 The gear scores play recorded pulls one at a time. Every trial opened at the recorded mana whatever the sheet, so Spirit,
@@ -26,6 +27,19 @@ threat for each mana left at the end of a pull, as the scores do, to the first t
 | 40 Spirit | +0.11 ± 0.04% | +0.81 ± 0.06% | +1.63 ± 0.11% | -0.02 ± 0.12% | -0.10 ± 0.17% | -0.42 ± 0.16% | 9% | 86% |
 | 20 mana per 5 s | +1.59 ± 0.07% | +2.15 ± 0.07% | +4.08 ± 0.11% | -0.44 ± 0.22% | -0.34 ± 0.21% | -1.01 ± 0.23% | 60% | 87% |
 | 40 Intellect | +2.35 ± 0.08% | +2.44 ± 0.08% | +5.09 ± 0.13% | -0.43 ± 0.19% | -0.45 ± 0.19% | -0.90 ± 0.19% | 73% | 81% |
+
+Both builds of snapshot 321 (ace60a44 and 71c46a8f, same inputs): only the weights of these three stats and what is priced
+from them moved. In Stamina equivalents a point:
+
+| Fight | Spirit | Mana per 5 s | Intellect |
+|---|---:|---:|---:|
+| 1 attacker | 0.05 to 0.48 | 0.63 to 1.62 | 0.85 to 1.33 |
+| 2-4 attackers | 0.01 to 0.06 | 0.21 to 0.31 | 0.54 to 0.55 |
+| 5+ attackers | 0.00 to 0.27 | 0.92 to 1.23 | 1.12 to 1.16 |
+| Bosses | -0.02 to 0.17 | 0.66 to 0.96 | 0.60 to 0.76 |
+
+No verdict on an owned item, set, consumable, aura or cast order changed. Of 3,176 item and fight pairs, 70 changed sign,
+all inside their margin. For the Threat and Speed goals on 5+ attackers, Blessing of Wisdom passed Kings.
 
 The three now fall short of the carried run by about the same share, so they are weighed fairly against each other. They
 stay 13 to 19% low in threat, and their survival saving, about 1% of the cost for a step this large, is still counted at
@@ -47,6 +61,91 @@ Humanoid by the classic creature types.
   may have cast when the group was going to wait anyway, so this is an upper bound for the delay.
 
 No cue was built: the gain is inside the margins by which the build changes advice, and it can cost the group time.
+=======
+## Your attacks by enemy level, 24 December 2026
+
+**What was wrong.** The hit table took enemy dodge and parry as 0.51 and 0.64 of Classic's chance at every level, which
+was fitted only on enemies 1 to 9 levels below you. It let Judgement miss as a melee attack, and it capped glancing blows
+at 40% of swings with one share of damage for every level.
+
+**Sample.** The combat logs of 9 to 22 December 2026 that have a saved snapshot, at your levels 48 to 54. Your level, hit and
+crit come from the snapshot, the enemy's level from its advanced log block. White swings:
+
+| Enemy level less yours | Swings | Dodged: log, before, now | Parried: log, before, now | Glancing: log, before, now |
+|---|---:|---:|---:|---:|
+| -7 to -5 | 1,497 | 1.7%, 2.0%, 2.2% | 2.3%, 2.5%, 1.8% | 0%, 0%, 0% |
+| -4 and -3 | 2,906 | 3.5%, 2.2%, 3.2% | 3.1%, 2.7%, 2.7% | 0%, 0%, 0% |
+| -2 and -1 | 1,854 | 3.7%, 2.4%, 4.2% | 3.1%, 3.0%, 3.5% | 1.2%, 0%, 0.2% |
+| 0 | 577 | 6.8%, 2.5%, 5.0% | 4.3%, 3.2%, 4.1% | 12.5%, 10.0%, 12.0% |
+| +1 and +2 | 618 | 6.0%, 2.9%, 5.7% | 5.3%, 3.6%, 4.6% | 27.5%, 23.4%, 27.4% |
+| +3 and +4 | 237 | 3.8%, 4.5%, 6.7% | 12.2%, 5.7%, 15.3% | 50.6%, 40.0%, 51.5% |
+| +5 to +9 | 209 | 9.6%, 8.8%, 8.8% | 30.1%, 11.1%, 27.9% | 48.8%, 40.0%, 50.5% |
+
+Holy Strike agrees (1,520 strikes, never glancing). Glancing blows dealt 0.96, 0.92, 0.73, 0.59 and 0.37 of an ordinary hit
+on the same enemy at 0 to 4 levels above; the model had 0.84 or the log's mean for every level.
+
+**Judgement** missed 11 of 64 enemies 3 and 4 levels above. The spell table expects 10.8 and the melee table 2.8.
+
+**Effect on the advice** (snapshot 321, both tables built in full on the desktop). Every ability order, aura and verdict on an
+owned item stayed. Projected threat fell by 1.3% (1 attacker), 1.8% (2-4), 1.4% (5+) and 2.3% (bosses), and the survival
+cost rose by 0.5 to 1.3%. The mana-saving plan for 5+ attackers now uses Consecration Rank 3, a choice at the edge of its
+2% allowance. Of 3,160 item scores 12 moved by more than their margin. The scores for 5+ attackers shrank by about 17%,
+which coincides with another order in that band's search and is not explained further. On the seven benchmark pulls the
+bias in damage dealt went from -0.4% to 0.0%, while the typical error in lowest health went from 5.2 to 5.4 points.
+
+**Limits.** Every enemy 3 or more levels above you was met outdoors. No dungeon boss of that level is in the logs, so the
+values for the bosses of Blackrock Depths and for raids are an extension. Exorcism, Holy Wrath, Holy Shock, Hammer of
+Wrath and Touch of the Grave use Judgement's chance without evidence of their own at those levels. Judgement's lower crit
+chance varies more between days than chance allows and is unchanged.
+
+## Blessings for the party, 24 December 2026
+
+The logs of 8 grouped runs from 5 to 19 December (340 fights, 231 minutes of fighting) hold every member's health and
+mana. Kings covered 87% of the healer's fighting time and 80 to 100% of each kind of damage dealer's.
+
+**The healer.** The logged mana was replayed with another blessing: Kings' Intellect and Spirit off, and 30 or 36 mana every
+5 seconds on. "Carried" keeps the difference from fight to fight with the logged casts and recovery, which favors
+Wisdom. "Fight only" opens every fight at the logged share of maximum, which ignores what Wisdom gives between fights.
+Fights out of 334 (the 3 wipes left out) in which the healer fell under a share of the 3,891 mana without a blessing:
+
+| Blessing | Carried, under 30% / 20% / 10% | Fight only, under 30% / 20% / 10% |
+|---|---:|---:|
+| Kings | 54 / 40 / 25 | 50 / 35 / 22 |
+| Wisdom rank 4 (30 mana) | 46 / 26 / 13 | 51 / 36 / 23 |
+| Wisdom rank 5 (36 mana) | 44 / 23 / 8 | 50 / 33 / 19 |
+
+The last fight-only row doesn't take Kings' Spirit away. In most easy fights Kings left the healer a little more mana.
+The healer never fell to a health at or below what Kings adds (0 of 334 fights), and in the 3 wipes that much more health
+was worth under a second to the healer. The two replays bracket the gain: from no difference to about half as many fights in
+which the healer runs dry. The true value lies between them, because Wisdom also works between fights. Most fights are one priest's. Where an arm reaches 0 the replay still lets the cast happen, which flatters Kings.
+
+**Damage dealers.** The same replay, fights under 10% mana with Kings and then Wisdom rank 4:
+
+| Class (fights) | Carried | Fight only | Lowest health within what Kings adds |
+|---|---:|---:|---:|
+| Hunters (237) | 43, 13 | 30, 23 | 0 |
+| Shamans (215) | 22, 0 | 22, 19 | 0 |
+| Warlock (56) | 33, 11 | 33, 32 | 2 |
+| Shadow priest (32) | 4, 0 | 2, 2 | 0 |
+| Rogues (405) | | | 0 |
+
+Might's tooltip says melee attack power. When rank 5 ended on a rogue, white hits fell by 10.0 ± 4.2 of 88, close to the
+tooltip's 83 attack power. Kings adds a rogue about 50 attack power and 1% crit, so Might rank 6 is an estimated 3% ahead in
+the rogue's own damage, or 0.7% of the group's. That is not measured.
+
+**You, and what group damage is worth** (`python -m research.blessings`, snapshot 321, level 54, history to 19 December,
+survival cost against Kings, ± two standard errors of the rolls):
+
+| Pulls | Might | Wisdom | 5% more group damage | 10% more |
+|---|---:|---:|---:|---:|
+| 1 attacker (50) | +8.6 ± 1.9% | +10.1 ± 2.2% | -3.2 ± 1.7% | -3.8 ± 1.7% |
+| 2-4 attackers (154) | +4.6 ± 1.7% | +5.0 ± 1.7% | -0.8 ± 0.1% | -2.0 ± 0.1% |
+| 5+ attackers (225) | +5.8 ± 1.1% | +5.5 ± 1.3% | -1.2 ± 0.2% | -2.5 ± 0.3% |
+| Single boss (58) | +3.8 ± 1.7% | +3.5 ± 1.7% | -1.2 ± 0.2% | -3.0 ± 0.4% |
+
+5% more group damage ends the pull 1.0 to 2.5% sooner. Over the 3 recorded runs with your own Kings on (165 pulls, mana
+carried), Wisdom rank 4 gave 3.5% more threat and cost 4.7% more survival than Kings. Might gave 0.4% and cost 6.1%.
+>>>>>>> origin/master
 
 ## Wins that the kill check rejected, 24 December 2026
 
@@ -976,6 +1075,13 @@ standard errors) and the spread of one measurement:
 A larger step is steadier but reads Stamina low, by a different amount in each band. An error in the unit raises every
 other stat's score by the same share on every build, so the step stays at 10. Four times the runs at step 10 had about
 the error of step 30 without the bias (15 estimates a band); that is not adopted here.
+
+Runs for 5 or more attackers (24 December, snapshot 324). 32 seed sets of 40 runs gave Stamina values of 0.102 to 0.256
+with a spread of 17%. For 5,533 pairs of listed items of the same slot, the score difference from one set was 4.5
+Stamina off the mean of all sets (root mean square), and the better item was wrong in 2.5% of pairs. Taking Stamina's
+value from 4 to 16 sets left 3.3 and the same 2.5%, because every item is divided by the same number. Two sets for every
+stat left 2.3 and 1.6%, so this band now plays 80 runs. The wrong pairs were near ties: the mean loss was 0.04 Stamina a
+pair before and 0.02 after. Only Stamina, Defense, armor, Strength, dodge, block value and spell power were measured.
 
 Stat error margins. The errors behind `weight-errors.json` were recomputed on its 12 runs with growing and with fixed
 heals. Resampling the runs, every stat's change includes zero, and other seeds move most stats by more (Dodge 0.77

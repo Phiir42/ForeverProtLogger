@@ -17,7 +17,7 @@ A new study names the decision it could change and adds its answer here. When a 
 
 ## Answers
 
-None of these changed the installed advice. All are from December 2026, near level 54 or below. ± is two standard errors, which leave out the simulator's own error.
+Only the row that says so changed the addon. All are from December 2026, near level 54 or below. ± is two standard errors, which leave out the simulator's own error.
 
 | Question | Answer | Tool and evidence |
 |---|---|---|
@@ -28,10 +28,14 @@ None of these changed the installed advice. All are from December 2026, near lev
 | Can the party simulation predict who dies? | No. On held-out logs it forecast 23.1 deaths against 12 recorded, 7.0 of them the right player. | [`party_study`](docs/party-validation.md#researchparty_studypy), `82f7c5a`, [record](../docs/parser-validation.md#party-replay-rules-against-the-log-22-december-2026) |
 | Would attacking loose enemies have saved anyone? | Not measurably. Teammates take 3.1% less damage and you take 0.7% more than in the control, with no saving in deaths. | [`party_sim`](docs/party-sim.md), `82f7c5a`, [record](../docs/parser-validation.md#attacking-loose-enemies) |
 | How well does the simulator time kills? | The last kill was 1.31 s off on average. [Details](#fight-length-with-your-casts) | [`dynamic_fights`](docs/dynamic-fights.md), [pull request 489](https://github.com/Phiir42/ForeverProtLogger/pull/489) |
+| How often does the gear set search miss the best set? | Never without a set in the bag. With one, it missed the best set in 254 of 2,100 made-up bags of 20 to 60 spares, by 2 to 7 Stamina equivalents on average; keeping the best plan for each number of set pieces brings that to 5 of 2,100. Smaller bags are searched in full. | `set_search_misses`, 24 December 2026 |
 | What would one different cast have changed? | A viewer for one run. The answer depends on the run. | [`dungeon_replay`](docs/dungeon-replay.md), [pull request 485](https://github.com/Phiir42/ForeverProtLogger/pull/485) |
 | What is mana worth between pulls? | Mana per 5 s, Intellect and Spirit gave 1.7, 1.4 and 11 times what the gear scores counted, because a trial opened at the recorded mana whatever you wore. With the mana restored since the last pull, the scores count 81 to 87% of it. [Record](../docs/parser-validation.md#mana-restored-between-pulls-24-december-2026) | `mana_income`, `5bd997dd` |
 | Should the panel tell you to cast Cannibalize between pulls? | No. Casting it after every pull that ends under 65% mana near a corpse adds about 3 casts a run and 0.9 ± 0.1% threat, and your gaps with a cast were about 13 s longer than like gaps without one. [Record](../docs/parser-validation.md#cannibalize-between-pulls-24-december-2026) | `cannibalize`, then `mana_income --sit`, `58871ebd` |
+| Which blessing is best on you? | Kings. Might costs 3.8 to 8.6% more survival by pull size and Wisdom 3.5 to 10.1%. Over whole runs Wisdom gives 3.5% more threat and still costs 4.7% more survival. 5% more damage from the rest of the group saves 0.8 to 3.2% of the cost. | [`blessings`](blessings.py), [record](../docs/parser-validation.md#blessings-for-the-party-24-december-2026) |
 | What should you wear and press when you play alone? | A tool to run on request for the current character and gear. At level 54, alone: Retribution in every fight and no Hammer of Justice. With 20 s between fights, that saves 3.8 ± 0.4% of the time spent fighting and sitting. After long pauses, Consecration last (then Hammer of Wrath on one enemy) as well makes a fight 21% shorter, 18.1 s against 22.9 s. No owned item was better than the worn one. Packs are simulated only. | [`solo_play`](docs/solo-play.md), `46940b7a` |
+| Which casts belong before the pull, and which order fits a boss with adds? | Changed the addon. Holy Shield 1.5 s before every pull makes 1.3 ± 0.2% more threat for no more survival cost, in all 8 runs. Consecration before the pull costs 1.9 ± 0.3% threat. A boss with adds plays best on the boss or the 5+ order. [Details](#casts-before-the-pull-and-the-order-for-each-number-of-enemies) | `whole_openers` (whole runs), `openers` (one pull at a time), `101001f3`, [pull request 553](https://github.com/Phiir42/ForeverProtLogger/pull/553) |
+| How far are the installed orders from the best next cast? | One pull at a time, choosing each cast by playing every option to the end 16 times saves 5.5 ± 4.5% of the survival cost with 1 enemy, 2.4 ± 1.1% with 2-4, 1.0 ± 0.9% with 5 or more and 0.6 ± 2.1% on a boss alone. With 2-4 nearly all of it is Consecration, whose mana is missed later in whole runs. On a boss with adds it made 13.6 ± 4.3% more net threat than the order shown before pull request 553, against 11.6 ± 4.0% for the boss order. | `best_casts`, `274eec4e` and `06e865c7` |
 
 ## Checks behind values the advice uses
 
@@ -68,6 +72,31 @@ Other facts name their measuring script in `pipeline/` as `recipe` in `config/fa
 
 The simulator's error in the threat of a pull is about 8%, 22 times the lead of the trash seal. When the recorded pulls
 were redrawn, Seal of Fury won there in 40% of the draws.
+
+### Casts before the pull and the order for each number of enemies
+
+Eight recorded runs near level 54, 357 pulls, mana and cooldowns carried, 24 trials. The installed way is what the addon
+showed: the order of the number of enemies on you now. Changes are in percent of the whole runs' total.
+
+| Way | Survival cost | Threat |
+|---|---|---|
+| Holy Shield 1.5 s before every pull | -0.53 ± 0.38 | +1.27 ± 0.19 |
+| Holy Shield 0.5 s before every pull | -0.47 ± 0.30 | +0.55 ± 0.16 |
+| Consecration 1.5 s before every pull | +0.93 ± 0.38 | -1.90 ± 0.26 |
+| Boss with adds: the boss order below 5 enemies | +0.05 ± 0.13 | +0.83 ± 0.09, or +8.2 ± 0.5 in those 34 pulls |
+| Boss with adds: the 5+ order from 2 enemies | -0.02 ± 0.10 | +0.77 ± 0.08 |
+| One order from the start of a pull to its end | +0.88 ± 0.27 | -0.40 ± 0.19 |
+| The 5+ order while 3 or more are left | +0.58 ± 0.24 | -0.17 ± 0.14 |
+| 2-4 enemies: Consecration last | +0.67 ± 0.19 | +0.15 ± 0.14 |
+
+One pull at a time, Consecration last with 2-4 enemies looked best (3.3 ± 0.7% less survival cost, 12.3 ± 2.1% more net
+threat). It empties the mana of the pulls after it, which open with 20% less. The replay never casts Hammer of Justice.
+The errors cover the dice, not the difference between runs.
+
+`--study orders` plays every candidate of `run_orders.py` only while the addon shows its band, and `--study ranks` tries
+lower ranks of Consecration. None beats the installed orders (`85ed1242`). The nearest is a boss without Consecration:
+0.38 ± 0.27% less survival cost, not clear in the earlier half of the runs, and 0.67 ± 0.08% less threat. Rank 1 to 3 in
+place of the full rank with 5 or more enemies loses 2.7 to 5.2% threat and saves no survival cost.
 
 ### Fight length with your casts
 

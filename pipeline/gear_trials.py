@@ -167,6 +167,10 @@ BLOCK_RUNS = 40
 # Paired runs per shape for the stat weights the item scores take. 40 runs on the 24 shapes of a band gave the
 # 2-4 attacker values to within about 0.1 of 100 runs (docs/parser-validation.md); a computation budget.
 EVENT_RUNS = 40
+# With 5 or more attackers 40 runs left Stamina's value, the unit of every score, 17% off from one seed set to the next
+# (one standard deviation, 32 sets on snapshot 324) and a score of a listed item swap about 4.5 Stamina off. 80 runs
+# leave 2.3. More seeds for Stamina alone leave 3.3 and cannot change which item wins, as every item is divided by it.
+PACK_RUNS = {"5+ attackers": 80}
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
@@ -219,13 +223,14 @@ WEAPON_STEPS = (-.3, -.1, .1, .3)
 def weapon_sheet(case, damage=0., speed=0.):
     """case with the main hand's damage per swing scaled so its damage per second is e**damage times as much, and
     its swing time e**speed times as long at the same damage per second. The sheet's weapon damage carries attack
-    power at the weapon's swing time, so both parts scale, as in model_modes.weapon_char."""
+    power at the weapon's swing time, so both parts scale, as in model_modes.weapon_char. Procs with a rate per minute,
+    such as Fiery Weapon's, keep that rate."""
     c, f = case.char, math.exp(speed)
     per_swing = math.exp(damage) * f
     char = dict(c, W_MIN=c["W_MIN"] * per_swing, W_MAX=c["W_MAX"] * per_swing, SPEED=c["SPEED"] * f)
     if c.get("W_SPEED"):
         char["W_SPEED"] = c["W_SPEED"] * f
-    return replace(case, char=char)
+    return replace(case, char=char, item_procs=tuple(p.at_speed(f) for p in case.item_procs))
 
 
 def weapon_curves(cases, play, effects):
@@ -254,7 +259,7 @@ def bare_sheet(case):
     power = (c.get("AP") or 0.0) / 14 * worn * f
     char = dict(c, W_MIN=UNARMED["min"] + power, W_MAX=UNARMED["max"] + power, SPEED=c["SPEED"] * f,
                 W_SPEED=UNARMED["speed"])
-    return replace(case, char=char)
+    return replace(case, char=char, item_procs=tuple(p.at_speed(f) for p in case.item_procs))
 
 
 def bare_hands(cases, play_without_strike, effects):
@@ -516,7 +521,8 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
                 continue
             try:
                 summary, fight, base = finite
-                result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"], band=band)
+                result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"],
+                                      runs=PACK_RUNS.get(band, EVENT_RUNS), band=band)
             except ValueError as exc:
                 # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
                 if not str(exc).startswith("Unfinished encounter at "):

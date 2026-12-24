@@ -8,11 +8,39 @@ from pipeline import fpl_items
 from pipeline import fpl_sv
 from model.cast_replay import GROUND
 
+# The level of each rank a Paladin trainer teaches, for the reminder to visit one: the spells the model ranks, then the
+# others you cast in a group. From the client's spell levels (wowsims/forever, sim/core/spelldata, 24 December 2026),
+# which agree with Wowhead's Forever tooltips on the six checked. Left out: Turn Undead and Seal of Righteousness,
+# which you don't use, and the last ranks of Holy Light, Blessing of Might and Blessing of Wisdom (level 60), which
+# only a book teaches.
+TRAINER_LEVELS = {
+    **af.RANK_LEVELS,
+    "Blessing of Might": (4, 12, 22, 32, 42, 52),
+    "Blessing of Protection": (10, 24, 38),
+    "Blessing of Sacrifice": (46, 54),
+    "Blessing of Wisdom": (14, 24, 34, 44, 54),
+    "Devotion Aura": (1, 10, 20, 30, 40, 50, 60),
+    "Divine Shield": (34, 50),
+    "Exorcism": (20, 28, 36, 44, 52, 60),
+    "Fire Resistance Aura": (36, 48, 60),
+    "Flash of Light": (20, 26, 34, 42, 50, 58),
+    "Frost Resistance Aura": (32, 44, 56),
+    "Hammer of Justice": (8, 24, 40, 54),
+    "Hammer of Wrath": (44, 52, 60),
+    "Holy Light": (1, 6, 14, 22, 30, 38, 46, 54),
+    "Holy Wrath": (50, 60),
+    "Lay on Hands": (10, 30, 50),
+    "Seal of Light": (30, 40, 50, 60),
+    "Seal of the Crusader": (6, 12, 22, 32, 42, 52),
+    "Seal of Wisdom": (38, 48, 58),
+    "Shadow Resistance Aura": (28, 40, 52),
+}
+
 
 def missing_ranks(bases, level):
     """Higher ranks to check at a trainer, using only spells with a known rank."""
     out = []
-    for name, levels in af.RANK_LEVELS.items():
+    for name, levels in TRAINER_LEVELS.items():
         saved = max((bases.get(name) or {}), default=0)
         learned = sum(1 for lv in levels if lv <= level)
         if saved and learned > saved:
@@ -24,7 +52,7 @@ def trainer_check(snap, level):
     """A missing or unreadable tooltip does not establish that a rank is missing."""
     known: dict[str, set[int]] = {}
     for spell in fpl_sv.as_list((snap.get("spellbook") or {}).get("spells")):
-        if isinstance(spell, dict) and spell.get("name") in af.RANK_LEVELS:
+        if isinstance(spell, dict) and spell.get("name") in TRAINER_LEVELS:
             rank = fpl_items.rank_no(spell.get("rank"))
             if rank:
                 known.setdefault(spell["name"], set()).add(rank)
