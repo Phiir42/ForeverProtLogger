@@ -33,6 +33,7 @@ function Cmd.help()
     print("  /fpl rotation [help]        show or hide the rotation panel")
     print("  /fpl upcoming [on|off]      the two likely next abilities on the rotation panel")
     print("  /fpl targetmark [on|off]    a mark on the nameplate of an enemy worth switching to")
+    print("  /fpl stuncue [on|off]       Hammer of Justice in blue while an enemy in reach casts")
     print("  /fpl review                 the review of your last dungeon run")
     print("  /fpl review auto [on|off]   let a new review open by itself")
     print("  /fpl options                settings (also Esc > Options > AddOns)")
@@ -253,7 +254,8 @@ Cmd.PAGES = { prep = "prep", consumables = "consumables", reference = "rotation"
 local function openPage(name) return ns.ui ~= nil and ns.ui.open(name) end
 
 -- Commands that turn one of Options.lua's switches on or off, or over without a word after them.
-Cmd.SWITCHES = { upcoming = "upcoming", tooltips = "item_tooltips", targetmark = "target_mark" }
+Cmd.SWITCHES = { upcoming = "upcoming", tooltips = "item_tooltips", targetmark = "target_mark",
+    stuncue = "stun_cue" }
 
 function Cmd.run(msg)
     local args = {}

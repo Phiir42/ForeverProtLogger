@@ -8,6 +8,7 @@
 --   "next <spell>"  the panel's big icon        "pair <spell>"  the ability beside it, after the plus sign
 --   "note <kind>"   a line under the list       "button <name>" a button cue that the addon shows itself
 --   "plate loose enemy"  the mark over the nameplate of the one enemy that attacks a party member
+--   "stun caster"  Hammer of Justice, while an enemy in reach casts (StunCue.lua)
 --   "armed <name>"  a cue that the client colours from health or mana the addon can't read. It was ready to show; the
 --                   log's health or mana at that time says whether it was visible.
 local _, ns = ...

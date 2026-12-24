@@ -376,7 +376,7 @@ function R.light(button, owner, kind)
     if not g or g[owner] == kind then return end
     g[owner] = kind
     local a, b = g.advice, g.item
-    g:Set((a == "gold" or b == "gold") and "gold" or a or b)
+    g:Set((a == "gold" or b == "gold") and "gold" or a or b or g.stun)
     R.glow_style = ns.ui.glowStyle or R.glow_style
 end
 

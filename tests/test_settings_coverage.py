@@ -17,7 +17,7 @@ COMMANDS = {
     "use_items": "/fpl rotation useitems", "cleanse_overlay": "/fpl rotation cleanse",
     "autolog": "/fpl autolog off", "threat": "/fpl threat off", "armor_warning": "/fpl armor off",
     "upcoming": "/fpl upcoming off", "item_tooltips": "/fpl tooltips off",
-    "target_mark": "/fpl targetmark off", "review_popup": "/fpl review auto off",
+    "target_mark": "/fpl targetmark off", "stun_cue": "/fpl stuncue off", "review_popup": "/fpl review auto off",
     "minimap": "/fpl minimap", "debug": "/fpl debug on",
 }
 
