@@ -313,11 +313,24 @@ def arms():
     add("Consecration after Holy Shield in the first 6 s of 5 or more", lambda sim: sim.now < 6, before(ps.GROUND, ps.FURY), MANY)
     add("no Consecration on a boss alone under 50% mana", lambda sim: sim.engaged <= 1 and mana(sim) < .5, without(ps.GROUND), BOSS)
     add("no Consecration on a boss alone", lambda sim: sim.engaged <= 1, without(ps.GROUND), BOSS)
+    # The second round, chosen from the results of the ones above.
+    boss = Rule(lambda sim: sim.engaged <= 1, without(ps.GROUND), (BOSS,))
+    boss_any = Rule(lambda sim: True, without(ps.GROUND), (BOSS,))
+    ending = Rule(lambda sim: sim.engaged == 1 and dying(sim), without(ps.SHIELD), (ONE, FEW))
+    pack = Rule(lambda sim: sim.engaged >= 3 and mana(sim) > .7, last(ps.GROUND), (FEW,))
+    out |= {"boss: no Consecration at any count": Arm((boss_any,)),
+            "boss: no Consecration with 2 to 4": Arm((Rule(lambda sim: sim.engaged >= 2, without(ps.GROUND), (BOSS,)),)),
+            "last under 20%, not a boss: no Holy Shield": Arm((ending,)),
+            "last under 20%, a boss: no Holy Shield": Arm((replace(ending, bands=(BOSS,)),)),
+            "two under 20% target: no Holy Shield": Arm((replace(ending, when=lambda sim: sim.engaged <= 2 and dying(sim)),)),
+            "together: boss alone, last enemy": Arm((boss, ending)),
+            "together: boss at any count, last enemy": Arm((boss_any, ending)),
+            "together: boss alone, last enemy, pack over 70% mana": Arm((boss, ending, pack))}
     return out
 
 
 def log_job(args):
-    study, template_path, sv, history_path, log, rotation, trials, seed, look, wanted = args
+    study, template_path, sv, history_path, log, rotation, trials, seed, look, wanted, kills = args
     from pipeline import replay_experiment as rx
     consts, data, db = rx.load_export(template_path, sv)
     template = recorded_encounters.Template(data, db, consts)
@@ -328,7 +341,7 @@ def log_job(args):
     for run, outside, fights in whole_kills.read_log(template, log, rx.history(history_path, consts), Path(history_path).parent):
         if not rt.near(run, level):
             continue
-        played = whole_kills.with_kit(whole_kills.with_kills(run, fights, "each"), kit)
+        played = whole_kills.with_kit(whole_kills.with_kills(run, fights, kills), kit)
         levels = [p.setup.char["LEVEL"] for p in run]
         row = dict(study=study, zone=run[0].zone, start=run[0].stamp, pulls=len(run), level=max(set(levels), key=levels.count),
                    template=level, kinds={which: sum(whole_openers.kind(p) == which for p in run) for which in KINDS})
@@ -379,6 +392,11 @@ def arms_report(rows):
         lines.append(f"| {name} | " + " | ".join(cell(rows, name, f) for f in ("survival", "threat", "taken", "seconds"))
                      + f" | {dead:+.2f} ± {2 * dead_se:.2f} | {cell(rows, name, 'opening')} | "
                      + " | ".join(", ".join(cell(part, name, f) for f in ("survival", "threat")) if part else "no run" for part in halves) + " |")
+    kinds = [k for k in KINDS if any(r["kinds"][k] for r in rows)]
+    lines += ["", "Cost and threat in the pulls of each kind, percent of their own.", "",
+              "| While | " + " | ".join(f"{k} ({sum(r['kinds'][k] for r in rows)})" for k in kinds) + " |", "|---|" + "---|" * len(kinds)]
+    lines += [f"| {name} | " + " | ".join(", ".join(cell(rows, name, f, k, k) for f in ("survival", "threat")) for k in kinds) + " |"
+              for name in rows[0]["played"] if name != BASE]
     return "\n".join(lines)
 
 
@@ -462,6 +480,7 @@ def main():
     parser.add_argument("--price", type=float, nargs=2, default=(0.0, 0.0), metavar=("COST", "THREAT"),
                         help="What a point of mana left is worth, from an arms report")
     parser.add_argument("--arms", nargs="+", help="Only the arms whose name holds one of these texts")
+    parser.add_argument("--kills", choices=("log", "whole", "each"), default="each", help="How enemies die (research/whole_kills.py)")
     args = parser.parse_args()
     if args.study == "report":
         rows = [row for path in args.logs for row in json.loads(path.read_text(encoding="utf-8"))]
@@ -469,7 +488,7 @@ def main():
         from research import flip_trials
         files = flip_trials.find(args.inputs)
         jobs = [(args.study, files.export, files.saved, files.history, log, files.rotation, args.runs, args.seed,
-                 (args.share, args.looks), args.arms) for log in args.logs]
+                 (args.share, args.looks), args.arms, args.kills) for log in args.logs]
         with multiprocessing.Pool(min(args.workers, len(jobs))) as pool:
             rows = [row for part in pool.imap(log_job, jobs, chunksize=1) for row in part]
         rows.sort(key=lambda r: r["start"])
