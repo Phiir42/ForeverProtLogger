@@ -67,6 +67,13 @@ class Values(unittest.TestCase):
             values = line_values.values_for(inputs, {"Stamina": 1.0}, {})
         self.assertEqual(values[line_values.addon_key(line)], 20.0)
 
+    def test_a_pack_profile_takes_the_band_its_label_names(self):
+        """The 5+ attackers profile has 4 enemies on you at once on average and took the 2-4 attackers value."""
+        table = {b: {"seal_s=4": v} for b, v in (("2-4 attackers", 2.7), ("5+ attackers", 9.5))}
+        seal = dict(kind="ability_mod", mod="seal_s", amount=4.0)
+        self.assertEqual(paladin_mods.value(seal, dict(ability_mods=table, n_mobs=4.0, use_band="5+")), 9.5)
+        self.assertEqual(paladin_mods.value(seal, dict(ability_mods=table, n_mobs=4.0, use_band="")), 2.7)
+
     def test_a_lower_mana_cost_on_equip_counts_although_it_happens_at_no_rate(self):
         r = item_effects.rates({"CHAR": {}, "FIGHT": {"N_MOBS": 3, "MOB_SPEED": 2.0}, "ASSUMPTIONS": {}})
         got = item_effects.stats_for(item_effects.parse("Equip: Reduces the Mana cost of spells by 1%."), r)

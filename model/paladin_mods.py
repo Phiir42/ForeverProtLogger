@@ -142,10 +142,14 @@ def reason(effects):
 
 
 def band(r):
-    """The event simulator's band for an encounter's rates: a boss profile is the single boss band, others go by
-    the number of attackers (pipeline/pull_bands.py's names)."""
+    """The event simulator's band for an encounter's rates (pipeline/pull_bands.py's names): a boss profile is the
+    single boss band, a pack profile the one its label names (use_band), any other goes by the number of attackers.
+    The label wins because n_mobs is the mean number attacking you at once: 4.0 in the 5+ attackers profile."""
     if r.get("boss"):
         return "Single boss"
+    named = {"1": "1 attacker", "2-4": "2-4 attackers", "5+": "5+ attackers"}.get(r.get("use_band"))
+    if named:
+        return named
     n = r.get("n_mobs") or 1
     return "1 attacker" if n <= 1 else "2-4 attackers" if n <= 4 else "5+ attackers"
 
