@@ -48,6 +48,7 @@ class Creature:
         self.casts = []          # [start, spell, end, outcome, damage, healing]
         self.places = []         # (time, x, y)
         self.first, self.last, self.died = math.inf, 0.0, None
+        self.mana = False        # the log gave it a mana bar, which the addon can read in a dungeon too
 
 
 def near(rows, when, slack=8.0):
@@ -88,6 +89,8 @@ def read(path):
             place = (e.t, float(e.adv[cl.A_X]), float(e.adv[cl.A_Y]))
             if guid in found:
                 found[guid].places.append(place)
+                if e.adv[cl.A_PTYPE] == "0" and (cl.log_num(e.adv[cl.A_POWMAX]) or 0) > 0:
+                    found[guid].mana = True
             elif guid == e.src and by_him or guid == e.dst and at_him:
                 me["places"].append(place)
                 most = cl.log_num(e.adv[cl.A_HPMAX])
@@ -190,14 +193,15 @@ def alive(creatures, when):
     return [c for c in creatures if c.first <= when <= (c.died or c.last)]
 
 
-def lay(data, way, worth, reach):
-    """One way of using the stun over all fights of a log: [(seconds into the fight, *prevented)]."""
+def lay(data, way, worth, reach, mana=False):
+    """One way of using the stun over all fights of a log: [(seconds into the fight, *prevented)]. `mana`: only casts of
+    enemies with a mana bar."""
     me, creatures = data["me"], list(data["creatures"].values())
     targets, uses, ready = me["targets"], [], -math.inf
     for start, end in fights(me["blows"]):
         mine = [c for c in creatures if c.first <= end and (c.died or c.last) >= start and c.name not in data["immune"]]
         casts = [(x[0] + REACTION, c) for c in mine for x in c.casts
-                 if start <= x[0] <= end and x[1] in worth and data["length"].get(x[1], 0) >= REACTION + .1]
+                 if (c.mana or not mana) and start <= x[0] <= end and x[1] in worth and data["length"].get(x[1], 0) >= REACTION + .1]
         options = []
         if way in ("cast", "cast, else his target after 10 s", "cast by his target"):
             options += [(t, c) for t, c in casts if close(data, c, t, reach)]
@@ -289,7 +293,7 @@ def job(args):
     data["length"] = {spell: statistics.median(rows) for spell, rows in length.items()}
     # An enemy kind that was only ever immune takes no stun. Kinds without any stun in the log count as stunnable.
     data["immune"] = {name for name, n in data["stuns"].items() if n["immune"] and not n["landed"]}
-    casts = [dict(name=c.name, npc=c.npc, spell=x[1], took=x[2] - x[0], outcome=x[3], damage=x[4], healing=x[5],
+    casts = [dict(name=c.name, npc=c.npc, mana=c.mana, spell=x[1], took=x[2] - x[0], outcome=x[3], damage=x[4], healing=x[5],
                   near={str(reach): close(data, c, x[0], reach) for reach in (10, 20)},
                   known=near(c.places, x[0]) is not None,
                   his=target_at(data["me"]["targets"], data, x[0]) is c)
@@ -300,10 +304,10 @@ def job(args):
     zones = [z for _, z in data["zones"] if z]
     laid = {}
     for reach in (10, 20):
-        for label, worth in (("any", every), ("healing or control", healing | control)):
+        for label, worth in (("any", every), ("healing or control", healing | control), ("any of a mana user", every)):
             for way in WAYS:
                 if label == "any" or way.startswith("cast"):
-                    laid[f"{way}; {label}; {reach} yd"] = lay(data, way, worth, reach)
+                    laid[f"{way}; {label}; {reach} yd"] = lay(data, way, worth, reach, label.endswith("mana user"))
     hits = Counter()
     for c in creatures:
         hits[c.name] += sum(a for _, a, _ in c.blows)
@@ -370,6 +374,19 @@ def report(rows):
         n = sum(k for k, _ in found)
         lines.append(f"| {name} | {spell} | {'yes' if him else 'no'} | {'yes' if cast else 'no'} | {n} | "
                      f"{sum(k * s for k, s in found) / n:.1f} |")
+    lines += ["", "Casts by what the creature has:", "", "| Mana bar | Cast time | Started | Landed | Damage | Healing | "
+              "Control debuffs |", "|---|---|" + "---:|" * 5]
+    every = [c for r in rows for c in r["casts"]]
+    length = {spell: statistics.median([c["took"] for c in every if c["spell"] == spell and c["outcome"] == "landed"] or [0])
+              for spell in {c["spell"] for c in every}}
+    for mana in (True, False):
+        for label, low, high in (("under 1 s", 0, 1), ("1 s or more", 1, 99)):
+            part = [c for c in every if c["mana"] == mana and low <= length[c["spell"]] < high]
+            lines.append(f"| {'yes' if mana else 'no'} | {label} | {len(part)} | {sum(c['outcome'] == 'landed' for c in part)} | "
+                         f"{sum(c['damage'] for c in part):,.0f} | {sum(c['healing'] for c in part):,.0f} | "
+                         f"{sum(c['outcome'] == 'landed' and any(w in c['spell'].lower() for w in CONTROL) for c in part)} |")
+    no_bar = Counter(f"{c['name']}: {c['spell']}" for c in every if not c["mana"] and length[c["spell"]] >= 1)
+    lines += ["", "Casts of 1 s or more without a mana bar: " + ", ".join(f"{k} {n}" for k, n in no_bar.most_common(40))]
     healed: Counter = Counter()
     for r in rows:
         for spell, amount, cast in r["heals"]:

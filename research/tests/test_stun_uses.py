@@ -41,6 +41,9 @@ class StunUses(unittest.TestCase):
             found[label] = {way: su.lay(fight, way, {"Heal"}, 10) for way in ("his target when ready", "cast")}
         self.assertEqual(found["here"]["cast"], [(30.7, 2, 0, 0, 700.0, 1)])
         self.assertEqual(found["far"]["cast"], [])
+        self.assertEqual(su.lay(data(fighter, here), "cast", {"Heal"}, 10, mana=True), [])
+        here.mana = True
+        self.assertEqual(len(su.lay(data(fighter, here), "cast", {"Heal"}, 10, mana=True)), 1)
         first, = found["here"]["his target when ready"]
         self.assertEqual(first[2:], (10, 0, 0.0, 0))
 
