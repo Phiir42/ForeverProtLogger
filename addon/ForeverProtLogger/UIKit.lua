@@ -72,16 +72,28 @@ local function face()
 end
 
 local function dress(fs)
-    fs:SetFont(UI.face, fs.size, UI.flags)
+    -- The options window uses EllesmereUI's own face, even with a different combat font.
+    if not (fs.optionsFace and UI.optionsFace and fs:SetFont(UI.optionsFace, fs.size, "")) then
+        fs:SetFont(UI.face, fs.size, UI.flags)
+    end
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 0.8)
+end
+
+function UI.optionsText(fs, size)
+    fs.optionsFace, fs.size = true, size
+    dress(fs)
+    return fs
 end
 
 -- Reads the font again and applies it to every string when it changed. Runs when a page opens and when the
 -- EllesmereUI style is switched.
 function UI.restyle()
     local path, flags = face()
-    if path == UI.face and flags == UI.flags then return end
+    local e = UI.elles()
+    local options = e and UI.plain(e.EXPRESSWAY, "string") and e.EXPRESSWAY or nil
+    if path == UI.face and flags == UI.flags and options == UI.optionsFace then return end
+    UI.optionsFace = options
     UI.face, UI.flags = path, flags
     for _, fs in ipairs(strings) do dress(fs) end
 end
@@ -295,7 +307,7 @@ end
 local function layout(w)
     local screen = UIParent:GetHeight()
     local room = (UI.plain(screen, "number") and screen > 0 and screen or 768) * MAX_SHARE
-    local top = HEADER + BORDER + (w.hero and w.hero:GetHeight() or 0)
+    local top = w.header:GetHeight() + BORDER + (w.hero and w.hero:GetHeight() or 0)
     local around = top + w.footer.height + BORDER
     local h = w.bodyHeight or 200
     w.shownBody = math.max(60, math.min(h, room - around))
@@ -333,7 +345,7 @@ function windowMethods.ScrollTo(w, offset)
 end
 function windowMethods.Open(w, arg)
     UI.restyle()
-    if ns.rotationBorder then pcall(ns.rotationBorder, w.skin, w, UI.elles()) end
+    if ns.rotationBorder and not w.banner then pcall(ns.rotationBorder, w.skin, w, UI.elles()) end
     if not w:IsShown() then w:ScrollTo(0) end
     w:Show()
     w:Raise()
@@ -365,7 +377,8 @@ function UI.window(key, o)
     local header = CreateFrame("Frame", nil, w)
     header:SetPoint("TOPLEFT", w, "TOPLEFT", BORDER, -BORDER)
     header:SetPoint("TOPRIGHT", w, "TOPRIGHT", -BORDER, -BORDER)
-    header:SetHeight(HEADER)
+    w.banner = o.banner
+    header:SetHeight(o.banner or HEADER)
     header.fill = header:CreateTexture(nil, "BACKGROUND")
     header.fill:SetAllPoints(header)
     UI.gradient(header.fill, C.bar, C.barTop)
@@ -414,7 +427,8 @@ function UI.window(key, o)
     w.footer = CreateFrame("Frame", nil, w)
     w.footer:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", BORDER, BORDER)
     w.footer:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -BORDER, BORDER)
-    UI.fill(w.footer, "BACKGROUND", C.foot):SetAllPoints(w.footer)
+    w.footer.fill = UI.fill(w.footer, "BACKGROUND", C.foot)
+    w.footer.fill:SetAllPoints(w.footer)
     local line = UI.fill(w.footer, "BORDER", C.inner)
     line:SetPoint("TOPLEFT", w.footer, "TOPLEFT")
     line:SetPoint("TOPRIGHT", w.footer, "TOPRIGHT")
@@ -450,7 +464,7 @@ function UI.screenOf(zone)
     end
 end
 
-local function setZone(h, zone)
+function UI.setZone(h, zone)
     if h.zone == zone then return end
     h.zone = zone
     local path = UI.screenOf(zone)
@@ -519,7 +533,7 @@ function UI.hero(w, height, glyph)
     h.right = UI.text(h, "body")
     h.right:SetPoint("RIGHT", h, "RIGHT", -left, 0)
     h.right:SetJustifyH("RIGHT")
-    h.SetZone = setZone
+    h.SetZone = UI.setZone
     if glyph and UI.glyph then h.sigil = sigil(h, glyph, height) end
     w.hero = h
     layout(w)
@@ -542,6 +556,7 @@ function UI.section(parent, glyph, text)
     s.SetText = function(self, label) self.text:SetText((label:upper())) end
     s:SetText(text or "")
     local rule = UI.fill(s, "BORDER", C.rule)
+    s.rule = rule
     rule:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT")
     rule:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT")
     rule:SetHeight(1)
@@ -561,8 +576,8 @@ local function selectTab(t, i)
     t.selected = i
     for k, b in ipairs(t.tabs) do
         b.under:SetShown(k == i)
-        b.soft:SetShown(k == i)
-        b.text:SetTextColor(rgba(k == i and C.title or C.muted))
+        b.soft:SetShown(k == i and not t.flat)
+        b.text:SetTextColor(rgba(k == i and (t.activeColor or C.title) or C.muted))
     end
 end
 

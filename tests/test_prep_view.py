@@ -66,14 +66,31 @@ class Preparation(Pages):
         self.assertTrue(self.lua("return UI.open('prep')"))
 
     def status(self):
-        return self.lua("return P.win.hero.sub:GetText():match('|cff%x%x%x%x%x%x(.-)|r')")
+        return self.lua("return P.win.header.sub:GetText():match('|cff%x%x%x%x%x%x(.-)|r')")
+
+    def test_preparation_uses_the_options_face_and_a_named_dungeon_selector(self):
+        self.lua("""FPLRotationDB.settings.eui = true
+            UIParent:SetWidth(720)
+            EllesmereUI = { EXPRESSWAY = "Highway.ttf", MEDIA_PATH = "media/",
+                GetFontPath = function() return "Other.ttf" end }""")
+        self.open()
+        self.assertEqual(self.lua("return P.win.title:GetFont()"), ("Highway.ttf", 30, ""))
+        self.assertEqual(self.lua("return P.win.title:GetText()"), "Preparation")
+        self.assertEqual(self.lua("return P.menu.text:GetText()"), "Any dungeon")
+        self.assertTrue(self.lua("return P.win.header.grain:IsShown()"))
+        self.assertLess(self.lua("return P.win:GetWidth() * P.win:GetScale()"), 720)
+        self.lua("FPLRotationDB.settings.eui = false; UIParent:SetWidth(1155)")
+        self.open()
+        self.assertNotEqual(self.lua("return (P.win.title:GetFont())"), "Highway.ttf")
+        self.assertFalse(self.lua("return P.win.header.grain:IsShown()"))
+        self.assertEqual(self.lua("return P.win:GetScale()"), 1)
 
     def test_nothing_exists_before_the_first_opening_and_a_bare_install_opens(self):
         self.assertIsNone(self.lua("return P.win or P.watcher"))
         self.g.ns.reference = None          # without the rotation reference the page still opens and says so
         self.open()
         self.assertTrue(self.lua("return P.win:IsShown()"))
-        self.assertEqual(self.lua("return P.win.hero.title:GetText()"), "Any dungeon")
+        self.assertEqual(self.lua("return P.menu.text:GetText()"), "Any dungeon")
         self.assertEqual(self.lua("return P.opening.line:GetText()"), "No opening from your PC yet.")
         self.assertTrue(self.lua("return P.gear.line:IsShown()"))
 
@@ -132,11 +149,11 @@ class Preparation(Pages):
         self.assertEqual(self.rows("P.dungeon.list", "row.text:GetText()"), ["Most of these cast or heal: Digger Mage."])
         self.g.setInstance(dict(name="The Hall Below"))
         self.g.advance(1)
-        self.assertEqual(self.lua("return P.win.hero.title:GetText()"), "The Hall Below")
+        self.assertEqual(self.lua("return P.menu.text:GetText()"), "The Hall Below")
         self.assertEqual(self.rows("P.dungeon.list", "row.text:GetText()"),
                          ["Open with Seal of the Crusader and Judgement on Old Guard.", "Exorcism hits Ghost, Imp and Shade."])
         self.lua("P.menu.set('')")
-        self.assertEqual(self.lua("return P.win.hero.title:GetText()"), "Any dungeon")
+        self.assertEqual(self.lua("return P.menu.text:GetText()"), "Any dungeon")
 
     def test_opening_tabs_say_when_the_tables_have_no_order(self):
         self.lua("""local list = { { key = "1", label = "Single", available = true },

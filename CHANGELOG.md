@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.159 (2026-12-24)
+
+- Preparation uses a wider two-column layout with a named dungeon selector, shaded rows and a larger title.
+  With Match EllesmereUI style on, it uses the font and panel texture from EllesmereUI Forever.
+
 ## 0.5.158 (2026-12-22)
 
 - The interface is redrawn in one style, in the bronze of the Forever client. The combat panel, a preparation page, a
