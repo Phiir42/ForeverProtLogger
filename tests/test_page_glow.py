@@ -45,6 +45,23 @@ class PageGlow(unittest.TestCase):
         g.leave_combat()
         self.assertEqual(self.lit(), [2, 3, 4])
 
+    def test_gold_wins_over_blue_and_each_caller_keeps_its_own(self):
+        r, button = self.r, self.g.G.ActionButton1
+        kind = lambda: r.glows[button].kind
+        glow = self.g.lua.eval("function(names, kinds) Mock.addon.rotation.R.glow(names, kinds) end")
+        table = self.g.lua.eval("function(t) return t end")
+        names = self.g.lua.eval('{ "Consecration", "Holy Shield" }')
+        glow(names, self.g.lua.eval('{ ["Consecration"] = "blue" }'))
+        self.assertEqual(kind(), "blue")
+        self.assertEqual(r.glows[self.g.G.ActionButton2].kind, "gold")          # no kind given: what to press now
+        r.light(button, "item", "gold")
+        self.assertEqual(kind(), "gold")
+        glow(table(None), None)
+        self.assertEqual(kind(), "gold")                                        # the rotation clears only its own
+        r.light(button, "item", None)
+        self.assertIsNone(kind())
+        self.assertFalse(r.glows[button].IsShown(r.glows[button]))
+
     def test_bonus_page_change_keeps_readable_slots(self):
         g = self.g
         g.enter_combat()

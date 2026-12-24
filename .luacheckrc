@@ -21,7 +21,7 @@ globals = {
 
 read_globals = {
     "BANK_CONTAINER", "BOOKTYPE_SPELL", "C_ActionBar", "C_AddOns", "C_ClassTalents", "C_Container",
-    "C_Item", "C_Spell", "C_SpellBook", "C_Texture", "C_Timer", "C_TooltipInfo", "C_Traits",
+    "C_Item", "C_NamePlate", "C_Spell", "C_SpellBook", "C_Texture", "C_Timer", "C_TooltipInfo", "C_Traits",
     "C_UnitAuras", "CombatLogGetCurrentEventInfo", "CreateColor", "CreateFrame",
     "CreateSettingsButtonInitializer", "CreateSettingsListSectionHeaderInitializer",
     "ERR_OUT_OF_MANA", "EllesmereUI", "debugprofilestop", "Enum", "EnumerateFrames", "FPLAdvice", "FPLGearScores",
