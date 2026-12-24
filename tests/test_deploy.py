@@ -90,9 +90,8 @@ class Bindings(unittest.TestCase):
         shown = frame.IsShown(frame)
         g.lua.execute(root.find("Binding[@name='FPL_TOGGLE_PANEL']").text)
         self.assertNotEqual(frame.IsShown(frame), shown)
-        g.lua.execute("FPLTestOpened = false; FPLOptions.open = function() FPLTestOpened = true end")
         g.lua.execute(root.find("Binding[@name='FPL_OPEN_SETTINGS']").text)
-        self.assertTrue(g.G.FPLTestOpened)
+        self.assertTrue(g.lua.eval("FPLWindowsettings:IsShown()"))
 
 
 if __name__ == "__main__":

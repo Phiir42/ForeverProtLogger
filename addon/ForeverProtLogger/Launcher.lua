@@ -1,4 +1,4 @@
--- The minimap button. Left-click opens settings, right-click shows or hides the rotation panel.
+-- The minimap button. Left-click opens or closes the settings window, right-click shows or hides the rotation panel.
 --
 -- EllesmereUIMinimap collects named Buttons on the Minimap that are at least 20 px wide and whose names don't
 -- end in a digit, plus anything named LibDBIcon10_*. It rescans after the first PLAYER_ENTERING_WORLD and on
@@ -45,8 +45,8 @@ function L.click(button)
             R.command(shown and "hide" or "show", function() end)
             if type(FPLOptions) == "table" and FPLOptions.refresh then FPLOptions.refresh() end
         end
-    elseif type(FPLOptions) == "table" then
-        FPLOptions.open()
+    elseif not (ns.ui and ns.ui.toggle and ns.ui.toggle("settings")) and type(FPLOptions) == "table" then
+        FPLOptions.openPage()
     end
 end
 
@@ -56,14 +56,9 @@ local function ago(seconds)
     return math.floor(seconds / 86400) .. " days ago"
 end
 
--- Built when the tooltip opens. The score table only names its snapshot, so the age comes from that
+-- How old the installed gear scores are. The score table only names its snapshot, so the age comes from that
 -- snapshot's time in the save file.
-function L.status()
-    local parts = {}
-    local rs = type(FPLRotationDB) == "table" and type(FPLRotationDB.settings) == "table" and FPLRotationDB.settings
-    parts[1] = "Pull size " .. tostring(rs and rs.profile or "auto")
-    local log = type(FPLSettings) == "table" and FPLSettings.get("autolog")
-    parts[2] = "logging " .. (log == true and "on" or log == "instance" and "in dungeons" or "off")
+function L.scoreAge()
     local scores, built = FPLGearScores, nil
     local id = type(scores) == "table" and tonumber(scores.snapshot_id)
     local db = ForeverProtLoggerDB
@@ -74,10 +69,18 @@ function L.status()
         end
     end
     local now = type(time) == "function" and time() or nil
-    if type(scores) ~= "table" then parts[3] = "no gear scores"
-    elseif built and now and now >= built then parts[3] = "scores from a snapshot " .. ago(now - built)
-    else parts[3] = "scores from snapshot #" .. tostring(id or "?") end
-    return table.concat(parts, ", ")
+    if type(scores) ~= "table" then return "no gear scores"
+    elseif built and now and now >= built then return "scores from a snapshot " .. ago(now - built) end
+    return "scores from snapshot #" .. tostring(id or "?")
+end
+
+-- Built when the tooltip opens.
+function L.status()
+    local rs = type(FPLRotationDB) == "table" and type(FPLRotationDB.settings) == "table" and FPLRotationDB.settings
+    local log = type(FPLSettings) == "table" and FPLSettings.get("autolog")
+    return "Pull size " .. tostring(rs and rs.profile or "auto")
+        .. ", logging " .. (log == true and "on" or log == "instance" and "in dungeons" or "off")
+        .. ", " .. L.scoreAge()
 end
 
 -- What needs the player's attention (U.problems: tables set aside, this session's warnings, the PC service), or none.
