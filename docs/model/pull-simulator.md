@@ -58,8 +58,11 @@ It does not choose a rotation.
 | Group healer | Optional (`Encounter.healer`, a `Healer`). It starts a direct heal when the health it expects to be missing when the heal lands (missing now plus the last 3 s of damage taken over the 2.5 s cast) reaches a drawn threshold, and lands a drawn share of your maximum health. It puts Renew on you (5 ticks 3 s apart, 14.5% of maximum health) when the missing share reaches another drawn threshold and none is running, on 41% of the chances. With a healer a run tracks your health and reports the lowest health and the healer's mana as a share of its pool. Nothing in the advice uses it yet. | Fitted on 848 pulls with a healer (`pipeline/incoming_healing.py`, `GROUP_HEALER`); held-out check in [parser validation](../archive/validation/2026-12-14.md#healing-received-from-the-group-14-december-2026) |
 | Time without melee | Enemies still arriving, a change of target, and movement. Your swing timer runs on while you move, so moving for a share of the pull costs a smaller share of swings. | Game rule |
 
-A run uses separate random streams for each enemy's swings, for your attacks and for timing. Two ways of playing
-the same seed meet the same enemy rolls, so their difference carries less chance than two independent runs.
+A run uses separate random streams for each enemy's swings, for each kind of your attacks, for each kind of healer
+decision and for timing. Two ways of playing the same seed therefore meet the same rolls wherever they do the same
+thing, and their difference carries less chance than two independent runs. An attack makes the same number of draws
+whatever comes of it, so that a miss does not shift the rolls after it. `research/fight_sampling.py` measures how much
+chance is left in a comparison.
 
 ## Checked against the logs
 

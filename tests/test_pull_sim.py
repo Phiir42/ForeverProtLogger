@@ -450,6 +450,21 @@ class Rules(unittest.TestCase):
         self.assertGreater(len(samples), 0)
         self.assertEqual(len(samples), run.counts["block"])
 
+    def test_dropping_one_spell_leaves_the_rolls_of_your_other_attacks_as_they_were(self):
+        """All your attacks drew from one stream, so an order without Consecration met other white swings as well, and
+        chance no longer cancelled between the two orders."""
+        sheet = setup(char=dict(CRIT=20.0))
+        sheet.char.update(HOLY_CRIT=20.0, MANA=100000)
+        sheet.values.update(CONS_MISS=0.1, OWN_MISS=0.1, JUDGE_MISS=0.1)
+        enc = ps.Encounter(mobs=mobs(4), max_seconds=60)
+        start = ps.Start(mana=100000)
+        full, without = (one(sheet, enc, start, policy=ps.Priority(order), seed=3)
+                         for order in ((ps.JUDGE, ps.GROUND), (ps.JUDGE,)))
+        self.assertGreater(full.damage_by_source["consecration"], 0)
+        for source in ("white", "judgement"):
+            self.assertGreater(without.damage_by_source[source], 0)
+            self.assertEqual(full.damage_by_source[source], without.damage_by_source[source], source)
+
     def test_a_seed_fixes_the_pull_and_another_seed_changes_it(self):
         enc = ps.Encounter(mobs=mobs(3), max_seconds=60)
         a, b, c = (one(setup(), enc, policy=ps.Priority(ALL), seed=s) for s in (4, 4, 5))

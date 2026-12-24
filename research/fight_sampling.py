@@ -100,7 +100,7 @@ def spreads(data, weight, mana_value):
     for field, share, whole in (("survival cost", data[..., 0], w @ data[0, :, :, 0].mean(1)),
                                 ("net threat", net - rate * data[..., 3], w @ net[0].mean(1))):
         gap = share[1:] - share[0]
-        out[field] = np.einsum("p,cp->c", w, gap.mean(2)) / whole, np.einsum("p,cp->c", w ** 2, gap.var(2, ddof=1)) / whole ** 2
+        out[field] = gap.mean(2) @ w / whole, gap.var(2, ddof=1) @ w ** 2 / whole ** 2
     return out
 
 

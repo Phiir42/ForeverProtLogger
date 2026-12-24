@@ -538,7 +538,7 @@ class ItemRates(unittest.TestCase):
         sheet = setup(values=dict(ITEM_DPS_MAGIC=dps))
         runs = []
         for times in ((), extra):
-            sim = ps.Pull(sheet, enc, ps.Start(mana=0, seal=None, health=1000))
+            sim = ps.Pull(sheet, enc, ps.Start(mana=0, seal=None, health=1000), seed=1)
             for t in times:
                 sim.schedule(t, ps.EV_WAKE, "test")
             runs.append(sim.run())
