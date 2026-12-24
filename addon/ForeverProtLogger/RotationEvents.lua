@@ -313,6 +313,7 @@ local function panelSetting(arg, value, say, s)
         say("rotation panel fade: " .. (s.fade and "on" or "off"))
     elseif arg == "eui" then
         s.eui = not s.eui
+        if ns.ui and ns.ui.refreshWindows then ns.ui.refreshWindows() end
         R.dirty = true
         say("rotation panel EllesmereUI style: " .. (s.eui and "on" or "off")
             .. ((s.eui and type(EllesmereUI) ~= "table") and " (EllesmereUI isn't loaded, so nothing changes)" or ""))

@@ -115,7 +115,7 @@ class SettingsWindow(Views):
         g = self.start(data=False)
         g.ns.ui.open("settings")
         page = g.ns.settingsPage.frame
-        self.assertEqual(len(page.checks), 10)
+        self.assertEqual(len(page.checks), 11)
         emergency = page.checks[3]
         emergency.GetScript(emergency, "OnClick")(emergency)
         self.assertIs(g.G.FPLRotationDB.settings.emergency, False)
