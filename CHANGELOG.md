@@ -3,8 +3,7 @@
 ## Unreleased
 
 - In a group, the order for one enemy no longer lists Hammer of Wrath or Hammer of Justice. Over eight of your dungeon runs in
-  the simulator they saved no survival cost and cost 1.4% of your threat, mostly because their mana is missing in the next
-  pull. Keep the stun for an enemy that is casting. The Solo order keeps Hammer of Wrath above 40% mana.
+  the simulator the two saved no survival cost and cost 1.4% of your threat. Keep the stun for an enemy that is casting. The Solo order keeps Hammer of Wrath above 40% mana.
 - Gear scores count the mana that Spirit, mana per 5 s, and Intellect restore between pulls. Spirit was worth almost
   nothing and is now worth up to half a point of Stamina, mana per 5 s is worth 1.3 to
   2.6 times what it was, and Intellect gains most on bosses and single enemies. No verdict on an item you own changes.
