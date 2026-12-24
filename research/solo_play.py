@@ -34,6 +34,7 @@ from pipeline.replay_experiment import load_orders
 GATHER = 5.            # seconds to reach each further enemy of a pull, an assumption
 RETRIBUTION, DEVOTION = "Retribution", "Devotion"
 RANK_1 = f"{ps.GROUND} (Rank 1)"
+COSTLY = ps.GROUND, RANK_1, ps.HAMMER
 RIGHTEOUS = "Seal of Righteousness"
 KINGS, MIGHT, WISDOM = "Blessing of Kings", "Blessing of Might", "Blessing of Wisdom"
 ENEMIES = locations.INPUTS / "solo-enemies.json"
@@ -42,7 +43,9 @@ ENEMIES = locations.INPUTS / "solo-enemies.json"
 # at level 54 and 4.25% more a level. Their hits before armor grew 4.6% a level.
 HEALTH_54, HEALTH_GROWTH, HIT_GROWTH = 4495., .0425, .046
 # The simulator takes too little damage alone: 115 a fight against 133 in the logs, over 111 fights of 9 to 18 December
-# 2026 replayed with the casts made (enemies 6 or more levels below you). Every enemy hits this much harder here.
+# 2026 replayed with the casts made (enemies 6 or more levels below you). Every enemy hits this much harder here. It
+# closes a third of the gap in those fights (121), where absorbs take most of it, and all of it in the 8 fights near
+# your level (308 against 302, one standard error 47). Raising spell damage as well is an assumption.
 UNDERSTATED = 133 / 115
 ORDINARY = .7, 1.3     # share of that health an ordinary enemy has. Elites have two to three times as much
 LEAST_LEVEL = 45
@@ -158,6 +161,7 @@ class Play:
     aura: str
     opener: str = ps.CRUSADER
     reserve: bool = False      # Consecration leaves Holy Shield's mana
+    spare: float = 0.          # share of your mana that Consecration and Hammer of Wrath must leave
 
 
 @dataclass(frozen=True)
@@ -317,7 +321,10 @@ def fight(kit, play, mobs, mana, health, cooldowns, seed):
                      cooldowns=cooldowns, since_spend=ps.AURA_GCD if sealed else None)
     template = pull_replay.described_pull(sheet, dict(MOB_SPEED=2., MOB_LVL=1, MOB_ARMOR=0, MOB_RAW_HIT=1), 1, 20.)[1]
     enc = replace(template, mobs=mobs, max_seconds=900., behind_share=ps.band_behind(len(mobs)))
-    pull = ps.Pull(sheet, enc, start, priority_comparison.policy_for(play.order, play.reserve, sheet.spells), seed=seed)
+    policy = priority_comparison.policy_for(play.order, play.reserve, sheet.spells)
+    if play.spare:
+        policy.reserve.update({n: max(policy.reserve.get(n, 0.), play.spare * sheet.char["MANA"]) for n in COSTLY})
+    pull = ps.Pull(sheet, enc, start, policy, seed=seed)
     result = pull.run()
     if result.died_at is None and len(result.deaths) != len(mobs):
         raise ValueError(f"A fight did not end within {enc.max_seconds:g} s.")
@@ -531,6 +538,9 @@ def _orders(order, spells):
 def plays(play, spells):
     """{what changes: Play} one change away."""
     out = {k: replace(play, order=o) for k, o in _orders(play.order, spells).items()}
+    if set(play.order) & set(COSTLY):
+        out |= {f"Consecration and Hammer of Wrath leave {x:.0%} mana": replace(play, spare=x)
+                for x in (0., .2, .3, .4, .5, .6) if x != play.spare}
     other = DEVOTION if play.aura == RETRIBUTION else RETRIBUTION
     out[f"{other} Aura"] = replace(play, aura=other)
     for seal in (ps.CRUSADER, RIGHTEOUS if RIGHTEOUS in play.order else ps.FURY):
@@ -548,7 +558,7 @@ def changes(now):
             if size != 1]
     out += [(f"Cannibalize under {x:.0%}", replace(plan, feed=x)) for x in (0., .4, .6, .8)
             if now.kit.corpses and x != plan.feed]
-    out += [(k, replace(plan, blessing=k)) for k in (KINGS, *now.kit.blessings) if k != plan.blessing]
+    out += [(k, replace(plan, blessing=k)) for k in dict.fromkeys((KINGS, *now.kit.blessings)) if k != plan.blessing]
     out += [(f"Drink under {x:.0%} mana", replace(plan, drink=x)) for x in (.1, .2, .3, .45, .6) if x != plan.drink]
     out += [(f"Eat under {x:.0%} health", replace(plan, eat=x)) for x in (.4, .5, .6, .7, .8) if x != plan.eat]
     return [Option(k, now.name, now.kit, p) for k, p in out]
@@ -774,6 +784,7 @@ def _lines(found):
     yield "| | One enemy | 2 or 3 enemies |"
     yield "|---|---|---|"
     for title, get in (("Open with", lambda p: p.opener), ("Then, in this order", lambda p: ", ".join(p.order)),
+                       ("Mana that Consecration and Hammer of Wrath must leave", lambda p: f"{p.spare:.0%}"),
                        ("Aura", lambda p: p.aura)):
         yield f"| {title} | {get(plan.one)} | {get(plan.pack)} |"
     yield ""

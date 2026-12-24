@@ -241,6 +241,14 @@ class Played(unittest.TestCase):
         self.assertAlmostEqual(once, 7200 / 90)
         self.assertAlmostEqual(apart, 7200 / (40 + solo.GATHER + 30))
 
+    def test_costly_spells_leave_the_mana_to_spare(self):
+        order = (*BASE, ps.GROUND)
+        mobs = solo.meet(random.Random(1), [ENEMY], 51, 2)
+        top = self.kit.setup.char["MANA"]
+        for spare, cast in ((0., True), (.95, False)):
+            pull, _ = solo.fight(self.kit, solo.Play(order, solo.RETRIBUTION, spare=spare), mobs, top, 4000., {}, 1)
+            self.assertEqual(ps.GROUND in [name for _, name in pull.casts], cast)
+
     def test_an_item_is_used_when_it_is_ready(self):
         cloud = solo.Use("Cloud", 600., 1400., 20., 4)
         with mock.patch.object(solo, "_with_use", wraps=solo._with_use) as used:
