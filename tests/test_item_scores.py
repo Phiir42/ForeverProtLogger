@@ -956,6 +956,28 @@ class ItemScoresTest(unittest.TestCase):
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 12 / 5 * 3 - 3, places=1)
         self.assertFalse(any((left or "").startswith("Assumed proc rate") for left, _ in lines))
 
+    def test_an_effects_expected_error_widens_the_margin(self):
+        """Mindtap Talisman showed "clear upgrade" at 25 +-7 where the PC's own margin is +-37: the errors of the
+        weights behind its line, and of the stats an effect gives, were left out."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        known = "Equip: +18 Attack Power against Beasts."
+        self.cache.line_index = self.game.to_lua({known: 2})
+        self.cache.profiles[1].line_values = self.game.to_lua({known: 23.0})
+        for i in (1, 2):
+            self.cache.profiles[i].weight_errors = self.game.to_lua({"Stamina": 0.1})
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        self.assertIn(("  Boss", "+20.0"), self.render(link, texts=["Vendor belt", known]))
+        self.cache.profiles[1].line_errors = self.game.to_lua([5.0, 30.0])
+        self.assertIn(("  Boss", "+20.0 (uncertain)"), self.render(link, texts=["Vendor belt", known]))
+        # A line this file reads itself takes the error of the channel it is priced with.
+        self.effect_profile(1)
+        regen = "Equip: Restores 50 Health per 5 sec."
+        self.cache.profiles[1].effect_weights["Use healing per s"] = 1
+        self.assertIn(("  Boss", "+7.0"), self.render(link, texts=["Vendor belt", regen]))
+        self.cache.profiles[1].weight_errors["Use healing per s"] = 1
+        self.assertIn(("  Boss", "+7.0 (uncertain)"), self.render(link, texts=["Vendor belt", regen]))
+
     def test_two_hands_and_higher_level(self):
         self.game.lua.execute("""
             C_Item.GetItemInfo = function(link)
