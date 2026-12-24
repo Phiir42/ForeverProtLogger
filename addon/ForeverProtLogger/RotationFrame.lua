@@ -335,8 +335,9 @@ local function newHeader(f, ui)
     ui.badgeText:SetPoint("RIGHT", close, "LEFT", -3, 0)
 end
 
--- The Survival cover (rotation.survivalCover): Holy Shield over the action band, every part coloured through a health
--- step curve so it is opaque only under the Survival share. Hidden until needed.
+-- A second action over the action band, every part coloured by the client through a step curve: Holy Shield, opaque only
+-- under the Survival share of your health (rotation.survivalCover), or alone a costly spell, opaque only above a share of
+-- your mana (RotationSolo.lua). Hidden until needed.
 local function newCover(f, ui)
     local cover = CreateFrame("Frame", nil, f)
     cover:SetFrameLevel((f:GetFrameLevel() or 0) + 60)          -- above the icon's glow
@@ -357,7 +358,6 @@ local function newCover(f, ui)
     ui.coverText:SetTextColor(1, 1, 1, 0)
     ui.coverGoal = text(cover, "label", ns.ui.C.bad)
     ui.coverGoal:SetPoint("BOTTOMLEFT", ui.coverText, "TOPLEFT", 0, 2)
-    ui.coverGoal:SetText("SURVIVE")
     ui.coverGoal:SetTextColor(1, 1, 1, 0)
     ui.coverSub = text(cover, "small", ns.ui.C.muted)
     ui.coverSub:SetPoint("TOPLEFT", ui.coverText, "BOTTOMLEFT", 0, -3)
@@ -543,18 +543,19 @@ function V.badge(profile, why, count, uncertain)
     return profile.min .. "-" .. profile.max .. " enemies"
 end
 
--- One curve per share, white under it and clear above it; false when the client lacks curves.
-local coverCurves = {}
-local function coverCurve(share)
-    if coverCurves[share] == nil then
-        local make = rotation and rotation.workarounds and rotation.workarounds.stepCurve
-        coverCurves[share] = make and make(share, 1, 1, 1) or false
-    end
-    return coverCurves[share]
+-- One curve per share, white under it and clear above it for health, the other way round for mana; false when the client
+-- lacks curves.
+local healthCurves, manaCurves = {}, {}
+local function coverCurve(share, mana)
+    local curves = mana and manaCurves or healthCurves
+    if curves[share] == nil then curves[share] = ns.ui.step(share, 1, 1, 1, mana) or false end
+    return curves[share]
 end
 
 local function coverAlpha(curve)
-    local _, _, _, alpha = UnitHealthPercent("player", true, curve):GetRGBA()
+    local color
+    if V.costlyShare then color = rotation.soloPlay.mana(curve) else color = UnitHealthPercent("player", true, curve) end
+    local _, _, _, alpha = color:GetRGBA()
     return alpha
 end
 
@@ -565,18 +566,19 @@ end
 local function paintText(ui, curve)
     local alpha, C = coverAlpha(curve), ns.ui.C
     ui.coverText:SetTextColor(C.title[1], C.title[2], C.title[3], alpha)
-    ui.coverGoal:SetTextColor(C.bad[1], C.bad[2], C.bad[3], alpha)
+    local goal = V.costlyShare and ui.theme.accent or C.bad
+    ui.coverGoal:SetTextColor(goal[1], goal[2], goal[3], alpha)
     ui.coverSub:SetTextColor(C.muted[1], C.muted[2], C.muted[3], alpha)
     ui.coverBg:SetVertexColor(C.panel[1], C.panel[2], C.panel[3], alpha)
 end
 
--- Colours the Survival cover from the client's health percentage; runs on each draw and on every change of your
--- health (Emergency.lua's UNIT_HEALTH). The icon alone shows when the client refuses a hidden colour on text.
-function V.paintSurvival()
-    local ui, share = V.ui, V.survivalShare
+-- Colours the cover from the client's health or mana percentage; runs on each draw and on every change of your health
+-- (Emergency.lua) or mana (RotationSolo.lua). The icon alone shows when the client refuses a hidden colour on text.
+function V.paintCover()
+    local ui, share = V.ui, V.survivalShare or V.costlyShare
     if not ui or not ui.cover then return end
     if not share then ui.cover:Hide(); return end
-    local curve = coverCurve(share)
+    local curve = coverCurve(share, V.costlyShare ~= nil)
     if not curve or not pcall(paintIcon, ui, curve) then
         ui.cover:Hide()
         return
@@ -757,7 +759,7 @@ local function same(st, last)
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent
         or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff
-        or st.survival ~= last.survival then
+        or st.survival ~= last.survival or st.costly ~= last.costly or st.costlyShare ~= last.costlyShare then
         return false
     end
     local a, b = st.buffs, last.buffs
@@ -849,7 +851,8 @@ local function showAction(st, ui)
     local profile, when, spells = st.profile, st.when or EMPTY, st.spells or EMPTY
     ui.badgeText:SetText(V.badge(profile, st.why, st.count, st.uncertain))
     -- A boss profile names its boss in the header, so several boss lists can be told apart.
-    ui.header:SetText(profile.kind == "boss" and not profile.generic and profile.label and tostring(profile.label):upper() or HEADER)
+    ui.header:SetText(profile.solo and "SOLO" or profile.kind == "boss" and not profile.generic and profile.label
+        and tostring(profile.label):upper() or HEADER)
     V.action = nil                                          -- the ability the icon recommends, for RotationCues.lua
     local pick, suggested = st.pick, false
     if st.casting then
@@ -890,10 +893,15 @@ local function showAction(st, ui)
     if st.survival and share and suggested then
         V.survivalShare = share
         ui.coverIcon:SetTexture(iconOf(idOf(spells, st.survival)))
+        ui.coverGoal:SetText("SURVIVE")
         ui.coverText:SetText(st.survival)
         ui.coverSub:SetText(string.format("Health under %d%%", math.floor(share * 100 + 0.5)))
-    else
-        V.survivalShare = nil
+    elseif st.costly and suggested then
+        V.costlyShare = st.costlyShare
+        ui.coverIcon:SetTexture(iconOf(idOf(spells, st.costly)))
+        ui.coverGoal:SetText(GOALS[st.objective] or "")
+        ui.coverText:SetText(st.costly)
+        ui.coverSub:SetText(string.format("Mana above %d%%", math.floor(st.costlyShare * 100 + 0.5)))
     end
 end
 
@@ -1210,7 +1218,7 @@ function V.render(st)
     remember(st)
     V.drawnRevision = V.revision
     V.drawn = (V.drawn or 0) + 1
-    V.survivalShare, V.action = nil, nil
+    V.survivalShare, V.costlyShare, V.action = nil, nil, nil
     -- EllesmereUI's bronze header brings its own rule and band.
     local bronze = ui.bronze and ui.bronze.header and true or false
     ui.bar:SetShown(not bronze)
@@ -1247,9 +1255,9 @@ function V.render(st)
     s.badge, s.goal, s.name, s.sub, s.pair = ui.badgeText:GetText(), ui.goal:GetText(), ui.name:GetText(), ui.sub:GetText(), V.pairName
     s.glow, s.rows, s.notes, s.cues, s.armed = V.glowing, rows, notes, SHOWN, ARMED
     s.next1, s.next2 = ui.next1:IsShown() and st.preview or nil, ui.next2:IsShown() and st.preview2 or nil
-    s.survival = V.survivalShare and st.survival or nil
+    s.survival, s.costly = V.survivalShare and st.survival or nil, V.costlyShare and st.costly or nil
     V.state = s
-    V.paintSurvival()
+    V.paintCover()
 end
 
 -- A new rank can bring a new icon.

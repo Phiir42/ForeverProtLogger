@@ -303,7 +303,7 @@ end
 -- in boss pulls with adds at the same survival cost (research/whole_openers.py, 24 December 2026).
 local BOSS_ORDER_MOST = 4
 
-function R.profile(d, s)
+local function installedProfile(d, s)
     local want = (s or settings()).profile
     local generic
     for _, p in ipairs(d.profiles) do
@@ -348,6 +348,15 @@ function R.profile(d, s)
     end
     for _, p in ipairs(d.profiles) do if p.kind == "pack" and p.min <= 2 and p.max >= 2 then return p, "default" end end
     return d.profiles[1], "default"
+end
+
+-- The profile that the panel follows and why, as "auto", "boss" and so on. Alone it is the solo order for that pull size,
+-- where there is one (RotationSolo.lua), and R.solo is true.
+function R.profile(d, s)
+    local profile, why = installedProfile(d, s)
+    if R.soloPlay then profile = R.soloPlay.follow(profile, d) end
+    R.solo = profile.solo == true
+    return profile, why
 end
 
 -- Seals before a dungeon pull ------------------------------------------------------------------------------

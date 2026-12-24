@@ -260,7 +260,7 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
     elseif event == "UNIT_HEALTH" then
         E.color()
         local view = R.view
-        if view and view.paintSurvival then pcall(view.paintSurvival) end
+        if view and view.paintCover then pcall(view.paintCover) end
         return
     elseif event == "PLAYER_REGEN_DISABLED" then
         E.fighting = true

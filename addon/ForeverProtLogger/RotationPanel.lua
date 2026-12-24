@@ -522,15 +522,18 @@ local function nextAction(profile, why, d, plain)
     return profile, pick, opening, survival, casting, current, i
 end
 
-local function highlights(profile, why, pick, opening, casting, current, plain)
+local function highlights(profile, why, pick, costly, opening, casting, current, plain)
     -- Aura changes can be made during a pull. Other self-buffs and opening seals are for before combat.
     local glowing, buffs, fury = GLOWING, nil, nil
+    -- Without the client's colour curves the button stays dark: a plain highlight would ask for mana you may not have.
+    local onMana = costly and ns.ui and ns.ui.armed and ns.ui.armed(R.costlyShare, "gold", true)
     for j = #glowing, 1, -1 do glowing[j] = nil end
     R.glowLabels = nil
     if R.pull then
         glowing[1] = pick
         R.prep = nil
         if pick and R.pair and not R.lost then glowing[#glowing + 1] = R.pair end
+        if onMana then glowing[#glowing + 1] = costly end
         local switch = combatAura(profile, why)
         if switch then glowing[#glowing + 1] = switch end
         -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast. A Righteous
@@ -594,6 +597,7 @@ local function highlights(profile, why, pick, opening, casting, current, plain)
         KINDS[pick] = "gold"
         if R.pull and R.pair and not R.lost then KINDS[R.pair] = "gold" end
     end
+    if onMana then KINDS[costly] = onMana end
     local ok, hint = pcall(R.glow, glowing, KINDS)
     if not ok then R.glow_error = tostring(hint) end
     if R.pull then
@@ -741,7 +745,9 @@ function R.refresh()
     end
     local profileNow, pick, opening, survival, casting, current, i = nextAction(profile, why, d, plain)
     profile = profileNow
-    local buffs, fury, ok, hint = highlights(profile, why, pick, opening, casting, current, plain)
+    -- Alone, with nothing else ready: a spell worth casting only above a share of your mana (RotationSolo.lua).
+    local costly = R.pull and not pick and not casting and not R.lost and R.costly or nil
+    local buffs, fury, ok, hint = highlights(profile, why, pick, costly, opening, casting, current, plain)
     -- The next planned talent while a point is unspent, out of combat, unless the setting is off.
     local talent
     if not R.pull and s.talents ~= false then
@@ -782,12 +788,13 @@ function R.refresh()
             st.pairSeal = seal
         end
     end
+    st.costly, st.costlyShare = costly, costly and R.costlyShare
     st.survival = R.pull and not R.lost and not fury and survival ~= st.pick and survival or nil
     st.profile, st.why, st.lost, st.buffs = profile, why, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when = d.spells, d.new, WHEN
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
         not (R.pull and R.auraWait) and auraName(R.aura) or nil, auraRunning(R.aura)
-    st.auraSizes = not R.pull and EVENT_MODES[s.objective or "auto"] and R.auraSplit(d) or nil
+    st.auraSizes = not R.pull and not R.solo and EVENT_MODES[s.objective or "auto"] and R.auraSplit(d) or nil
     -- Shown with no enemy targeted too, since the seal goes on before the pull. The Next line can already hold it.
     local seals = R.prepullSeals(d)
     st.seals = not (opening and seals and opening:find(seals, 1, true)) and seals or nil

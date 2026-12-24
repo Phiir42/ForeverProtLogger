@@ -12,6 +12,7 @@ local judgedSeal = L.judgedSeal
 
 local JUDGEMENTS = { JUDGE, SWIFT }
 local EXORCISM, HOLY_WRATH = L.EXORCISM, L.HOLY_WRATH
+local COSTLY = { [GROUND] = true, [HAMMER] = true }         -- RotationSolo.lua says when they are worth it alone
 
 -- Exorcism damages only Undead and Demon targets (rank 4 tooltip, spell 10312). UnitCreatureType returns the
 -- client's localized name; the English names are the ones the Forever client's saves showed.
@@ -455,7 +456,9 @@ end
 
 -- The single-target comparison in docs/parser-validation.md gains 13 to 16% threat from 15 seconds. Outside a
 -- dungeon the target's name is readable, so its kind's lifetime decides.
+-- Alone the opening seal goes on before the pull and never costs a global cooldown in it (RotationSolo.lua).
 function R.canCrusade(d)
+    if R.solo then return not R.pull end
     if dungeonCrusade(d) then return true end
     local class = call("boss", UnitClassification, "target")
     if class ~= "elite" and class ~= "rareelite" and class ~= "worldboss" then return false end
@@ -633,9 +636,16 @@ local function advise(d, profile, now, mana, urgent)
     if not p then return profile end
     local hp, max = call("own_health", UnitHealth, "player"), call("own_max", UnitHealthMax, "player")
     p.healthHidden = not (plainNumber(hp) and plainNumber(max)) or nil
+    local low = plainNumber(hp) and plainNumber(max) and max > 0 and hp < max * LOW_HEALTH
+    if profile.solo then
+        local key = low and "survival" or "speed"
+        R.objective, R.active, R.cause = key, profile, low and "health under 50%" or "playing alone"
+        p.objectives, p.solo = p.objectives or {}, true         -- the saved pull says that this order was shown
+        p.objectives[key] = true
+        return profile
+    end
     if not profile.variants then return profile end
     local key = settings().objective or "auto"
-    local low = plainNumber(hp) and plainNumber(max) and max > 0 and hp < max * LOW_HEALTH
     local level = call("own_level", UnitLevel, "player")
     local solo = call("grouped", IsInGroup) == false
     local single = p.attackers == 1 and not p.uncertain
@@ -770,10 +780,18 @@ local function choose(preview, paired, keep, first)
             if skip and paired == "global" then return end
         end
         if not skip and (not pkMana or not rule.cost or rule.cost <= pkMana) then
-            if name == GROUND and not preview then
-                R.groundRank, R.groundID = rule.rank, rule.spell_id
+            if not (pkProfile.leave and COSTLY[name]) then
+                if name == GROUND and not preview then
+                    R.groundRank, R.groundID = rule.rank, rule.spell_id
+                end
+                return name, rule
             end
-            return name, rule
+            -- Alone, a costly spell needs more mana than the addon can check, so it is never the pick itself. These come
+            -- last in the order: the first one that is ready is kept for the client to show (RotationSolo.lua).
+            if not preview and not paired and not R.costly then
+                R.costly, R.costlyShare = name, R.soloPlay.share(pkProfile, rule)
+                if name == GROUND then R.groundRank, R.groundID = rule.rank, rule.spell_id end
+            end
         end
     end
 end
@@ -856,7 +874,7 @@ end
 function R.pick(profile, d, now)
     R.groundRank, R.groundID, R.pair = nil, nil, nil
     R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.reason = nil, nil, nil, nil, nil, nil, nil
-    R.preview, R.preview2, R.cause = nil, nil, nil
+    R.preview, R.preview2, R.cause, R.costly, R.costlyShare = nil, nil, nil, nil, nil
     pkMana = R.pull and call("advisor_mana", UnitPower, "player", 0)
     if not plainNumber(pkMana) or pkMana < 0 then pkMana = nil end
     local c = R.casts
@@ -887,14 +905,16 @@ function R.pick(profile, d, now)
     local hold
     pkDesired = nil
     if R.pull then R.pull.holdHint = nil end
-    if pkTarget then
+    -- The seal comparisons and the switch to Seal of Wisdom were fitted on group pulls.
+    if pkTarget and not profile.solo then
         pkDesired, hold = sealOrder(d, now, pkSeal, pkDebuff, not R.history and R.left or nil, pkMana, boss)
     end
-    if pkTarget and R.pull and not pkMana and not pkDesired and not pkUrgent then
+    if pkTarget and R.pull and not pkMana and not pkDesired and not pkUrgent and not profile.solo then
         pkDesired = hiddenManaSeal(d, pkSeal, pkDebuff)
         if pkDesired then R.reason = "Low mana: Wisdom, then Judgement" end
     end
-    if not pkDesired and pkTarget and R.pull and R.pull.setupJudged and R.pull.setupJudged[targetGUID()]
+    -- Alone the seal waits its turn in the order, as it did in the simulated fights.
+    if not pkDesired and not profile.solo and pkTarget and R.pull and R.pull.setupJudged and R.pull.setupJudged[targetGUID()]
         and (not pkSeal or pkSeal == FURY or pkSeal == pkDebuff) then pkDesired = FURY end
     -- A static Crusader priority must not undo an already judged Fury opener.
     -- A live seal decision can still replace it when enough readings are available.
@@ -947,4 +967,4 @@ function R.pick(profile, d, now)
 end
 
 L.onCooldown, L.usable, L.hasTarget, L.scoreDeath = onCooldown, usable, hasTarget, scoreDeath
-L.objectives = objectives
+L.objectives, L.COSTLY = objectives, COSTLY

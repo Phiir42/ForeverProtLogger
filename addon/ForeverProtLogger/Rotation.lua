@@ -279,6 +279,16 @@ function R.rebuild()
         end
     end
     local profiles = profileCopies(source, spells, base, book)
+    -- The orders for playing alone (RotationSolo.lua) can use an ability that no installed order has.
+    local alone = R.soloPlay
+    for _, order in pairs(alone and alone.ORDERS or {}) do
+        for _, name in ipairs(order) do
+            if not spells[name] then
+                if not book then spells[name] = base.spells[name]
+                elseif book[name] then spells[name] = liveRule(name, book[name].spell_id, base.spells[name]) end
+            end
+        end
+    end
     local new = {}
     if book and type(base.known) == "table" then
         local seen = {}
@@ -303,7 +313,7 @@ function R.rebuild()
     end
     local trash = base.plans and base.plans["1 attacker"]
     R.book, R.slots_changed, R.beforeMana = book, true, nil
-    R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
+    R.d = { profiles = profiles, solo = alone and alone.build(profiles, spells), spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
         snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows, seal_grids = base.seal_grids,
         ground_ranks = base.ground_ranks, rank_levels = base.rank_levels,
         zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes, prepull_seal = base.prepull_seal,

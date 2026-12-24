@@ -95,8 +95,8 @@ after the pull (`meter`, see [Pull](#pull)).
   keys, worn slot reads and estimated scores for items outside the score table), `ItemCompare.lua` (scored items
   against the gear worn now), `ItemEnchants.lua` (enchant lines in item
   tooltips) and `ItemScores.lua` (item tooltips);
-  `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`,
-  `RotationBuffs.lua`, `RotationPanel.lua`, `RotationEvents.lua` and `RotationCues.lua` (the rotation logic; `Rotation.lua`
+  `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationSolo.lua`,
+  `RotationButtons.lua`, `RotationBuffs.lua`, `RotationPanel.lua`, `RotationEvents.lua` and `RotationCues.lua` (the rotation logic; `Rotation.lua`
   describes the split); `Workarounds.lua` (checks of client calls that could stand in for hidden combat
   values); `UIKit.lua`, `UIGlyphs.lua` and `UIGlow.lua` (the shared windows, symbols and button highlights);
   `Emergency.lua` (emergency cues); `ItemCues.lua` (when to drink an emergency potion or use a worn item);
@@ -431,20 +431,21 @@ What the pages can't show, because the PC writes no such data: solo gear, resist
 
 ## Rotation display (`Rotation.lua`)
 
-The rotation display is seven files that the `.toc` loads in this order. "`Rotation.lua`" below means all of them.
+The rotation display is nine files that the `.toc` loads in this order. "`Rotation.lua`" below means all of them.
 
 | File | Contents |
 |---|---|
 | `Rotation.lua` | The built-in orders, the spellbook read (`R.rebuild`), settings, and the record of your own casts (`R.onCast`). |
 | `RotationAdvice.lua` | Which ability comes next: cooldowns, mana, target lifetime, threat pressure, seal and Consecration choices, `R.pick`. |
 | `RotationProfile.lua` | Pull size: attackers counted from nameplates and threat, boss matching, `R.profile`. |
+| `RotationSolo.lua` | The order for playing alone, and the share of your mana above which its costly spells show. |
 | `RotationButtons.lua` | Action bar buttons: which button holds which spell or macro, the glow, `R.checkButtons`. |
 | `RotationBuffs.lua` | Out of combat: auras and blessings, the prep list, the talent line. |
 | `RotationPanel.lua` | The frame, `R.refresh`, the opener and the aura reminder. |
 | `RotationEvents.lua` | API tests, pull start and end, `R.command`, the event frame. |
 | `RotationCues.lua` | The record of which recommendations were on screen in each pull (`R.cue`). |
 
-Functions other addon files call are fields of `ns.rotation.R` (`R`). Names only these eight files share
+Functions other addon files call are fields of `ns.rotation.R` (`R`). Names only these nine files share
 go through `ns.rotation`: a file adds what later files use at its end, and each later file copies what it needs
 into locals when it loads, so a call costs the same as a call to a local in one file. The panel's frame is created
 after load, so the other files read it as `L.frame`. A function that a later file needs is added to the export
@@ -465,6 +466,17 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   mentions damage to an enemy or target is named on the frame: "Not ranked yet (rerun on the PC)". Placing it in the
   order needs the PC model.
 
+- **Playing alone.** When `IsInGroup` plainly returns false and the goal is Auto, `R.profile` hands out the solo order for 1
+  and for 2-4 enemies (`R.soloPlay.follow`). The header reads SOLO. The installed profile is used as before in a group,
+  when the group can't be read, for 5 or more enemies, for a boss and with a chosen goal. It is also used for the rest of
+  a pull once you target an elite fewer than 6 levels below you, or one whose level is hidden. The choice is made again at
+  every refresh, so it follows you into and out of a group during a fight, within a quarter of a second.
+  The order was simulated (`research/docs/solo-play.md`) and no recorded fight was played with it. Consecration and Hammer
+  of Wrath come last in it and are worth their mana only while a share of your maximum stays after the cast. The client
+  hides your mana, so the panel names nothing by itself: it says Wait, and the client draws the spell over it, and the gold
+  on its button, above that share plus the spell's cost (`UnitPowerPercent` with a step curve). Without curves neither
+  shows. The seal comparisons and the hidden-mana switch to Seal of Wisdom were fitted on group pulls and are off here.
+  The saved pull has `solo = true`.
 - **The list.** A movable, non-secure frame lists the chosen profile's order, one line per ability with the
   condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
   for lower Consecration ranks. The list needs no reads in combat.

@@ -200,7 +200,7 @@ function R.endPull()
     db.pulls[#db.pulls + 1] = { start = p.start, seconds = math.floor((GetTime() - p.began) * 10 + 0.5) / 10,
         attackers = p.peak or p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads, error = p.error,
         instance = p.instance, objectives = p.objectives, uncertain = unknown or p.uncertain, groundCasts = p.groundCasts,
-        profile = label, profileSource = why, data_snapshot = d.snapshot_id, lastCount = p.lastCount,
+        profile = label, profileSource = why, data_snapshot = d.snapshot_id, lastCount = p.lastCount, solo = p.solo,
         pairCasts = p.pairCasts, bossProfile = p.bossProfile, opener = p.opener, check = check }
     while #db.pulls > KEEP_PULLS do table.remove(db.pulls, 1) end
     if R.cues then R.cues.endPull(p, db, d.snapshot_id) end

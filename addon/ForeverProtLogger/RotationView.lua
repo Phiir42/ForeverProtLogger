@@ -13,6 +13,7 @@ local SCENARIOS = {
     { key = "5+", label = "5+ enemies" },
     { key = "boss", label = "Boss" },
     { key = "boss_adds", label = "Boss with adds" },
+    { key = "solo", label = "Solo" },
 }
 local JUDGE, SWIFT = "Judgement", "Swift Judgement"
 local FURY, WISDOM, HAMMER = "Seal of Fury", "Seal of Wisdom", "Hammer of Wrath"
@@ -45,6 +46,10 @@ local function tables()
 end
 
 local function profileOf(d, key)
+    if key == "solo" then
+        local single = profileOf(d, "1")
+        return d.solo and d.solo[single]
+    end
     for _, p in ipairs(d.profiles) do
         if key == "boss" or key == "boss_adds" then
             if p.kind == "boss" and p.generic then return p end
@@ -65,7 +70,7 @@ end
 local function openingSeal(d, profile)
     local seal
     if profile.kind == "boss" then seal = profile.opening and profile.opening.seal
-    else seal = d.prepull_bands and d.prepull_bands[profile.label] or d.prepull_seal end
+    elseif not profile.solo then seal = d.prepull_bands and d.prepull_bands[profile.label] or d.prepull_seal end
     if seal and d.spells[seal] then return seal end
     for _, name in ipairs(profile.priority) do
         if L.SEALS[name] then return name end
@@ -97,7 +102,8 @@ function REF.opening(key)
     end
     local order, shielded = orderOf(profile), false
     for _, name in ipairs(order) do
-        if name == SHIELD and d.spells[SHIELD] then shielded = true end
+        -- Holy Shield before the pull was tried on group runs only.
+        if name == SHIELD and d.spells[SHIELD] and not profile.solo then shielded = true end
     end
     if shielded then add(SHIELD, SHIELD_BEFORE) end
     if seal and d.spells[JUDGE] then add(JUDGE, L.judgementNote(seal)) end
@@ -105,7 +111,8 @@ function REF.opening(key)
     local fury, held = seal == FURY, false
     for _, name in ipairs(order) do
         if name == SWIFT and not fury then held = true
-        elseif name ~= SHIELD and name ~= seal and name ~= HAMMER and name ~= WISDOM and not (name == JUDGE and seal) then
+        elseif not (name == SHIELD and shielded) and name ~= seal and name ~= HAMMER and name ~= WISDOM
+            and not (name == JUDGE and seal) then
             if L.SEALS[name] then active = name end
             add(name, (name == SWIFT or name == JUDGE) and L.judgementNote(active) or nil)
             if name == FURY then
@@ -124,7 +131,11 @@ function REF.priority(key)
     if not profile then return out end
     local listed = {}
     for _, name in ipairs((orderOf(profile))) do
-        out[#out + 1] = { spell = name, note = CONDITION[name] or PURPOSE[name] or "" }
+        local note = CONDITION[name] or PURPOSE[name] or ""
+        if profile.solo and L.COSTLY[name] then
+            note = string.format("%s, mana above %d%%", note, L.R.soloPlay.share(profile, d.spells[name]) * 100 + 0.5)
+        end
+        out[#out + 1] = { spell = name, note = note }
         listed[name] = true
     end
     for _, name in ipairs({ EXORCISM, HOLY_WRATH }) do
@@ -176,6 +187,10 @@ end
 
 local function footnote(key, available, goal)
     if not available then return "No rotation available for this pull size yet." end
+    if key == "solo" then
+        return "The live highlight follows this order by itself when you are not in a group. Against 2-4 enemies it leaves "
+            .. "out Hammer of Wrath. With five or more, a boss, or an elite near your level, it follows the group order."
+    end
     local objectives = L.objectives or {}
     return (goal ~= "auto" and "Your current goal is " .. (objectives[goal] or goal) .. ". " or "")
         .. (key == "boss_adds" and "Put the opening Seal's Judgement on the boss. With five or more enemies on you, the "

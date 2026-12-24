@@ -2,7 +2,8 @@
 
 `research.solo_play` compares ways to play and the gear you own for fights without a group. It looks for the plan that
 wins the most fights an hour, with the time to recover mana and health counted, among plans that keep a reserve for
-unexpected enemies. Nothing in the game changes. You read the report and press the buttons yourself.
+unexpected enemies. The tool changes nothing in the game. The combat panel has one solo order, written by hand from these
+results into `RotationSolo.lua` (level 54), so a new report changes it only when someone edits that file.
 
 Run it on the desktop from the checkout root.
 
