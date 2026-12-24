@@ -68,6 +68,7 @@ def main() -> None:
         if cands:
             cache["catalog"] = candidate_items.catalog(cache, cands, spec)
         notes = inventory_review.contribution_text(cache, inventory, item_key)
+        cache["trade_ups"] = inventory_verdicts.trade_ups(cache, inventory)
         cache["verdicts"] = inventory_verdicts.verdicts(cache, inventory, item_key)
         # The refresh archives the save's texts before it builds (snapshot_archive.update); the addon then drops the
         # texts last seen at or before snapshot_id (Snap.archive).
