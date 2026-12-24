@@ -1,6 +1,7 @@
 -- Wear, Keep or Sell for gear in the bags and bank: one tooltip line, /fpl gear list and the list on the equipment page
 -- (GearView.lua). The PC builds the verdicts into FPLGearScores.verdicts (pipeline/inventory_verdicts.py), keyed by item
--- variant; nothing here scores items or runs outside a tooltip, the command or that page.
+-- variant, and the pieces a quest trades for better ones into FPLGearScores.trade_ups, keyed by item ID, so those show
+-- the reason on a loot roll too. Nothing here scores items or runs outside a tooltip, the command or that page.
 local _, ns = ...
 local E = ns.itemEstimate
 local plain, read, itemKey = E.plain, E.read, E.itemKey
@@ -39,9 +40,13 @@ local function verdictFor(link)
     local cache = FPLGearScores
     if type(cache) ~= "table" or type(cache.verdicts) ~= "table" then return nil end
     local entry = key and cache.verdicts[key]
-    if type(entry) ~= "table" or not COLORS[entry.verdict] then return nil end
     local own = ownTable(cache)
     if own == false then return nil end
+    if entry == nil and key and type(cache.trade_ups) == "table" then
+        local why = cache.trade_ups[tonumber(key:match("^item:(%d+):"))]
+        return type(why) == "string" and { verdict = "Keep", why = why } or nil
+    end
+    if type(entry) ~= "table" or not COLORS[entry.verdict] then return nil end
     return supported(cache, key, entry, own)
 end
 
