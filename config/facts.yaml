@@ -370,15 +370,21 @@ facts:
   refit_if: A near-level fit apart from 0.88.
 
 - id: mitigation.iron_creed
-  fact: Iron Creed reduces damage taken for 6 s after a Holy Strike.
-  value: rank 1 -2%; ranks 2 and 3 unmeasured
+  fact: Iron Creed reduces all damage taken for 6 s after a Holy Strike, before block and on top of Improved Righteous
+    Fury. Blocked swings, abilities, spells and damage over time are reduced as swings are.
+  value: 2% a rank, -6% at rank 3
   source: logs
-  confidence: B
-  evidence: Rank 1 measured. The 17 December refresh read 4.6% and 6.2% for ranks 2 and 3 on few swings.
-  feeds: [config/constants.yaml]
+  confidence: A
+  evidence: Damage with blocks and absorbs added back, over the log's base and armor, aura up against down for the same
+    creature kind, spell and log. Rank 1 0.978 (95% 0.976 to 0.981, 268 swings with the aura, 9 to 12 December 2026),
+    rank 2 0.958 (0.956 to 0.959, 207 hits, 12 and 13 December), rank 3 0.9400 (0.9393 to 0.9405, 3,823 hits on 178
+    creature kinds, 15 to 20 December).
+  feeds: [config/constants.yaml, pipeline/pull_replay.py]
   checks:
     - {at: config/constants.yaml, expr: "c['export']['iron_creed_s']", equals: 6.0}
-  refit_if: Ranks 2 and 3 measured on 500 or more swings.
+    - {at: pipeline/pull_replay.py, expr: "IRON_CREED_DR", equals: 0.02}
+  refit_if: A tooltip change, or a rank 3 ratio outside 0.93 to 0.95 on 500 or more hits.
+  notes: The simulator takes it off enemy swings only, not off spells and damage over time.
 
 # ---- Your abilities ----
 

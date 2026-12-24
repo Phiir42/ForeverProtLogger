@@ -58,15 +58,35 @@ class BossWithAdds(unittest.TestCase):
             openers.ByCount(ways)(SimpleNamespace(engaged=engaged))
         self.assertEqual(said, [0, 0, 2, 2, 5, 5])
 
-    def test_the_installed_way_uses_the_pack_order_and_equals_any_order_when_all_are_the_same(self):
-        run = [pull(count=2, boss="Boss")]
-        few = {name: ((ps.GROUND,), False) for name in ORDERS[rt.KEYS[1]]}
-        for orders, same in ((ORDERS, True), ({**ORDERS, rt.KEYS[1]: few}, False)):
+    def test_the_installed_way_takes_the_order_for_five_and_equals_any_order_when_all_are_the_same(self):
+        run = [pull(count=6, boss="Boss")]
+        many = {name: ((ps.GROUND,), False) for name in ORDERS[rt.KEYS[2]]}
+        for orders, same in ((ORDERS, True), ({**ORDERS, rt.KEYS[2]: many}, False)):
             ways = whole_openers.arms(orders)
             installed, boss = (whole_openers.play(run, orders, ways[name], 1, 0, (0.0, 0.0))[0]
                                for name in (whole_openers.BASE, "Boss with adds: boss order throughout"))
             self.assertEqual(installed == boss, same)
             self.assertEqual(installed[whole_openers.ADDS]["threat"], installed["all"]["threat"])
+
+    def test_a_candidate_order_is_played_only_where_its_band_is_shown(self):
+        tried = whole_openers.order_arms(ORDERS, dict.fromkeys([*SAME, ps.GROUND, ps.SHIELD]))
+        few = [arm for name, (arm, _) in tried.items() if name.startswith(rt.KEYS[1])]
+        self.assertGreater(len(few), 1)
+        for replaced in few:
+            self.assertEqual(set(replaced), set(rt.KEYS[:3]))
+            ways = dict(replaced[rt.KEYS[2]][1])
+            self.assertEqual((ways[5], ways[0]), (rt.KEYS[2], rt.KEYS[0]))
+            self.assertIsInstance(ways[2], tuple)
+
+    def test_a_lower_rank_takes_the_place_of_the_full_rank(self):
+        low = f"{ps.GROUND} (Rank 1)"
+        many = {name: ((ps.JUDGE, ps.GROUND, ps.STRIKE), False) for name in ORDERS[rt.KEYS[2]]}
+        spells = {**pull().setup.spells, low: ps.Spell(cost=120, cooldown=8.0, family=ps.GROUND)}
+        tried = whole_openers.rank_arms({**ORDERS, rt.KEYS[2]: many}, spells)
+        ways = dict(tried[f"{rt.KEYS[2]}: {low} instead of the full rank"][0][rt.KEYS[2]][1])
+        self.assertEqual(ways, {5: ((ps.JUDGE, low, ps.STRIKE), False), 2: rt.KEYS[1], 0: rt.KEYS[0]})
+        ways = dict(tried[f"{rt.KEYS[1]}: {low} last"][0][rt.KEYS[1]][1])
+        self.assertEqual(ways[2], ((*SAME, low), False))
 
     def test_the_peak_keeps_the_order_of_the_largest_number(self):
         said = []

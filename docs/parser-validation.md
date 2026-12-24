@@ -30,7 +30,7 @@ your level 54 a weapon hit on a level 56 enemy keeps 61.3% of its damage, where 
 **Effect on the advice** (snapshot 321, both tables built in full on the desktop). No ability order, aura, seal cell or verdict
 changed. Projected threat fell by 0.2 to 0.3% and the survival cost rose by 0.0 to 1.5%. On 40 fresh sets of seeds the
 threat value of weapon damage fell by 1.2 ± 0.3% for 2-4 attackers and 1.2 ± 0.8% for 5+ (one standard error). It is small
-because most planned enemies carry a logged armor. On the seven benchmark pulls, predicted from Maraudon's projection as
+partly because recorded enemies keep their logged armor. On the seven benchmark pulls, predicted from Maraudon's projection as
 if you had never been there, the error in damage dealt fell from 19.5% to 17.6% and in threat from 22.1% to 20.9%.
 
 ## Your attacks by enemy level, 24 December 2026
@@ -1047,6 +1047,13 @@ standard errors) and the spread of one measurement:
 A larger step is steadier but reads Stamina low, by a different amount in each band. An error in the unit raises every
 other stat's score by the same share on every build, so the step stays at 10. Four times the runs at step 10 had about
 the error of step 30 without the bias (15 estimates a band); that is not adopted here.
+
+Runs for 5 or more attackers (24 December, snapshot 324). 32 seed sets of 40 runs gave Stamina values of 0.102 to 0.256
+with a spread of 17%. For 5,533 pairs of listed items of the same slot, the score difference from one set was 4.5
+Stamina off the mean of all sets (root mean square), and the better item was wrong in 2.5% of pairs. Taking Stamina's
+value from 4 to 16 sets left 3.3 and the same 2.5%, because every item is divided by the same number. Two sets for every
+stat left 2.3 and 1.6%, so this band now plays 80 runs. The wrong pairs were near ties: the mean loss was 0.04 Stamina a
+pair before and 0.02 after. Only Stamina, Defense, armor, Strength, dodge, block value and spell power were measured.
 
 Stat error margins. The errors behind `weight-errors.json` were recomputed on its 12 runs with growing and with fixed
 heals. Resampling the runs, every stat's change includes zero, and other seeds move most stats by more (Dodge 0.77
