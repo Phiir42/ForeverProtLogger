@@ -665,7 +665,7 @@ local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, h
     st.tips = nil
     if not R.pull and d.dungeon_tips then
         local inside = call("tips_instance", IsInInstance)
-        local zone = inside == true and call("tips_zone", GetInstanceInfo)
+        local zone = inside == true and L.instance("tips_zone")
         st.tips = plainString(zone) and d.dungeon_tips[zone] or nil
     end
     if R.pull and R.rebuff and #R.rebuff > 0 then

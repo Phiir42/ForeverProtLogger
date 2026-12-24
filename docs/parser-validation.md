@@ -1367,6 +1367,11 @@ Over the 631 where the later reading isn't full before its cast, the healer gain
 logged gains taken out and cast costs added back between the two readings only (deciles 0.7 and 50.8, minimum -380.1,
 maximum 168.8); 232 exceed 30 a second and 91 of 909 exceed 50, the report's judgement line for an inferred drink. These are inferred drinks: a healer's regeneration rate and auras are unknown.
 
+Correction, 24 December 2026: the counts above read a cast's mana as the mana left after paying for it. The log shows the
+mana before payment: at the cast's own reading the median drop is 0.00 of its cost, and at the next reading 0.90 (two logs).
+So an opening that was read from your own cast came out one cast too high, 136 of 1,328 openings. `recovery.py` now reads
+it before payment. The counts were not repeated.
+
 The addon records from `Recovery.lua` (mock client only; no Forever save has one yet): your and the party's Drink,
 Food and Well Fed auras with start, length, amount, end and why it ended (finished, moved, stopped, combat, left the
 world, cap, death); moving and standing time from the moving events; power update times while you drink; and the

@@ -10,6 +10,8 @@
 - Gear scores move less from one refresh to the next. With 5 or more enemies and on bosses the simulation's own error in a
   score falls by about a third (from 2.7 to 1.7 and from 1.8 to 1.1 Stamina), with 2 to 4 enemies by a tenth. The value
   of Defense gains most.
+- The recovery report no longer reads your mana one cast too high when a pull opened with your own cast (about one opening
+  in ten). No advice uses it.
 - Pulls projected for Scholomance, Dire Maul and Stratholme use each creature's own health, and Upper Blackrock
   Spire, a dungeon for ten, no longer supplies enemies to five-player pulls. Lower Blackrock Spire counts from level 54
   (was 56). No order changes at level 54; gear scores move as you near level 60.
@@ -51,6 +53,15 @@
 
 ## 0.5.161 (2026-12-24)
 
+- While the panel says "Wait" on a living target, "Likely next" shows the ability that will be ready first. It used to be
+  empty then, which is about 30% of your time in combat.
+- The big icon looks ahead to the end of the running global cooldown. When Holy Shield, Holy Strike, or Consecration is about
+  to be ready, the icon names it at once instead of a lower ability first. Judgement and Swift Judgement also show up about
+  a quarter of a second sooner. In a replay of 117 of your dungeon pulls, the next cast is on the icon for the whole global
+  cooldown in 82% of cases, up from 69%.
+- In Sunken Temple, the list of mobs to open on shows between pulls, Preparation has the dungeon's notes and picture, and a
+  boss that has its own order gets it. The game and the combat log use different names for this dungeon, so none of these
+  were found.
 - Hammer of Justice shows in blue while it is ready and an enemy with mana casts within its reach: a row on the panel, its
   button, and a mark over the caster's nameplate. Your own target goes first. The game hides which spell it is, so read the
   name on the cast bar. Bosses are left out, because most are immune. `/fpl stuncue off` turns it off.
