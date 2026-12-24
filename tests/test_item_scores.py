@@ -6,7 +6,7 @@ import unittest
 from harness import ITEM_SCORE_FILES, Game
 
 
-HEADER = "FPL upgrade score"
+HEADER = "PROTECTION"
 BOSS = ("  Boss", "+1.2")
 STALE = "Not scored yet: the scores are older than this item."
 UNSAVED = "Not scored yet."
@@ -70,6 +70,7 @@ class ItemScoresTest(unittest.TestCase):
         ))
         self.cache["talents"] = g.TestTalents
         g.FPLGearScores = self.cache
+        self.shift(True)            # the rows per pull size show with Shift
 
     def render(self, link=None, tooltip=None, duplicate=False, texts=None):
         g = self.game.G
@@ -114,7 +115,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.fire("PLAYER_LEVEL_UP", 49)
         self.assertNotIn(summary, [l for l, _ in self.render()])
 
-    def test_many_named_pulls_show_as_one_range_without_shift(self):
+    def test_the_first_lines_hold_the_verdict_and_shift_every_pull(self):
         names = ["Boss A with adds", "Boss B with adds", "Boss C (other pulls)"]
         self.cache.profiles = self.game.to_lua(
             [dict(label=n, weights={"Stamina": 1}) for n in names]
@@ -127,11 +128,12 @@ class ItemScoresTest(unittest.TestCase):
         summary = "In saved gear sets for threat, damage. Best modeled gains over sets without this copy (1.49%)."
         details = ["Set line %d" % i for i in range(7)]
         self.cache.loadouts = self.game.to_lua({variant(self.link): dict(summary=summary, details=details)})
+        self.shift(False)
         lines = self.render()
-        at = lines.index((HEADER, "vs Sacrificial Sword"))
-        self.assertEqual(lines[at + 1:], [("Downgrade", None),
-                                          ("  Boss pulls (3)", "-35.8 to -16.3"), ("  Single target", "-10.3"),
-                                          ("  2-4 mobs", "-26.3"), ("  5+ mobs", "-32.4"),
+        at = lines.index((HEADER, "FPL"))
+        self.assertEqual(lines[at + 1:], [("-32.4 to -10.3  Clear downgrade", None),      # the pull sizes' range
+                                          ("Worse on every pull size tested.", None),
+                                          ("Compared with Sacrificial Sword", None),
                                           ("  Survival", "-37.3 to -22.8"),
                                           ("In saved gear sets for threat, damage.", None), (HINT, None)])
         self.shift(True)
@@ -167,18 +169,21 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  2-4 mobs", "+1.2"), self.render())
         self.game.equip(16, None)
         lines = self.render()
-        self.assertEqual(lines[1:4], [(" ", None), (HEADER, "vs best slot"),
-                                      ("Upgrade (uncertain)", None)])         # a slot changed that nothing prices
-        self.assertTrue(lines[4][0].startswith("Scored "))
+        self.assertEqual(lines[1:4], [(" ", None), (HEADER, "FPL"),
+                                      ("+1.2  Uncertain", None)])         # a slot changed that nothing prices
+        self.assertEqual(lines[4][0], "Leans better on 2-4 mobs.")
+        self.assertTrue(lines[5][0].startswith("Scored "))
         self.assertIn(("  2-4 mobs", "+1.2"), lines)
 
     def test_known_variant_scores_and_caveats_survive_viewer_metadata(self):
         displayed = self.link.replace(":777:48:1486:", ":888:49:70:").replace("|h[", ":0:Player-1|h[")
+        self.shift(False)
         lines = self.render(displayed, duplicate=True)
         self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
-        self.assertIn(BOSS, lines)
-        self.assertIn(("  Pack", "-0.8"), lines)
-        self.assertIn((HEADER, "vs best slot"), lines)
+        self.assertIn((HEADER, "FPL"), lines)
+        self.assertIn(("-0.8 to +1.2  Situational", None), lines)
+        self.assertIn(("Compared with Sacrificial Sword or Twilight Barrier", None), lines)
+        self.assertNotIn(BOSS, lines)
         self.assertIn((HINT, None), lines)
         self.assertNotIn("Proc outside the score.", [left for left, _ in lines])
         self.shift(True)
@@ -186,12 +191,12 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("    Replaces Sacrificial Sword (slot 16)", None), lines)
         self.assertEqual(sum(left == "Proc outside the score." for left, _ in lines), 1)
         self.assertNotIn((HINT, None), lines)
-        self.shift(False)
         self.assertIn(BOSS, self.render(displayed))  # same item after native rebuild
 
     def test_an_upgrade_draws_its_scenario_lines_under_the_pull_size(self):
         self.cache["items"][variant(self.link)]["scores"][1]["scenarios"] = self.game.to_lua(
             [dict(label="underwater (swim speed +33%)", value=4.66)])
+        self.shift(False)
         self.assertNotIn("    Underwater (swim speed +33%)", [left for left, _ in self.render()])
         self.shift(True)
         lines = self.render()
@@ -214,11 +219,9 @@ class ItemScoresTest(unittest.TestCase):
         rows = self.cache["items"][variant(self.link)]["scores"]
         rows[1]["margin"] = 2.0
         rows[2]["margin"] = 0.5
-        self.shift(False)
         lines = self.render()
         self.assertIn(("  Boss", "+1.2 (uncertain)"), lines)
         self.assertIn(("  Pack", "-0.8"), lines)               # outside its margin: unchanged
-        self.shift(True)
         self.assertIn((UNCERTAIN, None), self.render())
         rows[1]["margin"] = 1.0
         lines = self.render()
@@ -228,7 +231,7 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Boss", "+1.2 Candidate (uncertain)"), self.worn(16, shift=True))
 
     def verdict(self, *rows, incomplete=False):
-        """The verdict line and its tone for (label, value, margin[, scenarios]) rows."""
+        """The verdict, its tone and the reason for (label, value, margin[, scenarios]) rows."""
         entries = [dict(profile=dict(label=r[0]), value=r[1], margin=r[2],
                         scenarios=[dict(label=k, value=v) for k, v in r[3].items()] if len(r) > 3 else [])
                    for r in rows]
@@ -237,43 +240,52 @@ class ItemScoresTest(unittest.TestCase):
 
     def test_the_verdict_says_in_words_what_the_rows_add_up_to(self):
         one, pack, big = "1 attacker", "2-4 attackers", "5+ attackers"
+        error = "; the difference is within the scores' error."
         for rows, want in (
                 # every row agrees and at least one is beyond its margin
-                (((one, 5, 1), (pack, 3, 4), (big, 0.01, 1)), ("Upgrade", "up")),
-                (((one, -5, 1), (pack, -3, 4)), ("Downgrade", "down")),
-                (((one, 5, None),), ("Upgrade", "up")),                       # a table without margins
+                (((one, 5, 1), (pack, 3, 4), (big, 0.01, 1)),
+                 ("Clear upgrade", "up", "Better on single target, 2-4 mobs.")),
+                (((one, -5, 1), (pack, -3, 4)), ("Clear downgrade", "down", "Worse on every pull size tested.")),
+                (((one, 5, None),), ("Clear upgrade", "up", "Better on single target.")),   # a table without margins
                 # no row beyond its margin, or one that leans the other way
-                (((one, 1, 2), (pack, 1, 2)), ("Upgrade (uncertain)", "open")),
-                (((one, 5, 1), (pack, -1, 2)), ("Upgrade (uncertain)", "open")),
-                (((one, 1, 2), (pack, -5, 1)), ("Downgrade (uncertain)", "open")),
-                (((one, 1, 2), (pack, -1, 2)), ("About the same (uncertain)", "open")),
-                (((one, 0.01, 1), (pack, -0.04, 1)), ("About the same", "open")),
+                (((one, 1, 2), (pack, 1, 2)), ("Uncertain", "maybe", "Leans better on every pull size tested" + error)),
+                (((one, 5, 1), (pack, -1, 2)), ("Uncertain", "maybe", "Leans better on single target.")),
+                (((one, 1, 2), (pack, -5, 1)), ("Uncertain", "maybe", "Leans worse on 2-4 mobs.")),
+                (((one, 1, 2), (pack, -1, 2)), ("Uncertain", "maybe", "About the same as your item" + error)),
+                (((one, 0.01, 1), (pack, -0.04, 1)), ("About the same", "open", None)),
                 (((one, 5, 1), (pack, 4, 1), (big, -5, 1)),
-                 ("Mixed: better on single target, 2-4 mobs; worse on 5+ mobs", "open")),
+                 ("Situational", "maybe", "Better on single target, 2-4 mobs; worse on 5+ mobs.")),
                 # the pull sizes decide and clear bosses are exceptions; an uncertain boss is not one
                 (((one, 5, 1), ("Noxxion", -3, 1), ("Landslide", -1, 2)),
-                 ("Upgrade, but worse on Noxxion", "open")),
+                 ("Situational", "maybe", "Better on single target, but worse on Noxxion.")),
                 (((one, -5, 1), ("Noxxion", 3, 1), ("Landslide", 3, 2), ("Rotgrip", -9, 1)),
-                 ("Downgrade, but better on 2 of 3 boss pulls", "open")),
+                 ("Situational", "maybe", "Worse on single target, but better on 2 of 3 boss pulls.")),
                 (((one, 0, 1), ("Noxxion", 3, 1), ("Rotgrip", -9, 1)),
-                 ("About the same, but better on Noxxion and worse on Rotgrip", "open")),
-                (((one, 5, 1), ("Noxxion", 9, 1)), ("Upgrade", "up")),
+                 ("Situational", "maybe", "About the same as your item, but better on Noxxion and worse on Rotgrip.")),
+                (((one, 5, 1), ("Noxxion", 9, 1)), ("Clear upgrade", "up", "Better on single target.")),
+                (((one, 1, 2), ("Noxxion", -9, 1)),
+                 ("Uncertain", "maybe", "Leans better on single target, but worse on Noxxion" + error)),
+                # only named pulls in the table
+                ((("Noxxion", 5, 1), ("Rotgrip", 9, 1)), ("Clear upgrade", "up", "Better on every pull tested.")),
                 # an item that wins somewhere is not a plain downgrade
-                (((one, -5, 1, {"underwater (swim speed +33%)": 9}),), ("Downgrade, but better underwater", "open")),
-                (((one, -5, 1, {"underwater": 5.5}),), ("Downgrade", "down"))):
+                (((one, -5, 1, {"underwater (swim speed +33%)": 9}),),
+                 ("Situational", "maybe", "Worse on single target, but better underwater.")),
+                (((one, -5, 1, {"underwater": 5.5}),), ("Clear downgrade", "down", "Worse on single target."))):
             with self.subTest(rows=rows):
                 self.assertEqual(self.verdict(*rows), want)
-        self.assertEqual(self.verdict((one, 5, 1), incomplete=True), ("Upgrade (uncertain)", "open"))
+        # something left out of the comparison: never a clear verdict, and the scores' error is not the reason
+        self.assertEqual(self.verdict((one, 5, 1), incomplete=True),
+                         ("Uncertain", "maybe", "Leans better on single target."))
 
     def test_a_boss_range_is_uncertain_when_no_boss_is_beyond_its_margin(self):
         names = ["Boss A with adds", "Boss B with adds", "Boss C (other pulls)"]
         self.cache.profiles = self.game.to_lua([dict(label=n, weights={"Stamina": 1}) for n in names])
         rows = [dict(delta=d, slot=16, margin=5.0) for d in (1.0, 2.0, 3.0)]
         self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua(rows)
-        self.assertIn(("  Boss pulls (3)", "+1.0 to +3.0 (uncertain)"), self.render())
+        self.assertIn(("+1.0 to +3.0  Uncertain", None), self.render())
         rows[2]["delta"] = 8.0
         self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua(rows)
-        self.assertIn(("  Boss pulls (3)", "+1.0 to +8.0"), self.render())
+        self.assertIn(("+1.0 to +8.0  Clear upgrade", None), self.render())
 
     def test_an_estimate_takes_its_margin_from_the_net_stat_change(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
@@ -304,20 +316,19 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Pack", "-0.8"), lines)
         self.assertIn(("Underwater rows: the score in a fight in water, where this swap changes your swim speed",
                        None), lines)
-        self.assertFalse(any(left.startswith("Compared with") for left, _ in lines))
+        self.assertFalse(any("worn when the scores were built" in left for left, _ in lines))
         # Equal in-water adjustments cancel, and the row has no underwater line.
         self.cache["items"][now]["scores"][1]["scenarios"][1]["value"] = 2.0
         self.assertNotIn("    Underwater (swim speed -33%)", [left for left, _ in self.render()])
         # Not in the table: the row keeps the old comparison and says which item it is.
         self.cache["items"][now] = None
-        self.shift(False)
         lines = self.render()
         self.assertIn(BOSS, lines)
         self.assertIn(("Compared with %s, worn when the scores were built." % built, None), lines)
         # The new sword in the character pane is a candidate against the old one, not the old one's values.
         self.cache["items"][now] = self.game.to_lua(dict(name="New Sword", scores=[dict(delta=0.25, slot=16)]))
         lines = self.worn(16)
-        self.assertIn((HEADER, "vs " + built), lines)
+        self.assertNotIn(("Compared with " + built, None), lines)       # said once, with the reason
         self.assertIn(("Compared with %s, worn when the scores were built." % built, None), lines)
         # An empty slot now: the old sword's own value is added back.
         self.cache["equipped"][16]["scores"] = self.game.to_lua([
@@ -347,10 +358,10 @@ class ItemScoresTest(unittest.TestCase):
         """)
         # 10 Stamina at weight 1 less the old belt's 4.0 puts the worn belt at +6.0 against the old one.
         lines = self.render(belt)
-        self.assertIn((HEADER, "vs Quest Belt"), lines)
+        self.assertIn(("Compared with Quest Belt", None), lines)
         self.assertIn(("  Boss", "0.0"), lines)
         self.assertIn(("  Pack", "-4.0"), lines)
-        self.assertFalse(any((left or "").startswith("Compared with") for left, _ in lines))
+        self.assertFalse(any("worn when the scores were built" in (left or "") for left, _ in lines))
         self.shift(True)
         lines = self.render(belt)
         self.assertIn(("Quest Belt is not in the score table: its value is estimated from its stats.", None), lines)
@@ -359,7 +370,7 @@ class ItemScoresTest(unittest.TestCase):
         built = self.cache["equipped"][6]["name"]
         self.cache["items"][variant(g.GetInventoryItemLink("player", 6))] = self.game.to_lua(
             dict(name="Quest Belt", scores=[dict(delta=6.0, slot=6)]))
-        self.assertIn((HEADER, "vs " + built), self.worn(6))
+        self.assertIn(("Compared with %s, worn when the scores were built." % built, None), self.worn(6))
 
     def test_the_built_item_taken_off_compares_with_the_item_worn_now(self):
         g = self.game.G
@@ -367,7 +378,7 @@ class ItemScoresTest(unittest.TestCase):
         built = self.cache["equipped"][6]["name"]
         self.cache["equipped"][6]["scores"] = self.game.to_lua([dict(value=4.0, survival=3.0), dict(value=4.0)])
         # Still worn: the bag or chat copy shows its own value.
-        self.assertIn(("FPL item value", "equipped"), self.render(old))
+        self.assertIn((HEADER, "equipped"), self.render(old))
         self.game.lua.execute("""Mock.equip(6, { id = 30002, name = "Quest Belt", q = 2, ilvl = 50, req = 45,
             loc = "INVTYPE_WAIST", classID = 4, subID = 4, sell = 100, s = { STA = 10 } })""")
         now = variant(g.GetInventoryItemLink("player", 6))
@@ -375,16 +386,16 @@ class ItemScoresTest(unittest.TestCase):
             dict(delta=6.0, slot=6, survival=5.0), dict(delta=2.0, slot=6)]))
         self.shift(True)
         lines = self.render(old)
-        self.assertNotIn(("FPL item value", "equipped"), lines)
-        self.assertIn((HEADER, "vs Quest Belt"), lines)
+        self.assertNotIn((HEADER, "equipped"), lines)
+        self.assertIn(("Compared with Quest Belt", None), lines)
         self.assertIn(("  Boss", "-6.0"), lines)
         self.assertIn(("    Survival", "-5.0"), lines)
         self.assertIn(("  Pack", "-2.0"), lines)
-        self.assertFalse(any((left or "").startswith("Compared with") for left, _ in lines))
+        self.assertFalse(any("worn when the scores were built" in (left or "") for left, _ in lines))
         # The slot empty now: the old belt's own value.
         self.game.equip(6, None)
         lines = self.render(old)
-        self.assertIn((HEADER, "vs empty slot"), lines)
+        self.assertIn(("Compared with an empty slot", None), lines)
         self.assertIn(("  Boss", "+4.0"), lines)
         self.assertNotEqual(built, "Quest Belt")
 
@@ -394,12 +405,10 @@ class ItemScoresTest(unittest.TestCase):
         self.cache.catalog = self.game.to_lua({20222: dict(name="Listed belt", scores=[
             dict(delta=3.0, slot=6), dict(delta=-1.0, slot=6)])})
         lines = self.render("|Hitem:20222::::::::46:1486::11:::::::|h[Listed belt]|h")
-        self.assertIn((HEADER, "vs " + self.cache["equipped"][6]["name"]), lines)
+        self.assertIn(("Compared with " + self.cache["equipped"][6]["name"], None), lines)
         self.assertIn(("  Boss", "+3.0"), lines)
         self.assertFalse(any((left or "").startswith("Estimate") for left, _ in lines))
-        self.shift(True)
         self.assertIn((listed, None), self.render("|Hitem:20222|h[Listed belt]|h"))
-        self.shift(False)
         # A random suffix changes the stats: no catalog score for that variant.
         self.assertNotIn(("  Boss", "+3.0"), self.render("|Hitem:20222::::::7|h[Listed belt of the Bear]|h"))
         # Worn now and listed: candidates for the slot compare with it through its catalog row.
@@ -409,7 +418,7 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["items"][variant(belt)] = self.game.to_lua(dict(name="Belt candidate", scores=[
             dict(delta=5.0, slot=6), dict(delta=2.0, slot=6)]))
         lines = self.render(belt)
-        self.assertIn((HEADER, "vs Listed belt"), lines)
+        self.assertIn(("Compared with Listed belt", None), lines)
         self.assertIn(("  Boss", "+2.0"), lines)
         self.assertIn(("  Pack", "+3.0"), lines)
         self.assertIsNotNone(g.FPLGearScores)
@@ -426,21 +435,21 @@ class ItemScoresTest(unittest.TestCase):
             fields = table if "catalog_fields" in table else {"catalog": catalog}
             for key in ("catalog", "catalog_fields", "catalog_refs", "catalog_shared"):
                 self.cache[key] = self.game.to_lua(fields[key]) if key in fields else None
+            self.shift(False)
             plain = self.render(link)
             self.shift(True)
-            held = self.render(link)
-            self.shift(False)
-            shown.append((plain, held))
-        self.assertIn(("  Boss", "+3.0"), shown[0][0])
+            shown.append((plain, self.render(link)))
+        self.assertIn(("  Boss", "+3.0"), shown[0][1])
         self.assertEqual(shown[0], shown[1])
 
     def test_survival_line_under_each_pull_size(self):
         scores = self.cache["items"][variant(self.link)]["scores"]
         scores[1]["survival"] = -2.04
-        # Without Shift: one survival line after all rows.
+        self.shift(False)
+        # Without Shift: one survival line under the verdict.
         lines = self.render()
-        at = lines.index(BOSS)
-        self.assertEqual(lines[at + 1:at + 3], [("  Pack", "-0.8"), ("  Survival", "-2.0")])
+        at = lines.index(("Compared with Sacrificial Sword or Twilight Barrier", None))
+        self.assertEqual(lines[at + 1:], [("  Survival", "-2.0"), (HINT, None)])
         scores[2]["survival"] = 3.0
         self.assertIn(("  Survival", "-2.0 to +3.0"), self.render())
         scores[2]["survival"] = None
@@ -464,8 +473,8 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["equipped"][6]["scores"] = self.game.to_lua([dict(value=20.0, survival=15.0),
                                                                  dict(value=20.0)])
         lines = self.render("|Hitem:20111|h[Uncached belt]|h")
-        at = lines.index(("  Boss", "+22.0"))
-        self.assertEqual(lines[at + 1:at + 3], [("  Pack", "+22.0"), ("  Survival", "-3.0")])
+        self.assertIn(("+22.0  Clear upgrade", None), lines)
+        self.assertIn(("  Survival", "-3.0"), lines)
         self.shift(True)
         lines = self.render("|Hitem:20111|h[Uncached belt]|h")
         at = lines.index(("  Boss", "+22.0"))
@@ -488,10 +497,13 @@ class ItemScoresTest(unittest.TestCase):
                 return "Uncached belt", link, 2, 45, 40, "Armor", "X", 1, "INVTYPE_WAIST", 0, 0, 4, %d
             end""" % sub)
             lines = [left for left, _ in self.render(belt)]
+            label = self.game.G[f"GameTooltipTextLeft{lines.index('+9.0  Clear upgrade') + 1}"]
+            green = [round(v, 2) for v in label.GetTextColor(label)[:3]] == [0.51, 0.86, 0.71]
+            self.assertEqual(green, text is None)       # another class's armor never gets the color of an upgrade
             if text:
-                self.assertEqual(lines[lines.index(HEADER) + 1:lines.index(HEADER) + 3], ["Upgrade", text])
+                self.assertEqual(lines[lines.index("LOOT ETIQUETTE") + 1], text)
             else:
-                self.assertFalse(any(": meant for" in left for left in lines))
+                self.assertNotIn("LOOT ETIQUETTE", lines)
         # Mail below level 40 is a paladin's own; a cloak is cloth for everyone; the setting turns it off.
         self.game.setLevel(39)
         self.game.fire("PLAYER_LEVEL_UP", 39)
@@ -511,6 +523,29 @@ class ItemScoresTest(unittest.TestCase):
         ForeverProtLoggerDB.settings.armor_warning = false""")
         self.assertNotIn("Leather: meant for rogues and druids", [left for left, _ in self.render(belt)])
 
+    def test_loot_etiquette_is_its_own_section(self):
+        agreement = ("Follow your group's loot agreement.", None)
+        self.shift(False)
+        self.assertNotIn(agreement, self.render())
+        for getter, grouped, shown in (("GetLootRollItem", False, True), ("GetLootItem", True, True),
+                                       ("GetLootItem", False, False), ("GetBagItem", True, False)):
+            with self.subTest(getter=getter, grouped=grouped):
+                self.game.lua.execute("""GameTooltip.GetPrimaryTooltipInfo = function()
+                        return { getterName = "%s", getterArgs = { 1 } } end
+                    IsInGroup = function() return %s end""" % (getter, "true" if grouped else "false"))
+                lines = self.render()
+                self.assertEqual(agreement in lines, shown)
+                if shown:       # after the verdict, so neither reads as part of the other
+                    self.assertGreater(lines.index(agreement), lines.index(("-0.8 to +1.2  Situational", None)))
+                    self.assertEqual(lines[lines.index(agreement) - 1][0], "LOOT ETIQUETTE")
+
+    def test_the_setting_turns_every_tooltip_line_off(self):
+        self.game.lua.execute("FPLRotationDB = { settings = { item_tooltips = false } }")
+        self.assertEqual(self.render(), [("Native item", None)])
+        self.assertEqual(self.worn(16), [("Native item", None)])
+        self.game.lua.execute("FPLRotationDB.settings.item_tooltips = nil")
+        self.assertGreater(len(self.render()), 1)
+
     def test_enchants_and_bonus_positions_are_part_of_the_variant(self):
         for link in (self.link.replace("20001:4", "20001:6"), self.link.replace(":2:12719:5255:", ":2:12718:5255:"),
                      self.link.replace(":0:11:2:", ":0:1:2:"),
@@ -520,8 +555,9 @@ class ItemScoresTest(unittest.TestCase):
     def test_equipment_changes_keep_scores_with_a_note(self):
         self.assertIn(BOSS, self.render())
         self.game.equip(16, None)
+        self.assertIn(BOSS, self.render())
+        self.shift(False)
         lines = self.render()
-        self.assertIn(BOSS, lines)
         self.assertTrue(any(left.startswith("Scored ") for left, _ in lines))
         self.assertEqual([left for left, _ in lines].count(HINT), 1)
 
@@ -783,10 +819,7 @@ class ItemScoresTest(unittest.TestCase):
         link = "|Hitem:20111|h[Vendor belt]|h"
         lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
         base = dict(lines)["  Boss"]          # a table without effect rates counts the proc as nothing
-        self.shift(True)
-        self.assertIn(("Not counted: mana for Boss (no recorded effect rates)", None),
-                      self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."]))
-        self.shift(False)
+        self.assertIn(("Not counted: mana for Boss (no recorded effect rates)", None), lines)
         self.effect_profile(1)
         lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
         self.assertIn(("Assumed proc rate: restore 24 mana.", None), lines)
@@ -922,7 +955,7 @@ class ItemScoresTest(unittest.TestCase):
             self.cache.equipped[slot].stats = self.game.to_lua(dict(Stamina=3))
         self.shift(True)
         lines = self.render("|Hitem:20112|h[Hammer]|h")
-        self.assertIn((HEADER, "vs both hand slots"), lines)
+        self.assertIn(("Compared with both hand items", None), lines)
         self.assertIn(("  Boss", "+6.0"), lines)
         self.assertIn(("Requires level 59", None), lines)
         self.assertTrue(any("weapon damage" in t for t, _ in lines))
@@ -997,12 +1030,12 @@ class ItemScoresTest(unittest.TestCase):
         worn["stats"] = self.game.to_lua(dict(Stamina=3))
         belt = "|Hitem:20111|h[Uncached belt]|h"
         lines = self.render(belt)
-        self.assertIn((HEADER, "vs Girdle of the Steadfast"), lines)
+        self.assertIn(("Compared with Girdle of the Steadfast", None), lines)
         self.assertIn(("  Boss", "+9.0"), lines)
-        self.assertIn(("Estimate from stats only", None), lines)            # shown without Shift
-        self.shift(True)
-        self.assertIn(("Estimate from stats only", None), self.render(belt))
+        self.assertIn(("Estimate from stats only", None), lines)
         self.shift(False)
+        self.assertIn(("Estimate from stats only", None), self.render(belt))
+        self.shift(True)
         # Nothing the scores read: the value of taking the worn belt off, with the stat named as not counted.
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
@@ -1011,8 +1044,9 @@ class ItemScoresTest(unittest.TestCase):
         self.assertNotIn((UNSAVED, None), lines)
         # Stats the client hasn't loaded yet: no estimate.
         self.game.lua.execute("C_Item.GetItemStats = function() return nil end")
+        self.shift(False)
         lines = self.render(belt)
-        self.assertNotIn(("  Boss", "-3.0"), lines)
+        self.assertFalse(any(left.startswith("-3.0") for left, _ in lines))
         self.assertIn((UNSAVED, None), lines)
         self.assertIn((HINT, None), lines)                             # the steps wait for Shift
         self.shift(True)
@@ -1170,7 +1204,6 @@ class ItemScoresTest(unittest.TestCase):
 
     def test_equipped_item_value_layout(self):
         g = self.game.G
-        VALUE = "FPL item value"
         self.cache["profiles"][2]["samples"] = 2
         self.cache["zone"] = "Zul'Farrak"
         self.cache["combat_levels"] = self.game.to_lua([47])
@@ -1181,14 +1214,14 @@ class ItemScoresTest(unittest.TestCase):
                              (6, [dict(value=4.0, caveats=[]), dict(value=-0.2, caveats=[])])):
             self.cache["equipped"][slot]["scores"] = self.game.to_lua(scores)
         lines = self.worn(16)
-        self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
-        self.assertNotIn(HEADER, [left for left, _ in lines])
-        at = lines.index((VALUE, "equipped"))
-        self.assertEqual(lines[at + 1:at + 5], [("  Boss", "23"), ("  Pack (2 pulls)", "9.8"),
+        self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
+        at = lines.index((HEADER, "equipped"))
+        self.assertEqual(lines[at + 1:at + 5], [("  Item value", "9.8 to 23"),
                                                 ("Best upgrade (Boss)", "+1.2 Candidate"), (HINT, None)])
         lines = self.worn(16, shift=True)
-        at = lines.index((VALUE, "equipped"))
-        self.assertEqual(lines[at + 1:at + 6], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+27.9"),
+        at = lines.index((HEADER, "equipped"))
+        self.assertEqual(lines[at + 1:at + 7], [("  Item value", "9.8 to 23"),
+                                                ("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+27.9"),
                                                 ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
                                                 ("  Boss", "+1.2 Candidate")])
         self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
@@ -1197,17 +1230,16 @@ class ItemScoresTest(unittest.TestCase):
         self.assertNotIn(("No scored upgrade in your saved bags", None), lines)
         # No upgrade for the slot: no "Best upgrade" block; with Shift, one grey line says so.
         lines = self.worn(6)
-        self.assertIn(("  Boss", "4.0"), lines)
-        self.assertIn(("  Pack (2 pulls)", "-0.2"), lines)
+        self.assertIn(("  Item value", "-0.2 to 4.0"), lines)
         self.assertNotIn(("Best upgrade", None), lines)
         self.assertNotIn("no upgrade", [right for _, right in lines])
         self.assertIn(("No scored upgrade in your saved bags", None), self.worn(6, shift=True))
         # A rebuilt tooltip shows the block once; a changed character shows the amber line under the value header.
         self.assertEqual(self.render(g.GetInventoryItemLink("player", 16),
-                                     duplicate=True).count((VALUE, "equipped")), 1)
+                                     duplicate=True).count((HEADER, "equipped")), 1)
         self.game.equip(17, None)
         lines = self.worn(16)
-        self.assertEqual(lines[1:3], [(" ", None), (VALUE, "equipped")])
+        self.assertEqual(lines[1:3], [(" ", None), (HEADER, "equipped")])
         self.assertTrue(lines[3][0].startswith("Scored "))
 
     def enchant_table(self):
@@ -1226,7 +1258,7 @@ class ItemScoresTest(unittest.TestCase):
         self.enchant_table()
         self.shift(False)
         lines = self.render()
-        at = lines.index((HEADER, "vs best slot"))
+        at = lines.index((HEADER, "FPL"))
         # the rows compare the main hand (Boss) and the shield (Pack): each with the enchant worn there
         self.assertEqual(lines[at + 4:at + 8], [("  Your enchant: Lesser Beastslayer", "0.5"),
                                                 ("  Your enchant: Mithril Shield Spike", "2.0"),
@@ -1261,8 +1293,8 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["items"][variant(worn)] = self.game.to_lua(dict(name="Copy", scores=[dict(delta=3.0, slot=17)]))
         lines = self.worn(16)
         self.assertIn((HEADER, "equipped"), lines)
-        self.assertNotIn(("  Boss", "+3.0"), lines)
-        self.assertIn(("  Boss", "+3.0"), self.render(worn))            # a chat link is the bag copy
+        self.assertFalse(any("+3.0" in left for left, _ in lines))
+        self.assertIn(("+3.0  Clear upgrade", None), self.render(worn))            # a chat link is the bag copy
         lines = self.worn(16, shift=True)
         self.assertIn(("Values in Stamina equivalents", None), lines)
 

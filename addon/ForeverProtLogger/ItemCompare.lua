@@ -319,50 +319,117 @@ local function wonSituation(entries)
     end
 end
 
--- One plain line for a candidate's rows, and its tone: "up" or "down" only for a verdict with no doubt and no
--- exception, else "open". The pull sizes decide, as they do for the PC's Wear (pipeline/inventory_verdicts.py), and
--- the bosses are named as exceptions; a table with only named pulls uses those. "uncertain" means that no row beyond
--- its margin supports the verdict, that a row leans the other way, or that something was left out of the comparison
--- (incomplete, or a row marked unsure).
-local function verdict(entries, incomplete)
+-- The rows that decide a verdict and the exceptions to it. The pull sizes decide, as they do for the PC's Wear
+-- (pipeline/inventory_verdicts.py), and the bosses are named as exceptions; a table with only named pulls uses those.
+local function deciding(entries)
     local sized, bosses = {}, {}
     for _, entry in ipairs(entries) do
         local list = SHORT[entry.profile.label] and sized or bosses
         list[#list + 1] = entry
     end
     if not sized[1] then sized, bosses = bosses, {} end
+    return sized, bosses
+end
+
+-- The lowest and highest value of the deciding rows, or nil without rows.
+local function span(entries)
+    local lo, hi
+    for _, entry in ipairs((deciding(entries))) do
+        lo, hi = math.min(lo or entry.value, entry.value), math.max(hi or entry.value, entry.value)
+    end
+    return lo, hi
+end
+
+-- The verdict on a candidate's rows in one or two words, its tone, and a sentence that says why:
+--   Clear upgrade or Clear downgrade ("up", "down"): no doubt and no exception.
+--   Situational ("maybe"): better in some pulls or situations and worse in others.
+--   Uncertain ("maybe"): no row beyond its margin supports the verdict, a row leans the other way, or something was left
+--   out of the comparison (incomplete, or a row marked unsure).
+--   About the same ("open").
+local function verdict(entries, incomplete)
+    local sized, bosses = deciding(entries)
     if not sized[1] then return nil end
-    local names, clear, unsure = { [1] = {}, [-1] = {} }, {}, incomplete or false
+    local names, clear, beyond, unsure = { [1] = {}, [-1] = {} }, {}, {}, incomplete or false
     for _, entry in ipairs(sized) do
         local way, sure = favours(entry)
         if way ~= 0 then
             names[way][#names[way] + 1] = nameOf(entry)
             clear[way] = clear[way] or sure
+            beyond[way] = beyond[way] or not within(entry.value, entry.margin)
         end
         unsure = unsure or entry.unsure or false
     end
     local up, down = names[1][1] ~= nil, names[-1][1] ~= nil
-    local way = 0
     if up and down and clear[1] and clear[-1] then
-        return "Mixed: better on " .. table.concat(names[1], ", ") .. "; worse on " .. table.concat(names[-1], ", ")
-            .. (unsure and " (uncertain)" or ""), "open"
-    elseif up and down then
-        way, unsure = clear[1] and 1 or clear[-1] and -1 or 0, true
-    elseif up or down then
-        way = up and 1 or -1
-        unsure = unsure or not clear[way]
+        return unsure and "Uncertain" or "Situational", "maybe",
+            "Better on " .. table.concat(names[1], ", ") .. "; worse on " .. table.concat(names[-1], ", ") .. "."
     end
-    local text = (way > 0 and "Upgrade" or way < 0 and "Downgrade" or "About the same")
-        .. (unsure and " (uncertain)" or "")
+    local way, small = up and 1 or down and -1 or 0, false
+    if up and down then
+        way, unsure = clear[1] and 1 or clear[-1] and -1 or 0, true
+        small = not (beyond[1] or beyond[-1])
+    elseif way ~= 0 and not clear[way] then
+        unsure, small = true, not beyond[way]
+    end
     local better, worse = way <= 0 and bossesWith(bosses, 1), way >= 0 and bossesWith(bosses, -1)
     local situation = way < 0 and wonSituation(sized)
-    if better then text = text .. ", but better on " .. better end
-    if worse then text = text .. (better and " and worse on " or ", but worse on ") .. worse end
-    if situation then text = text .. (better and " and " or ", but better ") .. situation end
-    local plainly = way ~= 0 and not (unsure or better or worse or situation)
-    return text, plainly and (way > 0 and "up" or "down") or "open"
+    local why
+    if way == 0 then
+        why = "About the same as your item"
+    else
+        local count = #names[way]
+        why = (unsure and "Leans " or "") .. (way > 0 and "better" or "worse") .. " on "
+            .. (count < #sized and table.concat(names[way], ", ") or count == 1 and names[way][1]
+                or bosses[1] == nil and not SHORT[sized[1].profile.label] and "every pull tested"
+                or "every pull size tested")
+        why = why:sub(1, 1):upper() .. why:sub(2)
+    end
+    if better then why = why .. ", but better on " .. better end
+    if worse then why = why .. (better and " and worse on " or ", but worse on ") .. worse end
+    if situation then why = why .. (better and " and " or ", but better ") .. situation end
+    why = why .. (small and "; the difference is within the scores' error." or ".")
+    if unsure then return "Uncertain", "maybe", why end
+    if better or worse or situation then return "Situational", "maybe", why end
+    if way == 0 then return "About the same", "open", nil end
+    return way > 0 and "Clear upgrade" or "Clear downgrade", way > 0 and "up" or "down", why
 end
 
-ns.itemCompare = { SHORT = SHORT, within = within, verdict = verdict, PAIRED = PAIRED, SLOT_NAMES = SLOT_NAMES, finite = finite, sameAsBuilt = sameAsBuilt,
+-- One entry per pull size and boss from comparisonRows, as verdict, span and the drawing code read them.
+local function entriesOf(cache, rows, sameName)
+    local entries = {}
+    for i, profile in ipairs(cache.profiles) do
+        local row = rows[i]
+        if row then
+            entries[#entries + 1] = { profile = profile, value = row.delta, survival = row.survival,
+                scenarios = row.scenarios, margin = row.margin, unsure = row.unsure, against = row.name,
+                extra = not sameName and string.format("    Replaces %s (slot %d)", row.name, row.slot) or nil }
+        end
+    end
+    return entries
+end
+
+-- What the rows compare with, by name: one or two worn items, or "several worn items".
+local PLACES = { ["empty slot"] = "an empty slot", ["both hand slots"] = "both hand items" }
+local function comparedNames(entries)
+    local names, seen = {}, {}
+    for _, entry in ipairs(entries) do
+        if entry.against and not seen[entry.against] then
+            seen[entry.against] = true
+            names[#names + 1] = PLACES[entry.against] or entry.against
+        end
+    end
+    if #names > 2 then return "several worn items" end
+    return table.concat(names, " or ")
+end
+
+-- Off with the settings page's "Item comparisons": then the addon adds no line to an item tooltip.
+local function tooltipsOn()
+    local db = FPLRotationDB
+    return not (type(db) == "table" and type(db.settings) == "table" and db.settings.item_tooltips == false)
+end
+
+ns.itemCompare = { tooltipsOn = tooltipsOn, SHORT = SHORT, within = within, verdict = verdict, span = span, entriesOf = entriesOf,
+    comparedNames = comparedNames, nameOf = nameOf, PAIRED = PAIRED, SLOT_NAMES = SLOT_NAMES,
+    finite = finite, sameAsBuilt = sameAsBuilt,
     stillWorn = stillWorn, takenOff = takenOff, catalogItem = catalogItem, comparisonRows = comparisonRows,
     verdictDoubt = verdictDoubt }

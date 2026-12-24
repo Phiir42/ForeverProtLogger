@@ -65,7 +65,7 @@ end
 local function onItem(tooltip, data)
     if not plain(tooltip, "table") or read(tooltip.IsForbidden, tooltip) then return end
     local name = read(tooltip.GetName, tooltip)
-    if not shownTips[name] or onCharacterPane(tooltip) then return end
+    if not shownTips[name] or not ns.itemCompare.tooltipsOn() or onCharacterPane(tooltip) then return end
     local link = plain(data, "table") and plain(data.hyperlink, "string") and data.hyperlink
     if not link then
         local ok, _, got = pcall(tooltip.GetItem, tooltip)
