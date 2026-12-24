@@ -5,6 +5,9 @@
 - The enchants listed for a slot (Shift on a worn item) are ones a Paladin can get now. Zul'Gurub enchants for other
   classes, enchants from content that is not open and kits above your level are gone. The +150 health, +125 armor,
   +8 Stamina, +1% dodge and +8 spell power enchants for head and legs are new.
+- Advice and gear scores use measured rates of enemy dodges, parries and glancing blows, and let Judgement miss as a spell.
+  Against enemies at or above your level, white swings and Holy Strike are worth less, and bosses three levels above you
+  resist one Judgement in eight at your present hit.
 - With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
 - Librams and gloves with a line about a Paladin ability, such as "Increases the duration of your Seal spells by
   4 sec", now count toward the gear score. The PC step that simulates those lines never ran. From level 57 on this

@@ -695,6 +695,7 @@ def fixed_table(values):
     """One hit table for every enemy level, from the model's ASSUMPTIONS (an export's log values)."""
     row = dict(own_miss=max(0.0, values["OWN_MISS"]) / 100, mob_dodge=max(0.0, values["MOB_DODGE"]) / 100,
                mob_parry=max(0.0, values["MOB_PARRY"]) / 100, glance=max(0.0, values["GLANCE"]),
+               glance_share=values["GLANCE_DMG"],
                judge_miss=max(0.0, values["JUDGE_MISS"]) / 100, cons_miss=max(0.0, values["CONS_MISS"]) / 100,
                hsh_miss=max(0.0, values["HSH_MISS"]) / 100, ret_miss=max(0.0, values["RET_MISS"]) / 100,
                judge_crit=max(0.0, values["JUDGE_CRIT"]) / 100, level_crit=0.0)
@@ -740,6 +741,7 @@ class FormulaTable:
             row = self.rows[mob_level] = dict(
                 own_miss=max(0.0, t["OWN_MISS"]) / 100, mob_dodge=max(0.0, t["MOB_DODGE"]) / 100,
                 mob_parry=max(0.0, t["MOB_PARRY"]) / 100, glance=max(0.0, t["GLANCE"]),
+                glance_share=t["GLANCE_DMG"],
                 judge_miss=max(0.0, t["JUDGE_MISS"]) / 100, cons_miss=max(0.0, t["CONS_MISS"]) / 100,
                 hsh_miss=max(0.0, t["HSH_MISS"]) / 100, ret_miss=max(0.0, t["RET_MISS"]) / 100,
                 judge_crit=max(0.0, t["JUDGE_CRIT"]) / 100,

@@ -371,7 +371,8 @@ replaces its section in the after-run report; unchanged runs are not rewritten. 
 
 `--disagreements` with a session key and a zone writes that run's file again and rebuilds `disagreements.md`; with
 nothing after it, it only rebuilds the report from the run files. A carried opening stays between empty and a full
-bar. Patterns with fewer than three instances or two pulls rank after the rest, so one pull's chance doesn't fill the
+bar. A seal that a changed cast puts up counts as up until it ends, although your recording never had it.
+Patterns with fewer than three instances or two pulls rank after the rest, so one pull's chance doesn't fill the
 top three.
 
 ## Mana carried through whole runs (`whole_run_mana.py`)
