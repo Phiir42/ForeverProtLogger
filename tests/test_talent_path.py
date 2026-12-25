@@ -407,6 +407,13 @@ class EffectsTest(unittest.TestCase):
             self.assertAlmostEqual(none.spells[name].cost, cost)
             self.assertAlmostEqual(full.spells[name].cost, .9 * cost)
 
+    def test_improved_seals_raises_seal_of_command_and_its_judgement(self):
+        extra = [node("Seal of Command", RET, 2, 0, 1)]
+        plain, better = (self.changed_with(extra, Seal_of_Command=1, Improved_Seals=r).command for r in (0, 5))
+        self.assertEqual(better[0], plain[0])
+        for a, b in zip(plain[1:], better[1:]):
+            self.assertAlmostEqual(b, 1.15 * a)
+
     def test_iron_creed_reduction_can_be_set(self):
         ctx = tp.Context(Base(), mobs=(1,), length=30.0, start=0.6, iron_creed_dr=5.0)
         self.assertEqual(ctx.per["Iron Creed"], (10.0, 5.0))
