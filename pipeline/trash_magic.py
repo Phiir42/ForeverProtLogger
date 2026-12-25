@@ -2,9 +2,9 @@
 (upcoming_dungeons.py).
 
 A projected enemy used to keep the spells of the recorded enemy it replaces, from dungeons of level 40 to 50. Public
-Warcraft Logs reports show 1.7 to 3 times as much. The dungeon's own rate is used here, given to the creatures that the
-classic data says have a mana bar and to the others in the proportion the same reports show. Evidence: docs/parser-validation.md,
-"Magic damage of trash in projected dungeons".
+Warcraft Logs reports show 1.7 to 3 times as much direct magic. The dungeon's own rate is used here, given to the
+creatures that the classic data says have a mana bar and to the others in the proportion the same reports show.
+Evidence: docs/parser-validation.md, "Magic damage of trash in projected dungeons".
 """
 import random
 
