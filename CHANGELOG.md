@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The upgrade plan and the item tooltips have the PC's score for seven more items that you can buy or earn outside a
+  dungeon: The Immovable Object, Avalanchion's Stony Hide, Skullflame Shield, Sacred Protector, Antique Bulwark,
+  Enchanted Thorium Helm and Sapphiron's Scale Boots. The plan also says that Lightforge Gauntlets bind on equip.
 - Pulls projected for the dungeons you have not run yet use Blizzard's change of 1 December: enemies of the level 50 and higher
   dungeons deal 10% more damage, spells included. At level 54 no order, aura or verdict changes.
 - A "when struck" proc, such as Mark of the Chosen's, now counts only on swings that hurt you. In your logs it never came
