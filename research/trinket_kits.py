@@ -62,7 +62,7 @@ class Trinket:
     kind: what a use (chance 0) or a proc on a swing that hurts you (chance > 0) does: "ward" absorbs `amount` for
     `seconds` (physical: swings only), "buff" gives the stats `buff`, "heal" and "mana" restore `amount` (missing: times 1 plus
     your missing share of health), "blast" deals `amount` to `targets` enemies, "cloud" is cooldown_spends.CLOUD. doubled: the
-    biome in which amount and buff count twice."""
+    biome in which amount and buff count twice, or the chance of a proc."""
     name: str
     stats: tuple = ()
     local: tuple = ()
@@ -106,9 +106,12 @@ TRINKETS = _named(
     Trinket("Lucky Shovelnose Tuft", (("Strength", 11.), ("Spirit", 11.)), kind="buff", seconds=15., cooldown=300.,
             buff=(("Dodge (1%)", 5.),)),
     Trinket("The Lion Horn of Stormwind", (("Defense", 8.),), kind="buff", chance=.05, seconds=30., cooldown=60.,
-            buff=(("Armor", 725.),), doubled=None),
+            buff=(("Armor", 725.),), doubled=CITY),
     Trinket("Force of Will", (("Defense", 4.),), item=11810, lines=("Equip: When struck in combat has a chance to reduce all "
             "damage taken by 51 for 10 sec. (30s cooldown)",)),
+    Trinket("Darkspear Voodoo Seal (48)", (("Stamina", 10.), ("MP5", 5.)), local=((FOREST, (("MP5", 10.),)),)),
+    Trinket("Frostwolf Insignia Rank 6", (("Dodge (1%)", 2.),)),
+    Trinket("Seed of Eternity", (("Stamina", 10.), ("Defense", 10.))),      # its use is left out: more healing received
     Trinket("Lifestone", kind="heal", amount=800., cooldown=480., use="hurt", missing=True),
     Trinket("Ankh of Life", (("Spirit", 12.),), kind="heal", amount=900., cooldown=300., use="hurt"),
     Trinket("Behemoth Bones", (("Attack power", 34.),), kind="heal", amount=505., cooldown=300., use="hurt"),
@@ -276,8 +279,7 @@ class Worn:
             for t in self.trinkets:
                 if t.chance:
                     roll = self.rng_trinket[t.name].random()
-                    if self.now + EPS >= self.proc_ready[t.name] and roll < t.chance * (
-                            self.factor.get(t.name, 1.0) if t.kind == "ward" else 1.0):
+                    if self.now + EPS >= self.proc_ready[t.name] and roll < t.chance * self.factor.get(t.name, 1.0):
                         self.proc_ready[t.name] = self.now + t.cooldown
                         self.effect(replace(t, doubled=None))
         super()._items(i, trigger)
@@ -397,7 +399,7 @@ class Wardrobe:
                 stats = Counter()
                 for t in chosen:
                     if t.name in up:
-                        double = 2.0 if t.doubled and biomes.in_biome(t.doubled, zone) else 1.0
+                        double = 2.0 if t.doubled and not t.chance and biomes.in_biome(t.doubled, zone) else 1.0
                         stats.update({s: v * double for s, v in t.buff})
                 made = with_stats(self.sheet(i, worn, extra), stats, self.steps)
             else:
