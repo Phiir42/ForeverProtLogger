@@ -10,7 +10,7 @@ from pipeline import carried_runs, enemy_observations, fpl_common, fpl_sv, recor
 from pipeline import replay_validation, run_predictions, run_trials
 from pipeline.pull_bands import ABOVE
 from pipeline.rotation_cumulative import LEVEL_GAP
-from research import cooldown_spends as cs, cooldown_windows, dynamic_fights
+from research import cooldown_spends as cs, cooldown_windows, dynamic_fights, flip_assumptions
 
 ps = cs.ps
 # The shares of maximum health whose crossings accuracy() counts: the installed ladder's three and one half, where the
@@ -149,3 +149,30 @@ def accuracy(job):
 def near(visit, level):
     """run_trials.near: the visit's level and enemies are close enough to a character at `level`."""
     return run_trials.near(visit.pulls, level)
+
+
+# What six levels add to the sheet of a level 54 human paladin with Undead racial offsets in the same gear, with Blessing of
+# Kings: base stats, base health and mana of Classic, three attack power and five Defense a level, and the last four points of
+# Deflection. The ranks of spells stay as they are.
+SIX_LEVELS = dict(LEVEL=6, DEF=30, HP=259 + 15 * 1.1 * 11, MANA=147 + 15 * 1.1 * 7, INT=1.1 * 7, SPI=1.1 * 8, STR=1.1 * 12,
+                  AP=18 + 2 * 1.1 * 12, ARMOR=2 * 1.1 * 6 + 146, PARRY=4)
+A_LEVEL = 1.046     # hits before armor grow by this much a level in the logs (pipeline/upcoming_dungeons.py)
+
+
+def raised(visit, hits):
+    """The visit as if you and its enemies were six levels higher, each hit `hits` times as large. A stand-in for level 60
+    dungeons, not a forecast: pull sizes, spells, the group's speed and the healer's share of your health stay as recorded."""
+    pulls = []
+    for p in visit.pulls:
+        c = dict(p.setup.char)
+        for k, v in SIX_LEVELS.items():
+            c[k] = c.get(k, 0) + v
+        for k in ("W_MIN", "W_MAX"):
+            c[k] += SIX_LEVELS["AP"] * (c.get("W_SPEED") or c["SPEED"]) / 14
+        setup = replace(p.setup, char=c, table=ps.formula_table(c["LEVEL"], c["HIT"], c["CRIT"], c["EXP"]))
+        enc = flip_assumptions.enemy_damage(p.encounter, hits)
+        enc = replace(enc, mobs=tuple(replace(m, level=m.level + 6 if m.level else m.level) for m in enc.mobs))
+        start = replace(p.start, mana=p.start.mana * c["MANA"] / p.setup.char["MANA"],
+                        health=p.start.health and p.start.health * c["HP"] / p.setup.char["HP"])
+        pulls.append(replace(p, setup=setup, encounter=enc, start=start))
+    return replace(visit, pulls=pulls)
