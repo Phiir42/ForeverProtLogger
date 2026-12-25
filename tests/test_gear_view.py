@@ -245,6 +245,21 @@ class GearView(unittest.TestCase):
         self.assertEqual([(self.text(r.left), self.text(r.right)) for r in detail.rows.rows.values()],
                          [("Single target", "+4.0"), ("2-4 mobs", "+8.9"), ("5+ mobs", "+2.5")])
 
+    def test_the_comparison_of_a_trinket_names_the_one_to_replace_and_the_other_swap(self):
+        def rows(*pairs):
+            return [dict(delta=d, slot=slot, margin=1.0) for d, slot in pairs]
+        self.table["items"][self.lens] = dict(name=LENS, scores=rows((4.0, 13), (8.91, 14), (2.5, 14)),
+                                              other=rows((3.0, 14), (-6.0, 13), (-20.0, 13)))
+        self.load()
+        row = self.page().swaps.rows[1]
+        row.GetScript(row, "OnClick")(row)
+        detail = self.g.ns.gearPage.detail
+        self.assertEqual(self.text(detail.verdict), "+2.5 to +8.9  Clear upgrade")
+        self.assertEqual(self.text(detail.why), f"Replace {SEAL}: better on every pull size tested.")
+        self.assertEqual(self.text(detail.against), "Compared with Test Seal")
+        self.assertIn("Instead of Test Idol: -20.0 to +4.0.", self.text(detail.notes))
+        self.assertEqual([self.text(r.right) for r in detail.rows.rows.values()], ["+3.0", "+8.9", "+2.5"])
+
     def test_a_new_item_is_compared_by_a_marked_estimate(self):
         self.g.G.FPLGearScores.item_stats = self.g.to_lua({"ITEM_MOD_STAMINA_SHORT": "Stamina"})
         self.g.lua.execute("""Mock.setBagItem(1, 2, { id = 91022, name = "Fresh Lens", q = 2, ilvl = 50, req = 40,

@@ -75,6 +75,9 @@ what the saves showed for them, are in the archive's
 - [ ] **Item tooltips.** Hover a worn item, a bag item, one outside the score table, a scored item linked in chat and a loot
   roll. Each shows FPL lines that start with the verdict; with Shift the pull sizes appear; a shirt or tabard shows none.
   The loot roll shows "Loot etiquette" (the client's names for reading a roll were not checked).
+- [ ] **Rings and trinkets.** Hover a ring or trinket from the bags: the line under the verdict says which worn one to
+  replace, or to keep both, and two "Instead of" lines name both. Hold Shift: each pull size shows two values in the order
+  of the names above them. Say if a line wraps, or if a name is cut so short that you can't tell the two apart.
 - [ ] **Equipment page.** Click a row and compare its values with the tooltip's. Put a suggested item on: its row changes to
   "Worn".
 - [ ] **After a gear change.** Swap a worn item for a bag item, then hover another candidate for that slot before

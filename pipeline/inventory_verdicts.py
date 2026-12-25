@@ -138,10 +138,28 @@ def _fight_names(labels, profiles):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def _replaced(cache, scores, fights):
-    """The worn item to take off, with its fights when they differ: a ring or trinket can replace another one in each
-    pull size."""
-    profiles = cache.get("profiles") or []
+def _run_slot(entry, profiles, fights, need):
+    """The one slot in which a ring or trinket wins all these fights, or None: the better one over the pulls of a run, as
+    the item's tooltip picks it (bothSlots in ItemCompare.lua)."""
+    if not entry.get("other"):
+        return None
+    found = []
+    pairs = [{row["slot"]: row for part in ("scores", "other") if (row := _row(entry.get(part), i))}
+             for i in range(len(profiles))]
+    for slot in set().union(*pairs):
+        rows = [pair.get(slot) for pair in pairs]
+        total = sum((p.get("share") or 0.0) * r["delta"] for p, r in zip(profiles, rows) if r)
+        if all(rows) and set(fights) <= set(_wins(rows, profiles, need)[0]):
+            found.append((total, -slot))
+    return -max(found)[1] if found else None
+
+
+def _replaced(cache, entry, fights, need):
+    """The worn item to take off. When a ring or trinket has no single one to replace in all its fights, each worn item
+    with the fights it is replaced in."""
+    profiles, scores = cache.get("profiles") or [], entry["scores"]
+    if name := _worn(cache, _run_slot(entry, profiles, fights, need)).get("name"):
+        return f"replaces {name}"
     by_name: dict[str | None, list[str]] = {}
     for i, profile in enumerate(profiles):
         if profile["label"] in fights:
@@ -179,13 +197,13 @@ def _in_balanced_set(cache, key):
     return any(", balanced set" in d or ", survival set" in d for d in (uses or {}).get("details") or ())
 
 
-def _combat_use(item, cache, scores, level):
-    """Which fights warrant keeping or wearing this scored item, if any."""
-    profiles = cache.get("profiles") or []
-    fights, scenarios, _best = _wins(scores, profiles, _off_type(item, level))
+def _combat_use(item, cache, entry, level):
+    """Which fights warrant keeping or wearing this scored item, if any. entry is its row of the table's items."""
+    profiles, need = cache.get("profiles") or [], _off_type(item, level)
+    fights, scenarios, _best = _wins(entry["scores"], profiles, need)
     bands = [label for label in BANDS if any(p["label"] == label for p in profiles)]
     if bands and all(label in fights for label in bands) or fights and not bands:
-        return "Wear", "; ".join([_replaced(cache, scores, fights), *_assumes(item, cache, fights)])
+        return "Wear", "; ".join([_replaced(cache, entry, fights, need), *_assumes(item, cache, fights)])
     if fights:
         return "Keep", "; ".join([", ".join(_short(label) for label in fights), *_assumes(item, cache, fights)])
     if scenarios:
@@ -226,9 +244,10 @@ def verdict(item, cache, key):
         return "Keep", f"level {req}"
     profession = _profession(item)
     utility = _utility(item)
-    scores = ((cache.get("items") or {}).get(key) or {}).get("scores") if key else None
+    entry = (cache.get("items") or {}).get(key) or {} if key else {}
+    scores = entry.get("scores")
     if item.get("usable") and scores:
-        use = _run_trinket(item, cache) or _combat_use(item, cache, scores, level)
+        use = _run_trinket(item, cache) or _combat_use(item, cache, entry, level)
         if use:
             return use
     if _in_balanced_set(cache, key):
