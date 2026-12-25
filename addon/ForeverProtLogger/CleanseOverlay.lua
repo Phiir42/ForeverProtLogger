@@ -1,13 +1,13 @@
--- ForeverProtLogger: a blue frame on your Cleanse button while you or a party member has an effect your Cleanse (or
--- Purify) removes, and inside it the colour of the effect: blue for Magic, green for Poison, brown for Disease. Display
--- only: nothing is cast and the button itself is never changed.
+-- ForeverProtLogger: the blue animated border (UIGlow.lua) on your Cleanse button while you or a party member has an
+-- effect that your Cleanse (or Purify) removes. Nothing is drawn over the icon, so it keeps its colours; your raid frames
+-- show whom to cleanse and the kind of effect. Display only: nothing is cast and the button itself is never changed.
 --
 -- The client hides auras from addons in combat, so the addon never reads them. It makes one AuraContainer (client
 -- frame type, patch 12.1 API) per unit with one slot per dispel type, filter "HARMFUL" narrowed by the candidate
 -- filter includeDispelTypes, as EllesmereUIRaidFrames' dispel highlight does (EUI_RaidFrames_AuraContainers.lua). The
 -- client shows a slot exactly while such an effect is on the unit. While auras are secret the client refuses every
 -- addon write to a slot and anything parented to it, also with IsForbidden false and out of combat (Alcaz Prison, 16
--- December 2026), so each slot gets its size and colour inside its creation callback and is never touched again.
+-- December 2026), so each slot gets its size and border inside its creation callback and is never touched again.
 -- Only the addon's own holder frame moves, when the Cleanse button changes, out of combat. The client controls visibility
 -- of the blue loop. The addon never learns which slot is shown.
 local _, ns = ...
@@ -17,11 +17,10 @@ local C = {}
 R.cleanseOverlay = C
 
 C.UNITS = { "player", "party1", "party2", "party3", "party4" }
--- Colours: EllesmereUIRaidFrames' defaults for the dispel types; alpha 0.5 is a judgement (the icon stays readable).
 C.TYPES = {
-    { key = "magic", token = "Magic", color = { 0.349, 0.475, 1.0, 0.5 } },
-    { key = "poison", token = "Poison", color = { 0.0, 0.706, 0.286, 0.5 } },
-    { key = "disease", token = "Disease", color = { 0.671, 0.384, 0.098, 0.5 } },
+    { key = "magic", token = "Magic" },
+    { key = "poison", token = "Poison" },
+    { key = "disease", token = "Disease" },
 }
 -- What each spell removes (tooltips): "removing 1 poison effect, 1 disease effect, and 1 magic effect".
 C.REMOVES = {
@@ -53,7 +52,7 @@ function C.spell()
     if R.book and R.book.Purify then return "Purify" end
 end
 
--- Our blue for "consider this" (UIGlow.lua), as four edges inside the button.
+-- For a client without the animation: our blue as four edges inside the button.
 local EDGE = 3
 local BLUE = { 0.33, 0.72, 1 }
 local function frameEdges(slot)
@@ -68,16 +67,19 @@ local function frameEdges(slot)
     end
 end
 
--- Size and colour for a slot; called by the client when it makes the slot frame, the one moment writes are allowed.
-local function dress(slot, container, color)
+-- The size of the button under the holder, or the usual 40 pixels when the client doesn't say.
+local function buttonSize(holder)
+    local ok, w = pcall(holder.GetWidth, holder)
+    return ok and type(w) == "number" and not (issecretvalue and issecretvalue(w)) and w > 0 and w or 40
+end
+
+-- Size and border for a slot; called by the client when it makes the slot frame, the one moment writes are allowed.
+local function dress(slot, container, size)
     if C.dressed[slot] then return end
     C.dressed[slot] = true
     slot:ClearAllPoints()
     slot:SetAllPoints(container)
-    local t = slot:CreateTexture(nil, "OVERLAY")
-    t:SetAllPoints(slot)
-    t:SetColorTexture(color[1], color[2], color[3], color[4])
-    if not (ns.ui and ns.ui.cleanseGlow and ns.ui.cleanseGlow(slot)) then frameEdges(slot) end
+    if not (ns.ui and ns.ui.cleanseGlow and ns.ui.cleanseGlow(slot, size)) then frameEdges(slot) end
     local r = record()
     r.dressed = (r.dressed or 0) + 1
 end
@@ -104,7 +106,8 @@ function C.build()
     holder:SetFrameStrata("HIGH")
     holder:Hide()
     C.holder = holder
-    local removes, made = C.REMOVES[name], 0
+    C.place()                                               -- first, so the slots learn the button's size
+    local removes, made, size = C.REMOVES[name], 0, buttonSize(holder)
     local ok, err = pcall(function()
         for _, unit in ipairs(C.UNITS) do
             local c = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
@@ -112,14 +115,13 @@ function C.build()
             c:SetUnit(unit)
             for _, def in ipairs(C.TYPES) do
                 if removes[def.token] then
-                    local color = def.color
                     local slot = c:AddAuraSlot(def.key, "HARMFUL", {
                         candidateFilters = { includeDispelTypes = { [def.token] = true } },
-                        initializeFrame = function(frame) pcall(dress, frame, c, color) end,
+                        initializeFrame = function(frame) pcall(dress, frame, c, size) end,
                     })
                     if not slot then error("AddAuraSlot gave no frame") end
                     -- Clients that don't pass the frame to initializeFrame: still inside the creation window.
-                    pcall(dress, slot, c, color)
+                    pcall(dress, slot, c, size)
                     made = made + 1
                 end
             end
@@ -128,7 +130,6 @@ function C.build()
     r.container = ok and "built" or ("error: " .. tostring(err):sub(1, 100))
     r.slots, r.time = made, time()
     if ok then holders[name] = { holder = holder, slots = made, dressed = r.dressed, container = r.container } end
-    C.place()
     return holder
 end
 

@@ -69,6 +69,14 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.163 (2026-12-25)
+
+- The Cleanse button keeps its own picture. While Cleanse can remove an effect, the button has the animated blue border and no
+  longer a blue, green or brown layer over the icon. Your raid frames still show the kind of effect and who has it. The
+  border now fits buttons of any size.
+- Blue highlights use the game's own blue version of the animated border, and red ones a brighter red, both with the moving
+  sparks of the gold border. They looked flat and dark before. The gold border is unchanged.
+
 ## 0.5.162 (2026-12-25)
 
 - The tooltip counts "Use" effects on items that are not in the score table. The game hands the addon "(5 Min Cooldown)"
