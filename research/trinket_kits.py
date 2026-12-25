@@ -109,9 +109,6 @@ TRINKETS = _named(
             buff=(("Armor", 725.),), doubled=CITY),
     Trinket("Force of Will", (("Defense", 4.),), item=11810, lines=("Equip: When struck in combat has a chance to reduce all "
             "damage taken by 51 for 10 sec. (30s cooldown)",)),
-    # The same if the 51 come off before your armor, as Classic emulators count a flat reduction: about half is left.
-    Trinket("Force of Will, before armor", (("Defense", 4.),), item=11810, lines=("Equip: When struck in combat has a chance "
-            "to reduce all damage taken by 25 for 10 sec. (30s cooldown)",)),
     Trinket("Darkspear Voodoo Seal (48)", (("Stamina", 10.), ("MP5", 5.)), local=((FOREST, (("MP5", 10.),)),)),
     Trinket("Frostwolf Insignia Rank 6", (("Dodge (1%)", 2.),)),
     Trinket("Seed of Eternity", (("Stamina", 10.), ("Defense", 10.))),      # its use is left out: more healing received

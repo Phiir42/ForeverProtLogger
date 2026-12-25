@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Force of Will is worth about half of what it was. Public logs of 20 wearers show that its 51 comes off a hit before your armor,
+  where the PC had taken it off afterwards, and that it never takes more than half of a hit.
 - Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved
   Seals on Seal of Command, Conviction on Judgement, Improved Hammer of Justice, and Purifying Power on Holy Wrath. The
   talents you have now and the points up to level 60 in the addon don't change.

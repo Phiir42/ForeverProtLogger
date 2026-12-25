@@ -275,6 +275,11 @@ def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None, expe
     return out, pick
 
 
+# An item effect that takes a fixed amount off each hit counts before your armor and takes at most this share of the hit
+# (config/facts.yaml, item.flat_reduction).
+FLAT_REDUCTION_CAP = 0.5
+
+
 def physical_share(armor, attacker_level):
     """Fraction passing armor. 145 unblocked normal hits on Ghamoo-ra across three logs confirm the 75% cap."""
     return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))

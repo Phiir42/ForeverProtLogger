@@ -36,7 +36,7 @@ import math
 from pathlib import Path
 import re
 
-from model.ability_formulas import enemy_crit, physical_share
+from model.ability_formulas import FLAT_REDUCTION_CAP, enemy_crit, physical_share
 from model import biomes as biomes_mod
 from model import conditions
 from model.effect_text import NUM, SCHOOL, outcomes, stat_targets, value_range
@@ -726,8 +726,8 @@ def _attack_rates(c, a, extra=0.0):
 
 
 def _struck_rates(c, f):
-    """(enemy swings that strike you a second, landed hit size, magic damage a second, magic hits a second) from the
-    CHAR and FIGHT inputs."""
+    """(enemy swings that strike you a second, their size before armor and landed, magic damage a second, magic hits
+    a second) from the CHAR and FIGHT inputs."""
     # struck: enemy swings that reach you per second, less misses, dodges and parries (a swing from behind can only
     # miss). Blocks and crits count, full blocks and full absorbs included: proc_rate leaves those out for a proc
     # (DEFAULTS["struck_hurts"]).
@@ -743,19 +743,19 @@ def _struck_rates(c, f):
     # Magic hits on you a second: the non-swing damage in hits the size of a raw swing (a judgement; spells are
     # not counted by number in the exports).
     magic_hits = magic_dps / raw if raw else 0.0
-    return struck, landed_hit, magic_dps, magic_hits
+    return struck, raw, landed_hit, magic_dps, magic_hits
 
 
 def rates(inputs, defaults=None):
     """The event rates the effects of one encounter's inputs (CHAR, FIGHT, TALENTS, ASSUMPTIONS) roll on."""
     c, f, a = inputs.get("CHAR") or {}, inputs.get("FIGHT") or {}, inputs.get("ASSUMPTIONS") or {}
     d = {**DEFAULTS, **(defaults or {})}
-    struck, landed_hit, magic_dps, magic_hits = _struck_rates(c, f)
+    struck, raw_hit, landed_hit, magic_dps, magic_hits = _struck_rates(c, f)
     extra = reckoning_attacks(c, f, inputs.get("TALENTS") or {}, struck)
     hits, spells, white, landing, speed = _attack_rates(c, a, extra)
     return dict(hits=hits, spells=spells, attacks=hits + spells, struck=struck, blocks=struck * BLOCK_SHARE,
                 swings=white * landing, weapon_speed=c.get("W_SPEED") or speed,
-                magic_hits=magic_hits, landed_hit=landed_hit, phys_dps=struck * landed_hit, magic_dps=magic_dps,
+                magic_hits=magic_hits, raw_hit=raw_hit, landed_hit=landed_hit, phys_dps=struck * landed_hit, magic_dps=magic_dps,
                 t_pull=a.get("T_PULL") or 37.0, interval=a.get("PULL_INTERVAL") or 92.0,
                 n_mobs=f.get("N_MOBS") or 1, types=a.get("TYPE_SHARES") or {},
                 **({"races": a["RACE_SHARES"]} if a.get("RACE_SHARES") else {}), mag_shares={
@@ -969,6 +969,12 @@ def _absorb(effect, r, rate):
     secs = effect.get("seconds") or 0
     if effect.get("absorb_per_hit") is not None:
         per_hit = effect["absorb_per_hit"]
+        if effect.get("before_armor"):
+            # Off the hit before armor, at most half of it, so armor also shrinks what it saves.
+            off = min(per_hit, FLAT_REDUCTION_CAP * r["raw_hit"])
+            share = r["landed_hit"] / r["raw_hit"] if r["raw_hit"] else 0.0
+            magic = hits - r["struck"]
+            return {"Absorb per s": off * (share * r["struck"] + magic) * uptime(effect, r)}
         per_hit = min(per_hit, r["landed_hit"]) if per_hit > 0 else per_hit
         if effect["trigger"] == "equip":
             return {"Absorb per s": per_hit * hits}
