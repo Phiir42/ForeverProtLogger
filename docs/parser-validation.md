@@ -31,8 +31,8 @@ groups' attack power debuffs, so they are a few percent low. 1.18 holds above le
 lower dungeon lends to a creature of these dungeons. A creature measured in Chris's own logs keeps its measured hit, because
 all his runs of such dungeons came after the change.
 
-**Effect at level 54.** Two full builds on the same seeds, snapshot 321, inputs from before 22 December: the damage of the
-planning pool rises by 2.7% and the survival cost by 1.6 to 5.4%. No order, opening seal, aura or Wear, Keep or Sell verdict
+**Effect at level 54.** Two full builds on the same seeds, snapshot 321, inputs from before 22 December. The second
+put 10% on all damage of the projected enemies there, slightly more than the code does. The damage of the planning pool rises by 2.7% and the survival cost by 1.6 to 5.4%. No order, opening seal, aura or Wear, Keep or Sell verdict
 changes. 3,160 listed item scores move by a median 0.5 Stamina, 90% of them by at most 2.2. Stratholme, Dire Maul and
 Scholomance do not count yet at that level.
 
