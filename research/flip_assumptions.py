@@ -113,7 +113,8 @@ def respaced(mob, count, stretch=1.):
     n = len(mob.swing_times)
     places = _places(count, n)
     near = _nearest(places, n)
-    size = stretch * sum(hit(mob, i) for i in range(n)) / sum(hit(mob, i) for i in near)
+    kept = sum(hit(mob, i) for i in near)       # 0 for an enemy that swings for nothing: only its swings are counted then
+    size = stretch * (sum(hit(mob, i) for i in range(n)) / kept if kept else n / count)
     bases = (*mob.swing_bases, *(None,) * n)
     sides = (*mob.behind, *(None,) * n)
     return replace(mob, swing=mob.swing * size, speed=mob.speed * size,

@@ -60,6 +60,15 @@ def while_alive(mob, hits):
 BY_KEY = {a.key: a for a in fa.assumptions({"Fire": .1})}
 
 
+class HarmlessSwings(unittest.TestCase):
+    def test_swings_for_nothing_keep_their_number_a_second(self):
+        mob = enemy(swing=0.0, swing_bases=(0.0,) * 5)
+        long = fa.respaced(mob, 10, 2.0)
+        self.assertEqual((len(long.swing_times), long.swing, set(long.swing_bases)), (10, 0.0, {0.0}))
+        self.assertAlmostEqual(long.speed, mob.speed)
+        self.assertGreater(fa.stretched(mob, 1.4).hp, mob.hp)
+
+
 class Today(unittest.TestCase):
     def test_an_unchanged_assumption_is_the_recorded_pulls_themselves(self):
         rows = cases((enemy(),), (enemy(), enemy(boss=True)))
