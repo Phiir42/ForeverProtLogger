@@ -4,6 +4,8 @@
 
 - A hunter's Trueshot Aura on you no longer stops the PC from building new tables. It raises ranged attack power only, so
   no advice or score changes because of it.
+- Neither does Mark of the Chosen's proc, Shieldsworn, the cloud of Chained Essence of Eranikus, Thorns, Healing Stream,
+  Aspect of the Pack or Winter Wondervolt when one of them is on you as the addon reads your character.
 - About 25 unusual item effects whose tooltip leaves out a number have a value: Force Reactive Disk's shock, summoned
   fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
   others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
