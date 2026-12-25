@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved
+  Seals on Seal of Command, Conviction on Judgement, Improved Hammer of Justice, and Purifying Power on Holy Wrath. The
+  talents you have now and the points up to level 60 in the addon don't change.
 - Three set bonuses count at rates from public logs or the game files instead of a guess, and each is worth less than half of
   what it was: the spell damage of Lightforge Armor (5 pieces) and Soulforge Armor (4), the heal of Battlegear of Valor (5)
   and Heroism (4), and the spell damage of Deathbone Guardian (3), which can happen only once a minute.
