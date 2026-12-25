@@ -46,6 +46,7 @@ from model import item_effect_rules as rules
 from model import item_effect_values
 from model import item_judgements
 from model import paladin_mods
+from model import set_procs
 from model.guardians import GUARDIANS, summon_damage, summons_per_pull
 from model.item_products import PRODUCTS
 from model.procs import RECKONING_LOCKOUT, Proc
@@ -217,7 +218,8 @@ def parse(text):
     trig, chance = _struck_chance(trig, chance, chance_wh, outs)
     extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, zone_longer=bool(zone and longer), pieces=pieces,
                  set=kind_label == "Set")
-    return [_record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra) for o in outs]
+    records = [_record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra) for o in outs]
+    return [set_procs.fill(t, e) for e in records] if kind_label == "Set" else records
 
 
 def _rate_tails(t):
@@ -794,6 +796,8 @@ def proc_rate(effect, r):
         return 0.0
     if trig == "equip":
         return 0.0
+    if effect.get("swing_ppm"):
+        return set_procs.swing_and_cast_rate(effect, r)
     opportunity = {"hit": r["hits"], "attack": r["attacks"], "spell": r["spells"], "struck": r["struck"],
                    "block": r["blocks"]}[trig]
     if effect.get("every") or (effect.get("chance") is None and effect.get("ppm") is None and effect.get("kind") ==
