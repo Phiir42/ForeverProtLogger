@@ -4,7 +4,8 @@
 Each modifier is played on the pulls talent_events.py plays: the complete recorded and projected pulls of the 1, 2-4
 and 5+ attacker bands near your level and the single boss pulls, with the group healer, each band's installed order
 and the pulls' level weights, paired seeds. Its value against your saved build is talent_events.Scorer's, in Stamina
-equivalents per band. The modifiers valued are those of the effect lines model/line_values.py ships for your level
+equivalents per band. Every value is divided by what a point of Stamina saves in the band, so that unit is played
+with more runs; a band where it isn't clearly above 0 gets no values (paladin_mods.value then takes other bands). The modifiers valued are those of the effect lines model/line_values.py ships for your level
 (candidate lists and catalog items within 10 levels), each at the amounts its lines give.
 
 How a modifier changes the simulator (pull_rules.Setup and Spell):
@@ -20,7 +21,8 @@ How a modifier changes the simulator (pull_rules.Setup and Spell):
 - shock_light_cast: Holy Light's cast shorter by the seconds when you have Holy Shock.
 - shield_block_pct: block value times 1 + percent / 100 on blocks while Holy Shield is up.
 
-Writes JSON {"snapshot", "level", "runs", "bands": {band: {"<mod>=<amount>": Stamina equivalents}}, "se": {...},
+Writes JSON {"snapshot", "level", "runs", "bands": {band: {"<mod>=<amount>": Stamina equivalents}}, "errors":
+{...} (standard errors from the simulator's dice, the unit's included), "units": {band: [unit, standard error]},
 "reasons": {"<mod>=<amount>": why it is worth nothing}},
 the file item_effects.rates reads (inputs/auto/ability-modifiers.json by default), and a Markdown report.
 
@@ -29,6 +31,7 @@ Usage: python pipeline/modifier_events.py --inputs EXPORT.json --history inputs/
 """
 import argparse
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
 import sys
@@ -43,6 +46,11 @@ from pipeline import talent_history as te
 from pipeline.generated import write_atomic
 
 RUNS = 2                 # runs per pull and modifier: a build time judgement (the report gives standard errors)
+BOSS_RUNS = 10           # the same for single bosses, whose pulls are few and cheap to play
+# Runs per pull for the unit, by band. SIMULATED at level 54: with 2 runs it varied by 21 to 42% from one set of dice to
+# the next, at level 60 by 56% on bosses, where 6 of 100 sets put it below 0. These runs bring that to about 10%.
+UNIT_RUNS = {"Single boss": 80}
+UNIT_RUNS_PACKS = 20
 SEAL_NAMES = (ps.FURY, ps.CRUSADER, ps.WISDOM, ps.LIGHT, ps.JUSTICE_SEAL, ps.COMMAND)
 
 
@@ -150,15 +158,40 @@ class ModifierEvents(te.Events):
         return sheet, enc
 
 
+def measure_units(events, ranks, lam):
+    """{band: (% of survival cost a point of Stamina saves with the base build's best order, its standard error)}."""
+    own = {name: b.get("runs") for name, b in events.bands.items()}
+    for name, b in events.bands.items():
+        b["runs"] = UNIT_RUNS.get(name, UNIT_RUNS_PACKS)
+    base, more = events.run(ranks), events.run(ranks, stamina=events.stamina_hp)
+    for name, b in events.bands.items():
+        b["runs"] = own[name] or events.runs
+    scorer, out = te.Scorer(events, more, lam), {}
+    for name in events.bands:
+        best = scorer.reference(name, base)
+        rows, other = base[name][best], more[name][best]
+        cost, less = (te.summary(r, events.mana_value)["cost"] for r in (rows, other))
+        out[name] = (100 * math.log(cost / less) / te.STAMINA_STEP,
+                     100 * te.paired_se(rows, other) / cost / te.STAMINA_STEP)
+    return out
+
+
 def value_all(inputs, sv, history, rotation, runs=RUNS, mods=None):
-    """(events, {band: {key: value}}, {band: {key: standard error}}) for the modifiers (default: wanted())."""
+    """(context, events, {band: {key: value}}, {band: {key: standard error}}, {band: (unit, standard error)}) for the
+    modifiers (default: wanted()). A band whose unit isn't 2 standard errors above 0 is left out."""
     ctx = te.tp.make_context(inputs, sv, te.tp.MOBS, None, None, te.tp.STEP, False, None, 1.0)
     events = ModifierEvents(ctx, history, rotation, runs, boss=True)
     level = int(ctx.base.char["LEVEL"])
     mods = sorted(mods if mods is not None else wanted(level))
     saved = dict(ctx.saved)
+    if te.le.BOSS_BAND in events.bands:
+        events.bands[te.le.BOSS_BAND]["runs"] = max(runs, BOSS_RUNS)
+    units = measure_units(events, saved, ctx.lam)
+    events.bands = {b: v for b, v in events.bands.items() if units[b][0] > 2 * units[b][1]}
+    if not events.bands:
+        raise ValueError("Stamina saves no measurable survival cost in any band")
     base = events.run(saved)
-    scorer = te.Scorer(events, events.run(saved, stamina=events.stamina_hp), ctx.lam)
+    scorer = te.Scorer(events, None, ctx.lam, {b: unit for b, (unit, _) in units.items()})
     bands: dict[str, dict[str, float]] = {b: {} for b in events.bands}
     errors: dict[str, dict[str, float]] = {b: {} for b in events.bands}
     for mod, a in mods:
@@ -167,9 +200,10 @@ def value_all(inputs, sv, history, rotation, runs=RUNS, mods=None):
         k = paladin_mods.key(dict(mod=mod, amount=a))
         for b, row in per.items():
             bands[b][k] = round(row["value"], 3)
-            errors[b][k] = round(row["se"] * 100 / max(row["s1"], 1e-9), 3)
+            unit, unit_se = units[b]
+            errors[b][k] = round(math.hypot(row["value_se"], row["value"] * unit_se / unit), 3)
     events.modifier = None
-    return ctx, events, bands, errors
+    return ctx, events, bands, errors, units
 
 
 def _cast(events, name, mod):
@@ -199,13 +233,16 @@ def reasons(events, bands):
     return out
 
 
-def report(ctx, events, bands, errors):
+def report(ctx, events, bands, errors, units):
     keys = sorted({k for b in bands.values() for k in b})
     lines = ["# Ability modifiers on the event simulator", "",
              f"Level {ctx.base.char['LEVEL']:g}, snapshot {ctx.base.snap['id']}; "
              + "; ".join(f"{b}: {len(events.bands[b]['cases'])} pulls" for b in events.bands)
-             + f". {events.runs} runs per pull, paired with the saved build.", "",
-             "Stamina equivalents per band (standard error of the survival part in Stamina).", "",
+             + f". {events.runs} runs per pull ({max(events.runs, BOSS_RUNS)} on single bosses), paired with the saved build.",
+             "", "A point of Stamina saves this % of survival cost (standard error): "
+             + "; ".join(f"{b}: {unit:.3f} ({se:.3f}){'' if b in bands else ', too uncertain, so left out'}"
+                         for b, (unit, se) in units.items()) + ".", "",
+             "Stamina equivalents per band (standard error from the simulator's dice, the unit's included).", "",
              "| Modifier | " + " | ".join(bands) + " |", "|---|" + "---:|" * len(bands)]
     for k in keys:
         lines.append(f"| {k} | " + " | ".join(f"{bands[b].get(k, 0):+.2f} ({errors[b].get(k, 0):.2f})"
@@ -224,13 +261,13 @@ def main(argv=None):
     ap.add_argument("--report", type=Path, help="also write a Markdown report")
     args = ap.parse_args(argv)
     try:
-        ctx, events, bands, errors = value_all(args.inputs, args.sv, args.history, args.rotation, args.runs)
+        ctx, events, bands, errors, units = value_all(args.inputs, args.sv, args.history, args.rotation, args.runs)
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         ap.exit(2, f"Cannot value the ability modifiers: {exc!r}\n")
-    data = dict(snapshot=ctx.base.snap["id"], level=ctx.base.char["LEVEL"], runs=args.runs, bands=bands, se=errors,
-                reasons=reasons(events, bands))
+    data = dict(snapshot=ctx.base.snap["id"], level=ctx.base.char["LEVEL"], runs=args.runs, bands=bands, errors=errors,
+                units={b: [round(x, 5) for x in unit] for b, unit in units.items()}, reasons=reasons(events, bands))
     write_atomic(args.out, json.dumps(data, indent=1, sort_keys=True))
-    text = report(ctx, events, bands, errors)
+    text = report(ctx, events, bands, errors, units)
     if args.report:
         write_atomic(args.report, text)
     print(text)

@@ -87,8 +87,9 @@ def level_of(inputs):
 
 def errors_for(inputs, weights, channels, errors):
     """The expected error of each line's value (values_for) in Stamina equivalents, as a list in the order of known_lines:
-    the errors of the weights it is priced with (encounter_scores.weight_errors) and of its proc rate
-    (item_effects.rate_sd), taken as independent. A line without a value has 0."""
+    the errors of the weights it is priced with (encounter_scores.weight_errors), of its proc rate
+    (item_effects.rate_sd) and of the simulator's dice (paladin_mods.dice_error), taken as independent. A line without
+    a value has 0."""
     r = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
     out = []
     for _, effects in known_lines(level_of(inputs)):
@@ -96,7 +97,7 @@ def errors_for(inputs, weights, channels, errors):
         for e in effects:
             worth = sum(v * (weights.get(stat, channels.get(stat)) or 0.0)
                         for stat, v in item_effects.equivalents(e, r).items())
-            total += (worth * item_effects.rate_sd(e)) ** 2
+            total += (worth * item_effects.rate_sd(e)) ** 2 + paladin_mods.dice_error(e, r) ** 2
         out.append(round(total ** 0.5, 1))
     return out
 

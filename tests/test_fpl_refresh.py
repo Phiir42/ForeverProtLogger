@@ -417,12 +417,15 @@ class ModifierValues(unittest.TestCase):
             with mock.patch.object(fr, "MODIFIERS", table):
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
                 self.assertEqual(generate.call_args.args[0], "modifier_events.py")
-                table.write_text(json.dumps({"level": 54}))
+                table.write_text(json.dumps({"level": 54, "errors": {}}))
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)   # a day's table stays
                 self.assertEqual((generate.call_count, log), (1, []))
-                table.write_text(json.dumps({"level": 53}))
+                table.write_text(json.dumps({"level": 53, "errors": {}}))
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
                 self.assertEqual((generate.call_count, log), (2, []))
+                table.write_text(json.dumps({"level": 54, "se": {}}))   # its unit could be below 0
+                fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
+                self.assertEqual((generate.call_count, log), (3, []))
 
 
 class Refresh(unittest.TestCase):

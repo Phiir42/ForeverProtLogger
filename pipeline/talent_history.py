@@ -84,11 +84,12 @@ class Events(TalentEffects):
         return out
 
     def run_order(self, b, order, cases):
-        rows = []
+        """One row (see run) per pull; a band with its own "runs" plays that many instead of the events' runs."""
+        rows, runs = [], b.get("runs", self.runs)
         for i, (w, (sheet, enc), start) in enumerate(cases):
             policy = replay.policy_for(order, b["reserve"] and ps.GROUND in order and ps.SHIELD in order,
                                        sheet.spells)
-            results = ps.simulate(sheet, enc, start, policy, runs=self.runs, seed=i * self.runs)
+            results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=i * runs)
             costs = le.survival_costs(results, enc, sheet.char["HP"])
             if costs is None:
                 raise ValueError("a pull without the healer or tracked health")
@@ -129,6 +130,26 @@ def summary(rows, mana_value):
     return dict(cost=cost, net=net, threat=threat, dps=dps, taken=taken, scale=scale, weight=w)
 
 
+def paired_value_se(rows, base, lam, mana_value):
+    """Standard error of scale x survival + lam x threat (Scorer.bands' row value before it is divided into Stamina
+    points) from the dice of a build's and the base build's paired runs. Both logarithms and quotients are taken to
+    first order. The error of the Stamina points themselves is not in it."""
+    b, m = summary(base, mana_value), summary(rows, mana_value)
+
+    def shares(some, net):
+        """Each run's part of the build's net threat per second, by pull."""
+        total = sum(r["weight"] * sum(r["seconds"]) / len(r["seconds"]) for r in some)
+        return [[r["weight"] / total * (t - mana_value * s - net * d)
+                 for t, s, d in zip(r["threat"], r["spend"], r["seconds"])] for r in some]
+    w, var = sum(r["weight"] for r in rows), 0.0
+    for r, o, new, old in zip(rows, base, shares(rows, m["net"]), shares(base, b["net"])):
+        d = [100 * (b["scale"] * r["weight"] / w * (y / b["cost"] - x / m["cost"]) + lam * (p - q) / b["net"])
+             for x, y, p, q in zip(r["cost"], o["cost"], new, old)]
+        mean = sum(d) / len(d)
+        var += sum((x - mean) ** 2 for x in d) / max(1, len(d) - 1) / len(d)
+    return var ** 0.5
+
+
 def paired_se(rows, other):
     """Standard error of the weighted mean difference in survival cost per pull between two builds' runs."""
     w = sum(r["weight"] for r in rows)
@@ -142,11 +163,18 @@ def paired_se(rows, other):
 
 
 class Scorer:
-    """Stamina equivalents of a build's metrics against the base build's, per band and weighted over the bands."""
+    """Stamina equivalents of a build's metrics against the base build's, per band and weighted over the bands.
+    units ({band: % of survival cost that a point of Stamina saves}) replaces the unit measured from stamina_rows."""
 
-    def __init__(self, events, stamina_rows, lam):
+    def __init__(self, events, stamina_rows, lam, units=None):
         self.events, self.lam = events, lam
-        self.stamina = stamina_rows
+        self.stamina, self.units = stamina_rows, units
+
+    def unit(self, band, k, b):
+        """% of survival cost a point of Stamina saves with the base build's order k, whose summary is b."""
+        if self.units:
+            return self.units[band]
+        return 100 * math.log(b["cost"] / summary(self.stamina[band][k], self.events.mana_value)["cost"]) / STAMINA_STEP
 
     def bands(self, metrics, base):
         """{band: dict(value, survival, threat, ...)} for the band's order that is worth most with this build,
@@ -155,8 +183,8 @@ class Scorer:
         mv = self.events.mana_value
         for band, options in metrics.items():
             ref = self.reference(band, base)
-            b, s = summary(base[band][ref], mv), summary(self.stamina[band][ref], mv)
-            s1 = 100 * math.log(b["cost"] / s["cost"]) / STAMINA_STEP
+            b = summary(base[band][ref], mv)
+            s1 = self.unit(band, ref, b)
             scale = b["scale"]
             best = None
             for k, rows in enumerate(options):
@@ -166,6 +194,7 @@ class Scorer:
                 row = dict(value=(scale * surv + self.lam * thr) / (scale * s1), survival=surv / s1,
                            threat=thr, cost=m["cost"] / b["cost"] - 1, taken=m["taken"] / b["taken"] - 1,
                            dps=m["dps"] / b["dps"] - 1, se=paired_se(rows, base[band][ref]) / b["cost"],
+                           value_se=paired_value_se(rows, base[band][ref], self.lam, mv) / (scale * s1),
                            weight=b["weight"], scale=scale, s1=s1,
                            order=rows[0].get("order") or self.events.bands[band]["orders"][k])
                 if best is None or row["value"] > best["value"]:
@@ -177,8 +206,8 @@ class Scorer:
         """Index of the base build's order that is worth most in the band, against its installed order: a talent
         is credited only with what it adds over the base build's own best order."""
         mv = self.events.mana_value
-        b, s = summary(base[band][0], mv), summary(self.stamina[band][0], mv)
-        s1 = 100 * math.log(b["cost"] / s["cost"]) / STAMINA_STEP
+        b = summary(base[band][0], mv)
+        s1 = self.unit(band, 0, b)
 
         def worth(rows):
             m = summary(rows, mv)
