@@ -9,7 +9,8 @@
 --   "note <kind>"   a line under the list       "button <name>" a button cue that the addon shows itself
 --   "plate loose enemy"  the mark over the nameplate of the one enemy that attacks a party member. The marks at the
 --                   left of nameplates aren't recorded: the client draws them and the addon never learns which show.
---   "stun caster"  Hammer of Justice, while an enemy in reach casts (StunCue.lua)
+--   "stun caster"  Hammer of Justice, while an enemy in reach casts (StunCue.lua). "stun your target" is on while your
+--                   target is one of them, "plate stun caster" while a nameplate carries the blue mark.
 --   "armed <name>"  a cue that the client colours from health or mana the addon can't read. It was ready to show; the
 --                   log's health or mana at that time says whether it was visible.
 local _, ns = ...

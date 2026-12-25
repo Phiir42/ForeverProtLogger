@@ -285,9 +285,11 @@ The game hides your health and mana, so it draws the potion cues itself, as it d
 
 ## Hammer of Justice
 
-While the stun is ready and an enemy with mana casts a spell within its 10 yards, a blue row on the panel says so, its button
-turns blue and a blue mark stands over the caster's nameplate. Your own target goes first, then the newest cast. All three go
-away when the cast ends or the stun is used. Bosses are left out, because most are immune.
+While the stun is ready and enemies with mana cast or channel within its 10 yards, a blue row on the panel says so, and each
+of them has the Hammer's icon in a moving blue border at the right of its nameplate. The spell's button turns blue only while
+your target is one of them, because pressing it stuns your target: switch first. All of it goes away when the cast ends or the
+stun is used. Nothing shows while the Hammer cools down or your mana is too low for it. Bosses are left out, because most are
+immune.
 
 The game tells the addon that an enemy casts and hides which spell it is. Read the name on the enemy's cast bar: a heal, a
 fear, a polymorph or a frost volley is worth the stun, and a single bolt is worth it when nothing better is likely. There is no
