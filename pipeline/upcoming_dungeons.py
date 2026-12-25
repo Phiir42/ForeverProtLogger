@@ -98,11 +98,10 @@ FOREVER_BOSS_RATIO = 2.1
 # spread of 0.29; bosses 1.20 (27 under level 30), 1.16 (16 at 30 to 39) and 1.24 (23 at 40 and up)
 # (docs/parser-validation.md, "Classic melee damage").
 CLASSIC_HIT = 1.18
-# Creatures of the dungeons not yet recorded whose melee swings deal magic damage, as the combat log's school mask (4 fire,
-# 16 frost, 64 arcane). Armor and block do nothing against such a swing. Counted in public Warcraft Logs reports, 25
-# December 2026: each landed at least 20 swings in 2 or more reports, and none of them a physical one. Every other
-# creature without a profile of its own swings physical. Fireguard Destroyer's second id (224386) was in none of the 10
-# Blackrock Depths reports, so it is left out.
+# Creatures of the dungeons not yet recorded whose melee swings deal magic damage, as the combat log's school mask (4
+# fire, 16 frost, 64 arcane). Armor does nothing against such a swing (pull_incoming._swing_chances for blocks). Counted
+# in public Warcraft Logs reports, 25 December 2026: each landed at least 20 swings in 2 or more reports, and none of
+# them a physical one. Every other creature without a profile of its own swings physical.
 MAGIC_SWINGS = {
     8909: 4, 8910: 4, 8911: 4,                  # Fireguard, Blazing Fireguard, Fireguard Destroyer (Blackrock Depths)
     9017: 4,                                    # Lord Incendius (Blackrock Depths)
