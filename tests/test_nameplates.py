@@ -74,6 +74,29 @@ class NameplateMark(Plates):
         self.loose()
         self.assertIsNone(self.marked())
 
+    def test_the_mark_lies_above_the_plate_beside_the_health_bar(self):
+        """EllesmereUI draws its plates in the MEDIUM strata, up to level 950, so a mark in LOW was hidden behind them."""
+        g = self.fight("""
+            Bars = {}
+            EllesmereNameplates_NS = { plates = {} }
+            for i = 1, 3 do
+                Bars[i] = CreateFrame("Frame", nil, Plates["nameplate" .. i])
+                EllesmereNameplates_NS.plates["nameplate" .. i] = { nameplate = Plates["nameplate" .. i], health = Bars[i] }
+            end
+        """)
+        self.loose(2)
+        place = g.lua.eval("""function()
+            local f = Mock.addon.rotation.R.targetMark.frame
+            local point, bar, to = f:GetPoint(1)
+            return f:GetFrameStrata(), f:GetFrameLevel() > 950, f:GetScale(), point, to,
+                bar == Bars[2] and "bar" or bar == Plates.nameplate2 and "plate"
+        end""")
+        self.assertEqual(place(), ("MEDIUM", True, 1, "BOTTOMRIGHT", "BOTTOMLEFT", "bar"))
+        # EllesmereUI's record is of the plate that the enemy had before.
+        g.lua.execute("EllesmereNameplates_NS.plates.nameplate2.nameplate = Plates.nameplate3")
+        self.loose(2)
+        self.assertEqual(place()[-1], "plate")
+
     def test_no_mark_when_the_advice_does_not_say_which(self):
         self.fight()
         self.loose(2, 3)
@@ -217,7 +240,7 @@ class PartyMarks(Plates):
                 local alpha = f:GetAlpha()
                 if f:IsShown() and (Mock.secretLabel(alpha) == "yes" or alpha == 1) then
                     local _, plate = f:GetPoint(1)
-                    out[unit] = plate == Plates[unit] and (f.icon:GetTexture() or "none") or "wrong plate"
+                    out[unit] = plate == Plates[unit] and (f.icon:IsShown() and f.icon.art:GetTexture() or "none") or "wrong plate"
                 end
             end
             return out
