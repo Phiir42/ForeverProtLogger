@@ -192,7 +192,8 @@ local function footnote(key, available, goal, profile)
     if key == "solo" then
         local few = profile.exorcism and profileOf(tables(), "2-4")
         return "The live highlight follows this order when you are not in a group. Against 2-4 enemies it leaves out Hammer "
-            .. "of Wrath" .. (few and not few.exorcism and " and Exorcism" or "") .. ". With five or more, a boss, or an elite near your level, it follows the group order. In the "
+            .. "of Wrath" .. (few and not few.exorcism and " and Exorcism" or "")
+            .. ". With five or more, a boss, or an elite near your level, it follows the group order. In the "
             .. "simulation two enemies near your level are safe even when a third joins. Three are safe only if they don't "
             .. "hit harder than usual, and four or more can kill you."
     end

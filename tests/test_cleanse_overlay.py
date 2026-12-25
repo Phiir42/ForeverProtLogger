@@ -1,4 +1,4 @@
-"""The colour layer over the Cleanse button (addon/ForeverProtLogger/CleanseOverlay.lua) in the mock client.
+"""The blue highlight on the Cleanse button (addon/ForeverProtLogger/CleanseOverlay.lua) in the mock client.
 
 The mock has no AuraContainer frame type; these tests stand one in that records how the addon set it up. Whether the
 Forever client shows the slots over the button, and lets clicks through, is an in-game check
@@ -93,18 +93,34 @@ class CleanseOverlay(unittest.TestCase):
         self.assertEqual(g.G.FPLRotationDB.workarounds.cleanse_overlay.dressed, 15)
         self.assertTrue(self.holder_on())
 
-    def test_blue_proc_starts_once_per_slot_and_preserves_the_poison_colour(self):
+    def regions(self):
+        return self.g.lua.eval("Mock.F.state[containers[1].slots[2].frame].regions")
+
+    def test_only_the_animated_border_is_drawn_and_it_starts_once_per_slot(self):
         g = self.start()
         self.c.place()
         self.assertEqual(g.G.plays, 15)
-        regions = g.lua.eval("Mock.F.state[containers[1].slots[2].frame].regions")
-        self.assertEqual(len(regions), 2)
-        self.assertEqual(list(g.G.Mock.F.state[regions[1]].texture.values()), [0, 0.706, 0.286, 0.5])
-        glow = g.G.Mock.F.state[regions[2]]
+        self.assertEqual(len(self.regions()), 1)                    # a fill would hide the icon's own colours
+        glow = g.G.Mock.F.state[self.regions()[1]]
         self.assertEqual(glow.atlas, "UI-HUD-ActionBar-Proc-Loop-Flipbook")
         self.assertEqual(list(glow.vertex.values()), [0.36, 0.80, 1, 1])
 
-    def test_missing_atlas_keeps_the_effects_colour_inside_a_blue_frame(self):
+    def test_the_border_fits_the_button_as_the_gold_one_does(self):
+        for width, out in ((50, 10), (30, 6), (0, 8)):              # 1.4 times the button; 40 pixels when unknown
+            self.start("""
+                local make = CreateFrame
+                function CreateFrame(kind, name, parent, ...)
+                    local f = make(kind, name, parent, ...)
+                    if parent == UIParent then function f:GetWidth() return %d end end
+                    return f
+                end
+            """ % width)
+            corner = self.g.lua.eval("function(t) local _, _, _, x, y = t:GetPoint(1); return x, y end")
+            x, y = corner(self.regions()[1])
+            self.assertAlmostEqual(x, -out)
+            self.assertAlmostEqual(y, out)
+
+    def test_missing_atlas_leaves_a_blue_frame_and_no_fill(self):
         g = self.start("C_Texture = { GetAtlasInfo = function() return nil end }")
         colours = g.lua.eval("""(function()
             local out = {}
@@ -116,9 +132,8 @@ class CleanseOverlay(unittest.TestCase):
             end
             return table.concat(out, "|")
         end)()""").split("|")
-        self.assertEqual(colours[0], "0 0.706 0.286 0.5")           # Poison: the icon stays readable under it
         blue = g.ns.ui.GLOW.blue
-        self.assertEqual([[float(x) for x in c.split()] for c in colours[1:]], [[blue[1], blue[2], blue[3], 1]] * 4)
+        self.assertEqual([[float(x) for x in c.split()] for c in colours], [[blue[1], blue[2], blue[3], 1]] * 4)
 
     def test_nothing_touches_a_slot_after_setup(self):
         g = self.start()
