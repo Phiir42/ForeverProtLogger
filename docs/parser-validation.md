@@ -39,6 +39,7 @@ possible, and 299 are needed to show one under 1%. The other tanks died in 5 of 
 may be worse than it looks. The simulator on planned pulls has 0.04 of the logged falls under 35%, or 0.31 with late arrivals, where 0.67 to 1.5
 was required. Replays of recorded pulls don't have this fault. A comparison of late arrivals with planned enemies failed its check on
 made-up fights and was dropped.
+
 ## Enemy damage in level 50 and higher dungeons, 24 December 2026
 
 Blizzard's hotfix of 1 December 2026 raised enemy damage in "high-level (50+) dungeons" by 10%. The projection of a
