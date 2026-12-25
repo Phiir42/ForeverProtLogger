@@ -98,6 +98,8 @@ FOREVER_BOSS_RATIO = 2.1
 # spread of 0.29; bosses 1.20 (27 under level 30), 1.16 (16 at 30 to 39) and 1.24 (23 at 40 and up)
 # (docs/parser-validation.md, "Classic melee damage").
 CLASSIC_HIT = 1.18
+# Blizzard raised the damage of every enemy in the level 50 and higher dungeons by 10% on 1 December 2026 and left the
+# lower ones alone (boss_spells.HIGH_LEVEL names the dungeons). CLASSIC_HIT comes from creatures of level 15 to 48.
 
 
 def measurements(path, before):
@@ -180,6 +182,8 @@ def load_catalog(path=CATALOG, *, before=None):
         out.setdefault(dungeon, []).append(dict(
             id=int(npc), name=name, level=round((int(low) + int(high)) / 2), elite=int(cls) >= 1,
             boss=boss == "1" or name in BOSS_NAMES, hp=int(hp) if hp else None))
+        if boss_spells.damage_tuning(dungeon) != 1.0:
+            out[dungeon][-1]["tuning"] = boss_spells.damage_tuning(dungeon)
         if dungeon in spawns:
             out[dungeon][-1]["spawns"] = spawns[dungeon].get(int(npc), 0.0)
         if classic.get(dungeon, {}).get(int(npc)):
@@ -288,18 +292,20 @@ def measured_kind(kinds, npc):
     return bool(profile and profile["landed"] >= enemy_observations.MIN_LANDED)
 
 
-def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None):
+def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None, tuned=1.0):
     """The recorded enemy with the creature's level, health, hit size and spell damage. Your recorded hits stay and
     the rest of the group's grow by party_factor, so the enemy dies at its logged time if you deal what you dealt.
     `change` multiplies the recorded hit and the health taken from the recorded enemy when the creature is of the
     other class (ordinary for elite or the reverse). A boss with a profile in config/boss_spells.json casts its own
     spells over the recorded enemy's life (boss_spells.timeline) in place of the template's. `hit`, when given, is
-    the creature's melee hit before armor in place of the one from its profile or the template."""
+    the creature's melee hit before armor in place of the one from its profile or the template. `tuned` multiplies
+    the damage taken from the recorded enemy when Blizzard tuned its dungeon and the creature's differently
+    (boss_spells.damage_tuning)."""
     level = creature["level"]
     hp = health(creature, kinds, fit, enemy, change[1])
     old_level = enemy.get("level") or level
     a, b = (kinds or {}).get("curve") or (0.0, 0.0)
-    grow = math.exp(b * (level - old_level))          # pooled hit growth per level of the logs
+    grow = math.exp(b * (level - old_level)) * tuned  # pooled hit growth per level of the logs
     profile = (kinds or {}).get("kinds", {}).get(str(creature["id"]))
     if not measured_kind(kinds, creature["id"]):
         profile = None
@@ -356,7 +362,7 @@ def _projected_hit(enemy, creature, kinds, profile, scale):
     CLASSIC_HIT, else the recorded enemy's hit times scale (growth by level and the elite change), else the pooled
     curve."""
     if not profile and creature.get("classic_hit"):
-        return creature["classic_hit"] * CLASSIC_HIT
+        return creature["classic_hit"] * CLASSIC_HIT * creature.get("tuning", 1.0)
     # An unseen creature without classic data keeps the recorded enemy's hit grown by level. The pooled curve would
     # not do: it is fit on outdoor enemies too, and the dungeon enemies of 5 to 13 December hit 1.3 times as hard as it
     # gives.
@@ -455,10 +461,11 @@ def project(dungeon, creatures, rows, kinds, fit, ordinary_share=None):
     # Forever's own takes FOREVER_BOSS_RATIO.
     trash_hit = median(proj.trash_hits) if proj.trash_hits else None
     forever = dungeon not in load_spawns()[1]
-    for k, j, e, creature, change in proj.bosses_seen:
+    for k, j, e, creature, change, tuned in proj.bosses_seen:
         ratio = boss_spells.melee_ratio(creature["id"]) or (FOREVER_BOSS_RATIO if forever else None)
         if trash_hit and ratio and not creature.get("classic_hit") and not measured_kind(kinds, creature["id"]):
-            out[k]["enemies"][j] = project_enemy(e, creature, kinds, fit, change, boss=True, hit=trash_hit * ratio)
+            out[k]["enemies"][j] = project_enemy(e, creature, kinds, fit, change, boss=True, hit=trash_hit * ratio,
+                                                 tuned=tuned)
     _scale_pulls(rows, out)
     # Touch of the Grave's heal in a dungeon is set by its lowest enemy level (pull_rules.GRAVE_HEAL_EXPONENT). The
     # catalog leaves out creatures under level 40 and under 1,000 health, such as wards and totems.
@@ -487,6 +494,8 @@ class _Projection:
             boss = self.boss_list[self.boss_turn % len(self.boss_list)]
             self.boss_turn += 1
         enemies = []
+        tuned = (boss_spells.damage_tuning(self.dungeon)
+                 / boss_spells.damage_tuning(catalog_name(row.get("zone")), row.get("start")))
         for e in row["enemies"]:
             creature, change = self.pick(e, rng, boss, named, chance)
             from_trash = creature in self.trash and change == (1.0, 1.0)
@@ -496,9 +505,9 @@ class _Projection:
                 npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
                 creature = dict(creature, id=npc, level=level, measured_hp=hp)
             is_boss = bool(boss) and e["name"] in named
-            enemies.append(project_enemy(e, creature, self.kinds, self.fit, change, boss=is_boss))
+            enemies.append(project_enemy(e, creature, self.kinds, self.fit, change, boss=is_boss, tuned=tuned))
             if is_boss:
-                self.bosses_seen.append((len(self.out), len(enemies) - 1, e, creature, change))
+                self.bosses_seen.append((len(self.out), len(enemies) - 1, e, creature, change, tuned))
             elif from_trash and enemies[-1].get("kind"):
                 self.trash_hits.append(enemies[-1]["kind"]["hit"])
         self.out.append(dict(row, zone=self.dungeon, profile=boss["name"] if boss else row["profile"],

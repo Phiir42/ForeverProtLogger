@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pulls projected for the dungeons you have not run yet use Blizzard's change of 1 December: enemies of the level 50 and higher
+  dungeons deal 10% more damage, spells included. At level 54 no order, aura or verdict changes.
 - A "when struck" proc, such as Mark of the Chosen's, now counts only on swings that hurt you. In your logs it never came
   from a swing that a block or an absorb stopped whole, about one in five of those that reach you. Items with such a proc
   score a little lower.

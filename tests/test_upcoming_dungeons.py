@@ -252,6 +252,26 @@ class Projection(unittest.TestCase):
         out = up.project_enemy(enemy(), brute, kinds, self.fit)
         self.assertAlmostEqual(out["raw"], math.exp(3.0 + 0.045 * 50) * 1.5)
 
+    def test_enemies_of_the_high_level_dungeons_deal_ten_percent_more(self):
+        catalog = up.load_catalog()
+        guard = next(c for c in catalog["Blackrock Depths"] if c["name"] == "Anvilrage Warden")
+        out = up.project_enemy(enemy(level=45, raw=250), guard, KINDS, self.fit)
+        self.assertAlmostEqual(out["raw"], guard["classic_hit"] * up.CLASSIC_HIT * 1.1)
+        uldaman = next(c for c in catalog["Uldaman"] if c["name"] == "Stonevault Brawler")
+        out = up.project_enemy(enemy(level=45, raw=250), uldaman, KINDS, self.fit)
+        self.assertAlmostEqual(out["raw"], uldaman["classic_hit"] * up.CLASSIC_HIT)
+
+        def spells(dungeon, zone, start):
+            old = dict(row(), zone=zone, start=start)
+            out = up.project(dungeon, CATALOG["Far Dungeon"], [("s", old)], KINDS, self.fit)
+            return out["rows"][0]["enemies"][0]["other"][0][1]
+        # What a recorded enemy lends the creature grows by the same 10%, unless its own dungeon already had it.
+        plain = spells("Far Dungeon", "Uldaman", "2026-12-05T20:00:00")
+        self.assertAlmostEqual(spells("Scholomance", "Uldaman", "2026-12-05T20:00:00"), plain * 1.1)
+        name = "The Temple of Atal'Hakkar"
+        self.assertAlmostEqual(spells("Scholomance", name, "2026-12-18T20:00:00"), plain)
+        self.assertAlmostEqual(spells("Scholomance", name, "2026-11-20T20:00:00"), plain * 1.1)
+
     def test_a_boss_with_classic_damage_keeps_it(self):
         chief = dict(CATALOG["Near Dungeon"][2], classic_hit=700.0)
         boss = dict(row(profile="Old Boss", enemies=[enemy(name="Old Boss", hp=20000, party=16000), enemy()]),

@@ -52,6 +52,14 @@ CAST_SECONDS = 3.0
 MELEE_LEVEL = 40
 
 
+# Dungeons whose enemies deal 10% more damage since 1 December 2026: Blizzard's hotfix raised all enemy damage in
+# "high-level (50+) dungeons" and left lower dungeons unchanged. The note names no dungeon. In public logs the same
+# creatures hit 1.09 to 1.10 times as hard after it in Blackrock Depths and Sunken Temple, and as before in Maraudon and
+# Zul'Farrak (docs/parser-validation.md, "Enemy damage in level 50 and higher dungeons"). The rest are a judgement.
+HIGH_LEVEL = frozenset({"Sunken Temple", "Alcaz Prison", "Blackmaw Hold", "Blackrock Depths", "Blackrock Spire",
+                        "Scholomance", "Stratholme", "Dire Maul"})
+HIGH_LEVEL_DAMAGE, HIGH_LEVEL_SINCE = 1.10, "2026-12-01"
+
 # The catalog that load() returns in place of the files while held_out() is active.
 _held = None
 
@@ -106,6 +114,13 @@ def profile(npc, data=None):
     return data["bosses"].get(str(npc))
 
 
+def damage_tuning(dungeon, start=None):
+    """What Blizzard's 1 December change multiplies enemy damage by in this dungeon, for a pull that started at `start`
+    (an ISO time, None for today)."""
+    changed = dungeon in HIGH_LEVEL and (start is None or start >= HIGH_LEVEL_SINCE)
+    return HIGH_LEVEL_DAMAGE if changed else 1.0
+
+
 def melee_ratio(npc, data=None):
     """A boss's melee hit over its dungeon's elite trash hit: the classic data's ratio times the measured adjustment
     for bosses of level 40 and up (boss_spell_model.melee_check), or None for a boss not in the classic data."""
@@ -148,9 +163,10 @@ def part_amount(part, level, raw, data=None):
     return amount * part.get("adjust", 1.0)
 
 
-def hit_amount(spell, part, level, raw, data=None):
+def hit_amount(spell, part, level, raw, data=None, tuning=1.0):
     """A measured spell uses the amount the logs recorded from this boss, moved to the new level: the part's own when
-    the logs gave each part (Forever's spells), else the spell's when it has one part."""
+    the logs gave each part (Forever's spells), else the spell's when it has one part. `tuning` (damage_tuning)
+    multiplies an unmeasured spell; a weapon part's melee hit already has it."""
     measured = part.get("measured")
     if measured and measured.get("amount"):
         amount = measured["amount"]
@@ -163,7 +179,7 @@ def hit_amount(spell, part, level, raw, data=None):
         if part.get("scaled") and measured.get("level"):
             amount *= scale(level, data) / scale(measured["level"], data)
         return amount
-    return part_amount(part, level, raw, data)
+    return part_amount(part, level, raw, data) * (1.0 if part["kind"] in ("percent", "weapon") else tuning)
 
 
 def mitigation(part, school, data=None):
@@ -222,6 +238,7 @@ def timeline(npc, level, seconds, raw, rng, data=None, resist=None):
     if not boss:
         return None
     magic, other = [], []
+    tuning = damage_tuning(boss.get("dungeon"))
     planned = sorted((when, k) for k, spell in enumerate(boss["spells"]) if spell.get("event") != "proc"
                      for when in casts(spell, seconds, rng, data))
     busy = -1.0
@@ -234,7 +251,8 @@ def timeline(npc, level, seconds, raw, rng, data=None, resist=None):
             busy = when + CAST_SECONDS
         for part in spell["parts"]:
             factor, avoid = mitigation(part, spell["school"], data)
-            amount = hit_amount(spell, part, level, raw, data) * factor * (resist or {}).get(spell["school"], 1.0)
+            amount = (hit_amount(spell, part, level, raw, data, tuning) * factor
+                      * (resist or {}).get(spell["school"], 1.0))
             ticks = max(1, round(part.get("hits", 1)))
             step = part.get("tick", 0.0)
             for j in range(ticks):
@@ -254,7 +272,7 @@ def expected_dps(npc, level, raw, seconds, data=None):
     boss = profile(npc, data)
     if not boss:
         return None
-    total = 0.0
+    total, tuning = 0.0, damage_tuning(boss.get("dungeon"))
     for spell in boss["spells"]:
         if spell.get("event") == "proc":
             continue
@@ -262,7 +280,7 @@ def expected_dps(npc, level, raw, seconds, data=None):
         for part in spell["parts"]:
             factor, avoid = mitigation(part, spell["school"], data)
             hits = max(1, round(part.get("hits", 1)))
-            total += n * hits * hit_amount(spell, part, level, raw, data) * factor * (1 - avoid)
+            total += n * hits * hit_amount(spell, part, level, raw, data, tuning) * factor * (1 - avoid)
     return total / seconds if seconds else 0.0
 
 
