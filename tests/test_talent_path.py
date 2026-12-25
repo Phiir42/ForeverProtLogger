@@ -422,6 +422,13 @@ class EffectsTest(unittest.TestCase):
             self.assertEqual({k: v for k, v in a.items() if k != "judge_crit"},
                              {k: v for k, v in b.items() if k != "judge_crit"})
 
+    def test_improved_hammer_of_justice_shortens_its_cooldown(self):
+        from model import pull_sim as ps
+        extra = [node("Improved Hammer of Justice", PROT, 2, 0, 3,
+                      "Decreases the cooldown of your Hammer of Justice spell by 5 sec.")]
+        spells = {ps.JUSTICE: ps.Spell(cost=100, cooldown=60)}
+        self.assertEqual(self.changed_with(extra, spells, Improved_Hammer_of_Justice=3).spells[ps.JUSTICE].cooldown, 45)
+
     def test_iron_creed_reduction_can_be_set(self):
         ctx = tp.Context(Base(), mobs=(1,), length=30.0, start=0.6, iron_creed_dr=5.0)
         self.assertEqual(ctx.per["Iron Creed"], (10.0, 5.0))
