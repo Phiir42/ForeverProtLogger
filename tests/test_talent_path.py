@@ -385,6 +385,59 @@ class EffectsTest(unittest.TestCase):
         self.assertEqual([changed.spells[n].cost for n in named], [60] * 3)
         self.assertEqual(changed.spells["Unrelated"].cost, 100)
 
+    def changed_with(self, extra, spells=(), **ranks):
+        """The sheet of the saved build plus `extra` tree nodes, with these ranks."""
+        from pipeline.talent_effects import TalentEffects
+        from dataclasses import replace
+        ctx = tp.Context(Base(), mobs=(1,), length=30, start=.6)
+        nodes = {n["name"]: dict(tab=n["tab"], row=0, rank=0, max=n["max_rank"], text=n["desc_rank"], node_id=1)
+                 for n in extra}
+        sheet, enc, _ = tp.build_case(ctx, ctx.saved, 1)
+        ctx.nodes, ctx.saved = {**ctx.nodes, **nodes}, {**ctx.saved, **dict.fromkeys(nodes, 0)}
+        sheet = replace(sheet, spells={**sheet.spells, **dict(spells)})
+        wanted = {**ctx.saved, **{k.replace("_", " "): v for k, v in ranks.items()}}
+        return TalentEffects(ctx).build_case(sheet, enc, wanted)[0]
+
+    def test_benediction_discounts_the_instant_spells_a_build_adds(self):
+        from model import pull_sim as ps
+        extra = [node("Holy Shock", HOLY, 4, 0, 1), node("Seal of Command", RET, 2, 0, 1), node("Repentance", RET, 4, 0, 1)]
+        taken = dict(Holy_Shock=1, Seal_of_Command=1, Repentance=1)
+        full, none = (self.changed_with(extra, **taken, Benediction=r) for r in (5, 0))
+        for name, cost in ((ps.HOLY_SHOCK, 225), (ps.COMMAND, 80), (ps.REPENTANCE, 60)):
+            self.assertAlmostEqual(none.spells[name].cost, cost)
+            self.assertAlmostEqual(full.spells[name].cost, .9 * cost)
+
+    def test_improved_seals_raises_seal_of_command_and_its_judgement(self):
+        extra = [node("Seal of Command", RET, 2, 0, 1)]
+        plain, better = (self.changed_with(extra, Seal_of_Command=1, Improved_Seals=r).command for r in (0, 5))
+        self.assertEqual(better[0], plain[0])
+        for a, b in zip(plain[1:], better[1:]):
+            self.assertAlmostEqual(b, 1.15 * a)
+
+    def test_conviction_raises_judgements_crit_chance(self):
+        plain, less = (self.changed_with([], Conviction=r) for r in (3, 0))
+        for level in (45, 48, 51):
+            a, b = plain.table(level), less.table(level)
+            self.assertAlmostEqual(b["judge_crit"], max(0.0, a["judge_crit"] - .06))
+            self.assertEqual({k: v for k, v in a.items() if k != "judge_crit"},
+                             {k: v for k, v in b.items() if k != "judge_crit"})
+
+    def test_improved_hammer_of_justice_shortens_its_cooldown(self):
+        from model import pull_sim as ps
+        extra = [node("Improved Hammer of Justice", PROT, 2, 0, 3,
+                      "Decreases the cooldown of your Hammer of Justice spell by 5 sec.")]
+        spells = {ps.JUSTICE: ps.Spell(cost=100, cooldown=60)}
+        self.assertEqual(self.changed_with(extra, spells, Improved_Hammer_of_Justice=3).spells[ps.JUSTICE].cooldown, 45)
+
+    def test_purifying_power_shortens_exorcism_and_holy_wrath(self):
+        from model import pull_sim as ps
+        extra = [node("Purifying Power", HOLY, 1, 0, 2, "Reduces the mana cost of your Cleanse and Purify spells by 10% "
+                      "and reduces the cooldown of your Exorcism and Holy Wrath spells by 17%.")]
+        spells = {ps.EXORCISM: ps.Spell(cost=100, cooldown=15), ps.HOLY_WRATH: ps.Spell(cost=100, cooldown=60, cast_time=2)}
+        got = self.changed_with(extra, spells, Purifying_Power=1).spells
+        self.assertAlmostEqual(got[ps.EXORCISM].cooldown, 15 * .83)
+        self.assertAlmostEqual(got[ps.HOLY_WRATH].cooldown, 60 * .83)
+
     def test_iron_creed_reduction_can_be_set(self):
         ctx = tp.Context(Base(), mobs=(1,), length=30.0, start=0.6, iron_creed_dr=5.0)
         self.assertEqual(ctx.per["Iron Creed"], (10.0, 5.0))

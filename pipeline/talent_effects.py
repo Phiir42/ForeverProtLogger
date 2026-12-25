@@ -83,9 +83,10 @@ def insert_after(order, name, anchors):
     return (name,) + order
 
 
-def shifted(table, melee, spell):
+def shifted(table, melee, spell, crit=0.0):
     """A hit table function with your misses lowered: melee off every miss (sheet hit), spell off the Holy
-    spells' (Judgement, Consecration, Holy Shield, Retribution Aura)."""
+    spells' (Judgement, Consecration, Holy Shield, Retribution Aura). crit is added to Judgement's chance, which the
+    table holds. The others read the sheet's crit."""
     rows: dict[float, dict[str, float]] = {}
 
     def out(level):
@@ -95,6 +96,8 @@ def shifted(table, melee, spell):
             row["own_miss"] = max(0.0, row["own_miss"] - melee)
             for key in ("judge_miss", "cons_miss", "hsh_miss", "ret_miss"):
                 row[key] = max(0.0, row[key] - melee - spell)
+            if crit:
+                row["judge_crit"] = max(0.0, row["judge_crit"] + crit)
             rows[level] = row
         return row
     return out
@@ -178,7 +181,8 @@ class TalentEffects:
             fields["judgement_return"] = ((0., .33, .66, 1.)[r], min(1.0, per["Sanctified Judgement"][0] * r / 100))
         if HOJ in diff and ps.JUSTICE in spells:
             s = spells[ps.JUSTICE]
-            spells[ps.JUSTICE] = replace(s, cooldown=max(0.0, s.cooldown - per[HOJ][0] * diff[HOJ]))
+            spells[ps.JUSTICE] = replace(s, cooldown=max(0.0, s.cooldown - diff[HOJ] * self.rank_value(
+                HOJ, r"by (\d+) sec", 5.0)))
         cost = cut("Benediction") if "Benediction" in diff else 1.0
         ground = cut("Holy Conduit") if "Holy Conduit" in diff else 1.0
         if cost != 1.0 or ground != 1.0:
@@ -247,8 +251,9 @@ class TalentEffects:
             char["HIT"] = char["HIT"] + melee
         if tree.rank("Divine Precision"):
             spell = self.rank_value("Divine Precision", r"Holy spells by (\d+)%", 2.0) * tree.rank("Divine Precision")
-        if melee or spell:
-            fields["table"] = shifted(sheet.table, melee / 100, spell / 100)
+        crit = char["CRIT"] - sheet.char["CRIT"]
+        if melee or spell or crit:
+            fields["table"] = shifted(sheet.table, melee / 100, spell / 100, crit / 100)
         if tree.rank("Vindication"):
             fields["vindication"] = (VINDICATION_CHANCE, self.rank_value("Vindication", r"Power by (\d+)", 58.0)
                                      * tree.rank("Vindication"), VINDICATION_SECONDS, self.spread)
@@ -271,6 +276,8 @@ class TalentEffects:
     def _holy_and_retribution(self, tree, enc, spells, fields, char):
         """Holy and Retribution talents the saved build lacks; returns enc, with creature types for Repentance."""
         nodes = self.ctx.nodes
+        # The spells added here are instant, and their constants are the costs before Benediction.
+        instant = 1 - self.rank_value("Benediction", r"by (\d+)%", 2.0) / 100 * tree.rank("Benediction")
         if tree.rank("Healing Light"):
             more = 1 + self.rank_value("Healing Light", r"by (\d+)%", 4.0) / 100 * tree.rank("Healing Light")
             for name in (ps.HOLY_LIGHT, ps.FLASH):
@@ -284,21 +291,25 @@ class TalentEffects:
             if ps.HAMMER in spells:
                 cut = self.rank_value("Champion of the Light", r"Hammer of Wrath by ([\d.]+) sec", 0.2) * r
                 spells[ps.HAMMER] = replace(spells[ps.HAMMER], cast_time=max(0.0, spells[ps.HAMMER].cast_time - cut))
-        if tree.rank("Purifying Power") and ps.EXORCISM in spells:
+        if tree.rank("Purifying Power"):
             cut = self.rank_value("Purifying Power", r"Holy Wrath spells by (\d+)%",
                                   17.0) / 100 * tree.rank("Purifying Power")
-            spells[ps.EXORCISM] = replace(spells[ps.EXORCISM], cooldown=spells[ps.EXORCISM].cooldown * (1 - cut))
+            for name in (ps.EXORCISM, ps.HOLY_WRATH):
+                if name in spells:
+                    spells[name] = replace(spells[name], cooldown=spells[name].cooldown * (1 - cut))
         if tree.rank("Seal of Command"):
-            spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST, gcd=GCD)
-            fields["command"] = (ps.COMMAND_PPM, self.rank_value("Seal of Command", r"equal to (\d+)%", 70.0) / 100,
-                                 *COMMAND_JUDGEMENT)
+            spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST * instant, gcd=GCD)
+            seals = 1 + self.rank_value("Improved Seals", r"Seals and Judgements by (\d+)%", 3.0) / 100 \
+                * tree.rank("Improved Seals")
+            share = self.rank_value("Seal of Command", r"equal to (\d+)%", 70.0) / 100
+            fields["command"] = (ps.COMMAND_PPM, *(seals * x for x in (share, *COMMAND_JUDGEMENT)))
         if tree.rank("Holy Shock"):
             low, high = (number(nodes["Holy Shock"]["text"], p, d) for p, d in ((r"causing (\d+) to", 161.0),
                                                                                 (r"to (\d+) Holy damage", 172.0)))
-            spells[ps.HOLY_SHOCK] = ps.Spell(cost=HOLY_SHOCK_COST, cooldown=HOLY_SHOCK_COOLDOWN, gcd=GCD,
+            spells[ps.HOLY_SHOCK] = ps.Spell(cost=HOLY_SHOCK_COST * instant, cooldown=HOLY_SHOCK_COOLDOWN, gcd=GCD,
                                              holy_range=(low, high))
         if tree.rank("Repentance"):
-            spells[ps.REPENTANCE] = ps.Spell(cost=REPENTANCE_COST, cooldown=REPENTANCE_COOLDOWN, gcd=GCD,
+            spells[ps.REPENTANCE] = ps.Spell(cost=REPENTANCE_COST * instant, cooldown=REPENTANCE_COOLDOWN, gcd=GCD,
                                              flee_seconds=REPENTANCE_SECONDS)
             # Upper bound: the pulls carry no creature types, so every enemy counts as a Humanoid.
             enc = replace(enc, mobs=tuple(m if m.creature_type else replace(m, creature_type="Humanoid")
