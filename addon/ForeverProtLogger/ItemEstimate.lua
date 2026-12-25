@@ -651,7 +651,7 @@ local function previewStats(link, data, cache)
     for stat, v in pairs(printed) do stats[stat] = v end
     for stat, v in pairs(added) do stats[stat] = (stats[stat] or 0) + v end
     if block then stats["Block value"] = (stats["Block value"] or 0) + block end
-    if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
+    if matched and not next(stats) and not next(notes) then return { preview = preview } end
     if matched then note(notes, seen, "Not counted: " .. preview.text .. " (preview requires an exact match)") end
     if loc:find("WEAPON") and not dps then note(notes, seen, "Not counted: weapon damage and speed (incomplete tooltip)") end
     -- An item with nothing the scores read still gets a value: what you lose by taking the worn item off, with
@@ -739,19 +739,22 @@ local function adjustCaps(profile, net, priced, delta, survival)
 end
 
 -- onlySlot limits the comparison to that slot: ItemScores.lua prices the item worn there now against the item the
--- table was built with in the same slot.
+-- table was built with in the same slot. Returns the rows for the item's best slot, why there are none, the warnings,
+-- whether they come from a preview, whether it is a two-hander, and for a ring or trinket the rows for the other slot and
+-- the slot that it can't take because it is unique with the item in the other one.
 local function approximate(link, data, cache, onlySlot)
     local item, why, warnings = previewStats(link, data, cache)
     if not item then return nil, why, warnings end
-    if item.preview then return item.preview, nil, {}, true end
+    if item.preview then return item.preview.scores, nil, {}, true, false, item.preview.other, item.preview.barred end
     local slots = item.slots
     if onlySlot then
         slots = {}
         for _, slot in ipairs(item.slots) do if slot == onlySlot then slots[1] = slot end end
     end
-    local scores = {}
+    local scores, others, barred = {}, {}, nil
+    local paired = item.slots[2] and item.slots[1] >= 11 and item.slots[1] <= 14
     for i, profile in ipairs(cache.profiles) do
-        local best
+        local best, other
         local weights, sw, errors, value, surv, weaponPart, rateError = profileValue(item, profile, cache)
         for _, slot in ipairs(slots) do
             local allowed = true
@@ -760,6 +763,7 @@ local function approximate(link, data, cache, onlySlot)
                     local keep = cache.equipped[other]
                     if other ~= slot and keep and keep.key:match("^item:(%d+):") == item.unique then allowed = false end
                 end
+                if not allowed and paired then barred = slot end
             end
             local delta, notes, scenarios, survival = value, {}, nil, surv
             local net, extra, priced = {}, errors and 0 or nil, nil
@@ -810,14 +814,15 @@ local function approximate(link, data, cache, onlySlot)
                 for stat, v in pairs(net) do margin = margin + ((tonumber(errors[stat]) or 0) * v) ^ 2 end
                 margin = math.sqrt(margin)
             end
-            if allowed and (not best or delta > best.delta) then
-                best = { delta = delta, slot = slot, caveats = notes, scenarios = scenarios, survival = survival,
+            if allowed then
+                local row = { delta = delta, slot = slot, caveats = notes, scenarios = scenarios, survival = survival,
                     margin = margin }
+                if not best or delta > best.delta then best, other = row, best else other = row end
             end
         end
-        scores[i] = best
+        scores[i], others[i] = best, paired and other or nil
     end
-    if next(scores) then return scores, nil, item.notes, false, item.twoHand end
+    if next(scores) then return scores, nil, item.notes, false, item.twoHand, others, barred end
     return nil, "full", item.notes
 end
 
@@ -841,9 +846,15 @@ local function unpackEntry(cache, entry)
     local memo = unpackedEntries[entry]
     if memo then return memo end
     memo = { scores = {} }
-    for k, v in pairs(entry) do if k ~= "packed" then memo[k] = v end end
+    for k, v in pairs(entry) do if k ~= "packed" and k ~= "packed_other" then memo[k] = v end end
     for i, packed in pairs(entry.packed) do
         if type(packed) == "table" then memo.scores[i] = unpackRow(cache, packed) end
+    end
+    if type(entry.packed_other) == "table" then
+        memo.other = {}
+        for i, packed in pairs(entry.packed_other) do
+            if type(packed) == "table" then memo.other[i] = unpackRow(cache, packed) end
+        end
     end
     unpackedEntries[entry] = memo
     return memo

@@ -51,14 +51,15 @@ def for_addon(cache, contributions=None):
 def pack_catalog(catalog):
     """The catalog with each score row as an array of its values in catalog_fields order, false where a row lacks
     the field, and each table value (caveats, scenarios) stored once in catalog_shared and named by its index there.
-    ItemScores.lua unpacks an entry when a tooltip reads it. A row of named fields takes about 450 bytes of Lua
+    ItemEstimate.lua unpacks an entry when a tooltip reads it. The rows of a ring or trinket for its other slot (other)
+    are packed the same way under packed_other. A row of named fields takes about 450 bytes of Lua
     memory and an array row about 140; on 16 December 2026 the catalog held 3,950 rows (1.8 MB)."""
     fields, shared, index = [], [], {}
     for entry in catalog.values():
-        for row in _rows(entry.get("scores")):
+        for row in _all_rows(entry):
             fields += [k for k in row if k not in fields]
     fields.sort()
-    refs = sorted({k for entry in catalog.values() for row in _rows(entry.get("scores"))
+    refs = sorted({k for entry in catalog.values() for row in _all_rows(entry)
                    for k, v in row.items() if isinstance(v, (list, dict))})
 
     def ref(value):
@@ -73,15 +74,20 @@ def pack_catalog(catalog):
 
     packed = {}
     for item_id, entry in catalog.items():
-        scores = entry.get("scores")
-        rest = {k: v for k, v in entry.items() if k != "scores"}
-        if isinstance(scores, list):
-            rest["packed"] = [pack(r) if isinstance(r, dict) else r for r in scores]
-        elif isinstance(scores, dict):
-            rest["packed"] = {i: pack(r) if isinstance(r, dict) else r for i, r in scores.items()}
+        rest = {k: v for k, v in entry.items() if k not in ("scores", "other")}
+        for name, place in (("scores", "packed"), ("other", "packed_other")):
+            scores = entry.get(name)
+            if isinstance(scores, list):
+                rest[place] = [pack(r) if isinstance(r, dict) else r for r in scores]
+            elif isinstance(scores, dict):
+                rest[place] = {i: pack(r) if isinstance(r, dict) else r for i, r in scores.items()}
         packed[item_id] = rest
     return {"catalog": packed, "catalog_fields": fields, "catalog_refs": {k: True for k in refs},
             "catalog_shared": shared}
+
+
+def _all_rows(entry):
+    return [*_rows(entry.get("scores")), *_rows(entry.get("other"))]
 
 
 def _rows(scores):

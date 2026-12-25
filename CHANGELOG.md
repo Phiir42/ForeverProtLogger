@@ -67,6 +67,14 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.163 (2026-12-25)
+
+- The tooltip of a ring or trinket compares it with both of the ones you wear. It says which one to replace for a whole
+  run, or to keep both, and an "Instead of" line for each worn item shows the range of that swap and its survival part.
+  Shift lists every pull size and boss in two columns. Before, each pull size showed only the better slot, so one line could
+  mix two different swaps. The equipment page's comparison shows both as well.
+- "FPL: Wear" names one ring or trinket to take off when that swap wins on every pull size, instead of one per pull size.
+
 ## 0.5.162 (2026-12-25)
 
 - The tooltip counts "Use" effects on items that are not in the score table. The game hands the addon "(5 Min Cooldown)"

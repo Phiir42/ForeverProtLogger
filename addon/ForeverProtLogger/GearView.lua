@@ -346,30 +346,44 @@ function G.inventory()
 end
 
 -- One item against the gear worn now, as its tooltip compares it: { word, tone, why, lo, hi, against, entries, note,
--- estimated, warnings, unread }, or nil and the reason.
+-- estimated, warnings, unread, instead }, or nil and the reason. For a ring or trinket it is the better swap of the two,
+-- and instead says what the other one would give.
 function G.compare(key, link)
     local cache, why = gearTable()
     if not cache then return nil, why end
     if read(InCombatLockdown) then return nil, IN_COMBAT end
     local item = type(cache.items) == "table" and cache.items[key] or C.catalogItem(cache, key)
+    local other, barred
     local scores, warnings, twoHand = type(item) == "table" and item.scores, nil, nil
     local estimated = false
     if type(scores) ~= "table" then
         local data = C_TooltipInfo and read(C_TooltipInfo.GetHyperlink, link)
         if plain(data, "table") then
             local _
-            scores, _, warnings, _, twoHand = E.approximate(link, data, cache)
+            scores, _, warnings, _, twoHand, other, barred = E.approximate(link, data, cache)
+            item = { scores = scores, other = other, barred = barred }
             estimated = scores ~= nil
         end
     end
     if type(scores) ~= "table" then return nil, "This item has no score yet." end
-    local rows, sameName, _, unread = C.comparisonRows(cache, key, scores, twoHand)
-    local entries = C.entriesOf(cache, rows, sameName)
+    local best, rest = C.bothSlots(cache, key, item)
+    local entries, unread, instead
+    if best then
+        entries, unread = best.entries, best.note
+        if rest then
+            instead = "Instead of " .. (C.PLACES[rest.name] or rest.name) .. ": " .. (rest.barred
+                and "can't be worn with " .. best.name or (S.rangeText(rest.lo, rest.hi, true))) .. "."
+        end
+    else
+        local rows, sameName, _, note = C.comparisonRows(cache, key, scores, twoHand)
+        entries, unread = C.entriesOf(cache, rows, sameName), note
+    end
     if not entries[1] then return nil, "This item has no score yet." end
     local word, tone, reason = C.verdict(entries, estimated and warnings and warnings[1] ~= nil)
+    if best then reason = C.pairAdvice(best, tone, reason) end
     local lo, hi = C.span(entries)
     return { word = word, tone = tone, why = reason, lo = lo, hi = hi, against = C.comparedNames(entries),
-        entries = entries, unread = unread, estimated = estimated, warnings = warnings }
+        entries = entries, unread = unread, instead = instead, estimated = estimated, warnings = warnings }
 end
 
 -- The page ------------------------------------------------------------------------------------------------------
@@ -654,6 +668,7 @@ local function paintDetail(item)
     local h = detail.rows:Fill(seen and seen.entries or {}, paintLine)
     y = below(detail.rows, D_GAP, y, h, 10)
     local notes = {}
+    if seen and seen.instead then notes[#notes + 1] = seen.instead end
     if seen and seen.unread then notes[#notes + 1] = seen.unread end
     if seen and seen.estimated then notes[#notes + 1] = "A rough estimate from the item's stats." end
     if seen and seen.warnings and seen.warnings[1] then notes[#notes + 1] = seen.warnings[1] .. "." end

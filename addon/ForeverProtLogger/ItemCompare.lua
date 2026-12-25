@@ -64,18 +64,40 @@ local function stillWorn(key, builtSlot)
     return false
 end
 
+-- An item's row for one slot and pull size: a ring or trinket has one for each of its two slots, the better one under
+-- scores and the other one under other.
+local function rowIn(item, i, slot)
+    local row = type(item.scores) == "table" and item.scores[i]
+    if type(row) == "table" and row.slot == slot then return row end
+    row = type(item.other) == "table" and item.other[i]
+    if type(row) == "table" and row.slot == slot then return row end
+end
+
+-- The row of the other ring or trinket the table was built with, in this slot instead: the difference of the two items'
+-- own values. nil when the key is another item, or one of the two has no value.
+local function movedRow(cache, slot, key, i)
+    local moved, here = cache.equipped[PAIRED[slot]], cache.equipped[slot]
+    if type(moved) ~= "table" or moved.key ~= key or type(here) ~= "table" then return nil end
+    local a, b = type(moved.scores) == "table" and moved.scores[i], type(here.scores) == "table" and here.scores[i]
+    local va, vb = type(a) == "table" and finite(a.value), type(b) == "table" and finite(b.value)
+    if not va or not vb then return nil end
+    return { delta = va - vb, survival = tonumber(a.survival) and tonumber(b.survival) and a.survival - b.survival or nil,
+        margin = addMargins(a.margin, b.margin), slot = slot }
+end
+
 -- The item the table was built with, taken off since: a candidate whose rows are zero against itself, so
 -- comparisonRows rebases them onto the item worn now (Chris, 2026-12-16: Dusty Mail Boots in the bags showed their
 -- old worn value after he put on Gnomish Water Sinking Device).
 local function takenOff(cache, slot)
-    local built = cache.equipped[slot]
-    local scores = {}
+    local built, pair = cache.equipped[slot], PAIRED[slot]
+    local scores, other = {}, pair and {} or nil
     for i = 1, #cache.profiles do
         local row = type(built.scores) == "table" and built.scores[i]
         scores[i] = { delta = 0, survival = type(row) == "table" and tonumber(row.survival) and 0 or nil,
             slot = slot }
+        if pair then other[i] = movedRow(cache, pair, built.key, i) end
     end
-    return { name = built.name, scores = scores }
+    return { name = built.name, scores = scores, other = other }
 end
 
 -- An item from the PC's item list (config/candidates, build_item_scores.py --candidates), scored by Wowhead id like a
@@ -184,8 +206,11 @@ local function comparisonRows(cache, key, scores, twoHand)
                 keep(name, row.slot, state)
             elseif not same then
                 local nowItem = now and now ~= key and (cache.items[now] or catalogItem(cache, now))
-                local nowRow = type(nowItem) == "table" and type(nowItem.scores) == "table" and nowItem.scores[i]
-                local nd = type(nowRow) == "table" and nowRow.slot == row.slot and tonumber(nowRow.delta)
+                local nowRow = type(nowItem) == "table" and rowIn(nowItem, i, row.slot)
+                if not nowRow and now and now ~= key and PAIRED[row.slot] then
+                    nowItem, nowRow = cache.equipped[PAIRED[row.slot]], movedRow(cache, row.slot, now, i)
+                end
+                local nd = type(nowRow) == "table" and tonumber(nowRow.delta)
                 local wornRow = state == "empty" and built and type(built.scores) == "table" and built.scores[i]
                 local wv = type(wornRow) == "table" and tonumber(wornRow.value)
                 if nd and nd == nd and nd > -math.huge and nd < math.huge then
@@ -409,6 +434,91 @@ local function entriesOf(cache, rows, sameName)
     return entries
 end
 
+-- The mean of one slot's rows over a run, with each pull size at its share of your pulls. A table without shares counts
+-- the pull sizes equally.
+local function runMean(entries)
+    local sum, total = 0, 0
+    for _, entry in ipairs(entries) do
+        local share = tonumber(entry.profile.share) or 0
+        sum, total = sum + share * entry.value, total + share
+    end
+    if total <= 0 then
+        sum, total = 0, 0
+        for _, entry in ipairs((deciding(entries))) do sum, total = sum + entry.value, total + 1 end
+    end
+    return total > 0 and sum / total or nil
+end
+
+-- A ring or trinket against each of the two items worn now. You keep the other one on, so each comparison is one of the
+-- two pairs that you could wear with it. Returns the better swap over a whole run, then the other one:
+--   { slot, name, scores, rows, entries, note, guess, mean, lo, hi }, with scores the table's rows behind rows, or
+--   { slot, name, barred } when the item is unique with the one that would stay on.
+-- Returns nil for any other item and for a table without the rows of both slots; the second is nil when only one swap
+-- is possible, or when the item fills an empty slot.
+local function bothSlots(cache, key, item)
+    local n, first = #cache.profiles, nil
+    for i = 1, n do
+        local row = type(item.scores) == "table" and item.scores[i]
+        if type(row) == "table" then
+            if not PAIRED[row.slot] or not item.barred and not rowIn(item, i, PAIRED[row.slot]) then return nil end
+            first = first or math.min(row.slot, PAIRED[row.slot])
+        end
+    end
+    if not first then return nil end
+    local function builtKey(slot)
+        return type(cache.equipped[slot]) == "table" and cache.equipped[slot].key or nil
+    end
+    -- The item itself is worn now and wasn't then: only the swap that you made.
+    local only
+    if builtKey(first) ~= key and builtKey(first + 1) ~= key then
+        for slot = first, first + 1 do
+            local _, now = readSlot(slot)
+            if now == key then only = slot end
+        end
+    end
+    local best, rest
+    for slot = first, first + 1 do
+        local list, found = {}, false
+        for i = 1, n do
+            list[i] = rowIn(item, i, slot)
+            found = found or list[i] ~= nil
+        end
+        if found and (not only or only == slot) then
+            local rows, _, name, note, guess = comparisonRows(cache, key, list)
+            local entries = entriesOf(cache, rows, true)
+            local option = { slot = slot, name = name, scores = list, rows = rows, entries = entries, note = note,
+                guess = guess, mean = runMean(entries) }
+            if option.mean then
+                option.lo, option.hi = span(entries)
+                if not best or option.mean > best.mean then best, rest = option, best else rest = option end
+            end
+        end
+    end
+    if not best then return nil end
+    -- Two copies of one item are one swap, and with an empty slot there is nothing to take off.
+    if rest and (rest.name == best.name or best.name == "empty slot") then rest = nil end
+    if not only and item.barred == PAIRED[best.slot] and sameAsBuilt(cache, best.slot) and sameAsBuilt(cache, item.barred) then
+        local worn = cache.equipped[item.barred]
+        if worn then rest = { slot = item.barred, name = worn.name, barred = true } end
+    end
+    return best, rest
+end
+
+-- What to do with a ring or trinket, in one sentence: which worn item it replaces, or that both stay on, and why.
+local function pairAdvice(best, tone, why)
+    local kind = best.slot > 12 and "trinket" or "ring"
+    local empty = best.name == "empty slot"
+    local reason = why and ": " .. why:sub(1, 1):lower() .. why:sub(2) or "."
+    if best.mean > 0 and tone ~= "open" and tone ~= "down" then
+        local act = empty and "Put it in your empty " .. kind .. " slot" or "Replace " .. best.name
+        if tone == "up" then return act .. reason end
+        return "If you wear it, " .. act:sub(1, 1):lower() .. act:sub(2) .. reason
+    end
+    if empty then return "Leave the " .. kind .. " slot empty" .. reason end
+    if tone == "open" then return "Keep both " .. kind .. "s: no real difference." end
+    return "Keep both " .. kind .. "s" .. reason
+end
+
 -- What the rows compare with, by name: one or two worn items, or "several worn items".
 local PLACES = { ["empty slot"] = "an empty slot", ["both hand slots"] = "both hand items" }
 local function comparedNames(entries)
@@ -432,5 +542,6 @@ end
 ns.itemCompare = { tooltipsOn = tooltipsOn, SHORT = SHORT, within = within, verdict = verdict, span = span, entriesOf = entriesOf,
     comparedNames = comparedNames, nameOf = nameOf, PAIRED = PAIRED, SLOT_NAMES = SLOT_NAMES,
     finite = finite, sameAsBuilt = sameAsBuilt,
+    bothSlots = bothSlots, pairAdvice = pairAdvice, PLACES = PLACES,
     stillWorn = stillWorn, takenOff = takenOff, catalogItem = catalogItem, comparisonRows = comparisonRows,
     verdictDoubt = verdictDoubt }

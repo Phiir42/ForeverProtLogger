@@ -35,6 +35,10 @@ from model.run_rejected import RunRejected
 ROOT = Path(fpl_common.REPO)
 
 
+# Ring and trinket slots, each with the other slot that takes the same items.
+PAIRED = {11: 12, 12: 11, 13: 14, 14: 13}
+
+
 def boss_label(name, reason):
     suffix = " with adds" if reason == "Boss with adds" else " (other pulls)" if reason else ""
     return name + suffix
@@ -440,17 +444,22 @@ def _profile_band(label):
     return label if label in PACKS else "Single boss"
 
 
+def _pull_weights(profiles, weights):
+    """How often a run meets each profile: its band's level weight (band_weights), which the bosses share equally.
+    Without a history, each profile counts by its recorded pulls."""
+    bands = [_profile_band(p["label"]) for p in profiles]
+    in_band = collections.Counter(bands)
+    return [weights[band] / in_band[band] if weights else p["samples"] for band, p in zip(bands, profiles)]
+
+
 def settle_trinkets(profiles, weights):
     """Give every set of a goal the run's one pair of trinkets (model/run_trinkets.py) and return {goal: {wear, use,
-    fill, seconds, gain}} for the addon. weights is band_weights; the bosses share their band's weight equally. Without
-    a history, each profile counts by its recorded pulls."""
+    fill, seconds, gain}} for the addon. weights is band_weights."""
     from model import gear_sets
     found = [(p, run) for p in profiles if (run := (p.get("gear") or {}).pop("run", None))]
     if not found:
         return {}
-    in_band = collections.Counter(_profile_band(p["label"]) for p, _ in found)
-    runs = [(weights[_profile_band(p["label"])] / in_band[_profile_band(p["label"])] if weights else p["samples"], run)
-            for p, run in found]
+    runs = list(zip(_pull_weights([p for p, _ in found], weights), (run for _, run in found)))
     chosen = run_trinkets.choose(runs, gear_sets.GOALS, gear_sets.meets_floor)
     if not chosen:
         return {}
@@ -639,27 +648,41 @@ def _result_extras(profile, result):
         profile["auras"] = result["auras"]
 
 
-def _record_scores(result, index, equipped, items, preview_scores):
-    """Add profile number index's scores of worn items, bag items and trinket previews from result."""
-    for slot, worn in (result.get("worn") or {}).items():
+def _keep_row(entry, index, row, item, worn):
+    """Put a row in the entry's scores when its slot is the item's best one for profile number index. A ring or trinket
+    keeps the other slot's row under other, so that the tooltip can compare it with both worn items, and under barred
+    the slot it can't take because it is unique with the item in the other one."""
+    new = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"],
+               **{key: row[key] for key in ("margin", "survival") if row.get(key) is not None},
+               **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
+    best = entry["scores"].get(index)
+    if best and (best["delta"], -best["slot"]) >= (new["delta"], -new["slot"]):
+        best, new = new, best
+    entry["scores"][index] = new
+    pair = PAIRED.get(new["slot"])
+    if best and best["slot"] == pair:
+        entry.setdefault("other", {})[index] = best
+    elif pair and item.get("equip_limit") and not model_modes.can_equip_copy(item, worn, pair):
+        entry["barred"] = pair
+
+
+def _record_scores(result, index, equipped, worn, items, preview_scores):
+    """Add profile number index's scores of worn items, bag items and trinket previews from result. worn holds the full
+    records of the worn items by slot."""
+    for slot, own in (result.get("worn") or {}).items():
         if slot in equipped:
             equipped[slot].setdefault("scores", {})[index] = dict(
-                value=worn["value"], caveats=worn["caveats"],
-                **({"survival": worn["survival"]} if worn.get("survival") is not None else {}),
-                **({"margin": worn["margin"]} if worn.get("margin") is not None else {}),
-                **({"scenarios": worn["scenarios"]} if worn.get("scenarios") else {}))
+                value=own["value"], caveats=own["caveats"],
+                **({"survival": own["survival"]} if own.get("survival") is not None else {}),
+                **({"margin": own["margin"]} if own.get("margin") is not None else {}),
+                **({"scenarios": own["scenarios"]} if own.get("scenarios") else {}))
     for row in result["rows"]:
         r = row["item"]
         if r.get("_preview"):
             entry = preview_scores.setdefault(r["item_id"], dict(text=r["_preview"], scores={}))
         else:
             entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
-        existing = entry["scores"].get(index)
-        if not existing or (row["delta"], -row["slot"]) > (existing["delta"], -existing["slot"]):
-            entry["scores"][index] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"],
-                                          **({"margin": row["margin"]} if row.get("margin") is not None else {}),
-                                          **({"survival": row["survival"]} if row.get("survival") is not None else {}),
-                                          **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
+        _keep_row(entry, index, row, r, worn)
 
 
 def _extras(db, snap, consts, profiles, sets, inventory, review_samples, previews, enchant_info):
@@ -714,6 +737,10 @@ def _score_table(tables, db, consts, talents, weights):
     if not profiles and not sets:
         raise RunRejected("No encounter has an inventory comparison")
     trinkets = settle_trinkets(profiles + sets, weights)
+    pulls = _pull_weights(profiles, weights)
+    for profile, count in zip(profiles, pulls):
+        # The tooltip weighs the pull sizes with it to say which ring or trinket to replace for a whole run.
+        profile["share"] = round(count / sum(pulls), 4) if sum(pulls) else 0.0
     extra = _extras(db, snap, consts, profiles, sets, inventory, tables.review_samples, tables.preview_scores,
                     tables.enchant_info)
     if trinkets:
@@ -841,7 +868,8 @@ class _ProfileTables:
         _result_extras(profile, result)
         profile["kits"] = kit_values(self.records["equipped"], weights, self.detailed_levels)
         add_enchants(profile, result.get("enchants") or {}, self.enchant_info)
-        _record_scores(result, len(self.profiles), self.equipped, self.items, self.preview_scores)
+        _record_scores(result, len(self.profiles), self.equipped, {r["slot"]: r for r in self.records["equipped"]},
+                       self.items, self.preview_scores)
 
 
 def history_argument(parser):

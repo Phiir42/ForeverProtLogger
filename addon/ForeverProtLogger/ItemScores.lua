@@ -84,6 +84,8 @@ local UNITS = "Values in Stamina equivalents"
 local UNCERTAIN = " (uncertain)"
 local UNCERTAIN_NOTE = "Uncertain: the difference is no larger than the scores' error on dungeon runs predicted in advance"
 local PAIRED_NOTE = "A ring or trinket counts for the slot it scores best in"
+local PAIR_NOTE = "Each column is one swap: the other ring or trinket stays on"
+local MARK_NOTE = "? marks a difference no larger than the scores' error on dungeon runs predicted in advance"
 local WATER_NOTE = "Underwater rows: the score in a fight in water, where this swap changes your swim speed"
 local HINT = "Hold Shift for details"
 local NOT_CONFIRMED = "Can't read whether you still wear this: values from when the scores were built."
@@ -515,6 +517,90 @@ local function drawRows(tooltip, entries, signed, shift)
     return close, water
 end
 
+-- A ring or trinket against both worn items (ItemCompare.lua bothSlots), without Shift: for each swap the range over the
+-- pull sizes and its survival, the better swap first.
+local function insteadOf(option)
+    return "  Instead of " .. (C.PLACES[option.name] or option.name)
+end
+local function drawSwaps(tooltip, best, rest)
+    for _, option in ipairs({ best, rest }) do
+        if option.barred then
+            tooltip:AddDoubleLine(insteadOf(option), "can't be worn with " .. best.name, 0.95, 0.95, 0.95, 0.6, 0.6, 0.6)
+        else
+            local unsure = false
+            for _, e in ipairs(option.entries) do unsure = unsure or e.unsure or false end
+            local text, c = rangeText(option.lo, option.hi, true, unsure)
+            tooltip:AddDoubleLine(insteadOf(option), text, 0.95, 0.95, 0.95, c[1], c[2], c[3])
+            local lo, hi = C.span(option.entries, true)
+            if lo then
+                text, c = rangeText(lo, hi, true, unsure)
+                tooltip:AddDoubleLine("    Survival", text, 0.6, 0.6, 0.6, c[1], c[2], c[3])
+            end
+        end
+    end
+end
+
+-- One value of a column, in its color; margin is nil for a value that has none of its own.
+local function cell(v, margin, unsure)
+    if not finite(v) then return "-" end
+    local close = math.abs(v) >= 0.05 and within(v, margin)
+    local c = (unsure or close) and NEUTRAL or v >= 0.05 and POSITIVE or v <= -0.05 and NEGATIVE or NEUTRAL
+    return string.format("|cff%02x%02x%02x%s%s|r", c[1] * 255, c[2] * 255, c[3] * 255, fmt(v, true), close and "?" or ""), close
+end
+
+-- What a situation such as "underwater" adds to a row: 0 when the row has no line for it.
+local function situation(entry, label)
+    for _, sc in ipairs(type(entry.scenarios) == "table" and entry.scenarios or {}) do
+        if type(sc) == "table" and sc.label == label then return finite(sc.value) or 0 end
+    end
+    return 0
+end
+
+-- The same with Shift: one line per pull size and boss with a column for each swap, then survival and the situations.
+-- Returns whether a value is within its margin and whether an underwater line shows.
+local function drawColumns(tooltip, cache, best, rest)
+    local close, water, named, byProfile = false, false, 0, {}
+    for _, e in ipairs(rest.entries) do byProfile[e.profile] = e end
+    for _, profile in ipairs(cache.profiles) do if not SHORT[profile.label] then named = named + 1 end end
+    tooltip:AddDoubleLine("  Instead of", shortName(best.name) .. " / " .. shortName(rest.name),
+        0.95, 0.95, 0.95, 0.95, 0.95, 0.95)
+    for _, a in ipairs(best.entries) do
+        local b = byProfile[a.profile] or {}
+        local function both(va, vb, ma, mb)
+            local left, closeA = cell(va, ma, a.unsure)
+            local right, closeB = cell(vb, mb, b.unsure)
+            close = close or closeA or closeB or false
+            return left .. " / " .. right
+        end
+        local label, shade = profileLabel(a.profile)
+        local text, survival = both(a.value, b.value, a.margin, b.margin), both(a.survival, b.survival)
+        local safe = finite(a.survival) or finite(b.survival)
+        if named >= NAMED_RANGE and not SHORT[a.profile.label] then
+            if safe then text = text .. "  (survival " .. survival .. ")" end
+            tooltip:AddDoubleLine(label, text, shade, shade, shade, 0.6, 0.6, 0.6)
+        else
+            tooltip:AddDoubleLine(label, text, shade, shade, shade, 0.6, 0.6, 0.6)
+            if safe then tooltip:AddDoubleLine("    Survival", survival, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6) end
+            local seen = {}
+            for _, e in ipairs({ a, b }) do
+                for _, sc in ipairs(type(e.scenarios) == "table" and e.scenarios or {}) do
+                    local name = type(sc) == "table" and type(sc.label) == "string" and sc.label
+                    if name and not seen[name] then
+                        seen[name] = true
+                        local va, vb = situation(a, name), b.value and situation(b, name) or 0
+                        if math.abs(va) >= 0.05 or math.abs(vb) >= 0.05 then
+                            if name:find("^underwater") then water = true end
+                            tooltip:AddDoubleLine("    " .. (name:find("^vs ") and name or name:gsub("^%l", string.upper)),
+                                both(a.value + va, b.value and b.value + vb), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return close, water
+end
+
 local function zoneLine(cache)
     if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
         return string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/"))
@@ -635,10 +721,12 @@ local function omissions(tooltip, warnings, shift)
 end
 
 -- The rating and the verdict on a candidate's rows, why, and what it compares with. Armor for another class never gets
--- the colour of an upgrade. compared is false when an amber line below already says what the rows compare with.
-local function verdictLines(tooltip, entries, incomplete, warn, compared)
+-- the colour of an upgrade. compared is false when an amber line below already says what the rows compare with. best is
+-- the better swap of a ring or trinket: the reason then says which item to replace.
+local function verdictLines(tooltip, entries, incomplete, warn, compared, best)
     local word, tone, why = C.verdict(entries, incomplete)
     if word then
+        if best then why = C.pairAdvice(best, tone, why) end
         local color = TONES[warn and tone == "up" and "open" or tone]
         local lo, hi = C.span(entries)
         tooltip:AddLine((rangeText(lo, hi, true)) .. "  " .. word, color[1], color[2], color[3], true)
@@ -675,13 +763,13 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
     local uses = baseline == true and type(cache.loadouts) == "table" and cache.loadouts[key]
     if type(uses) ~= "table" or type(uses.summary) ~= "string" then uses = nil end
     if not cache.profiles[1] and not uses then return end
-    local scores, why, estimated, stale, warnings, preview, twoHand
+    local scores, why, estimated, stale, warnings, preview, twoHand, other, barred
     if item then
         scores = item.scores
     elseif uses then
         why = { "No separate swap score for this item." }
     else
-        scores, why, warnings, preview, twoHand = approximate(link, data, cache)
+        scores, why, warnings, preview, twoHand, other, barred = approximate(link, data, cache)
         why = why and MSG[why]
         estimated = scores ~= nil
         local saved = savedSince(cache, key)
@@ -707,18 +795,32 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
         etiquette(tooltip, warn)
         return
     end
-    local rows, sameName, _, oldNote, wornGuess = comparisonRows(cache, key, scores, twoHand)
+    local best, rest = C.bothSlots(cache, key, item or { scores = scores, other = other, barred = barred })
+    local rows, sameName, _, oldNote, wornGuess
+    if best then rows, sameName, oldNote, wornGuess = best.rows, true, best.note, best.guess
+    else rows, sameName, _, oldNote, wornGuess = comparisonRows(cache, key, scores, twoHand) end
+    local restNote = rest and rest.note ~= oldNote and rest.note or nil
     if unknownPlayer then
-        oldNote = unknownPlayer
-        for _, row in pairs(rows) do row.unsure = true end
+        oldNote, restNote = unknownPlayer, nil
+        for _, option in ipairs({ { rows = rows }, rest }) do
+            for _, row in pairs(option.rows or {}) do row.unsure = true end
+            for _, entry in ipairs(option.entries or {}) do entry.unsure = true end
+        end
+        for _, entry in ipairs(best and best.entries or {}) do entry.unsure = true end
     end
     heading(tooltip, HEADING, "FPL")
-    local entries = C.entriesOf(cache, rows, sameName)
+    local entries = best and best.entries or C.entriesOf(cache, rows, sameName)
     verdictLines(tooltip, entries, estimated and warnings and warnings[1] ~= nil, warn,
-        entries[1] and not (oldNote and oldNote:find("ompared with", 1, true)))
+        not best and entries[1] and not (oldNote and oldNote:find("ompared with", 1, true)), best)
     outdatedLine(tooltip, baseline == false, shift)
     if oldNote then tooltip:AddLine(oldNote, AMBER[1], AMBER[2], AMBER[3], true) end
-    local close, water = drawRows(tooltip, entries, true, shift)
+    if restNote then tooltip:AddLine(restNote, AMBER[1], AMBER[2], AMBER[3], true) end
+    local close, water, columns = false, false, shift and rest and not rest.barred
+    if columns then close, water = drawColumns(tooltip, cache, best, rest)
+    else
+        if best then drawSwaps(tooltip, best, rest) end
+        if shift or not best then close, water = drawRows(tooltip, entries, true, shift) end
+    end
     local enchantNote = not twoHand and ns.itemEnchants.candidate(tooltip, cache, link, rows, rangeText)
     showSets(tooltip, uses, shift)
     if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
@@ -734,27 +836,28 @@ local function showCandidate(tooltip, data, cache, link, key, shown, item, liste
     local extra = {}
     if enchantNote then extra[#extra + 1] = { enchantNote, 0.75, 0.75, 0.75 } end
     if listed then extra[#extra + 1] = { LISTED, 0.75, 0.75, 0.75 } end
-    if wornGuess then
-        extra[#extra + 1] = { wornGuess.name .. " is not in the score table: its value is estimated from its stats.",
+    for _, guess in ipairs({ wornGuess or rest and rest.guess, wornGuess and rest and rest.guess }) do
+        extra[#extra + 1] = { guess.name .. " is not in the score table: its value is estimated from its stats.",
             0.75, 0.75, 0.75 }
-    end
-    if wornGuess and wornGuess.warnings then
-        for _, note in ipairs(wornGuess.warnings) do
-            extra[#extra + 1] = { wornGuess.name .. " - " .. note, AMBER[1], AMBER[2], AMBER[3] }
+        for _, note in ipairs(guess.warnings or {}) do
+            extra[#extra + 1] = { guess.name .. " - " .. note, AMBER[1], AMBER[2], AMBER[3] }
         end
     end
     if stale then extra[#extra + 1] = { MSG.stale[2], 0.8, 0.8, 0.8 } end
     local zone = zoneLine(cache)
     if zone then extra[#extra + 1] = { zone, 0.75, 0.75, 0.75 } end
     extra[#extra + 1] = { UNITS, 0.75, 0.75, 0.75 }
-    if close then extra[#extra + 1] = { UNCERTAIN_NOTE, 0.75, 0.75, 0.75 } end
+    if columns then extra[#extra + 1] = { PAIR_NOTE, 0.75, 0.75, 0.75 } end
+    if close then extra[#extra + 1] = { columns and MARK_NOTE or UNCERTAIN_NOTE, 0.75, 0.75, 0.75 } end
     if water then extra[#extra + 1] = { WATER_NOTE, 0.75, 0.75, 0.75 } end
     local seen = {}
-    for i = 1, #cache.profiles do
-        local row = scores[i]
-        if row then
-            addNote(extra, seen, row.caveat)
-            for _, note in ipairs(type(row.caveats) == "table" and row.caveats or {}) do addNote(extra, seen, note) end
+    for _, list in ipairs({ best and best.scores or scores, rest and rest.scores }) do
+        for i = 1, #cache.profiles do
+            local row = list[i]
+            if row then
+                addNote(extra, seen, row.caveat)
+                for _, note in ipairs(type(row.caveats) == "table" and row.caveats or {}) do addNote(extra, seen, note) end
+            end
         end
     end
     for _, line in ipairs(extra) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
