@@ -133,7 +133,9 @@ logging off, or a PC service problem.
 
 The large icon is the cast to press now, with the goal above its name. An icon on its right is a Judgement to press
 together with it. "Likely next" is a forecast from what is ready now and changes with the fight. Below it stand at most
-one red cue and two blue ones. The panel is compact by default; with Compact off (`/fpl rotation compact`) it also lists
+one red cue and two blue ones. The panel keeps one size in and out of a pull, so it never grows over another frame. With two
+or three cues due, they take the place of "Likely next" and get smaller. A line about an enemy on a party member stays in view
+beside up to two cues. The panel is compact by default; with Compact off (`/fpl rotation compact`) it also lists
 the abilities in order, their conditions and the mana reminders. The cross hides the panel and `/fpl rotation show` brings
 it back. Auto mode uses the attacker count to select Single trash, 2-4 mobs or 5+ mobs. A boss keeps the boss order until
 five or more enemies are on you. It marks an
@@ -161,8 +163,8 @@ the last pull's checks. `recovery_without_id` records whether the panel detected
 
 ### Prep and talents
 
-Prep shows the carried consumables and armor kits that you ticked in the consumables checklist, out of combat, even when
-you are alone outdoors. It recommends one item per missing buff group. The PC's advice table ranks the choices. A temporary
+A line that starts with "Use:" names the carried consumables and armor kits that you ticked in the consumables checklist,
+with how many you carry. It shows out of combat, even when you are alone outdoors. It recommends one item per missing buff group. The PC's advice table ranks the choices. A temporary
 main-hand enchant suppresses oil reminders. Any Well Fed buff suppresses food reminders.
 
 For example, if you carry Mithril Head Trout and have no Well Fed buff, eat for at least 10 seconds.
@@ -176,11 +178,14 @@ You can open it with prep reminders or the panel turned off. Only carried items 
 With advice installed, an unspent point can show the next planned talent if your build still follows the
 plan. Toggle these reminders with `/fpl rotation talents` and `/fpl rotation prep`.
 
+The compact panel has room for four lines of reminders between pulls. When there are more, the last line says "More in
+Preparation": a click on the panel's header opens that page, and its Consumables button opens the checklist.
+
 ### Moving and sizing the panel
 
-Drag the unlocked panel to move it. Drag its bottom-right corner sideways for width or vertically for the
-number of prep reminders. All reminders show by default. With fewer than two reminders, vertical dragging
-changes the number of rotation rows. The panel fades to 60% out of combat with no enemy targeted.
+Drag the unlocked panel to move it. Drag its bottom-right corner sideways for the width. With Compact off, drag it
+vertically for the number of abilities in the list. Only these settings and switching Compact change the panel's size. A text
+that is too long for the width ends in "...". The panel fades to 60% out of combat with no enemy targeted.
 See [addon commands](#addon-commands) for locking, scaling and resetting it.
 
 ### Updating priorities
@@ -197,9 +202,9 @@ No order lists Hammer of Justice either: the panel names it [while an enemy cast
 
 ## Before the pull
 
-Between pulls inside a dungeon the panel's notes show two lists the PC wrote from your logs: the trash there that
-lives 15 seconds or more when fought alone ("Open Crusader + Judgement on"), and the Undead and Demons seen there
-("Exorcism hits"). The game hides each mob's name inside a dungeon, so the glows can't apply these to your target;
+Inside a dungeon, the Preparation page's "Dungeon notes" show three lists the PC wrote from your logs: the trash there that
+lives 15 seconds or more when fought alone ("Crusader targets"), the Undead and Demons seen there, which Exorcism hits, and
+the likely casters and healers. Click the panel's header between pulls to open the page. The game hides each mob's name inside a dungeon, so the glows can't apply these to your target;
 you can see which mob it is.
 
 With pull size on Auto, target a living hostile elite or boss to preview its opening seal.
@@ -334,8 +339,8 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation lock` | Lock or unlock the panel's position |
 | `/fpl rotation scale <0.5-2>` | The panel's size |
 | `/fpl rotation prep` | Toggle the reminders ticked in the consumables checklist |
-| `/fpl rotation reset` | Restore the starting position, automatic width and all prep rows |
-| `/fpl rotation width <n\|auto>` | The panel's smallest width; longer text still widens it |
+| `/fpl rotation reset` | Restore the starting position and the automatic width |
+| `/fpl rotation width <n\|auto>` | The panel's width, from 220 to 420; `auto` is 300 |
 | `/fpl rotation fade` | Turn the 60% fade out of combat with no enemy targeted on or off |
 | `/fpl rotation eui` | Match EllesmereUI's font and colours and use the Forever border from Damage Meters or Chat when available (off by default) |
 | `/fpl rotation compact` | Show the next actions only (on by default), or also the ability list with its conditions and the notes |

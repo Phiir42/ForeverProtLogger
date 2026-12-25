@@ -51,6 +51,7 @@ local function named(kind)
 end
 local NEXT, PAIR, ARMED = named("next"), named("pair"), named("armed")
 local nextKey, pairKey, costlyKey
+local NONE = {}
 
 -- What the styled panel shows after a refresh; nil when it is hidden.
 function C.panel(st)
@@ -67,11 +68,13 @@ function C.panel(st)
         if key then R.cue(key, true) end
         pairKey = key
     end
-    R.cue("note not on you", view and st.taunt)
-    R.cue("note rebuff", view and st.rebuff)
-    R.cue("note seal before a pull", view and st.seals)
-    R.cue("note trinket", view and st.trinket)
-    R.cue("note aura", view and st.aura and st.aura ~= st.aura_running)
+    -- A note counts only while the panel has room for it.
+    local noted = view and view.noted or NONE
+    R.cue("note not on you", noted.taunt)
+    R.cue("note rebuff", noted.rebuff)
+    R.cue("note seal before a pull", noted.seals)
+    R.cue("note trinket", noted.trinket)
+    R.cue("note aura", noted.aura)
     R.cue("armed Holy Shield cover", view and view.survivalShare)
     local armed = view and view.costlyShare and ARMED[st.costly] or nil
     if armed ~= costlyKey then
@@ -98,7 +101,6 @@ local function timesOf(list, open, began, now)
     return #out > 0 and table.concat(out, ";") or nil
 end
 
-local NONE = {}
 -- Adds the pull's row; R.endPull calls it with the pull it ended.
 function C.endPull(p, db, snapshot)
     local now, cues = GetTime(), {}

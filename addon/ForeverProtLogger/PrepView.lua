@@ -511,10 +511,11 @@ local function drawBuffs()
     end
     local name = R.aura and R.aura.name or running
     if name then
-        local row = own[1]
+        local row, split = own[1], R.auraSplit(R.d)
         row.name, row.id = name, R.book and R.book[name] and R.book[name].spell_id
         row.active = not R.aura or R.aura.running == name
-        row.sub = not row.active and running and running ~= name and "Now " .. running or R.auraSplit(R.d) or "Party aura"
+        row.sub = not row.active and running and running ~= name and "Now " .. running
+            .. (split and "\n" .. split or "") or split or "Party aura"
         shown[#shown + 1] = row
     end
     b.count:SetText(P.asked > 0 and P.blessed .. " of " .. P.asked .. " blessed" or "")

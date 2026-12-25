@@ -1,7 +1,7 @@
 """Prep reminders from the mock client's bags and player buffs."""
 import unittest
 
-from harness import Game
+from harness import Game, prep_items
 from test_options import SETTINGS_STUB
 
 
@@ -23,7 +23,7 @@ class PrepInventory(unittest.TestCase):
     def reminders(self):
         self.g.ns.rotation.R.refresh()
         self.assertEqual(self.g.errors, [])
-        return [note[2] for note in self.g.ns.rotationView.state.notes.values() if note[1] == "prep"]
+        return prep_items(self.g.ns.rotationView)
 
     def test_unreadable_slots_keep_other_items_and_retry_without_a_bag_event(self):
         g = self.g
@@ -40,11 +40,11 @@ class PrepInventory(unittest.TestCase):
                 return read(bag, slot)
             end
         """)
-        self.assertEqual(self.reminders(), ["Elixir of Holy Power (5 in bags)"])
+        self.assertEqual(self.reminders(), ["Elixir of Holy Power (5)"])
         self.assertIsNone(g.ns.rotation.R.bags)
         g.G.C_Container.GetContainerItemInfo = original
         g.fire("UNIT_AURA", "player", {})
-        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (5 in bags)", "Lobster Stew (3 in bags)"])
+        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (5)", "Lobster Stew (3)"])
         self.assertIsNotNone(g.ns.rotation.R.bags)
 
     def test_outdoors_the_list_shows_in_a_group_and_alone(self):
@@ -82,8 +82,8 @@ class PrepInventory(unittest.TestCase):
         self.item(0, 11, 8364, "Mithril Head Trout", 7)
         self.item(0, 12, 20746, "Lesser Wizard Oil", 1)
         self.item(0, 13, 99999, "Test Scroll", 2)
-        self.assertCountEqual(self.reminders(), ["Mithril Head Trout (7 in bags)", "Lesser Wizard Oil (1 in bags)",
-                                                 "Test Scroll (2 in bags)"])
+        self.assertCountEqual(self.reminders(), ["Mithril Head Trout (7)", "Lesser Wizard Oil (1)",
+                                                 "Test Scroll (2)"])
         missing = self.missing()
         for name in ("Trout", "Yellowtail", "Oil", "Test Scroll"):
             self.assertNotIn(name, missing)
@@ -116,11 +116,11 @@ class PrepInventory(unittest.TestCase):
         self.assertEqual(self.reminders(), [])
         g.setLevel(25)
         g.fire("UNIT_AURA", "player", {})
-        self.assertEqual(self.reminders(), ["Mithril Head Trout (7 in bags)"])
+        self.assertEqual(self.reminders(), ["Mithril Head Trout (7)"])
         g.addAura(dict(spellId=1249519, name="Well Fed", duration=900))
         self.assertEqual(self.reminders(), [])
         g.removeAura(1249519)
-        self.assertEqual(self.reminders(), ["Mithril Head Trout (7 in bags)"])
+        self.assertEqual(self.reminders(), ["Mithril Head Trout (7)"])
 
     def test_unlisted_food_requires_a_well_fed_tooltip(self):
         g = self.g
@@ -128,7 +128,7 @@ class PrepInventory(unittest.TestCase):
         for slot, text in [(11, "Restores health."), (12, "You will become well fed and gain 10 Stamina.")]:
             g.setBagItem(0, slot, dict(id=990000 + slot, name=f"Food {slot}", classID=0, subID=5,
                                         q=1, ilvl=35, req=25, icon=1, stack=20, tip=[["Use: " + text]]), 4)
-        self.assertEqual(self.reminders(), ["Food 12 (4 in bags)"])
+        self.assertEqual(self.reminders(), ["Food 12 (4)"])
         self.assertNotIn("Baked Salmon", self.missing())
         g.setBagItem(0, 12, None)
         self.assertEqual(self.reminders(), [])
@@ -153,7 +153,7 @@ class PrepInventory(unittest.TestCase):
         self.assertEqual(g.G.BagReads, 0)
         self.assertIsNone(g.ns.rotation.R.prep)
         g.G.FPLTestSettings.FPL_prep.set(True)
-        self.assertEqual(self.reminders(), ["Lobster Stew (3 in bags)"])
+        self.assertEqual(self.reminders(), ["Lobster Stew (3)"])
         self.assertGreater(g.G.BagReads, 0)
         self.assertIsNotNone(g.ns.rotation.R.bags)
         g.slash("/fpl rotation prep")
@@ -169,14 +169,13 @@ class PrepInventory(unittest.TestCase):
         self.item(bank, 9, 252462, "Mystic Thick Armor Kit", 4)
         self.assertEqual(g.G.C_Container.GetContainerItemInfo(bank, 7).stackCount, 10)
         self.assertEqual(self.reminders(), [])
-        self.assertEqual(g.ns.rotationView.prepCount, 0)
         self.item(0, 11, 21546, "Elixir of Holy Power", 2)
         self.item(4, 1, 21546, "Elixir of Holy Power", 3)
         self.item(1, 3, 13933, "Lobster Stew", 1)
-        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (5 in bags)", "Lobster Stew (1 in bags)"])
+        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (5)", "Lobster Stew (1)"])
         g.setBagItem(0, 11, None)
         g.setBagItem(4, 1, None)
-        self.assertEqual(self.reminders(), ["Lobster Stew (1 in bags)"])
+        self.assertEqual(self.reminders(), ["Lobster Stew (1)"])
 
     def test_active_effects_hide_only_the_matching_carried_items(self):
         g = self.g
@@ -184,13 +183,13 @@ class PrepInventory(unittest.TestCase):
         self.item(0, 11, 21546, "Elixir of Holy Power", 1)
         self.item(0, 12, 13454, "Greater Arcane Elixir", 1)
         self.item(0, 13, 13935, "Baked Salmon", 2)
-        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (1 in bags)",
-                                                 "Greater Arcane Elixir (1 in bags)",
-                                                 "Baked Salmon (2 in bags)"])
+        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (1)",
+                                                 "Greater Arcane Elixir (1)",
+                                                 "Baked Salmon (2)"])
         g.addAura(dict(spellId=1310077, name="Holy Power", duration=1800))
         g.addAura(dict(spellId=1249519, name="Well Fed", duration=900))
-        self.assertEqual(self.reminders(), ["Greater Arcane Elixir (1 in bags)"])
+        self.assertEqual(self.reminders(), ["Greater Arcane Elixir (1)"])
         g.addAura(dict(spellId=17539, name="Greater Arcane Elixir", duration=3600))
         self.assertEqual(self.reminders(), [])
         g.removeAura(1310077)
-        self.assertEqual(self.reminders(), ["Elixir of Holy Power (1 in bags)"])
+        self.assertEqual(self.reminders(), ["Elixir of Holy Power (1)"])

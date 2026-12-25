@@ -9,12 +9,16 @@ local rotation = ns.rotation and ns.rotation.R
 -- Sizes in UI units. The header ends where EllesmereUI's bronze header art does (RotationBorder.lua).
 local PAD, HEAD, HERO, ICON = 14, 29, 82, 46
 local PAIR = 28                 -- the Judgement or item to use with the big icon's cast
+-- The panel's size follows from the player's settings and the installed table, never from the fight or a text, so it
+-- can't grow over another frame. LOWER is the area under the action: "Likely next", the cues and the notes share it.
+local LOWER = 72
 local STRIP, STRIP_ICON = 32, 22                -- "Likely next"
-local CUE, CUE_ICON = 40, 26                    -- one cue: icon, title, reason
-local ROW, ROW_ICON = 18, 16                    -- one line of the ability list
--- The panel's width follows its text, between these. AUTO is the least width while the setting is Auto.
-local MIN_W, AUTO_W, MAX_W = 220, 268, 420
-local COLUMN_GAP = 12           -- between a dungeon mob's name and what to do about it
+local CUE, CUE_ICON, SMALL_ICON = 40, 26, 18    -- one cue: icon, title, reason; the icon of a cue with no room for a reason
+local ROW, ROW_ICON, ROWS_TOP = 18, 16, 7       -- one line of the ability list; the space above the list
+local LINE, GAP, NOTE_TOP = 12, 3, 5            -- the least height of a note, the space between notes and above them
+local TWO_LINES = 28            -- of the small font, which takes 11 to 13 a line
+local DETAIL = NOTE_TOP + 3 * (LINE + GAP)      -- three more lines of notes, with Compact off
+local MIN_W, AUTO_W, MAX_W = 220, 300, 420      -- AUTO is the width while the setting is Auto
 V.MIN_W, V.MAX_W = MIN_W, MAX_W
 local HEADER = "PROTECTION"
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -22,6 +26,8 @@ local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
 -- Each note's dot; other kinds use the gold (or EllesmereUI's accent).
 local DOTS = { mana = "blue", new = "todo", prep = "ok", talent = "todo", why = "muted", taunt = "bad", trinket = "todo" }
+-- The notes whose content the preparation page or its checklist shows too.
+local PREPARED = { rebuff = true, trinket = true, aura = true, prep = true, sizes = true, seals = true }
 
 -- Rotation.lua loads first (the .toc order) and shares these two helpers. If it failed to load, this file
 -- still loads, with its own copy of secret(); nothing draws the panel then.
@@ -119,7 +125,7 @@ local function newRow(f)
     r.icon:SetSize(ROW_ICON, ROW_ICON)
     r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     r.name = text(f, "body", ns.ui.C.text)
-    r.cond = text(f, "small", ns.ui.C.muted)   -- cut with "..." only when the panel is at its widest
+    r.cond = text(f, "small", ns.ui.C.muted)   -- cut with "..." when the name leaves too little room
     r.cond:SetJustifyH("RIGHT")
     return r
 end
@@ -212,7 +218,7 @@ local function measure(fs)
     return 0
 end
 
--- Keeps the top-left corner in place when the width changes (Rotation.lua's starting place is the centre).
+-- Keeps the top-left corner in place when the size changes (Rotation.lua's starting place is the centre).
 local function holdTopLeft(f)
     local a = f:GetPoint(1)
     if a == "TOPLEFT" then return end
@@ -232,10 +238,7 @@ local function newNote(f)
     n.dot:SetSize(4, 4)
     n.text = text(f, "small", ns.ui.C.text)
     n.text:SetWordWrap(true)
-    -- The right column of a dungeon mob's line: what to do about it.
-    n.right = text(f, "small", ns.ui.C.title)
-    n.right:SetWordWrap(true)
-    n.right:SetJustifyH("RIGHT")
+    n.text:SetJustifyV("TOP")
     return n
 end
 
@@ -246,44 +249,48 @@ local function newCue(f)
     r.icon = ns.ui.icon(f, CUE_ICON)
     r.title = text(f, "body", ns.ui.C.text)
     r.sub = text(f, "small", ns.ui.C.muted)
+    r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 11, -2)
     return r
 end
 
-local function placeCue(r, f, y)
-    placeSeparator(r.sep, f, y)
-    r.icon:ClearAllPoints()
-    r.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y - (CUE - CUE_ICON) / 2)
+-- Fits a cue's icon and texts into a band `h` high: the reason is left out of a band with room for one line.
+local function fitCue(r, h)
+    local one = h < LOWER / 2
+    local size = one and SMALL_ICON or CUE_ICON
+    local room = V.width - PAD - size - 11 - PAD
+    r.icon:SetSize(size, size)
     r.title:ClearAllPoints()
-    r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 11, 2)
-    r.title:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
-    r.sub:ClearAllPoints()
-    r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 11, -2)
-    r.sub:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+    if one then r.title:SetPoint("LEFT", r.icon, "RIGHT", 11, 0) else r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 11, 2) end
+    r.title:SetWidth(room)
+    r.sub:SetWidth(room)
+    r.sub:SetShown(not one)
+    return size
+end
+
+local function placeCue(r, f, y, h)
+    placeSeparator(r.sep, f, y)
     showRow(r, true)
+    local size = fitCue(r, h)
+    r.icon:ClearAllPoints()
+    r.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y - (h - size) / 2)
 end
 
 -- An armed cue: only the client knows whether it is due, so every part is drawn through its colour, clear or opaque.
 local function newArmed(f)
     local r = CreateFrame("Frame", nil, f)
-    height(r, CUE)
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints(r)
     r.bg:SetColorTexture(1, 1, 1, 1)
     r.edge = edges(r, 0, "BORDER", 1, 1, 1, 1)
     r.rim = r:CreateTexture(nil, "BORDER")
     r.rim:SetColorTexture(1, 1, 1, 1)
-    r.rim:SetSize(CUE_ICON + 4, CUE_ICON + 4)
     r.rim:SetPoint("LEFT", r, "LEFT", PAD - 2, 0)
     r.icon = r:CreateTexture(nil, "ARTWORK")
-    r.icon:SetSize(CUE_ICON, CUE_ICON)
     r.icon:SetPoint("CENTER", r.rim, "CENTER")
     r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     r.title = text(r, "body", ns.ui.C.text)
-    r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 11, 2)
-    r.title:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
     r.sub = text(r, "small", ns.ui.C.muted)
     r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 11, -2)
-    r.sub:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
     return r
 end
 
@@ -333,6 +340,7 @@ local function newHeader(f, ui)
     ui.badgeText = text(h, "small", ns.ui.C.muted)
     ui.badgeText:SetJustifyH("RIGHT")
     ui.badgeText:SetPoint("RIGHT", close, "LEFT", -3, 0)
+    ui.header:SetPoint("RIGHT", ui.badgeText, "LEFT", -8, 0)       -- a long boss name is cut before the count
 end
 
 -- A second action over the action band, every part coloured by the client through a step curve: Holy Shield, opaque only
@@ -366,6 +374,36 @@ local function newCover(f, ui)
     cover:Hide()
 end
 
+local rotationSettings = R0.savedSettings or function() return {} end
+
+-- The most rows that a list of the installed table can fill, counted once per table.
+local countedFor, longest
+local function longestList()
+    local d = rotation and rotation.d
+    if d and d ~= countedFor then
+        countedFor, longest = d, 0
+        for _, p in ipairs(d.profiles or {}) do
+            longest = math.max(longest, #(p.priority or {}))
+            for _, v in pairs(p.variants or {}) do longest = math.max(longest, #(v.priority or {})) end
+        end
+    end
+    return math.min(8, longest and longest > 0 and longest or 8)
+end
+
+-- Gives the panel the size that the settings and the installed table ask for, with its top-left corner in place.
+function V.resize()
+    local s, f, h = rotationSettings(), V.frame, HEAD + HERO + LOWER + 1
+    V.rowCap = longestList()
+    V.rowCount = s.compact ~= true and math.min(V.rowCap, tonumber(s.rows) or 8) or 0
+    if V.rowCount > 0 then h = h + ROWS_TOP + V.rowCount * ROW + DETAIL end
+    local w = math.floor(math.min(MAX_W, math.max(MIN_W, tonumber(s.width) or AUTO_W)) + 0.5)
+    if V.ui.grip and V.ui.grip.dragging then w = V.width end    -- the grip owns the width while it's held
+    if w == V.width and h == V.height then return end
+    if V.width then holdTopLeft(f) end
+    f:SetSize(w, h)
+    V.width, V.height = w, h
+end
+
 -- Draws the panel on Rotation.lua's frame and hides its plain text.
 function V.attach(frame, legacy)
     V.frame, V.legacy, V.last = frame, legacy, nil
@@ -374,8 +412,8 @@ function V.attach(frame, legacy)
     local ui = { rows = {}, notes = {}, cues = {}, armed = {}, seps = {} }
     ui.theme = { accent = {}, bg = {}, edge = {} }
     V.ui = ui            -- set first, so detach can hide whatever was made if a later call raises
-    f:SetWidth(AUTO_W)
-    V.width = AUTO_W
+    V.width, V.height = nil, nil
+    V.resize()
     ui.grain = ns.ui.grain(f)
     ui.grain:SetAlpha(0.60)
     ui.bg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
@@ -409,8 +447,9 @@ function V.attach(frame, legacy)
     ui.name = text(f, "title", C.title)
     ui.name:SetPoint("TOPLEFT", ui.goal, "BOTTOMLEFT", 0, -2)
     ui.sub = text(f, "small", C.muted)
+    ui.sub:SetJustifyV("TOP")
     ui.sub:SetPoint("TOPLEFT", ui.name, "BOTTOMLEFT", 0, -2)
-    -- The Judgement's name, or the enemy to use the action on. Its line is always free, so nothing moves for it.
+    -- The Judgement's name, or the enemy to use the action on. Without one, `sub` may use its line.
     ui.extra = text(f, "small", C.gold)
     ui.extra:SetPoint("TOPLEFT", ui.sub, "BOTTOMLEFT", 0, -2)
 
@@ -420,7 +459,7 @@ function V.attach(frame, legacy)
     ui.next2 = UI.icon(f, STRIP_ICON)
     ui.arrow = UI.glyph(f, "right", 10, C.muted)
     ui.next1 = UI.icon(f, STRIP_ICON)
-    ui.rowSep, ui.noteSep = separator(f), separator(f)
+    ui.rowSep, ui.noteSep, ui.detailSep = separator(f), separator(f), separator(f)
     newCover(f, ui)
     ui.grip = V.grip(f)
 
@@ -428,13 +467,11 @@ function V.attach(frame, legacy)
         if type(part) == "table" and part.Hide then part:Hide()
         elseif type(part) == "table" then for _, fs in ipairs(part) do fs:Hide() end end
     end
-    -- Font replacers can load after the panel: measure again whenever it is shown.
+    -- Font replacers can load after the panel: lay out again whenever it is shown.
     if f.HookScript then f:HookScript("OnShow", function() V.last = nil end) end
 end
 
-local rotationSettings = R0.savedSettings or function() return {} end
-
--- Vertical drags change the number of visible rows so the panel never needs empty padding.
+-- Sideways drags change the width. With Compact off, vertical ones change the number of rows in the ability list.
 function V.grip(f)
     local g = CreateFrame("Button", nil, f)
     g:SetSize(16, 16)
@@ -458,10 +495,7 @@ function V.grip(f)
         if button ~= "LeftButton" or rotationSettings().locked or InCombatLockdown() then return end
         holdTopLeft(f)
         local x, y = GetCursorPosition()
-        local prep = (V.prepCount or 0) > 1
-        self.dragging = { x = x, y = y, w = f:GetWidth(), prep = prep,
-            rows = prep and V.prepShown or (V.state and #V.state.rows or 0),
-            maximum = prep and V.prepCount or V.priorityCount or 0 }
+        self.dragging = { x = x, y = y, w = V.width, rows = V.rowCount }
         self:SetScript("OnUpdate", function()
             local drag = self.dragging
             if InCombatLockdown() or rotationSettings().locked then
@@ -475,17 +509,12 @@ function V.grip(f)
                 f:SetWidth(w)
                 V.width = w
             end
-            local delta = math.floor((drag.y - cy) / scale / (drag.prep and 15 or ROW) + 0.5)
-            local n = math.min(drag.maximum, math.max(drag.prep and 1 or 3, drag.rows + delta))
+            if drag.rows == 0 then return end
+            local delta = math.floor((drag.y - cy) / scale / ROW + 0.5)
+            local n = math.min(V.rowCap, math.max(3, drag.rows + delta))
             if n ~= (drag.current or drag.rows) then
                 drag.current = n
-                if drag.prep then
-                    -- At full height include any items acquired later too.
-                    local s = rotationSettings()
-                    if n == drag.maximum then s.prepRows = nil else s.prepRows = n end
-                else
-                    rotation.command("rows", function() end, n == drag.maximum and 8 or n)
-                end
+                rotation.command("rows", function() end, n == V.rowCap and 8 or n)
                 V.last = nil
                 rotation.refresh()
             end
@@ -500,7 +529,7 @@ function V.grip(f)
         self:SetScript("OnUpdate", nil)
         local changedWidth = self.dragging.w ~= V.width
         self.dragging = nil
-        V.last = nil                -- lay out again at the new width, even if the saved width didn't change
+        V.last = nil                -- lay out again at the new width
         if type(rotation) == "table" and rotation.command then
             if changedWidth then rotation.command("width", function() end, V.width) end
             if type(FPLOptions) == "table" and FPLOptions.refresh then pcall(FPLOptions.refresh) end
@@ -668,6 +697,12 @@ local function paintExtra(ui)
     elseif pair then ui.extra:SetText("+ " .. pair)
     elseif name then ui.extra:SetText("On " .. name)
     else ui.extra:SetText("") end
+    local alone = not pair and not name
+    if ui.subAlone ~= alone then
+        ui.subAlone = alone
+        ui.sub:SetWordWrap(alone)
+        height(ui.sub, alone and TWO_LINES or 0)       -- 0 lets the client size it
+    end
 end
 
 -- The enemy to use the action on, when the caller knows its name; nil clears it.
@@ -675,10 +710,7 @@ function V.focus(name)
     if name ~= nil and (secret(name) or type(name) ~= "string") then name = nil end
     if name == V.focusName then return end
     V.focusName = name
-    if V.ui and V.ui.extra then
-        paintExtra(V.ui)
-        redraw()                            -- a long name can widen the panel
-    end
+    if V.ui and V.ui.extra then paintExtra(V.ui) end
 end
 
 local function before(a, b)
@@ -693,8 +725,8 @@ local function insert(list, cue)
     list[i + 1] = cue
 end
 
--- Fills SHOWN (one red, then up to two blue) and ARMED (the top one first), and returns the gold cue.
-local function chooseCues()
+-- Fills SHOWN (one red, then up to two blue, `most` in all) and ARMED (the top one first), and returns the gold cue.
+local function chooseCues(most)
     for i = #SHOWN, 1, -1 do SHOWN[i] = nil end
     for i = #ARMED, 1, -1 do ARMED[i] = nil end
     local gold
@@ -713,16 +745,16 @@ local function chooseCues()
         local fits
         if cue.kind == "red" then reds = reds + 1; fits = reds == 1
         else blues = blues + 1; fits = blues <= 2 end
-        if fits then n = n + 1; SHOWN[n] = cue end
+        if fits and n < most then n = n + 1; SHOWN[n] = cue end
     end
     return gold
 end
 
+-- A carried consumable in the note that lists them: its name and how many you carry.
 function V.prepLine(e)
     local name = e.kind == "kit" and ("Armor kit: " .. tostring(e.slot_name or e.slot or "?"):lower())
         or tostring(e.name or "?")
-    if e.known == false then return name .. " (check)" end
-    return name .. " (" .. e.count .. " in bags)"
+    return name .. (e.known == false and " (check)" or " (" .. e.count .. ")")
 end
 
 -- The prep list's fields that change the panel (value sets the order), compared one by one: the data side may
@@ -755,7 +787,7 @@ local function same(st, last)
         or st.left ~= last.left or st.mode ~= last.mode
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.auraSizes ~= last.auraSizes
-        or st.seals ~= last.seals or st.eui ~= last.eui or st.tips ~= last.tips
+        or st.seals ~= last.seals or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent or st.trinket ~= last.trinket
         or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff
@@ -796,16 +828,15 @@ local function remember(st)
 end
 
 -- A render finishes before the next begins, so its lists are reused.
-local ROWS, NOTES, CELLS, LINES, TIMERS, ORDER, EMPTY = {}, {}, {}, {}, {}, {}, {}
+local ROWS, NOTES, CELLS, LINES, TIMERS, ORDER, CARRIED, EMPTY = {}, {}, {}, {}, {}, {}, {}, {}
 local sortPrep
 
-local function addNote(kind, left, right)
+local function addNote(kind, words)
     local n = #NOTES + 1
     local line = LINES[n]
     if not line then line = {}; LINES[n] = line end
-    line[1], line[2], line[3] = kind, left, right
+    line[1], line[2] = kind, words
     NOTES[n] = line
-    return line
 end
 
 local function prepFirst(i, j)
@@ -923,46 +954,37 @@ local function showPair(st, ui, gold)
     paintExtra(ui)
 end
 
--- The PC's dungeon tips (pipeline/dungeon_tips.py) as one line per mob: its name, then everything the tips say about
--- it. The player sees a mob and looks up its name, so a mob that is in several lists gets one line. Mobs to open on come
--- first, then the ones Exorcism hits, then the casters, each in the PC's order.
-local TIP_LISTS = { { "long", "Crusader + Judgement" }, { "exorcism", "Exorcism" }, { "mana", "caster" } }
-local function dungeonMobs(tips)
-    local byName = {}
-    for _, list in ipairs(TIP_LISTS) do
-        for _, name in ipairs(tips[list[1]] or EMPTY) do
-            local line = byName[name]
-            if line then line[3] = line[3] .. ", " .. list[2]
-            else
-                if next(byName) == nil then addNote("label", "Mobs in this dungeon") end
-                byName[name] = addNote("mob", name, list[2])
-            end
-        end
+-- The carried consumables that you ticked, the most valuable first and equal or unknown values in the list's order.
+local function carried(prep)
+    local order, names = ORDER, CARRIED
+    for i = #order, 1, -1 do order[i] = nil end
+    for i = #names, 1, -1 do names[i] = nil end
+    for i, e in ipairs(prep) do
+        if type(e) == "table" and (tonumber(e.count) or 0) > 0 then order[#order + 1] = i end
     end
+    sortPrep = prep
+    table.sort(order, prepFirst)
+    sortPrep = nil
+    for k, i in ipairs(order) do names[k] = V.prepLine(prep[i]) end
+    return #names > 0 and "Use: " .. table.concat(names, ", ") or nil
 end
 
+-- The notes in the order in which they get the room. The talent comes before the notes that Preparation shows too.
 local function fillRows(st)
     local profile, when, spells, rows = st.profile, st.when or EMPTY, st.spells or EMPTY, ROWS
     local detail = not st.compact
-    -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
+    -- An enemy on a party member comes first: it is an action.
     if st.taunt then addNote("taunt", st.taunt) end
-    if st.rebuff then addNote("aura", "Rebuff: " .. st.rebuff) end
+    -- The next planned talent while a point is unspent, out of combat.
+    if st.talent then addNote("talent", "Talent point: " .. tostring(st.talent)) end
+    if st.rebuff then addNote("rebuff", "Rebuff: " .. st.rebuff) end
     -- Between dungeon pulls, a trinket to put on: the time for it ends with the next pull.
     if st.trinket then addNote("trinket", st.trinket) end
-    if detail then
-        if st.because then
-            addNote("why", st.because .. (st.history and " (" .. st.history .. " kills)" or "")
-                .. (st.left and "   ~" .. st.left .. "s left" or ""))
-        end
-        if st.lead then addNote("mana", st.lead) end
-        if st.budget then addNote("mana", st.budget) end
-    end
     -- The compact panel shows the list only when the addon can't follow your casts and the list is all there is.
     if detail or st.lost then
         local timers = TIMERS
         for name in pairs(timers) do timers[name] = nil end
         for name, seconds in (st.timers or ""):gmatch("([^|=]+)=(%d+)") do timers[name] = seconds .. "s" end
-        V.priorityCount = math.min(8, #(profile.priority or EMPTY))
         for n, name in ipairs(profile.priority or EMPTY) do
             if n > (st.rows or 8) then break end
             local cell = CELLS[n]
@@ -978,33 +1000,22 @@ local function fillRows(st)
         addNote("aura", "Aura: " .. short(st.aura)
             .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)"))
     end
-    -- Before a pull, the aura for each pull size when they differ: a change in combat costs a global cooldown.
-    if st.auraSizes then addNote("aura", "Aura by pull size: " .. st.auraSizes) end
-    -- Before a dungeon pull, the seal to open with for each pull size.
-    if st.seals then addNote("aura", "Seal before a pull: " .. st.seals) end
-    -- The next planned talent while a point is unspent, out of combat.
-    if st.talent then addNote("talent", "Talent point: " .. tostring(st.talent)) end
-    if st.tips then dungeonMobs(st.tips) end
-    -- Show only carried items. Keep the original order for equal or unknown values.
-    local prep = st.prep
-    if prep and #prep > 0 then
-        local order = ORDER
-        for i = #order, 1, -1 do order[i] = nil end
-        for i, e in ipairs(prep) do
-            if type(e) == "table" and (tonumber(e.count) or 0) > 0 then order[#order + 1] = i end
-        end
-        sortPrep = prep
-        table.sort(order, prepFirst)
-        sortPrep = nil
-        if #order > 0 then
-            local limit = tonumber(rotationSettings().prepRows) or #order
-            V.prepCount, V.prepShown = #order, math.min(#order, math.max(1, math.floor(limit)))
-            local hidden = #order - V.prepShown
-            addNote("label", hidden > 0 and ("Prep (+" .. hidden .. " more)") or "Prep")
-            for k = 1, V.prepShown do addNote("prep", V.prepLine(prep[order[k]])) end
-        end
+    if st.prep then
+        local names = carried(st.prep)
+        if names then addNote("prep", names) end
     end
+    -- Before a pull, the aura for each pull size when they differ: a change in combat costs a global cooldown.
+    if st.auraSizes then addNote("sizes", "Aura by pull size: " .. st.auraSizes) end
+    -- Before a dungeon pull, the seal to open with for each pull size.
+    if st.seals then addNote("seals", "Seal before a pull: " .. st.seals) end
     if detail then
+        -- Why this list is the one shown.
+        if st.because then
+            addNote("why", st.because .. (st.history and " (" .. st.history .. " kills)" or "")
+                .. (st.left and "   ~" .. st.left .. "s left" or ""))
+        end
+        if st.lead then addNote("mana", st.lead) end
+        if st.budget then addNote("mana", st.budget) end
         if profile.reserve_shield then addNote("mana", "Keep enough mana for Holy Shield.") end
         if profile.lower_ranks and #profile.lower_ranks > 0 then
             addNote("mana", "Low mana: use a lower Consecration rank.")
@@ -1017,9 +1028,8 @@ local function fillRows(st)
     end
 end
 
--- "Likely next". In a pull the band stays, empty when nothing else is ready, so the panel doesn't change height.
-local function placeStrip(st, ui, f, y)
-    local on = st.pull and st.upcoming and not st.lost and not st.empty or false
+-- "Likely next". Its place stays while it is on, empty when nothing else is ready.
+local function placeStrip(st, ui, f, y, on)
     ui.strip:SetShown(on)
     ui.stripSep:SetShown(on)
     local one, two = on and st.preview or nil, on and st.preview2 or nil
@@ -1044,27 +1054,27 @@ local function placeStrip(st, ui, f, y)
     return y - STRIP
 end
 
--- The cues Lua knows to be due, a band each. Returns the new y and where the armed cues go: over the first blue band.
-local function placeCues(ui, f, y)
+-- The cues Lua knows to be due, a band of height h each. Returns the new y and where the first blue one is.
+local function placeCues(ui, f, y, h)
     local C, over = ns.ui.C, nil
     for i, cue in ipairs(SHOWN) do
         local r = ui.cues[i] or newCue(f)
         ui.cues[i] = r
         if cue.kind ~= "red" and not over then over = y end
-        placeCue(r, f, y)
         r.icon:SetTexture(cue.icon)
         r.title:SetText(cue.title)
         r.title:SetTextColor(rgb(cue.kind == "red" and C.bad or C.blue))
         r.sub:SetText(cue.sub or "")
-        y = y - CUE
+        placeCue(r, f, y, h)
+        y = y - h
     end
     for i = #SHOWN + 1, #ui.cues do showRow(ui.cues[i], false) end
     return y, over
 end
 
--- The armed cues in one place, the most urgent on top. With no blue band they hang below the panel, so they cover
--- nothing and nothing moves when one appears.
-local function placeArmed(ui, f, over)
+-- The armed cues in one place, the most urgent on top: over the first blue band, else over the space kept free for them,
+-- or over the notes while nothing is due. Nothing moves when one appears.
+local function placeArmed(ui, f, y, h)
     local base = (f:GetFrameLevel() or 0) + 70
     for i, cue in ipairs(ARMED) do
         local r = ui.armed[i] or newArmed(f)
@@ -1072,9 +1082,11 @@ local function placeArmed(ui, f, over)
         cue.row = r
         r:SetFrameLevel(base + 2 * (#ARMED - i))
         r:ClearAllPoints()
-        local corner = over and "TOP" or "BOTTOM"
-        r:SetPoint("TOPLEFT", f, corner .. "LEFT", 0, over or -3)
-        r:SetPoint("TOPRIGHT", f, corner .. "RIGHT", 0, over or -3)
+        r:SetPoint("TOPLEFT", f, "TOPLEFT", 0, y)
+        r:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, y)
+        height(r, h)
+        local size = fitCue(r, h) + 4
+        r.rim:SetSize(size, size)
         r.icon:SetTexture(cue.icon or QUESTION)
         r.title:SetText(cue.title)
         r.sub:SetText(cue.sub or "")
@@ -1085,12 +1097,8 @@ local function placeArmed(ui, f, over)
 end
 
 local function placeRows(ui, f, rows, gold, y)
-    ui.rowSep:SetShown(#rows > 0)
-    if #rows > 0 then
-        placeSeparator(ui.rowSep, f, y)
-        y = y - 7
-    end
     local C = ns.ui.C
+    local room = V.width - (PAD + 12 + ROW_ICON + 5 + PAD)      -- what a name and its condition share
     for i, data in ipairs(rows) do
         local r = ui.rows[i]
         if not r then
@@ -1108,105 +1116,122 @@ local function placeRows(ui, f, rows, gold, y)
         r.icon:SetTexture(data.icon)
         r.name:SetText(data.name)
         r.cond:SetText(data.cond)
+        -- The condition gets what the name leaves.
+        local w = data.cond ~= "" and measure(r.cond) or 0
+        r.cond:SetWidth(w > 0 and math.max(1, math.min(w + 1, room - measure(r.name) - 6)) or 0)
         y = y - ROW
     end
     for i = #rows + 1, #ui.rows do showRow(ui.rows[i], false) end
-    return y
 end
 
-local function fitWidth(ui, f, rows, notes, st)
-    -- Width: the widest line of each part, at least the player's own width (settings.width).
-    local nameW, condW = 0, 0
-    for i = 1, #rows do
-        nameW = math.max(nameW, measure(ui.rows[i].name))
-        condW = math.max(condW, measure(ui.rows[i].cond))
-    end
-    local fixed = PAD + 12 + ROW_ICON + 5 + PAD            -- left edge to the name, and the right padding
-    local gap = condW > 0 and 6 or 0
-    local want = fixed + nameW + gap + condW
-    local left, right = PAD + ICON + 14, PAD + (V.pairName and PAIR + 14 or 0)
-    want = math.max(want, left + math.max(measure(ui.name), measure(ui.sub), measure(ui.extra)) + right)
-    want = math.max(want, PAD + 17 + 7 + measure(ui.header) + 16 + measure(ui.badgeText) + 30)
-    for i = 1, #SHOWN do
-        want = math.max(want, PAD + CUE_ICON + 11 + math.max(measure(ui.cues[i].title), measure(ui.cues[i].sub)) + PAD)
-    end
-    for i, note in ipairs(notes) do
+local HEIGHTS, FITS, DRAWN_NOTES = {}, {}, {}   -- by note: its text's height, the height it gets or false; the drawn notes
+
+-- Sets every note's text and reads how high it is, wrapped at the panel's width.
+local function measureNotes(ui, f)
+    local room = V.width - 2 * PAD - 10
+    for i, note in ipairs(NOTES) do
         local n = ui.notes[i] or newNote(f)
         ui.notes[i] = n
         n.text:SetText(note[2])
-        n.right:SetText(note[3] or "")
-        want = math.max(want, PAD + 10 + measure(n.text) + (note[3] and COLUMN_GAP + measure(n.right) or 0) + PAD)
-    end
-    local width = math.min(MAX_W, math.max(want, tonumber(st.width) or AUTO_W, MIN_W))
-    -- In a pull the panel only grows, so its right edge doesn't follow each new spell name.
-    if st.pull then width = math.max(width, V.pullWidth or 0); V.pullWidth = width else V.pullWidth = nil end
-    if ui.grip and ui.grip.dragging then width = V.width end   -- the grip owns the width while it's held
-    if width ~= V.width then
-        holdTopLeft(f)
-        width = math.floor(width + 0.5)
-        f:SetWidth(width)
-        V.width = width
-    end
-    -- Past MAX_W the action's lines are cut with "...".
-    local room = V.width - left - right
-    ui.name:SetWidth(room)
-    ui.sub:SetWidth(room)
-    ui.extra:SetWidth(room)
-    -- Conditions take what the names leave; only past MAX_W does that cut one.
-    local condRoom = math.max(0, V.width - fixed - nameW - gap)
-    for i = 1, #rows do
-        local r = ui.rows[i]
-        local w = measure(r.cond)
-        r.cond:SetWidth(w > 0 and math.min(w + 1, condRoom) or 0)
+        n.text:SetWidth(room)
+        n.text:SetHeight(0)                             -- 0 lets the client size it
+        local h = n.text:GetStringHeight()
+        HEIGHTS[i] = math.max(LINE, type(h) == "number" and not secret(h) and math.ceil(h) or 0)
     end
 end
 
-local function textHeight(fs)
-    local h = fs:GetStringHeight()
-    return type(h) == "number" and not secret(h) and h or 0
-end
-
-local function placeNotes(ui, f, notes, gold, y)
-    ui.noteSep:SetShown(#notes > 0)
-    if #notes > 0 then
-        y = #ROWS > 0 and y - 4 or y
-        placeSeparator(ui.noteSep, f, y)
-        y = y - 8
-    end
-    local C = ns.ui.C
-    for i, note in ipairs(notes) do
-        local n = ui.notes[i]
-        -- A mob's name keeps its width and the right column wraps in what is left.
-        local room = V.width - 2 * PAD - 10
-        local nameRoom = note[3] and math.min(measure(n.text) + 1, room * 0.6) or room
-        n.text:SetWidth(nameRoom)
-        n.right:SetShown(note[3] ~= nil)
-        if note[3] then
-            n.right:SetWidth(room - nameRoom - COLUMN_GAP)
-            n.right:ClearAllPoints()
-            n.right:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, y)
+-- Gives the notes from number `first` on their heights in `room`. A note that doesn't fit whole is left out. Only the
+-- first one and the list of consumables are cut instead. True when something that Preparation shows is missing.
+local function fitNotes(first, room)
+    local missing = false
+    for i = first, #NOTES do
+        local kind, h = NOTES[i][1], HEIGHTS[i]
+        if h > room then
+            missing = missing or PREPARED[kind] or false
+            h = (i == first or kind == "prep") and room >= LINE and room or false
         end
-        n.text:ClearAllPoints()
-        local label = note[1] == "label"
-        n.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + (label and 1 or 10), y)
-        n.text:Show()
-        n.dot:SetShown(not label)
-        n.text:SetTextColor(rgb(label and gold or C.text))
-        if not label then
-            local c = C[DOTS[note[1]]] or gold
+        FITS[i] = h
+        if h then room = room - h - GAP end
+    end
+    return missing
+end
+
+-- Draws the notes from number `first` on between y and `bottom`. In the last area the remaining ones are left out, and out
+-- of combat a line says where they are. Returns the first note that is still to draw.
+local function placeNotes(ui, f, sep, gold, first, y, bottom, last, pull)
+    local room, count, C = y - bottom - NOTE_TOP, #NOTES, ns.ui.C
+    if first > count or room < LINE then sep:Hide(); return first end
+    placeSeparator(sep, f, y)
+    y = y - NOTE_TOP
+    if fitNotes(first, room) and last and not pull and room >= 2 * LINE + GAP then
+        fitNotes(first, room - LINE - GAP)
+        addNote("more", "More in Preparation")
+        local n = ui.notes[count + 1] or newNote(f)
+        ui.notes[count + 1] = n
+        n.text:SetText("More in Preparation")
+        n.text:SetWidth(V.width - 2 * PAD - 10)
+        FITS[count + 1] = LINE
+    end
+    for i = first, #NOTES do
+        local n, kind, h = ui.notes[i], NOTES[i][1], FITS[i]
+        if not h and not last then return i end
+        if h then
+            n.text:SetHeight(kind ~= "more" and h or 0)
+            n.text:ClearAllPoints()
+            n.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 10, y)
+            n.text:SetTextColor(rgb(kind == "more" and C.muted or C.text))
+            n.text:Show()
+            n.dot:SetShown(kind ~= "more")
+            local c = C[DOTS[kind]] or gold
             n.dot:SetColorTexture(c[1], c[2], c[3], 1)
             n.dot:ClearAllPoints()
             n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, y - 4)
+            DRAWN_NOTES[#DRAWN_NOTES + 1] = NOTES[i]
+            V.noted[kind] = true
+            y = y - h - GAP
         end
-        y = y - math.max(12, textHeight(n.text), note[3] and textHeight(n.right) or 0) - 3
     end
-    for i = #notes + 1, #ui.notes do showRow(ui.notes[i], false) end
-    if #notes > 0 or #ROWS > 0 then y = y - 6 end
-    f:SetHeight(-y + 1)
+    return #NOTES + 1
+end
+
+-- Shares the area under the action. "Likely next" gives way to a second cue, and to an enemy on a party member as soon
+-- as one cue is due, because that is an action too. Cues get lower bands when more has to fit.
+local function placeLower(st, ui, f, gold, claim)
+    local y, bottom, bands, blue = -HEAD - HERO, -HEAD - HERO - LOWER, #SHOWN, false
+    for i = 1, #SHOWN do blue = blue or SHOWN[i].kind ~= "red" end
+    local slot = #ARMED > 0 and bands > 0 and not blue         -- a red cue is due: the armed ones need their own place
+    if slot then bands = bands + 1 end
+    local h = (bands > 2 or claim and bands == 2) and LOWER / 3 or bands == 2 and LOWER / 2 or CUE
+    y = placeStrip(st, ui, f, y, st.pull and st.upcoming and not st.lost and not st.empty
+        and (bands == 0 or bands == 1 and not claim) or false)
+    local over
+    y, over = placeCues(ui, f, y, h)
+    placeArmed(ui, f, over or y, h)
+    if slot then y = y - h end
+    -- Compact shows the ability list only here, when the addon can't follow your casts.
+    local rows, listed = ROWS, V.rowCount > 0
+    if not listed and #rows > 0 then
+        local room = math.floor((y - bottom - (#NOTES > 0 and NOTE_TOP + LINE or 0)) / ROW)
+        for i = #rows, math.max(1, room) + 1, -1 do rows[i] = nil end
+    end
+    if #rows > 0 then placeSeparator(ui.rowSep, f, listed and bottom or y) else ui.rowSep:Hide() end
+    placeRows(ui, f, rows, gold, listed and bottom - ROWS_TOP or y - 1)
+    if not listed then y = y - #rows * ROW end
+    measureNotes(ui, f)
+    for i = #DRAWN_NOTES, 1, -1 do DRAWN_NOTES[i] = nil end
+    for kind in pairs(V.noted) do V.noted[kind] = nil end
+    for i = 1, #ui.notes do showRow(ui.notes[i], false) end
+    local first = placeNotes(ui, f, ui.noteSep, gold, 1, y, bottom, not listed, st.pull)
+    if listed then
+        placeNotes(ui, f, ui.detailSep, gold, first, bottom - ROWS_TOP - V.rowCount * ROW, 1 - V.height, true, st.pull)
+    else
+        ui.detailSep:Hide()
+    end
 end
 
 -- What the last draw put on the panel, refilled in place: for the grip and the tests.
 local DRAWN = {}
+V.noted = {}                    -- the kinds of the notes on the panel, for RotationCues.lua
 
 -- st is { empty = true } or { profile, why, count, pick, lost, buffs, spells, new, when, ... } from RotationPanel.lua.
 function V.render(st)
@@ -1221,6 +1246,7 @@ function V.render(st)
     V.drawnRevision = V.revision
     V.drawn = (V.drawn or 0) + 1
     V.survivalShare, V.costlyShare, V.action = nil, nil, nil
+    V.resize()
     -- EllesmereUI's bronze header brings its own rule and band.
     local bronze = ui.bronze and ui.bronze.header and true or false
     ui.bar:SetShown(not bronze)
@@ -1228,9 +1254,8 @@ function V.render(st)
     local rows, notes = ROWS, NOTES
     for i = #rows, 1, -1 do rows[i] = nil end
     for i = #notes, 1, -1 do notes[i] = nil end
-    V.prepCount, V.prepShown, V.priorityCount = 0, 0, 0
-
-    local companion = chooseCues()
+    local claim = (st.taunt or st.lost) and true or false       -- something else than the cues must stay in view
+    local companion = chooseCues(claim and 2 or 3)
     if st.empty then
         ui.badgeText:SetText("")
         ui.header:SetText(HEADER)
@@ -1240,13 +1265,12 @@ function V.render(st)
         fillRows(st)
     end
     showPair(st, ui, companion)
-    local over
-    local y = placeStrip(st, ui, f, -HEAD - HERO)
-    y, over = placeCues(ui, f, y)
-    y = placeRows(ui, f, rows, gold, y)
-    fitWidth(ui, f, rows, notes, st)
-    placeNotes(ui, f, notes, gold, y)
-    placeArmed(ui, f, over)
+    -- The action's lines are cut with "..." where they end.
+    local room = V.width - (PAD + ICON + 14) - PAD - (V.pairName and PAIR + 14 or 0)
+    ui.name:SetWidth(room)
+    ui.sub:SetWidth(room)
+    ui.extra:SetWidth(room)
+    placeLower(st, ui, f, gold, claim)
     if V.missing then
         V.retries = (V.retries or 0) + 1
         if V.retries >= RETRIES then V.missing = nil end      -- stop until the spellbook changes
@@ -1255,7 +1279,7 @@ function V.render(st)
     end
     local s = DRAWN
     s.badge, s.goal, s.name, s.sub, s.pair = ui.badgeText:GetText(), ui.goal:GetText(), ui.name:GetText(), ui.sub:GetText(), V.pairName
-    s.glow, s.rows, s.notes, s.cues, s.armed = V.glowing, rows, notes, SHOWN, ARMED
+    s.glow, s.rows, s.notes, s.cues, s.armed = V.glowing, rows, DRAWN_NOTES, SHOWN, ARMED
     s.next1, s.next2 = ui.next1:IsShown() and st.preview or nil, ui.next2:IsShown() and st.preview2 or nil
     s.survival, s.costly = V.survivalShare and st.survival or nil, V.costlyShare and st.costly or nil
     V.state = s
@@ -1270,7 +1294,7 @@ events:SetScript("OnEvent", function(_, event)
     V.last, V.missing, V.retries = nil, nil, nil
     if event == "SPELLS_CHANGED" then V.icons = {}
     elseif C_Timer and C_Timer.After then
-        -- A font replacer can change the fonts a moment after login: measure once more.
+        -- A font replacer can change the fonts a moment after login: lay out once more.
         C_Timer.After(3, function()
             V.last = nil
             if type(rotation) == "table" then rotation.dirty = true end

@@ -19,7 +19,7 @@ local frame, lines, title, nextText
 
 local LINES = 11
 
--- The display's top-left corner stays where it was put: the panel's height changes with the list, and a
+-- The display's top-left corner stays where it was put: the settings can change the panel's size, and a
 -- scale change would move a frame anchored by its offsets (they are in the frame's own scale). The saved
 -- point is that corner in UIParent's bottom-left coordinates, at the frame's scale `scale`.
 local function pin(f, scale)
@@ -662,15 +662,6 @@ local function panelState(st, d, profile, why, pick, casting, fury, buffs, ok, h
     st.uncertain = pull and pull.uncertain or nil
     st.because, st.taunt = nil, nil
     st.rebuff = nil
-    -- Between pulls in a dungeon, the PC's written tips for it (RotationData dungeon_tips, pipeline/dungeon_tips.py):
-    -- the mobs worth opening on with Crusader and Judgement, and the ones Exorcism hits. The game hides each mob's
-    -- name there, so the player applies them.
-    st.tips = nil
-    if not R.pull and d.dungeon_tips then
-        local inside = call("tips_instance", IsInInstance)
-        local zone = inside == true and L.instance("tips_zone")
-        st.tips = plainString(zone) and d.dungeon_tips[zone] or nil
-    end
     if R.pull and R.rebuff and #R.rebuff > 0 then
         -- Righteous Fury on the Next line is left out of the note.
         if fury then
@@ -720,7 +711,7 @@ function R.refresh()
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
         if R.view then
-            EMPTY.width = tonumber(s.width)
+            EMPTY.width, EMPTY.compact, EMPTY.rows = tonumber(s.width), s.compact == true, tonumber(s.rows) or 8
             draw(EMPTY)
         end
         return

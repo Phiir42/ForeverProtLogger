@@ -2,7 +2,7 @@
 draws nothing and stands in for the party's buffs, so the look and those reads need a check in game."""
 import unittest
 
-from harness import Game
+from harness import Game, prep_items
 from test_options import MINIMAP_STUB, SETTINGS_STUB
 
 # Two party members whose buffs the test sets in Buffs, and the two pages' other sources.
@@ -185,6 +185,47 @@ class Preparation(Pages):
         self.g.setInstance(dict(name="Sunken Temple"))
         self.assertEqual(self.lua("return P.here()"), "The Temple of Atal'Hakkar")
 
+    def test_an_aura_to_change_keeps_the_aura_for_each_pull_size(self):
+        self.lua("""R.auraSplit = function() return "Retribution 1;  Devotion 2-4, 5+" end
+            P.readBuffs = function()
+                P.unread, P.need, P.asked, P.blessed, P.missing, P.party = nil, {}, 0, 0, 0, {}
+                R.lastAuras = { { name = "Retribution Aura", mine = true } }
+                R.aura = { name = "Devotion Aura", running = "Retribution Aura" }
+            end""")
+        self.open()
+        self.assertEqual(self.rows("P.buffs.own", "row.sub:GetText()"),
+                         ["Now Retribution Aura\nRetribution 1;  Devotion 2-4, 5+"])
+
+    def test_the_dungeons_enemies_are_named_here_and_not_on_the_panel(self):
+        # The client says "Sunken Temple" and the combat log, which names the tables, "The Temple of Atal'Hakkar".
+        lists = dict(long=["Atal'ai Warrior", "Cursed Atal'ai"], exorcism=["Cursed Atal'ai", "Unliving Atal'ai"],
+                     mana=["Atal'ai Priest", "Atal'ai Witch Doctor", "Nightmare Scalebane"])
+        zone = "The Temple of Atal'Hakkar"
+        self.g.G.Tips = self.g.to_lua({zone: lists, "Maraudon": lists})
+        self.lua("""FPLRotationData = { zone = "The Temple of Atal'Hakkar", guid = UnitGUID("player"), level = UnitLevel("player"),
+            spells = {}, profiles = { { label = "1 attacker", kind = "pack", min = 1, max = 99, priority = {} } },
+            dungeon_tips = Tips }
+            R.rebuild(); R.show(true)""")
+        names = {name for part in lists.values() for name in part}
+        for inside, plan in (("Sunken Temple", zone), ("Maraudon", "Maraudon")):
+            for compact in (True, False):
+                with self.subTest(inside=inside, compact=compact):
+                    self.g.G.FPLRotationDB.settings.compact = compact
+                    self.g.setInstance(dict(name=inside))
+                    self.lua("R.refresh()")
+                    state = self.g.ns.rotationView.state
+                    shown = " ".join([state.name, state.sub] + [str(n[2]) for n in state.notes.values()])
+                    self.assertFalse([name for name in names if name in shown])
+                    self.open()
+                    self.assertEqual(self.lua("return P.menu.text:GetText()"), plan)
+                    self.assertEqual(self.rows("P.dungeon.list", "row.name:GetText()"),
+                                     ["Crusader targets", "Undead and demons", "Likely casters and healers"])
+                    page = " ".join(self.rows("P.dungeon.list", "row.text:GetText()"))
+                    self.assertFalse([name for name in names if name not in page])
+                    self.lua("P.win:Hide()")
+        self.g.setInstance(dict(name="Sunken Temple"))
+        self.assertEqual(self.lua("return R.bossInstance() == R.d.zone"), True)
+
     def test_the_plan_follows_the_dungeon_until_you_pick_another(self):
         self.lua(TIPS)
         names = self.lua("return table.concat(P.zones(), ', ')")
@@ -271,7 +312,7 @@ class Checklist(Pages):
 
     def panel(self):
         self.lua("R.refresh()")
-        return [note[2] for note in self.g.ns.rotationView.state.notes.values() if note[1] == "prep"]
+        return prep_items(self.g.ns.rotationView)
 
     def test_reminders_are_opt_in_and_the_bags_are_not_read_without_one(self):
         self.item(11, 13933, "Lobster Stew", 3)
@@ -283,7 +324,7 @@ class Checklist(Pages):
         self.assertIn("Lobster Stew", self.names())
         self.assertEqual(self.lua("return C.total:GetText()"), "1 of 3 reminders on")       # the health potion's cue
         self.click("Lobster Stew")
-        self.assertEqual(self.panel(), ["Lobster Stew (3 in bags)"])
+        self.assertEqual(self.panel(), ["Lobster Stew (3)"])
         self.assertEqual(self.lua("return C.total:GetText()"), "2 of 3 reminders on")
         self.click("Lobster Stew")
         self.assertEqual(self.panel(), [])
@@ -328,7 +369,7 @@ class Checklist(Pages):
         self.assertEqual(self.lua("return C.total:GetText()"), "1 of 3 reminders on")
         self.lua("C.master:GetScript('OnClick')(C.master)")
         self.assertFalse(self.lua("return C.master:IsShown()"))
-        self.assertEqual(self.panel(), ["Lobster Stew (3 in bags)"])
+        self.assertEqual(self.panel(), ["Lobster Stew (3)"])
 
     def test_in_combat_it_keeps_the_last_reading_and_closed_it_stops(self):
         self.item(11, 13933, "Lobster Stew", 3)

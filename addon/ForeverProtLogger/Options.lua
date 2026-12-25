@@ -103,7 +103,7 @@ O.CONTROLS = {
         function(v) rotation("rows", math.floor(v + 0.5)) end, min = 3, max = 8, step = 1, format = "%d" },
     -- 200 stands for Auto: the slider has no room for a word.
     { "slider", "width", "Width",
-        "The panel's smallest width. Auto fits the text, and longer text still widens the panel.", 200,
+        "The panel's width. Auto is 300. A text that is too long ends in dots.", 200,
         function() return tonumber(rotationSettings().width) or 200 end,
         function(v)
             v = math.floor(v / 10 + 0.5) * 10
