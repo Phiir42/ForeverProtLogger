@@ -405,7 +405,8 @@ buffs_by_name:
   none: ["Find Minerals", "Find Herbs", "Find Treasure", "Sense Undead", "Well-Rested", "Summon Warhorse",
          "Summon Charger", "Campfire Nearby", "Honorless Target", "Forbearance", "Renew", "Power Word: Shield",
          "Weakened Soul", "Abolish Disease", "Drink", "Food", "Refreshment", "Resurrection Sickness",
-         "Ghost", "Dazed", "Resting", "Welcoming Campfire"]
+         "Ghost", "Dazed", "Resting", "Welcoming Campfire",
+         "Trueshot Aura"]   # a hunter's, on the party: "Ranged Attack Power increased by 45." (25 Dec 2026, level 55)
   # read from the buff's own text, like "effects: tooltip": each food gives a Well Fed with a spell ID of its own
   consumable: ["Well Fed"]
 
