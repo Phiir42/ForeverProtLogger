@@ -53,6 +53,8 @@
 
 ## 0.5.161 (2026-12-24)
 
+- After a level-up, Judgement keeps its highlight beside the next cast. Its mana price rises with your level, and the panel
+  compared it with the price in the last table, so the pair was missing until the PC's next table was loaded.
 - In a dungeon, an arrow at the left of a nameplate marks an enemy that attacks a party member. Red is an enemy on your
   healer, and gold is one on anyone else. Beside it is the spell that brings the enemy back: Judgement or Swift Judgement, or
   Seal of Fury first when it isn't up. Gold shows only while a Judgement is ready. In four dungeon visits of 14 to 18
