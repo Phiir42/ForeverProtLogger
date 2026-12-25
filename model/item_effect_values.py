@@ -85,6 +85,12 @@ def _enemy_ap(effect, r, rate):
     return {"Incoming damage (%)": -100 * share * covered * _uptime(rate, effect["seconds"])}
 
 
+def _helper(effect, r, rate):
+    """A summoned creature's damage per second of pull, with no threat of yours, for its time inside the pull."""
+    return {"Guardian damage per s": effect["dps"] * min(effect["seconds"], r["t_pull"]) * rate}
+
+
 # Swap stats of the kinds valued from their proc or use rate, given a positive rate.
 _BY_RATE = dict(spell_taken=_spell_taken, melee_immune=_melee_immune, enemy_stun=_enemy_stun,
-                enemy_silence=_enemy_silence_disarm, enemy_disarm=_enemy_silence_disarm, enemy_ap=_enemy_ap)
+                enemy_silence=_enemy_silence_disarm, enemy_disarm=_enemy_silence_disarm, enemy_ap=_enemy_ap,
+                helper=_helper)

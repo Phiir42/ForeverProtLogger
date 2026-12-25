@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- About 25 unusual item effects whose tooltip leaves out a number have a value: Force Reactive Disk's shock, summoned
+  fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
+  others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
+  close comparison uncertain.
 - Golden Banana (Use: +16 to all stats for 15 seconds) counts its longer duration in Forest and Grassland areas as well as
   its doubled strength. It was worth half as much there as it should be.
 - Trinkets below your level by more than ten levels keep a value in the tooltip. Uses that raise your shield's block value

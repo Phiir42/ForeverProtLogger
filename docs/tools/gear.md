@@ -123,7 +123,8 @@ wide error that widens the gear score's margin.
 `--catalog` adds every effect line and set bonus of every wearable item in Forever's game files
 (`config/items/forever_items.json.gz`), one row per distinct line, and a count of the no-value lines by reason.
 `tests/test_effect_lines.py` fails when any catalog line is unread, so a new rule or reason goes in
-`model/item_effect_rules.py`.
+`model/item_effect_rules.py`. A line that leaves out a number the model needs goes in `model/item_judgements.py`, with the
+assumption it rests on and a wide error.
 
 ## Forever item catalog (`forever_catalog.py`)
 

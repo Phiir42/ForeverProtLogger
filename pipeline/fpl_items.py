@@ -5,6 +5,7 @@ from typing import cast
 import re
 
 from model import item_effects
+from model import item_judgements
 from pipeline import item_texts
 from pipeline.fpl_common import rnd
 from pipeline.fpl_sv import as_list, level_of, lines_of, saved_num
@@ -119,7 +120,7 @@ def equip_stats(texts):
             for m in rx.finditer(t):
                 got[stat] += float(m.group(1))
                 hit = True
-        if not hit:
+        if not hit or item_judgements.EXTRA.search(t):
             unscored.append(t)
     return got, unscored
 
