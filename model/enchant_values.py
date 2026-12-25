@@ -11,6 +11,9 @@ from model import model_modes
 from model import item_lines
 
 
+PROCS_COUNTED = "Procs counted at their rates"
+
+
 def without_missing_spike(data, inputs):
     """The inputs with no Mithril Spike damage when the worn shield has no spike."""
     equipped = {r.get("slot"): r for r in (data.get("items") or {}).get("equipped") or []}
@@ -63,8 +66,27 @@ def change(part, assumptions, spike_dmg):
         if not read:
             caveats.append(model_modes.effect_caveat(t, part=t in part["partial"]))
     if part["effects"]:
-        caveats.append("Procs counted at their rates")
+        caveats.append(PROCS_COUNTED)
     return out, caveats
+
+
+def with_weapon_enchants(inventory, inputs):
+    """The gear search's options, each weapon's change with the enchant it takes off you and its own (enchants_counted).
+    An enchant stays on the old weapon, so a set with an unenchanted weapon is worth that much less. One that adds
+    weapon damage, slays one creature type or has a part no rule reads is no whole stat change: such an option stays as
+    it is, and its line says so."""
+    out = []
+    for option in inventory:
+        parts = [(option["old"] or {}).get("enchant_part"), option["item"].get("enchant_part")]
+        if option["item"].get("equip_loc") in model_modes.WEAPON_LOCS and any(parts):
+            (lost, unread), (own, unread_own) = ((({}, []) if p is None else change(p, inputs["ASSUMPTIONS"], 0))
+                                                 for p in parts)
+            if not (any(p and (p["slaying"] or p["weapon_damage"]) for p in parts)
+                    or any(caveat != PROCS_COUNTED for caveat in unread + unread_own)):
+                option = dict(option, net=model_modes.plus(option["net"], own, lost, sign=[1, 1, -1]),
+                              enchants_counted=True)
+        out.append(option)
+    return out
 
 
 def _margin(errors, stats):

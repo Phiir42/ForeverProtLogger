@@ -172,21 +172,45 @@ def _replaced(cache, entry, fights, need):
     return "replaces " + ", ".join(f"{name} on {_fight_names(labels, profiles)}" for name, labels in by_name.items())
 
 
-def _assumes(item, cache, fights):
-    """What the item's scores count on in these fights and leave out: uses of a long cooldown, a lost weapon enchant."""
+def _enchants(item, cache):
+    """(worn weapon, its enchant, the item's own enchant) for a weapon that takes an enchant off you, or None."""
+    if item.get("equip_loc") not in WEAPON_LOCS:
+        return None
+    info, worn = cache.get("enchants") or {}, _worn(cache, 16)
+    lost, own = worn.get("enchant"), enchants.enchant_part(item) or {}
+    name = (info.get(lost) or {}).get("name")
+    return (worn, (lost, name), (own.get("key"), own.get("name"))) if name and name != own.get("name") else None
+
+
+def _as_enchanted(item, cache, scores):
+    """The item's score rows with the weapon enchant you would lose taken off and its own put on, or None when nothing is
+    lost or a value is missing. The scores compare weapons without enchants, and an enchant stays on the old weapon."""
+    found = _enchants(item, cache)
+    if not found:
+        return None
+    _, (lost, _), (own, _) = found
+    rows = []
+    for i, profile in enumerate(cache.get("profiles") or []):
+        row, worth = _row(scores, i), profile.get("enchants") or {}
+        loss, gain = (worth.get(key, {}).get("value") if key else 0.0 for key in (lost, own))
+        if loss is None or gain is None:
+            return None
+        rows.append(row and dict(row, delta=None if row.get("delta") is None else row["delta"] - loss + gain))
+    return rows
+
+
+def _assumes(item, cache, fights, counted=False):
+    """What the item's scores count on in these fights and leave out: uses of a long cooldown, and a lost weapon enchant,
+    which is counted when _as_enchanted could value it."""
     notes = []
     pulls = [round(1 / use[0]) for p in cache.get("profiles") or [] if p["label"] in fights and p.get("effect_rates")
              if (use := item_effects.long_use(item, p["effect_rates"]))]
     if pulls:
         few, many = min(pulls), max(pulls)
         notes.append(f"counts on a use in about 1 in {few}" + (f" to {many}" if many > few else "") + " pulls")
-    if item.get("equip_loc") in WEAPON_LOCS:
-        worn = _worn(cache, 16)
-        lost = ((cache.get("enchants") or {}).get(worn.get("enchant")) or {}).get("name")
-        note = enchants.lost_note(worn.get("name"), lost, item.get("name"),
-                                  (enchants.enchant_part(item) or {}).get("name"))
-        if note:
-            notes.append(note)
+    if found := _enchants(item, cache):
+        worn, (_, lost), (_, own) = found
+        notes.append(enchants.lost_note(worn.get("name"), lost, item.get("name"), own, counted))
     return notes
 
 
@@ -202,8 +226,14 @@ def _combat_use(item, cache, entry, level):
     profiles, need = cache.get("profiles") or [], _off_type(item, level)
     fights, scenarios, _best = _wins(entry["scores"], profiles, need)
     bands = [label for label in BANDS if any(p["label"] == label for p in profiles)]
-    if bands and all(label in fights for label in bands) or fights and not bands:
-        return "Wear", "; ".join([_replaced(cache, entry, fights, need), *_assumes(item, cache, fights)])
+    everywhere = bands and all(label in fights for label in bands) or fights and not bands
+    enchanted = _as_enchanted(item, cache, entry["scores"]) if everywhere else None
+    if enchanted is not None and not set(bands or fights) <= set(_wins(enchanted, profiles, need)[0]):
+        worn, (_, lost), _ = _enchants(item, cache)
+        return "Keep", f"replaces {worn['name']} once it has {lost} too"
+    if everywhere:
+        notes = _assumes(item, cache, fights, enchanted is not None)
+        return "Wear", "; ".join([_replaced(cache, entry, fights, need), *notes])
     if fights:
         return "Keep", "; ".join([", ".join(_short(label) for label in fights), *_assumes(item, cache, fights)])
     if scenarios:

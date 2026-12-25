@@ -5,6 +5,7 @@ import unittest
 from test_encounter_scores import item
 from test_model_modes import inputs_file, m
 from model.encounter_scores import score_profile
+from model import item_effects
 from model import model_modes as mm
 
 
@@ -189,7 +190,6 @@ class GearSets(unittest.TestCase):
         self.assertEqual(self.score()["slots"], [11, 12])
 
     def test_a_set_states_the_long_cooldown_uses_it_counts_on(self):
-        from model import item_effects
         text = ("Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer "
                 "140 Nature damage every 2 sec.  Lasts for 20 sec. (10 Min Cooldown)")
         self.items["slots"]["INVTYPE_TRINKET"] = [13, 14]
@@ -209,18 +209,30 @@ class GearSets(unittest.TestCase):
         self.items["bags"] = [self.back]
         self.assertEqual(lines("5+", 4), [line])
 
-    def test_a_weapon_swap_names_the_enchant_it_loses(self):
-        old = dict(item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=70), weapon=dict(min=40, max=60, speed=2),
-                   link="item:70:803", unscored=["Enchanted: Fiery Weapon"])
-        new = dict(old, item_id=71, name="Axe", slot=None, weapon=dict(min=65, max=85, speed=2.2), link="item:71:0",
-                   unscored=[])
-        self.items["equipped"].append(old)
-        self.items.update(bags=[], bank=[new])
-        self.assertIn("Not counted: you lose Fiery Weapon on Sword", self.score()["lines"])
-        new.update(link="item:71:1900", unscored=["Enchanted: Crusader"])
-        self.assertIn("Not counted: you lose Fiery Weapon on Sword and gain Crusader on Axe", self.score()["lines"])
-        new.update(link="item:71:803", unscored=["Enchanted: Fiery Weapon"])
-        self.assertNotIn("Not counted", " ".join(self.score()["lines"]))
+    def test_a_weapon_swap_counts_the_enchant_it_loses(self):
+        def enchanted(record, key, text):
+            return dict(record, link=f"item:{record['item_id']}:{key}", unscored=[text], effects=item_effects.parse(text))
+        old = dict(item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=70), weapon=dict(min=40, max=60, speed=2))
+        axe = dict(old, item_id=71, name="Axe", slot=None, weapon=dict(min=85, max=105, speed=2.2), link="item:71:0")
+        self.items["equipped"].append(enchanted(old, 803, "Enchanted: Fiery Weapon"))
+        self.items["bags"] = []
+
+        def score(new):
+            self.items["bank"] = [new]
+            return self.score()
+        bare, same = score(axe), score(enchanted(axe, 803, "Enchanted: Fiery Weapon"))
+        self.assertIn("Counts losing Fiery Weapon on Sword", bare["lines"])
+        self.assertNotIn("Fiery Weapon", " ".join(same["lines"]))
+        self.assertGreater(same["delta"], bare["delta"] + 1)
+        self.assertIn("Counts losing Fiery Weapon on Sword and gaining Crusader on Axe",
+                      score(enchanted(axe, 1900, "Enchanted: Crusader"))["lines"])
+        # An enchant that adds weapon damage has no stat change to count.
+        self.assertIn("Not counted: you lose Fiery Weapon on Sword and gain Weapon Damage +4 on Axe",
+                      score(enchanted(axe, 805, "Enchanted: Weapon Damage +4"))["lines"])
+        # A slightly better weapon stays in the bags until it has the enchant too.
+        axe["weapon"] = dict(min=44, max=64, speed=2)
+        self.assertEqual(score(axe)["slots"], [])
+        self.assertEqual(score(enchanted(axe, 803, "Enchanted: Fiery Weapon"))["slots"], [16])
 
     def test_weapon_and_armor_use_the_new_weapon_sheet(self):
         old = dict(item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=70),
