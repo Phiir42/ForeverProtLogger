@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Pulls projected for the level 50 and higher dungeons you have not run yet hold the enemies that groups meet there: more ordinary
-  creatures among the elites, and health that matches public logs. Dire Maul, Scholomance and Blackmaw Hold no longer borrow
-  creatures from your old dungeons.
+- Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved
+  Seals on Seal of Command, Conviction on Judgement, Improved Hammer of Justice, and Purifying Power on Holy Wrath. The
+  talents you have now and the points up to level 60 in the addon don't change.
 - Three set bonuses count at rates from public logs or the game files instead of a guess, and each is worth less than half of
   what it was: the spell damage of Lightforge Armor (5 pieces) and Soulforge Armor (4), the heal of Battlegear of Valor (5)
   and Heroism (4), and the spell damage of Deathbone Guardian (3), which can happen only once a minute.
@@ -33,6 +33,9 @@
   its doubled strength. It was worth half as much there as it should be.
 - Trinkets below your level by more than ten levels keep a value in the tooltip. Uses that raise your shield's block value
   count.
+- Pulls projected for the level 50 and higher dungeons you have not run yet hold the enemies that groups meet there: more ordinary
+  creatures among the elites, and health that matches public logs. Dire Maul, Scholomance and Blackmaw Hold no longer borrow
+  creatures from your old dungeons.
 - Pulls projected for the dungeons you have not run yet use Blizzard's change of 1 December: enemies of the level 50 and higher
   dungeons deal 10% more damage, spells included. At level 54 no order, aura or verdict changes.
 - A "when struck" proc, such as Mark of the Chosen's, now counts only on swings that hurt you. In your logs it never came
