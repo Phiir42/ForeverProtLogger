@@ -94,6 +94,12 @@ ROTATION_FILES = [os.path.join(ADDON_DIR, f)
 ROTATION_FILES += [os.path.join(ADDON_DIR, f) for f in ("UIKit.lua", "UIGlow.lua")]
 
 
+def prep_items(view):
+    """The consumables that the rotation panel's "Use: ..." note lists."""
+    found = [note[2] for note in view.state.notes.values() if note[1] == "prep"]
+    return found[0].removeprefix("Use: ").split(", ") if found else []
+
+
 def lua_type(v):
     return _lua_type(v)
 

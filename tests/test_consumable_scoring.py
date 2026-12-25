@@ -4,7 +4,7 @@ from unittest.mock import patch
 import checkout_paths  # noqa: F401
 from pipeline import generated
 from pipeline import score_tables as scores
-from harness import Game
+from harness import Game, prep_items
 from test_model_modes import inputs_file
 from test_rotation_display import Base
 
@@ -46,15 +46,15 @@ class ConsumableScoring(Base):
 
         def reminders():
             game.advance(1.5)
-            return {e[2] for e in game.ns.rotationView.state.notes.values() if e[1] == "prep"}
+            return set(prep_items(game.ns.rotationView))
 
-        self.assertEqual(reminders(), {"Armor kit: legs (2 in bags)", "Armor kit: hands (2 in bags)"})
+        self.assertEqual(reminders(), {"Armor kit: legs (2)", "Armor kit: hands (2)"})
         game.setInstance(game.to_lua({"name": "Another dungeon"}))
         # the scored zone's weights still apply elsewhere, so the better chest enchant stays
-        self.assertEqual(reminders(), {"Armor kit: legs (2 in bags)", "Armor kit: hands (2 in bags)"})
+        self.assertEqual(reminders(), {"Armor kit: legs (2)", "Armor kit: hands (2)"})
         game.setInstance(game.to_lua({"name": cache["zone"]}))
         game.setBagItem(0, 11, 252462, 1)
-        self.assertEqual(reminders(), {"Armor kit: legs (1 in bags)", "Armor kit: hands (1 in bags)"})
+        self.assertEqual(reminders(), {"Armor kit: legs (1)", "Armor kit: hands (1)"})
         game.setBagItem(0, 11, None)
         self.assertEqual(reminders(), set())
         self.assertEqual(game.errors, [])

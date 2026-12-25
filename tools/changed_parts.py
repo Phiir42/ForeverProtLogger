@@ -34,7 +34,7 @@ mock_selftest options page_glow prep_inventory reference_view reload_timers rest
 run_review rotation_cues score_pipeline worn_slots self_check service_health settings_coverage shared_snapshots survival_cover
 table_format workarounds fpl_export lua_constants self_checks_report recovery_recording ui_kit interface
 prep_view nameplates bar_freshness icon_timing opener_continuity opener_pair_budget restricted_opener
-rotation_attackers seal_boundaries solo_play stun_cue target_gating
+rotation_attackers seal_boundaries solo_play stun_cue target_gating panel_footprint
 """.split()
 GROUP = 6   # modules in one process: starting Python and importing the model costs about a second each time
 

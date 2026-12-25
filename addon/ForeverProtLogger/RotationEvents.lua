@@ -250,7 +250,7 @@ local function showHelp(s, say)
     say("/fpl rotation scale <0.5-2>  panel size (now " .. tostring(s.scale or 1) .. ")")
     say("/fpl rotation objective auto|speed|sustain|threat|survival")
     say("/fpl rotation reset          move the panel back to where it started, width auto")
-    say("/fpl rotation width <n|auto> the panel's least width; longer text still widens it (now "
+    say("/fpl rotation width <n|auto> the panel's width; auto is 300 (now "
         .. tostring(s.width or "auto") .. ")")
     say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
         .. (s.fade == false and "off" or "on") .. ")")
@@ -291,8 +291,9 @@ local function panelSetting(arg, value, say, s)
         say("rotation panel scale " .. n)
     elseif arg == "reset" then
         s.point, s.width, s.prepRows = nil, nil, nil
-        -- The starting place is the centre of a 260-wide panel; the next draw sets the width, keeping the corner.
-        if L.frame then L.frame:SetWidth(260); R.place(L.frame) end
+        -- The starting place is the panel's centre, so the width comes first.
+        if R.view then R.view.resize() end
+        if L.frame then R.place(L.frame) end
         R.dirty = true
         say("rotation panel moved back to where it started, width auto")
     elseif arg == "width" then

@@ -35,8 +35,7 @@ E.RUNGS = {
     { name = LIGHT, share = 0.50, solo = true, unless = { BULWARK, LOH } },
 }
 -- Spells that apply Forbearance to you (tooltips): none of these can be cast while it lasts.
-local PROTECTION = "Blessing of Protection"
-E.FORBEARANCE = { [BULWARK] = true, [SHIELD] = true, ["Divine Protection"] = true, [PROTECTION] = true }
+E.FORBEARANCE = { [BULWARK] = true, [SHIELD] = true, ["Divine Protection"] = true, ["Blessing of Protection"] = true }
 -- Forbearance's length: 50 s on all 126 applications in the logs and in the Bulwark tooltip; the tooltip's own
 -- number replaces it when readable.
 E.forbearanceSeconds = 50
@@ -229,7 +228,7 @@ end
 -- the cast doesn't. A hidden or missing name counts as you: 20 of 29 in the logs before 22 December 2026 were.
 local receiver
 local function onYourself(name)
-    if name ~= PROTECTION then return true end
+    if name ~= "Blessing of Protection" then return true end
     return receiver == nil or receiver == UnitName("player")
 end
 

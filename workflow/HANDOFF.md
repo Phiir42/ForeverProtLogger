@@ -104,23 +104,12 @@ Review suggestions left: once the seal is up, the Holy Wrath line does not reser
 (`live_encounters.typed_cases`); a band whose pulls have no listed Undead or Demon still assumes every enemy is
 eligible, and outdoor creatures are not in `config/creature_types.txt`.
 
-- Exorcism glow, diagnosis of 19 December. A save copy of 02:19 keeps 17 Sunken Temple pulls (addon 0.5.150,
-  snapshot 293). `exorcismTarget` records a `creature_type` read every time it runs, and none of the 17 pulls has
-  one, so it never ran in combat: `undeadOrder` returned before it. Ruled out from the save: R.pick not running
-  (cast_id plain on 16, glow checks 183 with 0 wrong, no lost or error read), the spellbook (Exorcism Ranks 1 to 5,
-  highest 10313, same as the table's spell_id in tables 301 and 310), the target (plain reads on all 17) and the
-  objective variants (they copy the profile's `exorcism` field). Every pull has `uncertain = true` (count source
-  "partial") and objective threat. The stored label ("1 attacker" on 14 pulls of up to 6 enemies) is resolved when
-  the pull ends, so the profile used in combat is not recorded. Left: the profile in combat had no Exorcism place,
-  or the rebuilt spells lacked Exorcism. The dungeon card patch adds the reads that decide it (`undead_order`:
-  no place, no spell, other type or added; `exorcism_answer`); the first instance run after it ships settles the
-  cause. With the typed checks (PR 438), Exorcism's place on the Sunken Temple inputs is decided on the pulls with a
-  logged Undead or Demon.
 - Dungeon card. The panel now lists the tips one mob per line (PR 513), which covers that part. The separate tips window (`DungeonCard.lua`, `/fpl card`) and the `undead_order`/`exorcism_answer` reads are
   built and tested on 43bcc4b (62 tests in test_dungeon_tips, test_load_order, test_rotation_frame pass, luacheck
   clean) but not pushed: apply `/mnt/project-files/dungeon-card/dungeon-card-on-43bcc4b.patch` (one commit) on
   master (PR 438 has merged), resolve `undeadOrder` in RotationAdvice.lua, and open it as its own PR under the
-  pending addon version.
+  pending addon version. The two reads are no longer needed: the run of 24 December showed that Exorcism is missing because
+  the order leaves it out with 2 or more enemies.
 
 ## Carried Ogre Dominance stacks, 19 December 2026 (PR 443)
 
@@ -377,8 +366,9 @@ lists mana-bar kinds on the dungeon card.
 
 Open, in order:
 
-1. Confirm the Exorcism range rule on Undead in a dungeon (Turn Undead's answer should behave the same) and on a
-   Demon boss. Taragaman gave nil; his Forever type is unknown.
+1. Confirm the Exorcism range rule on a Demon boss. Taragaman gave nil; his Forever type is unknown. On Undead it works:
+   plain on an Unliving Atal'ai in combat (19 December 2026), and the panel named Exorcism on six kinds of Undead and on
+   Atal'ai Slaves (Demons) in the Sunken Temple run of 24 December.
 2. Raid markers and enemy cast bars: set a marker on a mob and pull a caster pack, then read
    `targets_instance[].raid_marker` and `events_instance.plate_casts`.
 3. Map position is not readable in instances, so the position-matching plan is dropped.

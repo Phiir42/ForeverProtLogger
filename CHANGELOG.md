@@ -78,6 +78,16 @@
 - Your Blessing of Protection on another player no longer hides your own emergency cues for 50 seconds. The addon counted the
   other player's Forbearance as yours and took away the cues for Templar's Bulwark and Divine Shield. In your Sunken Temple run
   of 24 December this happened once, while your health was high enough that no cue was due.
+- The rotation panel keeps one size and place. A pull, a boss's name, a cue or a reminder no longer makes it taller or wider,
+  so it can't grow over your other frames. "Likely next", the cues and the reminders share a fixed area under the action.
+  Auto width is now 300. A text that is too long ends in "...".
+- The panel no longer lists a dungeon's enemies between pulls. They are in Preparation under "Dungeon notes". A click on the
+  panel's header opens that page.
+- When cues are due, an enemy on a party member stays named on the panel. The line takes the place of "Likely next".
+- Between pulls the carried consumables are one line, "Use: ...". When the reminders need more than the panel's room, its last
+  line says "More in Preparation".
+- With Compact off, the panel's grip changes how many abilities are listed. It no longer changes the number of reminders.
+- When you should change your aura, Preparation also shows the aura for each pull size.
 - The marks on nameplates are much larger: a spell's icon of about 50 pixels on a 1440p screen, where it was 18. They lie in
   front of EllesmereUI's plate instead of behind it. Threat stands at the left with a thick arrow, red for an enemy on your
   healer and gold for one on another member. Hammer of Justice stands at the right in the moving blue border of the action
@@ -93,6 +103,9 @@
   border now fits buttons of any size.
 - Blue highlights use the game's own blue version of the animated border, and red ones a brighter red, both with the moving
   sparks of the gold border. They looked flat and dark before. The gold border is unchanged.
+- The rotation reference lists Exorcism at the place where the live highlight uses it. It stood last, whatever its place.
+  The pull sizes that leave it out on purpose say so, and so do the dungeon notes on the preparation page: at present the
+  highlight uses it only for a single Undead or Demon. When it lights up does not change.
 
 ## 0.5.162 (2026-12-25)
 

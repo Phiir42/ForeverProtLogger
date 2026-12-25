@@ -2331,6 +2331,50 @@ class RotationDisplay(Base):
         g.leave_combat()
         self.assertEqual(self.saved_pulls()[-1].attackers, 3)
 
+    def test_exorcisms_highlight_follows_the_number_of_enemies_in_a_dungeon(self):
+        # As in Sunken Temple on 24 December 2026: only the order for one enemy has Exorcism, and the client hides the
+        # target's type and ID, so Exorcism's own range answer finds the Undead.
+        g = self.start(self.BAR + self.PLATES + """
+            TestPlates.nameplate1 = true                       -- the target's own nameplate
+            local same = UnitIsUnit
+            UnitIsUnit = function(a, b)
+                if a == "nameplate1" and b == "target" or a == "target" and b == "nameplate1" then return true end
+                return same(a, b)
+            end
+            UnitCreatureType = function() return Mock.secret("string", "type") end
+            UnitGUID = function(unit) if unit == "player" then return "Player-1-1" end return Mock.secret("string", "guid") end
+        """)
+        g.lua.execute("""
+            local R = Mock.addon.rotation.R
+            local id = C_Spell.GetSpellInfo("Exorcism").spellID
+            TestSlots[1] = id
+            C_Spell.IsSpellInRange = function(spell) if spell == id and undead then return true end end
+            undead = true
+            R.d.spells.Exorcism = { spell_id = id, cooldown = 15, gcd = true }
+            for _, p in ipairs(R.d.profiles) do
+                p.priority = { "Holy Strike" }
+                if p.label == "1 attacker" then p.exorcism = "early" end
+            end
+        """)
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        g.lua.execute("Mock.setInstance({ name = 'Sunken Temple' })")
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(0.6)
+        self.assertEqual(self.glowing(), [1])
+        g.lua.execute("TestPlates.nameplate2 = true")
+        g.fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+        g.advance(0.6)
+        self.assertEqual(self.glowing(), [])
+        g.lua.execute("TestPlates.nameplate2 = nil")
+        g.fire("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+        g.advance(0.6)
+        self.assertEqual(self.glowing(), [1])
+        g.lua.execute("undead = false")                                # another target, of any other type
+        g.setTarget({})
+        self.assertEqual(self.glowing(), [])
+        self.assertEqual(g.errors, [])
+
     def test_pull_size_commands_and_boss(self):
         g = self.start()
         g.slash("/fpl rotation 5+")

@@ -1,7 +1,7 @@
 """Rotation decisions when the Forever mock hides individual buff or spell fields."""
 import unittest
 
-from harness import Game
+from harness import Game, prep_items
 
 
 class RestrictedAuras(unittest.TestCase):
@@ -196,8 +196,8 @@ class RestrictedAuras(unittest.TestCase):
         g.addAura(dict(name="Holy Power", spellId=1310077, duration=1800))
         g.addAura(dict(name="Greater Arcane Elixir", spellId=17539, duration=3600))
         self.refresh()
-        self.assertEqual(g.ns.rotationView.prepCount, 0)
+        self.assertEqual(prep_items(g.ns.rotationView), [])
         g.removeAura(1310077)
         g.addAura(dict(name="Holy Power", spellId=990127, duration=30))
-        notes = self.refresh().notes
-        self.assertEqual([n[2] for n in notes.values() if n[1] == "prep"], ["Elixir of Holy Power (2 in bags)"])
+        self.refresh()
+        self.assertEqual(prep_items(g.ns.rotationView), ["Elixir of Holy Power (2)"])
