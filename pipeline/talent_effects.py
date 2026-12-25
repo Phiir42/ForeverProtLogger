@@ -271,6 +271,8 @@ class TalentEffects:
     def _holy_and_retribution(self, tree, enc, spells, fields, char):
         """Holy and Retribution talents the saved build lacks; returns enc, with creature types for Repentance."""
         nodes = self.ctx.nodes
+        # The spells added here are instant, and their constants are the costs before Benediction.
+        instant = 1 - self.rank_value("Benediction", r"by (\d+)%", 2.0) / 100 * tree.rank("Benediction")
         if tree.rank("Healing Light"):
             more = 1 + self.rank_value("Healing Light", r"by (\d+)%", 4.0) / 100 * tree.rank("Healing Light")
             for name in (ps.HOLY_LIGHT, ps.FLASH):
@@ -289,16 +291,16 @@ class TalentEffects:
                                   17.0) / 100 * tree.rank("Purifying Power")
             spells[ps.EXORCISM] = replace(spells[ps.EXORCISM], cooldown=spells[ps.EXORCISM].cooldown * (1 - cut))
         if tree.rank("Seal of Command"):
-            spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST, gcd=GCD)
+            spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST * instant, gcd=GCD)
             fields["command"] = (ps.COMMAND_PPM, self.rank_value("Seal of Command", r"equal to (\d+)%", 70.0) / 100,
                                  *COMMAND_JUDGEMENT)
         if tree.rank("Holy Shock"):
             low, high = (number(nodes["Holy Shock"]["text"], p, d) for p, d in ((r"causing (\d+) to", 161.0),
                                                                                 (r"to (\d+) Holy damage", 172.0)))
-            spells[ps.HOLY_SHOCK] = ps.Spell(cost=HOLY_SHOCK_COST, cooldown=HOLY_SHOCK_COOLDOWN, gcd=GCD,
+            spells[ps.HOLY_SHOCK] = ps.Spell(cost=HOLY_SHOCK_COST * instant, cooldown=HOLY_SHOCK_COOLDOWN, gcd=GCD,
                                              holy_range=(low, high))
         if tree.rank("Repentance"):
-            spells[ps.REPENTANCE] = ps.Spell(cost=REPENTANCE_COST, cooldown=REPENTANCE_COOLDOWN, gcd=GCD,
+            spells[ps.REPENTANCE] = ps.Spell(cost=REPENTANCE_COST * instant, cooldown=REPENTANCE_COOLDOWN, gcd=GCD,
                                              flee_seconds=REPENTANCE_SECONDS)
             # Upper bound: the pulls carry no creature types, so every enemy counts as a Humanoid.
             enc = replace(enc, mobs=tuple(m if m.creature_type else replace(m, creature_type="Humanoid")
