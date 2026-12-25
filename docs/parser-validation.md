@@ -33,6 +33,16 @@ health times 1.30 was too low because classic casters have less health than figh
 
 The logs' values are in parentheses. Their hits are those at the creature's full attack power, because a lowered attack power is the group's doing.
 
+**Confirmed on 70 runs not read before** (61 reports, marks and values fixed first, one look on 25 December, 8:39 AM ET).
+
+| Test | Mark | Result |
+|---|---|---|
+| Health law, bosses included | 85% of creature and level pairs within 0.5% | 545 of 593 (92%); most misses are Upper Spire creatures at 1.5 times |
+| Ordinary share | 5 of 6 dungeons within 0.08 | 5 of 6; Dire Maul has 0.54, not 0.40 |
+| The four logged hits | within 10% | 4 of 4 (0% off, Gordok Brute 3% above 1,600) |
+
+Dire Maul's share differs by wing and group, so take its 0.40 as good to about 0.14.
+
 **What it does to the advice** (his character at level 55, and raised to 60; the old enemies against the new ones, same healer and same dice).
 The pulls get easier: survival cost falls by 4 to 15% at 55 and by 0 to 8% at 60. No aura changes, and none of 1,206 scores of 402 purchasable
 items changes sign outside its margin (rank correlation 0.99). At 55 one owned item's thin Keep, Horns of Eranikus, becomes Sell; at 60 no
@@ -62,7 +72,7 @@ the installed order unless another wins both batches and the confirmation (`live
   hard as its elite trash.
 - Hits are given per 2.0 seconds. A creature that swings faster hits smaller, so block takes more from it than the projection says: a Gordok Brute
   hits for about 1,150 and is projected at 1,600.
-- Direct magic from trash is 1.6 to 3.4 times the projection's in these dungeons. This change does not touch it.
+- Direct magic from trash is 1.7 to 3.0 times the projection's in these dungeons, also on the unread runs. This change does not touch it.
 
 ## What the healer pays for extra damage, 25 December 2026
 
