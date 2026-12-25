@@ -192,6 +192,14 @@ class Projection(unittest.TestCase):
         self.assertAlmostEqual(new["other"][0][1], old["other"][0][1] / 2)
         self.assertTrue(all(2.0 <= t < 32.0 for t, _ in new["magic"]))
 
+    def test_an_enemy_without_a_recorded_death_casts_to_the_end_of_the_pull(self):
+        creature = dict(CATALOG["Near Dungeon"][0], id=900, trash_magic=trash_magic.rule("Scholomance", True))
+        times = [t for k in range(50) for t, _ in up.project_enemy(
+            dict(enemy(), first=10.0 + k / 100, life=None, magic=[(1.0, 5.0)]), creature, KINDS, self.fit,
+            seconds=40.0)["magic"]]
+        self.assertGreater(max(times), 35.0)
+        self.assertTrue(all(10.0 <= t < 40.0 for t in times))
+
     def test_only_trash_of_the_five_classic_dungeons_gets_a_rule(self):
         catalog = up.load_catalog()
         ruled = {name for name, creatures in catalog.items() if any(c.get("trash_magic") for c in creatures)}

@@ -363,7 +363,7 @@ def measured_kind(kinds, npc):
     return bool(profile and profile["landed"] >= enemy_observations.MIN_LANDED)
 
 
-def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None, tuned=1.0):
+def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None, tuned=1.0, seconds=0.0):
     """The recorded enemy with the creature's level, health, hit size and spell damage. Your recorded hits stay and
     the rest of the group's grow by party_factor, so the enemy dies at its logged time if you deal what you dealt.
     `change` multiplies the recorded hit and the health taken from the recorded enemy when the creature is of the
@@ -371,7 +371,7 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
     spells over the recorded enemy's life (boss_spells.timeline) in place of the template's. `hit`, when given, is
     the creature's melee hit before armor in place of the one from its profile or the template. `tuned` multiplies
     the damage taken from the recorded enemy when Blizzard tuned its dungeon and the creature's differently
-    (boss_spells.damage_tuning)."""
+    (boss_spells.damage_tuning). `seconds` is the pull's length: an enemy without a recorded death casts to its end."""
     level = creature["level"]
     hp = health(creature, kinds, fit, enemy, change[1])
     old_level = enemy.get("level") or level
@@ -405,10 +405,11 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
             own = boss_timeline(enemy, creature["id"], level, hit)
             if own:
                 out["magic"], out["other"] = own
-        elif enemy.get("life") and creature.get("trash_magic"):
+        elif creature.get("trash_magic"):
             first = enemy.get("first") or 0.0
-            out["magic"] = trash_magic.hits(creature["trash_magic"], enemy["life"], first,
-                                            _rng("trash magic", creature["id"], first, enemy["life"]))
+            life = enemy.get("life") or max(0.0, seconds - first)
+            out["magic"] = trash_magic.hits(creature["trash_magic"], life, first,
+                                            _rng("trash magic", creature["id"], first, life))
             out["other"] = _scaled(out["other"], 1 - trash_magic.PERIODIC_SHARE)
     if kinds:
         out["kind"] = _kind_record(kinds, profile, hit, creature["id"])
@@ -584,7 +585,8 @@ class _Projection:
                 npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
                 creature = dict(creature, id=npc, level=level, measured_hp=hp)
             is_boss = bool(boss) and e["name"] in named
-            enemies.append(project_enemy(e, creature, self.kinds, self.fit, change, boss=is_boss, tuned=tuned))
+            enemies.append(project_enemy(e, creature, self.kinds, self.fit, change, boss=is_boss, tuned=tuned,
+                                         seconds=row["seconds"]))
             if is_boss:
                 self.bosses_seen.append((len(self.out), len(enemies) - 1, e, creature, change, tuned))
             elif from_trash and enemies[-1].get("kind"):
