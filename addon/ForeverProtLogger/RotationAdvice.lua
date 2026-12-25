@@ -193,28 +193,34 @@ local function usable(rule)
     return true, false, code == 3
 end
 
--- A usable, more expensive spell can cover a pair only at confirmed fixed prices.
--- The client may hide individual fields even when the cost table is readable.
+-- What a spell costs now, when the client confirms one fixed mana price. The client may hide individual fields even
+-- when the cost table is readable. The export's price won't do: Judgement's rises with your level, so after a level-up
+-- a comparison with the export left Judgement out of every pair until the PC's next table was loaded. The mana in the
+-- logs of 16 and 19 December 2026 shows such prices.
 local function fixedManaPrice(rule)
     local costs = C_Spell.GetSpellPowerCost(rule.spell_id)
-    if secret(costs) or type(costs) ~= "table" or #costs ~= 1 then return false end
+    if secret(costs) or type(costs) ~= "table" or #costs ~= 1 then return end
     local c = costs[1]
-    return not secret(c) and type(c) == "table" and plainNumber(c.type) and c.type == 0
-        and plainNumber(c.cost) and c.cost == rule.cost and plainNumber(c.minCost) and c.minCost == c.cost
+    if not secret(c) and type(c) == "table" and plainNumber(c.type) and c.type == 0
+        and plainNumber(c.cost) and plainNumber(c.minCost) and c.minCost == c.cost
         and plainNumber(c.costPerSec) and c.costPerSec == 0
-        and plainNumber(c.requiredAuraID) and c.requiredAuraID == 0
+        and plainNumber(c.requiredAuraID) and c.requiredAuraID == 0 then return c.cost end
 end
 
+-- With your mana hidden: a usable, more expensive spell shows that you can pay for the pair and `keep`.
 local function coveredPair(d, first, second, keep)
     local full = d.spells[GROUND]
-    if not full or not full.cost or not first.cost or not second.cost
-        or first.cost + second.cost + keep > full.cost then return false end
+    if not full or not full.cost or not first.cost or not second.cost then return false end
     local can, _, enough = usable(full)
     if not can or not enough then return false end
-    for _, rule in ipairs({full, first, second}) do
-        local ok, fixed = pcall(fixedManaPrice, rule)
-        if not ok or not fixed then return false end
+    local ok, all = pcall(fixedManaPrice, full)
+    if not ok or not all then return false end
+    for _, rule in ipairs({first, second}) do
+        local read, price = pcall(fixedManaPrice, rule)
+        if not read or not price then return false end
+        all = all - price
     end
+    if all < keep then return false end
     note("pair_mana", "covered")
     return true
 end
