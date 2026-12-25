@@ -409,7 +409,9 @@ class Wardrobe:
         return self.sheets[key]
 
     def pull(self, i, worn, extra, up, encounter):
-        key = i, worn, extra, up
+        # The rows of the tables belong to the enemies, and a pull that goes wrong has others. self.pulls keeps the encounter
+        # alive, so its id stays its own.
+        key = i, worn, extra, up, id(encounter)
         if key not in self.pulls:
             p = self.visit.pulls[i]
             self.pulls[key] = ps.Pull(self.sheet(i, worn, extra, up), encounter, p.start, None, p.casts, 0)
@@ -480,7 +482,7 @@ def play(visit, orders, plan, spends, wardrobe, trial, seed, troubled=None):
             def made(setup, enc, start, policy, casts, seed):
                 sim = (kind(setup, enc, start, policy, casts, seed) if trouble is None
                        else kind(setup, enc, start, policy, seed, trouble, length, casts))
-                sim.wear(chosen, lambda up: wardrobe.pull(i, worn, plan.extra, up, pull.encounter), wardrobe.biomes(i), seed,
+                sim.wear(chosen, lambda up: wardrobe.pull(i, worn, plan.extra, up, p.encounter), wardrobe.biomes(i), seed,
                          {n: end - pull.at for n, end in buffs.items()}, {n: at - pull.at for n, at in procs.items()})
                 sims.append(sim)
                 return sim

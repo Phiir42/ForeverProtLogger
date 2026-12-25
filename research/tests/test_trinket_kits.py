@@ -1,6 +1,7 @@
 """research/trinket_kits.py: what a worn trinket does in a pull, when it is exchanged and what a report compares."""
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 import checkout_paths  # noqa: F401
 from model import forever_prot_weights_model as model
@@ -101,6 +102,20 @@ class Uses(unittest.TestCase):
         self.assertEqual(rows[base]["cost"][1], 0.)
         doc = dict(title="t", base=base, trials=2, seed=0, snapshot=0, visits=[("a", 3)], summary=rows)
         self.assertEqual("\n".join(tk.report(doc)).count("\n| "), len(found) + 1)
+
+    def test_added_enemies_meet_the_buffed_sheet_too(self):
+        v = many(count=2, swing=900.)
+        cases = [(1., (p.setup, p.encounter, p.start)) for p in v.pulls]
+        troubled = {t.key: [enc for _, (_, enc, _) in tk.ad.troubled(cases, t)] for t in tk.TROUBLES}
+        dress = tk.Wardrobe(v, steps, ())
+        often = replace(tk.TRINKETS[M], chance=.5)
+        with mock.patch.dict(tk.TRINKETS, {M: often}):
+            total, branches = tk.play(v, ORDERS, tk.Plan((M, J)), SMALL, dress, 0, 0, troubled)
+        self.assertGreater(total[f"use {M}"], 0)
+        self.assertEqual({key for _, key, _, _ in branches}, {t.key for t in tk.TROUBLES})
+        more = tk.ev.ad.troubled(cases, tk.TROUBLES[-1])[0][1][1]
+        self.assertEqual([len(dress.pull(0, frozenset({M, J}), (), frozenset({M}), e).incoming)
+                          for e in (more, v.pulls[0].encounter)], [len(more.mobs), len(v.pulls[0].encounter.mobs)])
 
     def test_a_buff_changes_the_sheet_only_while_it_lasts(self):
         v = many(count=1)
