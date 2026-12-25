@@ -23,7 +23,7 @@ from model import pull_rules
 ps = replay.ps
 
 # Emergency.lua's ladder: (spell, health share, spells that must all be cooling down for it to fire).
-LADDER = ((ps.BULWARK, 0.70, ()), (ps.LAY_ON_HANDS, 0.20, ()), (ps.DIVINE_SHIELD, 0.30, (ps.LAY_ON_HANDS,)))
+LADDER = ((ps.BULWARK, 0.70, ()), (ps.LAY_ON_HANDS, 0.25, ()), (ps.DIVINE_SHIELD, 0.30, (ps.LAY_ON_HANDS,)))
 # A recorded gap longer than this between two pulls of one dungeon starts a new run (a judgement: longer than any
 # break inside the recorded runs, shorter than the time between two visits on one evening).
 RUN_BREAK_S = 1800.0

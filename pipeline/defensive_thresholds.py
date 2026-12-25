@@ -33,7 +33,7 @@ ps = replay.ps
 
 # Health shares at which each spell is tried. The emergency buttons are tried low, the heals higher, because a
 # cast with a cast time has to start before the damage it answers.
-SHARES = {ps.BULWARK: (0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), ps.LAY_ON_HANDS: (0.1, 0.2, 0.3, 0.4),
+SHARES = {ps.BULWARK: (0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), ps.LAY_ON_HANDS: (0.1, 0.2, 0.25, 0.3, 0.4),
           ps.DIVINE_SHIELD: (0.15, 0.3),
           ps.DIVINE_PROTECTION: (0.15, 0.3), ps.PROTECTION: (0.15, 0.3), ps.HOLY_LIGHT: (0.35, 0.5, 0.7),
           ps.FLASH: (0.5, 0.7)}

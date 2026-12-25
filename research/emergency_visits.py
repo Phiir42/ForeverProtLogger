@@ -78,12 +78,13 @@ class Cues(cs.Planner):
 
 BULWARK, HANDS, POTION = ps.BULWARK, ps.LAY_ON_HANDS, cs.HEALING_POTION
 # {name: the cues that differ from the installed ones: a share for every pull, or what Varied adds to the installed share}
+# Lay on Hands is installed at 25% since 25 December 2026. The records before then were made with 20%.
 KITS = {
     "installed": {},
-    "hands 25%": {HANDS: .25},
+    "hands 20%": {HANDS: .2},
     "hands 30%": {HANDS: .3},
     "hands 30% with 8+": {HANDS: dict(crowd=((8, .3),))},
-    "hands 25%, 30% with 8+": {HANDS: dict(limits=(.25,) * 3, crowd=((8, .3),))},
+    "hands 20%, 30% with 8+": {HANDS: dict(limits=(.2,) * 3, crowd=((8, .3),))},
     "hands 30% with 12+": {HANDS: dict(crowd=((12, .3),))},
     "hands 40% with 12+": {HANDS: dict(crowd=((12, .4),))},
     "hands 30% once the healer is dead": {HANDS: dict(dead=.3)},

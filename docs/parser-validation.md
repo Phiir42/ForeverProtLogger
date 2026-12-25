@@ -437,7 +437,8 @@ snapshot 321, the same 8 visits). The mark, written down before: fewer deaths ov
 
 All but the last pass. The last also has 1.04 ± 0.76 more deaths once the healer is dead. One visit holds over half of the saving; without
 it the best rule saves 0.43 ± 0.19. Answering Lay on Hands after 0.7 s with today's cue saves 0.84 ± 0.75, as much as any of these.
-These are the visits of the study above, so the new dice don't make the sample of dungeons larger. The cue in the addon is Chris's choice.
+These are the visits of the study above, so the new dice don't make the sample of dungeons larger. Chris chose 25% on 25 December. The addon,
+the whole-run simulator and the table builds use it since then.
 
 **Against the logs** (the same 948 pulls, 33 bad), with a press 1.5 s after the cue plus the rest of a global cooldown, which Lay on
 Hands takes, and only if health is still under the share then:

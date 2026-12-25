@@ -52,7 +52,7 @@ class Visits(unittest.TestCase):
         self.assertGreaterEqual(ready[None], ready[.2])
 
     def test_a_kit_changes_only_its_own_cue(self):
-        self.assertEqual(ev.rules("installed"), ev.rules(.2))
+        self.assertEqual(ev.rules("installed"), ev.rules(.25))
         for name, changes in ev.KITS.items():
             mine, base = ({r.name: r for r in ev.rules(s)} for s in (name, "installed"))
             self.assertEqual({n for n in base if mine[n] != base[n]}, set(changes), name)
@@ -67,9 +67,9 @@ class Visits(unittest.TestCase):
             return cues._limit(mock.Mock(engaged=engaged, now=now, healer=mock.Mock(away=away), forbearance_end=50.,
                                          ready={ps.LAY_ON_HANDS: ready}, spells={ps.LAY_ON_HANDS: mock.Mock(family=None)}),
                                rule)
-        self.assertEqual([limit(rule, n) for n in (1, 11, 12, 20)], [.2, .2, .3, .3])
-        self.assertEqual([limit(dead, now=t) for t in (0., 101.)], [.2, .3])
-        self.assertEqual(limit(dead, away=(0., 8.), now=1.), .2)
+        self.assertEqual([limit(rule, n) for n in (1, 11, 12, 20)], [.25, .25, .3, .3])
+        self.assertEqual([limit(dead, now=t) for t in (0., 101.)], [.25, .3])
+        self.assertEqual(limit(dead, away=(0., 8.), now=1.), .25)
         self.assertEqual([limit(held, ready=r) for r in (0., 60.)], [.7, .4])
 
     def test_a_share_can_wait_until_a_spell_and_a_potion_are_both_spent(self):
@@ -81,7 +81,7 @@ class Visits(unittest.TestCase):
             return cues._limit(mock.Mock(engaged=5, now=10., healer=mock.Mock(away=None), forbearance_end=forbearance,
                                          ready={ps.BULWARK: bulwark, key: potion},
                                          spells={ps.BULWARK: mock.Mock(family=None)}), rule)
-        self.assertEqual([limit(), limit(bulwark=60.), limit(potion=60.), limit(bulwark=60., potion=60.)], [.2, .2, .2, .3])
+        self.assertEqual([limit(), limit(bulwark=60.), limit(potion=60.), limit(bulwark=60., potion=60.)], [.25, .25, .25, .3])
         self.assertEqual([limit(bulwark=60., left=0), limit(forbearance=30., potion=60.)], [.3, .3])
 
     def test_one_cue_can_be_answered_faster_than_the_others(self):
