@@ -213,7 +213,8 @@ def compared(row, base):
     """An arm's row with its changes against the arm without effects, in % of that arm's value."""
     def change(key):
         return 100 * (row[key] / base[key] - 1) if base[key] else math.nan
-    return dict({k: row[k] for k in ("cost", "value", "seconds", "healer_mana", "lowest", "group_taken", "dps", "hp", "runs")},
+    return dict({k: row[k] for k in ("cost", "value", "seconds", "healer_mana", "lowest", "group_taken", "taken", "died",
+                 "dps", "hp", "runs")},
                 cost_change=change("cost"), cost_change_se=100 * row["cost_se"] / base["cost"],
                 threat_change=change("value"), threat_change_se=100 * row["value_se"] / abs(base["value"]),
                 seconds_change=row["seconds"] - base["seconds"])
