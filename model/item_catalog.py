@@ -26,10 +26,14 @@ def item_level_for_window(item):
 
 
 def items_near(level, window=WINDOW, path=PATH):
-    """Catalog items (not the unlisted ones, which no player can get) within window levels of level."""
+    """Catalog items (not the unlisted ones, which no player can get) within window levels of level, and every trinket
+    below: a trinket's effect, unlike armor and stats, can stay worth wearing for many levels (Golden Banana, item
+    level 50, left the window at 56)."""
     if not Path(path).exists():
         return []
-    return [it for it in read(path)["items"] if abs(item_level_for_window(it) - level) <= window]
+    return [it for it in read(path)["items"]
+            if abs(item_level_for_window(it) - level) <= window
+            or it.get("equip_loc") == "INVTYPE_TRINKET" and item_level_for_window(it) < level]
 
 
 def set_lines(item, catalog):

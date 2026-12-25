@@ -16,7 +16,8 @@ from model import item_effect_rules as rules
 STAT_WORDS = {
     "strength": "Strength", "agility": "Agility", "stamina": "Stamina", "intellect": "Intellect",
     "spirit": "Spirit", "armor": "Armor", "attack power": "Attack power", "defense": "Defense",
-    "block value": "Block value", "maximum health": "Health", "health": "Health",
+    "block value": "Block value", "the block value of your shield": "Block value",
+    "maximum health": "Health", "health": "Health",
     "chance to parry attacks": "Parry (1%)", "chance to parry": "Parry (1%)", "parry chance": "Parry (1%)",
     "chance to dodge attacks": "Dodge (1%)", "chance to dodge": "Dodge (1%)", "dodge chance": "Dodge (1%)",
     "chance to block attacks": "Block (1%)", "chance to block": "Block (1%)", "block chance": "Block (1%)",

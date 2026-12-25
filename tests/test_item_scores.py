@@ -721,6 +721,38 @@ class ItemScoresTest(unittest.TestCase):
                     lines = self.render("|Hitem:13966|h[Trinket]|h", texts=["Trinket", line])
                     self.assertFalse(any("Cooldown) areas" in t for t, _ in lines), lines)
 
+    def test_a_use_line_with_a_cooldown_counts_as_the_client_hands_it_over(self):
+        """Golden Banana (270226) read "Not counted ... (no matching effect rule)" in game, 24 December 2026, with its
+        value in the table: tooltip data holds "(5 |4Min:Min; Cooldown)" and only the drawn line reads "(5 Min
+        Cooldown)" (docs/findings.md)."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        banana = ("Use: Increases all attributes by 16 for 15 sec. Effect and duration are doubled in Forest and "
+                  "Grassland areas. (5 Min Cooldown)")
+        raw = banana.replace("5 Min", "5 |4Min:Min;")
+        for i in (1, 2):
+            self.cache.profiles[i].line_values = self.game.to_lua({banana: 4.5})
+            self.effect_profile(i)
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        lines = self.render(link, texts=["Vendor belt", raw])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4.5 - 3)
+        self.assertFalse(any((left or "").startswith("Not counted") for left, _ in lines), lines)
+        # The same words in a line the table has no value for.
+        self.cache.profiles[1].weights = self.game.to_lua({"Stamina": 1, "Strength": 1})
+        lines = self.render(link, texts=["Vendor belt", "Use: Increases all attributes by 900 for 20 sec. (1 |4Hr:Hrs; "
+                                                        "Cooldown)"])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"].split()[0]), 2 * 900 * 80 / 3600 * 20 / 40 - 3, places=1)
+        # An absorb is not damage dealt, and a heal over time is not its first tick.
+        for text in ("Use: Absorbs 442 to 538 physical damage.  Lasts 15 sec. (3 |4Min:Min; Cooldown)",
+                     "Use: Restores 50 health every 3 sec for 30 sec. (30 |4Min:Min; Cooldown)"):
+            lines = self.render(link, texts=["Vendor belt", text])
+            self.assertTrue(any((left or "").startswith("Not counted: Use:") for left, _ in lines), lines)
+        # A line this file reads itself: a use whose cooldown was not read counted as never used.
+        use = "Use: Increases Stamina by 900 for 20 sec. "
+        for tail, uses in (("(1 |4Hr:Hrs; Cooldown)", 80 / 3600), ("(2 |4Hr:Hrs; Cooldown)", 80 / 7200)):
+            lines = self.render(link, texts=["Vendor belt", use + tail])
+            self.assertAlmostEqual(float(dict(lines)["  Boss"].split()[0]), 900 * uses * 20 / 40 - 3, places=1)
+
     def test_biome_bonus_counts_in_the_tables_zone(self):
         """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes
         guide)."""

@@ -59,6 +59,8 @@ ONCE_EVERY = re.compile(r"(?:This effect )?(?:cannot|can only) (?:occur|trigger)
                         r"(sec|min)\w*\.?", re.I)
 ZONE_BONUS = re.compile(r"[.,]?\s*(?:This [\w ]*? is |[Cc]hance )?(doubled|tripled|quadrupled) in ((?:the )?[A-Z][\w']+"
                         r"(?: (?:and|or) [A-Z][\w']+)?)(?: areas)?\.?")
+# "Effect and duration are doubled in Forest and Grassland areas" (Golden Banana): the biome lengthens the buff too.
+DURATION_BONUS = re.compile(r"\bEffect and duration are (?:doubled|tripled|quadrupled) in ")
 BIOME_MULT = {"doubled": 2.0, "tripled": 3.0, "quadrupled": 4.0}
 VS_TYPE = re.compile(r"\.?\s*(?:This (?:spell damage increase|effect) (?:is|deals) |Deals |Restores "
                      r")?(?:(\d+) times as "
@@ -189,6 +191,7 @@ def parse(text):
         return [dict(_base(text, e["trigger"]), **e) for e in ENCHANT_EFFECTS[m.group(1)]]
     t = re.sub(r"\s*Allows the acquisition of Scourgestones on behalf of the Argent Dawn\.?", "", text.strip())
     t, cooldown, chance_wh, ppm_wh = _rate_tails(t)
+    longer = DURATION_BONUS.search(t)
     t, zone, zone_mult, vs = _zone_and_types(t)
     t, pieces, kind_label, trig, chance, rest = _effect_trigger(t)
     if trig == "use" and SUMMONS.match(rest):
@@ -207,7 +210,8 @@ def parse(text):
         reason = next((why for rx, why in NO_VALUE if rx.search(t)), None) or rules.no_value(t)
         return [dict(_base(text, trig or "equip", kind="none", reason=reason), cooldown_s=cooldown)] if reason else []
     trig, chance = _struck_chance(trig, chance, chance_wh, outs)
-    extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, pieces=pieces, set=kind_label == "Set")
+    extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, zone_longer=bool(zone and longer), pieces=pieces,
+                 set=kind_label == "Set")
     return [_record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra) for o in outs]
 
 
@@ -821,14 +825,17 @@ def uptime(effect, r):
 def equivalents(effect, r):
     """Model swap stats for one effect record in the encounter with rates r (from rates()). A biome effect counts
     where the encounter's zone has that biome: "in <biome> areas" only there, "doubled/tripled in <biome> areas"
-    times its factor there and once elsewhere. A record with a condition ("while affected by a Bleed") counts at the
+    times its factor there and once elsewhere; zone_longer multiplies the buff's duration as well. A record with a condition ("while affected by a Bleed") counts at the
     share of pull time under it in the encounter's band (model/conditions.py)."""
     biomes = r.get("biomes") or ()
     if effect.get("zone_only") and not biomes_mod.in_biome(effect["zone_only"], biomes):
         return {}
-    out = _equivalents(rules.in_points(effect, r), r)
+    mult = 1.0
     if effect.get("zone_bonus") and biomes_mod.in_biome(effect["zone_bonus"], biomes):
-        out = {k: v * (effect.get("zone_mult") or 2.0) for k, v in out.items()}
+        mult = effect.get("zone_mult") or 2.0
+        if effect.get("zone_longer"):
+            effect = {**effect, "seconds": effect["seconds"] * mult}
+    out = {k: v * mult for k, v in _equivalents(rules.in_points(effect, r), r).items()}
     if effect.get("condition"):
         share = conditions.share(effect["condition"], r)
         out = {k: v * share for k, v in out.items() if share}
