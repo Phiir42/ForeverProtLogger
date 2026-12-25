@@ -11,6 +11,9 @@
 - The simulated healer spends 11 to 15% less mana on you in pulls of two or more enemies, closer to her logs. The PC had
   counted Holy Nova, Prayer of Healing and Vampiric Embrace as full heals aimed at you, and her heals at a price before her
   15% discount. Item scores move by about 2 points of Stamina. No verdict, ability order or aura that was compared changes.
+- Pulls projected for Blackrock Depths and Dire Maul let the fire guards and the arcane creatures swing for fire and arcane
+  damage, as public logs show. Armor does nothing against those swings, and you block them only while Shieldsworn is up;
+  the PC took them for physical ones.
 - A new weapon has to make up for the enchant you leave on the old one. The list of gear to wear, keep or sell and the best
   sets compared weapons without enchants, so an unenchanted Fist of the Damned read "Wear" over Inventor's Focal Sword with
   Fiery Weapon. It now reads "Keep: replaces Inventor's Focal Sword once it has Fiery Weapon too".

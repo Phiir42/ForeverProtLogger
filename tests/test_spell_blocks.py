@@ -1,6 +1,7 @@
 """Shieldsworn spell mitigation and the split between recorded and simulated blocks."""
 from dataclasses import replace
 import unittest
+from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
 from pipeline import rotation_observations as ro
@@ -87,6 +88,20 @@ class SpellBlocks(unittest.TestCase):
         sim = ps.Pull(s, enc, ps.Start(mana=500, spell_block_left=1, redoubt_left=5, redoubt_charges=2))
         self.assertEqual(sim.run().counts["spell_blocks"], 1)
         self.assertEqual(sim.redoubt_charges, 2)
+
+    def test_magic_swings_are_blocked_only_while_shieldsworn_is_up(self):
+        s = setup(char=dict(BLOCK=100, DODGE=0, PARRY=0), shieldsworn=True)
+        enemy = replace(mobs(swing_times=(.5, .9, 1.1, 1.5), swing_outcomes=("contact_noncrit",) * 4,
+                             behind=(False,) * 4)[0], swing_school=4)
+        enc = ps.Encounter(mobs=(enemy,), max_seconds=2)
+        with patch("model.pull_incoming.REDOUBT_CHANCE", 0):    # a new Redoubt would refill its charges
+            sim = ps.Pull(s, enc, ps.Start(mana=500, spell_block_left=1, redoubt_left=5, redoubt_charges=2, seal=None))
+            result = sim.run()
+        self.assertEqual((result.counts["block"], result.counts["hit"]), (2, 2))
+        self.assertGreater(result.counts["refunds"], 0)
+        self.assertEqual(sim.redoubt_charges, 2)
+        plain = one(replace(s, shieldsworn=False), enc, ps.Start(mana=500, spell_block_left=1, seal=None))
+        self.assertEqual(plain.counts["block"], 0)
 
     def test_ambiguous_absorbs_retain_the_recorded_total(self):
         hit = dict(event="SPELL_DAMAGE", target="a", school=4, amount=10, t=1)

@@ -123,6 +123,16 @@ FOREVER_BOSS_RATIO = 2.1
 # spread of 0.29; bosses 1.20 (27 under level 30), 1.16 (16 at 30 to 39) and 1.24 (23 at 40 and up)
 # (docs/parser-validation.md, "Classic melee damage").
 CLASSIC_HIT = 1.18
+# Creatures of the dungeons not yet recorded whose melee swings deal magic damage, as the combat log's school mask (4
+# fire, 16 frost, 64 arcane). Armor does nothing against such a swing (pull_incoming._swing_chances for blocks). Counted
+# in public Warcraft Logs reports, 25 December 2026: each landed at least 20 swings in 2 or more reports, and none of
+# them a physical one. Every other creature without a profile of its own swings physical.
+MAGIC_SWINGS = {
+    8909: 4, 8910: 4, 8911: 4,                  # Fireguard, Blazing Fireguard, Fireguard Destroyer (Blackrock Depths)
+    9017: 4,                                    # Lord Incendius (Blackrock Depths)
+    11480: 64, 11483: 64, 11484: 64, 14399: 64,  # Arcane Aberration, Mana Remnant, Residual Monstrosity, Arcane Torrent
+    13280: 16,                                  # Hydrospawn (Dire Maul, as the four before it)
+}
 # Blizzard raised the damage of every enemy in the level 50 and higher dungeons by 10% on 1 December 2026 and left the
 # lower ones alone (boss_spells.HIGH_LEVEL names the dungeons). CLASSIC_HIT comes from creatures of level 15 to 48.
 
@@ -382,7 +392,7 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
             if own:
                 out["magic"], out["other"] = own
     if kinds:
-        out["kind"] = _kind_record(kinds, profile, hit)
+        out["kind"] = _kind_record(kinds, profile, hit, creature["id"])
     return out
 
 
@@ -397,10 +407,11 @@ def _scaled_health(enemy, events, factor, party):
                 corrections=[(i, gap * factor) for i, gap in enemy.get("corrections", ())])
 
 
-def _kind_record(kinds, profile, hit):
-    """The projected enemy's kind: its hit, and speed, swing school and uptime from its profile or the pooled kinds."""
+def _kind_record(kinds, profile, hit, npc):
+    """The projected enemy's kind: its hit, and speed, swing school and uptime from its profile, else the pooled speed
+    and uptime and the school of MAGIC_SWINGS (physical when it isn't there)."""
     return dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
-                swing_school=profile.get("swing_school", 1) if profile else 1,
+                swing_school=profile.get("swing_school", 1) if profile else MAGIC_SWINGS.get(npc, 1),
                 uptime=profile["uptime"] if profile else kinds["uptime"])
 
 

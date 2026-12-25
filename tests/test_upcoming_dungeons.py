@@ -166,6 +166,14 @@ class Projection(unittest.TestCase):
         self.assertEqual(out["kind"]["swing_school"], 8)
         self.assertTrue(out["dual_wield"])
 
+    def test_an_unmet_creature_known_to_swing_for_magic_does(self):
+        fireguard = dict(CATALOG["Near Dungeon"][0], id=8909)
+        self.assertEqual(up.project_enemy(enemy(), fireguard, KINDS, self.fit)["kind"]["swing_school"], 4)
+        met = dict(KINDS, kinds={"8909": dict(hit_ratio=1.5, landed=40, speed=2.0, uptime=0.9, swing_school=1)})
+        self.assertEqual(up.project_enemy(enemy(), fireguard, met, self.fit)["kind"]["swing_school"], 1)
+        other = up.project_enemy(enemy(), CATALOG["Near Dungeon"][0], KINDS, self.fit)
+        self.assertEqual(other["kind"]["swing_school"], 1)
+
     def test_boss_pull_takes_the_dungeons_boss_and_seeded_trash(self):
         boss = dict(row(profile="Old Boss", enemies=[enemy(name="Old Boss", hp=20000, party=16000), enemy()]),
                     t0=5.0)
