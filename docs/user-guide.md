@@ -51,6 +51,9 @@ the gear it was compared with changed. "Uncertain" means that the gain is within
 
 **Rotation reference.** The opening is the seal before the pull, Holy Shield about a second before you pull, Judgement,
 then the order as it falls with nothing on cooldown. Choosing a tab does not change the pull size that the panel detects.
+Exorcism stands where the highlight uses it against an Undead or Demon. A pull size whose order leaves it out says so: with
+2 or more enemies and on bosses the simulator finds no clear gain for its mana, so its highlight ends when a second enemy
+joins and can return when one is left.
 
 ## Encounter gear scores
 

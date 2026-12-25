@@ -88,13 +88,16 @@
 - The Cleanse button keeps its own picture. While Cleanse can remove an effect, the button has the animated blue border and no
   longer a blue, green or brown layer over the icon. Your raid frames still show the kind of effect and who has it. The
   border now fits buttons of any size.
-- Blue highlights use the game's own blue version of the animated border, and red ones a brighter red, both with the moving
-  sparks of the gold border. They looked flat and dark before. The gold border is unchanged.
 - The tooltip of a ring or trinket compares it with both of the ones you wear. It says which one to replace for a whole
   run, or to keep both, and an "Instead of" line for each worn item shows the range of that swap and its survival part.
   Shift lists every pull size and boss in two columns. Before, each pull size showed only the better slot, so one line could
   mix two different swaps. The equipment page's comparison shows both as well.
 - "FPL: Wear" names one ring or trinket to take off when that swap wins on every pull size, instead of one per pull size.
+- Blue highlights use the game's own blue version of the animated border, and red ones a brighter red, both with the moving
+  sparks of the gold border. They looked flat and dark before. The gold border is unchanged.
+- The rotation reference lists Exorcism at the place where the live highlight uses it. It stood last, whatever its place.
+  The pull sizes that leave it out on purpose say so, and so do the dungeon notes on the preparation page: at present the
+  highlight uses it only for a single Undead or Demon. When it lights up does not change.
 
 ## 0.5.162 (2026-12-25)
 
