@@ -8,6 +8,46 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## What the healer pays for extra damage, 25 December 2026
+
+A test with the dice of enemy swings (24 December) found that the healer's mana answers extra damage 0.49 times as strongly as in
+the simulator (0.28 to 0.70). All logs start before noon on 22 December. Scripts are on the desktop in
+`inputs/local-comparisons/endgame/healer`; the rows come from `python pipeline/incoming_healing.py --log`.
+
+**Two faults in reading her casts made the simulated healer too dear.** Of 2,724 heals taken for direct heals, 492 were Holy Nova
+(228, 4% of maximum health each), Prayer of Healing (141, 9%) or Vampiric Embrace (123, 0.4%). Each small one set a size and a
+threshold for the model and was charged a full direct heal, so the model cast 1.2 times her direct heals. Shields and
+dispels on the character counted as heals in the logged total, which hid the error: 1.02 of the log before, 1.31 of the same pulls
+when only heals are counted, at the price she pays. That price is 0.85 of the logged cost for Lesser Heal, Heal and Greater Heal, read
+from the falls of her mana bar ([facts](facts.md), healer.heal_price).
+
+| Replay over log | All 1,065 pulls, before | After | 5 to 22 December, fitted on earlier pulls |
+|---|---:|---:|---:|
+| Mana for heals on the character | 1.31 | 1.07 | 1.07 |
+| Direct heals cast | 1.20 | 1.05 | 1.17 |
+| Heals over time cast | 1.01 | 1.01 | 0.67 |
+| Effective healing | 0.98 | 0.97 | 0.93 |
+| Lowest health read (log 0.687, 0.687, 0.696) | 0.680 | 0.684 | 0.679 |
+| Deaths (log 9, 9, 4) | 7.8 | 5.8 | 0.8 |
+
+The last column is the check on pulls the fit had not seen. Its mana agrees partly because too few heals over time offset too many
+direct heals: she cast more Renews in December. Deaths come out slightly worse than before.
+
+**The 0.49 itself was partly noise.** On the same 894 pulls, mana against damage taken gives 0.78 (0.74 to 0.83) of the simulator's
+slope, and 0.83 without the unaimed heals. The dice give 0.57 (0.30 to 0.84) and 0.59, too wide to tell apart from that. Tried one at a time and
+left out, because none closed a third of the gap: a price that follows the size of the heal, a size that follows the
+missing health, heals over time by the clock, each session's own prices, and heals broken off when they are no longer needed.
+
+**No advice we tested changes** (level 54 character, snapshot 321, and a projected level 60 character; heals over time at a chance of
+0.811, a little above the 0.744 that ships). The healer's mana for a pull falls by 11 to 15% with 2 or more enemies. On two
+sets of dice the orders, the reserve, the opening seals and Devotion stay in all four pull sizes. No owned item's verdict and none of 3,340
+comparisons turns from upgrade to downgrade or back; scores move by a median 1.9 points of Stamina.
+At 60 a safe and a threat set keep their distance (-0.9% against -0.7% survival cost, standard error 1.2).
+
+The survival cost's two rates were measured with an older healer. On snapshot 321 `seal_comparison.py --rates` gives 1.40 and 0.284
+with the old fit and 1.038 and 0.240 with this one, against 1.198 and 0.327 in `survival_cost.py`. They weigh parts of the
+objective and changed no choice either, so they stay as they are until Chris decides otherwise.
+
 ## How much can be pulled safely, 24 December 2026
 
 Can the risk of a pull be known before it starts, well enough to say how much more to add? No simulator unless a row says so.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The simulated healer spends 11 to 15% less mana on you in pulls of two or more enemies, closer to her logs. The PC had
+  counted Holy Nova, Prayer of Healing and Vampiric Embrace as full heals aimed at you, and her heals at a price before her
+  15% discount. Item scores move by about 2 points of Stamina. No verdict, ability order or aura that was compared changes.
 - A new weapon has to make up for the enchant you leave on the old one. The list of gear to wear, keep or sell and the best
   sets compared weapons without enchants, so an unenchanted Fist of the Damned read "Wear" over Inventor's Focal Sword with
   Fiery Weapon. It now reads "Keep: replaces Inventor's Focal Sword once it has Fiery Weapon too".
