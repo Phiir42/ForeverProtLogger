@@ -118,6 +118,69 @@ class Runs(unittest.TestCase):
         self.assertEqual([r["level"] for r in got], [48, 47])
 
 
+class LowerDungeon(unittest.TestCase):
+    """After a level-up the enemies of the last dungeon can be just past LEVEL_GAP (Sunken Temple at level 55)."""
+
+    def built_from(self, mobs, runs, pulls=20, kept=()):
+        """The run and the pooled exports that build_tables builds from. mobs: each zone's median attacker level."""
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            snap, got = dict(id=9), []
+
+            def export(zone):
+                return dict(snapshot=dict(level=55, id=9), FIGHT=dict(MOB_LVL=dict(value=mobs[zone])),
+                            selection=dict(pull_levels=[55], until=zone),
+                            per_pull=[dict(log=zone, index=i, start_mana=1, length=9, zone=zone) for i in range(pulls)])
+
+            def step(log, script, *args, cache=None):
+                args = [str(a) for a in args]
+                if Path(str(script)).name == "fpl_export.py":
+                    zone = args[args.index("--instance") + 1]
+                    Path(args[args.index("--out") + 1]).write_text(json.dumps(export(zone)))
+                return True
+
+            def build(export, reference, single, stage, target):
+                got.append((json.loads(Path(single[0]).read_text())["selection"]["until"], Path(export).name, stage))
+                return fr.Built(True, target.log)
+
+            for zone in kept:
+                (work / f"{zone}_snap8.json").write_text(json.dumps(export(zone)))
+            with mock.patch.multiple(fr, WORK=work, STEP_CACHE=False, step=mock.Mock(side_effect=step),
+                                     runs=mock.Mock(return_value=runs), build_and_install=build,
+                                     refresh_calibrations=mock.Mock()), \
+                    mock.patch.object(fr.snapshot_archive, "load", return_value={}), \
+                    mock.patch.object(fr.fpl_common, "load_constants", return_value={}), \
+                    mock.patch.object(fr.fpl_sv, "snapshots", return_value=[snap]), \
+                    mock.patch.object(fr.fpl_sv, "pick_snapshot", return_value=snap), \
+                    mock.patch.object(fr.fpl_sv, "level_of", return_value=55), \
+                    mock.patch.object(fr, "kept_runs", return_value=[]):
+                ok, log = fr.build_tables("sv", False, False, work, lambda: None)
+            self.assertTrue(ok)
+            return got[0], log
+
+    def run_of(self, zone, start, outdoor=False):
+        return dict(instance=zone, since=start, until=start + 3000, level=55, pulls=20, outdoor=outdoor)
+
+    def test_a_dungeon_a_few_levels_lower_comes_before_outdoor_pulls(self):
+        runs = [self.run_of("Swamp", 9000, True), self.run_of("Temple", 5000), self.run_of("Older Temple", 1000)]
+        mobs = {"Swamp": 53, "Temple": 49, "Older Temple": 47}
+        (zone, _, stage), log = self.built_from(mobs, runs)
+        self.assertEqual((zone, stage), ("Temple", "lower"))
+        self.assertTrue(any("within 5 levels of you. Using Temple" in x for x in log), log)
+        # a dungeon near your level still comes first, and one that is far below comes after the outdoor pulls
+        self.assertEqual(self.built_from(dict(mobs, **{"Older Temple": 50}), runs)[0][::2], ("Older Temple", "near"))
+        self.assertEqual(self.built_from({"Swamp": 53, "Temple": 44, "Older Temple": 40}, runs)[0][::2],
+                         ("Swamp", "outdoor"))
+
+    def test_a_lower_dungeon_run_pools_the_other_lower_runs_at_your_level(self):
+        runs = [self.run_of("Swamp", 9000, True), self.run_of("Temple", 5000)]
+        mobs = {"Swamp": 53, "Temple": 49, "Other Wing": 46, "Deadmines": 20}
+        (zone, export, _), log = self.built_from(mobs, runs, pulls=10, kept=("Other Wing", "Deadmines"))
+        self.assertEqual(zone, "Temple")
+        self.assertTrue(export.endswith("_pooled.json"))
+        self.assertTrue(any("Pooled 10 more near-level pulls" in x for x in log), log)
+
+
 class Reference(unittest.TestCase):
     def test_an_earlier_export_of_the_same_pulls_at_the_runs_level(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -622,7 +685,7 @@ class Refresh(unittest.TestCase):
             self.assertTrue(ok)
             for script in ("build_item_scores.py", "advice_data.py"):
                 self.assertEqual(inputs(script), fr.slug(low) + "_snap21.json", script)
-            self.assertTrue(any("No recent run has enemies within 5 levels" in line for line in log))
+            self.assertTrue(any("No recent dungeon run has enemies within 5 levels" in line for line in log))
             # a near run measured over too few pulls waits for a near run with more, and is used when there is none
             def few(log, script, *args, cache=None):
                 done = step(log, script, *args)
