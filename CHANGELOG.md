@@ -6,6 +6,8 @@
   no advice or score changes because of it.
 - Neither does Mark of the Chosen's proc, Shieldsworn, the cloud of Chained Essence of Eranikus, Thorns, Healing Stream,
   Aspect of the Pack or Winter Wondervolt when one of them is on you as the addon reads your character.
+- The after-run report and the review in game cover the whole run when its log reaches the building PC in parts. On 24 December
+  the first 29 pulls of a Sunken Temple run were taken for a finished run, and the other 36 never got a report.
 - About 25 unusual item effects whose tooltip leaves out a number have a value: Force Reactive Disk's shock, summoned
   fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
   others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
@@ -73,16 +75,26 @@
 
 ## 0.5.163 (2026-12-25)
 
-- The tooltip of a ring or trinket compares it with both of the ones you wear. It says which one to replace for a whole
-  run, or to keep both, and an "Instead of" line for each worn item shows the range of that swap and its survival part.
-  Shift lists every pull size and boss in two columns. Before, each pull size showed only the better slot, so one line could
-  mix two different swaps. The equipment page's comparison shows both as well.
-- "FPL: Wear" names one ring or trinket to take off when that swap wins on every pull size, instead of one per pull size.
+- The marks on nameplates are much larger: a spell's icon of about 50 pixels on a 1440p screen, where it was 18. They lie in
+  front of EllesmereUI's plate instead of behind it. Threat stands at the left with a thick arrow, red for an enemy on your
+  healer and gold for one on another member. Hammer of Justice stands at the right in the moving blue border of the action
+  buttons. An enemy can carry both.
+- Hammer of Justice is marked on every enemy in reach whose cast it would stop. Before, it marked one and moved to the newest cast.
+- The Hammer cue no longer misses a cast that opens the fight, one already running when a nameplate appears or when you target
+  the enemy, a channel, or an enemy left over after a boss dies. In your Sunken Temple run of 24 December it came on for 67 of
+  the 76 casts it was meant for, and 7 of those it missed or showed late had begun with the pull.
+- The Hammer's button turns blue only while your target is the one casting. The panel says "Switch to the marked enemy" when it
+  is another. In that run, 4 of your 21 stuns went to an enemy that wasn't casting while the cue was up for another one.
 - The Cleanse button keeps its own picture. While Cleanse can remove an effect, the button has the animated blue border and no
   longer a blue, green or brown layer over the icon. Your raid frames still show the kind of effect and who has it. The
   border now fits buttons of any size.
 - Blue highlights use the game's own blue version of the animated border, and red ones a brighter red, both with the moving
   sparks of the gold border. They looked flat and dark before. The gold border is unchanged.
+- The tooltip of a ring or trinket compares it with both of the ones you wear. It says which one to replace for a whole
+  run, or to keep both, and an "Instead of" line for each worn item shows the range of that swap and its survival part.
+  Shift lists every pull size and boss in two columns. Before, each pull size showed only the better slot, so one line could
+  mix two different swaps. The equipment page's comparison shows both as well.
+- "FPL: Wear" names one ring or trinket to take off when that swap wins on every pull size, instead of one per pull size.
 
 ## 0.5.162 (2026-12-25)
 
