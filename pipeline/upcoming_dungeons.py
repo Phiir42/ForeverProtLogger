@@ -101,10 +101,10 @@ CLASSIC_HIT = 1.18
 # Creatures of the dungeons not yet recorded whose melee swings deal magic damage, as the combat log's school mask (4 fire,
 # 16 frost, 64 arcane). Armor and block do nothing against such a swing. Counted in public Warcraft Logs reports, 25
 # December 2026: each landed at least 20 swings in 2 or more reports, and none of them a physical one. Every other
-# creature without a profile of its own swings physical. 224386 is Fireguard Destroyer's second id, taken to swing as
-# the first (8911) does.
+# creature without a profile of its own swings physical. Fireguard Destroyer's second id (224386) was in none of the 10
+# Blackrock Depths reports, so it is left out.
 MAGIC_SWINGS = {
-    8909: 4, 8910: 4, 8911: 4, 224386: 4,       # Fireguard, Blazing Fireguard, Fireguard Destroyer (Blackrock Depths)
+    8909: 4, 8910: 4, 8911: 4,                  # Fireguard, Blazing Fireguard, Fireguard Destroyer (Blackrock Depths)
     9017: 4,                                    # Lord Incendius (Blackrock Depths)
     11480: 64, 11483: 64, 11484: 64, 14399: 64,  # Arcane Aberration, Mana Remnant, Residual Monstrosity, Arcane Torrent
     13280: 16,                                  # Hydrospawn (Dire Maul, as the four before it)
