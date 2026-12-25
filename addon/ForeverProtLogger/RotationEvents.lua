@@ -268,7 +268,7 @@ local function showHelp(s, say)
     say("/fpl rotation manapotion     mana potion cue under 20% mana (now " .. (s.mana_potion and "on" or "off") .. ")")
     say("/fpl rotation useitems       cues for worn items with a use effect (now "
         .. (s.use_items ~= false and "on" or "off") .. ")")
-    say("/fpl rotation cleanse        colour on your Cleanse button for an effect it removes from the group")
+    say("/fpl rotation cleanse        blue highlight on your Cleanse button for an effect it removes from the group")
     say("/fpl rotation check [key]    inspect buttons and optional Shift and Ctrl bindings")
     say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
     say("/fpl rotation reads          what the game let the panel read in the last pull")
@@ -357,7 +357,7 @@ local function panelSetting(arg, value, say, s)
     elseif arg == "cleanse" then
         s.cleanse_overlay = s.cleanse_overlay == false
         if R.cleanseOverlay then R.cleanseOverlay.refresh() end
-        say("Cleanse button colour " .. (s.cleanse_overlay ~= false and "on" or "off"))
+        say("Cleanse button highlight " .. (s.cleanse_overlay ~= false and "on" or "off"))
     else return false end
     return true
 end
