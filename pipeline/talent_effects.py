@@ -291,10 +291,12 @@ class TalentEffects:
             if ps.HAMMER in spells:
                 cut = self.rank_value("Champion of the Light", r"Hammer of Wrath by ([\d.]+) sec", 0.2) * r
                 spells[ps.HAMMER] = replace(spells[ps.HAMMER], cast_time=max(0.0, spells[ps.HAMMER].cast_time - cut))
-        if tree.rank("Purifying Power") and ps.EXORCISM in spells:
+        if tree.rank("Purifying Power"):
             cut = self.rank_value("Purifying Power", r"Holy Wrath spells by (\d+)%",
                                   17.0) / 100 * tree.rank("Purifying Power")
-            spells[ps.EXORCISM] = replace(spells[ps.EXORCISM], cooldown=spells[ps.EXORCISM].cooldown * (1 - cut))
+            for name in (ps.EXORCISM, ps.HOLY_WRATH):
+                if name in spells:
+                    spells[name] = replace(spells[name], cooldown=spells[name].cooldown * (1 - cut))
         if tree.rank("Seal of Command"):
             spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST * instant, gcd=GCD)
             seals = 1 + self.rank_value("Improved Seals", r"Seals and Judgements by (\d+)%", 3.0) / 100 \
