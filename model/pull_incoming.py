@@ -366,11 +366,15 @@ class EnemyActions(PullState):
         shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
         redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
-        # No blocks on 637 landed elemental swings across 35 logs. Their enemies
-        # still missed and were dodged and parried. Resistances remain unmodeled.
+        # A swing that deals magic damage can be missed, dodged and parried, and blocked only while Shieldsworn ("Able to
+        # Block spells") is up. PUBLIC, Paladin tanks in Blackrock Depths and Dire Maul, December 2026: 222 of 684 such
+        # swings blocked with it and 2 of 322 without; physical swings 34% and 27%. LOG, no block on 637 landed elemental
+        # swings in 35 logs up to 15 December. Redoubt is left out, as for spells (_magic_hit): assumed. Resistances
+        # remain unmodeled.
         physical = m.physical_swing
         if not physical:
-            block = 0.0
+            redoubt_up = False
+            block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) if now + EPS < self.spell_block_end else 0.0
         # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.9%, 0.8% and 1.7%
         # of 6,130 such swings against 6.4%, 6.2% and 24.7% from the front).
         attempt = self.attempt[i]
