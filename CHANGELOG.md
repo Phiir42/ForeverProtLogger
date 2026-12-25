@@ -16,6 +16,9 @@
 - The simulated healer spends 11 to 15% less mana on you in pulls of two or more enemies, closer to her logs. The PC had
   counted Holy Nova, Prayer of Healing and Vampiric Embrace as full heals aimed at you, and her heals at a price before her
   15% discount. Item scores move by about 2 points of Stamina. No verdict, ability order or aura that was compared changes.
+- Ordinary enemies in pulls projected for Blackrock Spire, Dire Maul, Scholomance and Stratholme deal the magic damage that public
+  logs show, 1.5 to 2.5 times what the PC planned with. Blackrock Depths already had about the right total; there more of it now
+  comes from creatures with a mana bar. At level 60 armor sets protect about a quarter less than planned before; their ranking stays.
 - Pulls projected for Blackrock Depths and Dire Maul let the fire guards and the arcane creatures swing for fire and arcane
   damage, as public logs show. Armor does nothing against those swings, and you block them only while Shieldsworn is up;
   the PC took them for physical ones.

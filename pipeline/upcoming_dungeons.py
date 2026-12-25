@@ -23,11 +23,13 @@ from statistics import median
 
 from pipeline import boss_spells
 from pipeline import enemy_observations
+from pipeline import trash_magic
 from pipeline.pull_bands import ABOVE, LEVEL_SCALE, band_of
 
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "dungeon_npcs.txt"
 # How often each catalog creature is placed in its dungeon, and the dungeon's ordinary share (dungeon_spawn_build.py).
 SPAWNS = CATALOG.with_name("dungeon_spawns.txt")
+MANA_FILE = CATALOG.with_name("dungeon_mana.txt")
 ZONES = {1176: "Zul'Farrak", 1337: "Uldaman", 1477: "Sunken Temple", 1583: "Blackrock Spire",
          1584: "Blackrock Depths", 2017: "Stratholme", 2057: "Scholomance", 2100: "Maraudon", 2557: "Dire Maul",
          16554: "Blackmaw Hold", 16620: "Alcaz Prison"}
@@ -200,15 +202,24 @@ def classic_classes(path=SPAWNS):
     return out
 
 
+def mana_ids(path=MANA_FILE):
+    """The creature IDs config/dungeon_mana.txt lists as having a mana bar (none without the file)."""
+    if not path.exists():
+        return set()
+    return {int(line.split("|")[1]) for line in path.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")}
+
+
 def load_catalog(path=CATALOG, *, before=None):
     """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range. Each
     creature carries its placements in the dungeon (`spawns`) when the dungeon has classic placements, and its classic
     melee damage per 2.0 second swing (`classic_hit`) and health multiplier when the classic data has them.
-    `logged_hit` is a hit read from public logs."""
+    `logged_hit` is a hit read from public logs, and `trash_magic` is trash_magic.rule's."""
     observed = measurements(Path(path).with_name("dungeon_observations.txt"), before)
     spawns, _ = load_spawns(Path(path).with_name(SPAWNS.name))
     classic = load_classic("melee", Path(path).with_name(SPAWNS.name))
     multipliers = load_classic("health", Path(path).with_name(SPAWNS.name))
+    mana = mana_ids(Path(path).with_name(MANA_FILE.name))
     out: dict[str, list[dict]] = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#") or line.startswith("zone|"):
@@ -224,6 +235,9 @@ def load_catalog(path=CATALOG, *, before=None):
             out[dungeon][-1]["tuning"] = boss_spells.damage_tuning(dungeon)
         if dungeon in spawns:
             out[dungeon][-1]["spawns"] = spawns[dungeon].get(int(npc), 0.0)
+        magic = trash_magic.rule(dungeon, int(npc) in mana)
+        if magic and not out[dungeon][-1]["boss"]:
+            out[dungeon][-1]["trash_magic"] = magic
         if classic.get(dungeon, {}).get(int(npc)):
             out[dungeon][-1]["classic_hit"] = classic[dungeon][int(npc)]
         if multipliers.get(dungeon, {}).get(int(npc)):
@@ -349,7 +363,7 @@ def measured_kind(kinds, npc):
     return bool(profile and profile["landed"] >= enemy_observations.MIN_LANDED)
 
 
-def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None, tuned=1.0):
+def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None, tuned=1.0, seconds=0.0):
     """The recorded enemy with the creature's level, health, hit size and spell damage. Your recorded hits stay and
     the rest of the group's grow by party_factor, so the enemy dies at its logged time if you deal what you dealt.
     `change` multiplies the recorded hit and the health taken from the recorded enemy when the creature is of the
@@ -357,7 +371,7 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
     spells over the recorded enemy's life (boss_spells.timeline) in place of the template's. `hit`, when given, is
     the creature's melee hit before armor in place of the one from its profile or the template. `tuned` multiplies
     the damage taken from the recorded enemy when Blizzard tuned its dungeon and the creature's differently
-    (boss_spells.damage_tuning)."""
+    (boss_spells.damage_tuning). `seconds` is the pull's length: an enemy without a recorded death casts to its end."""
     level = creature["level"]
     hp = health(creature, kinds, fit, enemy, change[1])
     old_level = enemy.get("level") or level
@@ -391,6 +405,12 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
             own = boss_timeline(enemy, creature["id"], level, hit)
             if own:
                 out["magic"], out["other"] = own
+        elif creature.get("trash_magic"):
+            first = enemy.get("first") or 0.0
+            life = enemy.get("life") or max(0.0, seconds - first)
+            out["magic"] = trash_magic.hits(creature["trash_magic"], life, first,
+                                            _rng("trash magic", creature["id"], first, life))
+            out["other"] = _scaled(out["other"], 1 - trash_magic.PERIODIC_SHARE)
     if kinds:
         out["kind"] = _kind_record(kinds, profile, hit, creature["id"])
     return out
@@ -565,7 +585,8 @@ class _Projection:
                 npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
                 creature = dict(creature, id=npc, level=level, measured_hp=hp)
             is_boss = bool(boss) and e["name"] in named
-            enemies.append(project_enemy(e, creature, self.kinds, self.fit, change, boss=is_boss, tuned=tuned))
+            enemies.append(project_enemy(e, creature, self.kinds, self.fit, change, boss=is_boss, tuned=tuned,
+                                         seconds=row["seconds"]))
             if is_boss:
                 self.bosses_seen.append((len(self.out), len(enemies) - 1, e, creature, change, tuned))
             elif from_trash and enemies[-1].get("kind"):

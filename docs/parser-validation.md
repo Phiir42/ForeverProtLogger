@@ -8,6 +8,44 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Magic damage of trash in projected dungeons, 25 December 2026
+
+A projected creature kept the spells of the recorded enemy it replaces, from dungeons of level 40 to 50. The table compares the projection
+with trash in public Warcraft Logs runs of level 50 and higher dungeons: magic damage a second on the tank for each living enemy, direct and
+periodic, after resistance, melee swings left out.
+
+| | Before | After | Public logs |
+|---|---:|---:|---:|
+| Blackrock Depths | 7.7 | 7.8 | 8.2 |
+| Blackrock Spire (public: the lower part) | 9.1 | 13.3 | 11.1 |
+| Dire Maul | 9.7 | 24.2 | 22.4 |
+| Scholomance | 10.1 | 24.2 | 23.0 |
+| Stratholme | 9.9 | 19.0 | 18.3 |
+
+**The rule** (`pipeline/trash_magic.py`): one rate per dungeon for creatures with a mana bar in the classic data and one for the others, from 219
+runs. One frozen number per dungeon, set on 149 open runs, missed the direct damage of 70 unread runs by 0.105 on the log scale (mark 0.30); the
+old projection missed it by 0.81. A rate per creature did better (0.04), but it would put a public table of creatures into the repository.
+Classic spell timers were tried first and rejected: casters in Chris's logs cast 3 to 9 times less often.
+
+**What it does to the advice** (his character at level 55 and raised to 60, same orders, healer and dice, two standard errors):
+
+| Attackers | Survival cost at 55 | At 60 | Lowest health at 60 |
+|---|---:|---:|---:|
+| 1 | +1.9% (0.6) | +10.0% (0.9) | 90.1 to 89.1% |
+| 2 to 4 | -0.5% (0.3) | +7.1% (0.6) | 70.1 to 68.1% |
+| 5 or more | +3.3% (0.2) | +15.3% (0.5) | 57.2 to 52.6% |
+| Boss | +0.4% (0.2) | +1.4% (0.6) | 58.5 to 57.9% |
+
+Devotion Aura stays the choice at both levels, ahead of Retribution by 3.6 to 6.4%. No verdict on an owned item changes. At 55 the main orders and
+openings stay; at 60 three orders change between ties. One of them, at 2 to 4 enemies, brings an opening with Seal of Fury that is 0.9% worse
+in survival cost and 3% worse in threat than the old plan, because the search settles the order before the opening. Six complete sets at 60
+keep their ranking, and each protects about a quarter less: Soulforge 18.0% instead of 23.5%, Lightforge 5.4% instead of 6.8%.
+
+**Limits.** The rates were set on these runs, so the agreement in the first table only shows that the right creatures are drawn. Blackrock Spire
+is 20% high. The public tanks have their own resistances. An enemy without a recorded death casts to the end of its pull. Periodic damage is
+played as direct hits. The hit size is the dungeon's median hit, and bosses and Blackmaw Hold are unchanged. The scripts are on the desktop in
+`inputs/local-comparisons/endgame/mechanics`.
+
 ## Who the projected enemies are, 25 December 2026
 
 A dungeon Chris has not run is projected from his recorded pulls with each enemy replaced by one of the dungeon's creatures. This compares the
@@ -72,7 +110,7 @@ the installed order unless another wins both batches and the confirmation (`live
   hard as its elite trash.
 - Hits are given per 2.0 seconds. A creature that swings faster hits smaller, so block takes more from it than the projection says: a Gordok Brute
   hits for about 1,150 and is projected at 1,600.
-- Direct magic from trash is 1.7 to 3.0 times the projection's in these dungeons, also on the unread runs. This change does not touch it.
+- Direct magic from trash was 1.7 to 3.0 times the projection's in these dungeons, also on the unread runs. The section above corrects it.
 
 ## What the healer pays for extra damage, 25 December 2026
 
@@ -109,6 +147,12 @@ missing health, heals over time by the clock, each session's own prices, and hea
 sets of dice the orders, the reserve, the opening seals and Devotion stay in all four pull sizes. No owned item's verdict and none of 3,340
 comparisons turns from upgrade to downgrade or back; scores move by a median 1.9 points of Stamina.
 At 60 a safe and a threat set keep their distance (-0.9% against -0.7% survival cost, standard error 1.2).
+
+**Averaged over other healers it isn't a half either.** On public Warcraft Logs dungeon runs with tanks of level 55 to 60, the luck of a swing is its
+result against the same tank's other pulls, and the healer model is fitted to each class. One frozen test on 120 locked runs (2 to 24
+December, 118 healers, 5,712 pulls) gave 0.81 (0.67 to 0.96) of the simulated slope for heals aimed at the tank; the prediction was 0.8, with
+0.5 and 1 excluded. Priests gave 1.10 (0.89 to 1.31), druids 0.35 (0.13 to 0.56). Heals aimed at anyone gave 1.36 (1.09 to 1.63) where 1 was
+predicted, and we can't say why. So the healer's mana isn't discounted any further.
 
 The survival cost's two rates were measured with an older healer. On snapshot 321 `seal_comparison.py --rates` gives 1.40 and 0.284
 with the old fit and 1.038 and 0.240 with this one, against 1.198 and 0.327 in `survival_cost.py`. They weigh parts of the
