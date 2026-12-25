@@ -1,23 +1,26 @@
--- ForeverProtLogger: a small gold mark over the nameplate of the enemy worth switching to, and its name under the
--- panel's action. The only switch that the advice names is an enemy that attacks a party member while one of your
--- Judgements is ready (straying in RotationProfile.lua, "Not on you" in RotationPanel.lua). The mark needs that enemy to
+-- ForeverProtLogger: the marks beside nameplates. At the left stands an enemy to bring back: the spell for it and an arrow, red
+-- when the enemy is on your healer and gold when it is on another member. At the right stands an enemy whose cast Hammer of
+-- Justice would stop (StunCue.lua). So one enemy can carry both.
+-- The first part of this file places the marks. The second marks the enemy worth switching to outdoors and puts its name
+-- under the panel's action. The only switch that the advice names is an enemy that attacks a party member while one of your
+-- Judgements is ready (straying in RotationProfile.lua, "Not on you" in RotationPanel.lua). That mark needs the enemy to
 -- be the only one, because with several the advice does not say which. It goes by the nameplate's unit, never by a name.
--- Inside dungeons the client hides your threat on nameplates, so no enemy is known there and the gold mark doesn't show.
--- The second half of this file marks the enemies on your party there.
--- The mark is our own frame anchored to the nameplate. The nameplate itself is never changed, and nothing is targeted.
+-- Inside dungeons the client hides your threat on nameplates, so no enemy is known there. The third part marks the enemies
+-- on your party there.
+-- A mark is our own frame anchored to the nameplate. The nameplate itself is never changed, and nothing is targeted.
 local _, ns = ...
 local L = type(ns) == "table" and ns.rotation
 if not L then return end
 local R, call, plainString = L.R, L.call, L.plainString
-local M = {}
-R.targetMark = M
 
-local JUDGEMENTS = { "Swift Judgement", "Judgement" }
-local PARTY = { "party1", "party2", "party3", "party4" }
-local SIZE, GAP = 18, 2
-local RECOVER = "Recover threat"        -- the mode in which the advice is to stay on this target
+-- Placing a mark ------------------------------------------------------------------------------------------------------
+-- Sizes are in the nameplate's own units, in which EllesmereUI's health bar is 156 by 17 and its debuffs are 26. A frame
+-- under UIParent is scaled by the UI scale as well (0.53 on Chris's PC), so the marks leave that scale out.
+-- EllesmereUI draws its plates in the MEDIUM strata up to level 950. A mark in a lower strata lies behind the plate.
+local P = { SIZE = 28, ARROW = 22, GAP = 4, LEVEL = 960 }
+R.plateMarks = P
 
-local function plateOf(unit)
+function P.plate(unit)
     local get = C_NamePlate and C_NamePlate.GetNamePlateForUnit
     if type(get) ~= "function" then return end
     local ok, plate = pcall(get, unit)
@@ -26,17 +29,120 @@ local function plateOf(unit)
     return plate
 end
 
+-- EllesmereUI's health bar for this nameplate, else the nameplate. EllesmereUI can hold the unit's last plate for a moment
+-- after a change, so its record counts only when it names the same nameplate.
+local function barOf(unit, plate)
+    local e = _G.EllesmereNameplates_NS
+    local own = type(e) == "table" and type(e.plates) == "table" and e.plates[unit]
+    if type(own) == "table" and own.nameplate == plate and type(own.health) == "table" then return own.health end
+    return plate
+end
+
+function P.frame(width, height)
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetIgnoreParentScale(true)
+    f:SetScale(1)
+    f:SetSize(width, height)
+    f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(P.LEVEL)
+    f:Hide()
+    return f
+end
+
+-- A spell's icon in a frame of the mark's colour, 3 units wide.
+function P.icon(f, color)
+    local icon = ns.ui.icon(f, P.SIZE, true)
+    icon.rim:ClearAllPoints()
+    icon.rim:SetPoint("TOPLEFT", icon, "TOPLEFT", -3, 3)
+    icon.rim:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 3, -3)
+    icon.rim:SetColorTexture(color[1], color[2], color[3], 1)
+    return icon
+end
+
+-- Puts the mark beside the unit's nameplate, at its "LEFT" or "RIGHT", and shows it. False without a nameplate. The left one
+-- ends at the bar's lower edge, above EllesmereUI's cast icon. The right one hangs from the upper edge beside the cast bar,
+-- over the level.
+function P.put(f, unit, side)
+    local plate = P.plate(unit)
+    if not plate then return false end
+    local bar = barOf(unit, plate)
+    if bar ~= f.bar then
+        f.bar = bar
+        f:ClearAllPoints()
+        if side == "LEFT" then f:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", -P.GAP, 0)
+        else f:SetPoint("TOPLEFT", bar, "TOPRIGHT", P.GAP + 3, 0) end
+        f:Show()
+    end
+    return true
+end
+
+function P.hide(f)
+    if f and f.bar then
+        f.bar = nil
+        f:Hide()
+    end
+end
+
+-- The arrow with a black outline, so that it shows on any ground.
+local function arrow(f, color)
+    for i, stroke in ipairs({ { 9, { 0, 0, 0, 0.9 } }, { 5, color } }) do
+        local g = ns.ui.glyph(f, "right", P.ARROW, stroke[2])
+        for _, line in ipairs(g.lines) do line:SetThickness(stroke[1]) end
+        g:SetFrameLevel(P.LEVEL + i)
+        g:SetPoint("RIGHT", f, "RIGHT")
+    end
+end
+
+-- The mark at the left: the spell that brings the enemy back and an arrow to the nameplate.
+local function threatMark(kind)
+    local UI = ns.ui
+    if not (UI and UI.glyph and UI.icon and UI.GLOW) then return end
+    local f = P.frame(P.SIZE + 5 + P.ARROW, P.SIZE)
+    f.icon = P.icon(f, UI.GLOW[kind])
+    f.icon:SetPoint("LEFT", f, "LEFT")
+    f.icon:Hide()                                -- until showSpell has a spell for it
+    arrow(f, UI.GLOW[kind])
+    return f
+end
+
+local function showSpell(f, texture)
+    if texture == f.spell then return end
+    f.spell = texture
+    f.icon:SetShown(texture ~= nil)
+    if texture ~= nil then f.icon:SetTexture(texture) end
+end
+
+-- The one enemy worth switching to, outdoors --------------------------------------------------------------------------
+local M = {}
+R.targetMark = M
+
+local JUDGEMENTS = { "Swift Judgement", "Judgement" }
+local PARTY = { "party1", "party2", "party3", "party4" }
+local RECOVER = "Recover threat"        -- the mode in which the advice is to stay on this target
+local secret, FURY = L.secret, L.FURY
+
+-- The icon of the next cast that brings an enemy back, or nil while there is none.
+local spell, texture
+local function taunt(now)
+    local name
+    for _, judgement in ipairs(JUDGEMENTS) do
+        if R.emergency and R.emergency.ready(judgement, now) then name = judgement end
+    end
+    if not name then return end
+    if not (R.casts.seal_name == FURY and R.casts.seal and R.casts.seal > now) then name = FURY end
+    if name ~= spell then
+        local entry = R.book and R.book[name]
+        local ok, icon = pcall(C_Spell and C_Spell.GetSpellTexture, entry and entry.spell_id)
+        spell, texture = name, ok and not secret(icon) and icon or nil
+    end
+    return texture
+end
+
 -- Made on the first use.
 local function mark()
     if M.frame then return M.frame end
-    local UI = ns.ui
-    if not (UI and UI.glyph) then return end
-    local f = CreateFrame("Frame", nil, UIParent)
-    f:SetSize(SIZE, SIZE)
-    f:SetFrameStrata("LOW")
-    f.glyph = UI.glyph(f, "down", SIZE, UI.C and UI.C.gold)
-    f.glyph:SetPoint("CENTER", f, "CENTER")
-    f:Hide()
+    local f = threatMark("gold")
+    if not f then return end
     -- Only while the mark shows: the client gives a removed nameplate to another enemy.
     f:SetScript("OnEvent", function(_, _, unit)
         if unit == M.unit then M.clear() end
@@ -55,8 +161,8 @@ end
 function M.clear()
     focus(nil)
     if not M.unit then return end
-    M.unit, M.plate = nil, nil
-    M.frame:Hide()
+    M.unit = nil
+    P.hide(M.frame)
     M.frame:UnregisterEvent("NAME_PLATE_UNIT_REMOVED")
     R.cue("plate loose enemy", false)
 end
@@ -86,27 +192,25 @@ function M.update(st)
     local p = R.pull
     R.partyMark.allow(st and p and not R.lost)
     local unit = st and p and not R.lost and L.settings().target_mark ~= false and R.mode ~= RECOVER and p.looseUnit or nil
-    if not unit or not judgementReady(GetTime()) then
+    local now = GetTime()
+    if not unit or not judgementReady(now) then
         if M.unit or M.name then M.clear() end
         return
     end
-    local plate = plateOf(unit)
-    local f = plate and mark()
-    if not f then M.clear(); return end
-    if unit ~= M.unit or plate ~= M.plate then
-        f:ClearAllPoints()
-        f:SetPoint("BOTTOM", plate, "TOP", 0, GAP)
-        if not M.unit then f:RegisterEvent("NAME_PLATE_UNIT_REMOVED") end
-        M.unit, M.plate = unit, plate
-        f:Show()
+    local f = mark()
+    if not (f and P.put(f, unit, "LEFT")) then M.clear(); return end
+    showSpell(f, taunt(now))
+    if not M.unit then
+        f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
         R.cue("plate loose enemy", true)
     end
+    M.unit = unit
     -- The name belongs under the action only when the action is the Judgement that the switch is for.
     focus((judging(st.pick) or judging(st.pair)) and soleName(unit) or nil)
 end
 
 -- Enemies on your party, in dungeons too ------------------------------------------------------------------------------
--- A mark at the left of each nameplate whose enemy attacks a party member, with the spell that brings it back: a ready
+-- The same mark at the left of each nameplate whose enemy attacks a party member, with the spell that brings it back: a ready
 -- Judgement while Seal of Fury is up, Seal of Fury while it isn't. Red is an enemy on your healer and stays while both
 -- Judgements cool down, then without a spell. Gold is one on another member. It shows only in dungeons, where the mark
 -- above can't, and only while a Judgement is ready.
@@ -118,19 +222,10 @@ end
 -- never learns which. Display only: nothing is targeted or cast.
 local H = { healer = {}, others = {} }          -- per kind: nameplate unit -> its mark
 R.partyMark = H
-local secret, FURY = L.secret, L.FURY
-
-local function hide(marks, unit)
-    local f = marks[unit]
-    if f and f.plate then
-        f.plate = nil
-        f:Hide()
-    end
-end
 
 function H.clear()
-    for unit in pairs(H.healer) do hide(H.healer, unit) end
-    for unit in pairs(H.others) do hide(H.others, unit) end
+    for _, f in pairs(H.healer) do P.hide(f) end
+    for _, f in pairs(H.others) do P.hide(f) end
 end
 
 -- Marks may show only while the panel does. RotationCues.lua reports the panel after each refresh.
@@ -139,58 +234,19 @@ function H.allow(on)
     if not H.on then H.clear() end
 end
 
-local function markOf(marks, unit)
-    local f = marks[unit]
-    if f then return f end
-    local UI = ns.ui
-    if not (UI and UI.glyph) then return end
-    f = CreateFrame("Frame", nil, UIParent)
-    f:SetSize(2 * SIZE, SIZE)
-    f:SetFrameStrata("LOW")
-    f.glyph = UI.glyph(f, "right", SIZE, UI.C and (marks == H.healer and UI.C.bad or UI.C.gold))
-    f.glyph:SetPoint("RIGHT", f, "RIGHT")
-    f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.icon:SetSize(SIZE, SIZE)
-    f.icon:SetPoint("LEFT", f, "LEFT")
-    f:Hide()
-    marks[unit] = f
-    return f
-end
-
 -- Puts a mark at the nameplate. `draw` gives it the alpha from the client's answer; without its function none shows.
 local function place(marks, unit, icon, draw, answer)
-    local plate = plateOf(unit)
-    local f = plate and markOf(marks, unit)
-    if not (f and pcall(draw, f, answer)) then return hide(marks, unit) end
-    if plate ~= f.plate then
-        f.plate = plate
-        f:ClearAllPoints()
-        f:SetPoint("RIGHT", plate, "LEFT", -GAP, 0)
-        f:Show()
+    local f = marks[unit]
+    if not f then
+        f = threatMark(marks == H.healer and "red" or "gold")
+        if not f then return end
+        marks[unit] = f
     end
-    if icon ~= f.shown then
-        f.shown = icon
-        f.icon:SetTexture(icon)
-    end
+    if not (pcall(draw, f, answer) and P.put(f, unit, "LEFT")) then return P.hide(f) end
+    showSpell(f, icon)
 end
 local function byAnswer(f, answer) f:SetAlphaFromBoolean(answer) end
 local function byAlpha(f, alpha) f:SetAlpha(alpha) end
-
--- The icon of the next cast that brings an enemy back, or nil while there is none.
-local function taunt(now)
-    local name
-    for _, judgement in ipairs(JUDGEMENTS) do
-        if R.emergency and R.emergency.ready(judgement, now) then name = judgement end
-    end
-    if not name then return end
-    if not (R.casts.seal_name == FURY and R.casts.seal and R.casts.seal > now) then name = FURY end
-    if name ~= H.spell then
-        local entry = R.book and R.book[name]
-        local ok, icon = pcall(C_Spell and C_Spell.GetSpellTexture, entry and entry.spell_id)
-        H.spell, H.icon = name, ok and not secret(icon) and icon or nil
-    end
-    return H.icon
-end
 
 -- Whether a party member holds the enemy: true or a hidden answer, else nil.
 local function holds(member, unit)
@@ -220,10 +276,10 @@ function H.tick(now)
     local evaluate = p.instance and icon and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
     for unit in pairs(R.plates) do
         local answer = healer and holds(healer, unit)
-        if secret(answer) or answer then place(H.healer, unit, icon, byAnswer, answer) else hide(H.healer, unit) end
+        if secret(answer) or answer then place(H.healer, unit, icon, byAnswer, answer) else P.hide(H.healer[unit]) end
         local ok, alpha
         if evaluate then ok, alpha = pcall(othersAlpha, unit, healer, evaluate) end
-        if ok and (secret(alpha) or alpha) then place(H.others, unit, icon, byAlpha, alpha) else hide(H.others, unit) end
+        if ok and (secret(alpha) or alpha) then place(H.others, unit, icon, byAlpha, alpha) else P.hide(H.others[unit]) end
     end
 end
 
@@ -231,6 +287,7 @@ end
 local events = CreateFrame("Frame")
 pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_REMOVED")
 events:SetScript("OnEvent", function(_, _, unit)
-    hide(H.healer, unit)
-    hide(H.others, unit)
+    if not plainString(unit) then return end
+    P.hide(H.healer[unit])
+    P.hide(H.others[unit])
 end)

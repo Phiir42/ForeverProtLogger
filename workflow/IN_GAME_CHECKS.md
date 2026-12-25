@@ -35,14 +35,17 @@ what the saves showed for them, are in the archive's
   panel, and gold or blue on its button. It clears after the use.
 - [ ] **Trinket change.** In a dungeon, use Chained Essence of Eranikus and end the pull: the panel shows "Put on:" with the
   third trinket's name. Put it on: the line goes. When a minute of the cooldown is left, "Put back:" names the Essence.
-- [ ] **Nameplate mark.** Outdoors in a group, the gold mark sits over the enemy that attacks a party member and leaves
-  with its nameplate. It is not expected inside dungeons, where the client hides the readings.
+- [ ] **Nameplate mark.** Outdoors in a group, a Judgement's icon in gold with an arrow stands at the left of the enemy that
+  attacks a party member and leaves with its nameplate. It is not expected inside dungeons, where the client hides the readings.
 - [ ] **Marks on the party's enemies.** In a dungeon, an arrow with a spell's icon sits at the left of each nameplate whose
   enemy attacks a party member, and only there: red for the healer, gold for the others. The icon is Judgement or Swift
   Judgement with Seal of Fury up and Seal of Fury without it. While both cool down only the red arrow stays, without an
   icon. If every nameplate has an arrow, or none ever does, say so.
-- [ ] **Stun cue.** With Hammer of Justice ready and a caster in reach, a blue row, a blue button and a blue mark over the
-  caster's nameplate show during its cast and leave with it. In a dungeon too.
+- [ ] **Stun cue.** With Hammer of Justice ready and casters in reach, a blue row shows, and the Hammer's icon in a moving
+  blue border stands at the right of each caster's nameplate during its cast. The button turns blue once you target one of
+  them. In a dungeon too.
+- [ ] **Size of the nameplate marks.** The icons are about as large as EllesmereUI's debuffs and lie in front of the plate. Say so
+  if they are too large in a big pull, or if one stands away from its nameplate.
 - [ ] **Service health.** After a /reload, the minimap button's icon has its normal colour and its tooltip shows no
   red line while `inputs\auto\last-update.md` and `last-refresh.md` show no failure.
 - [ ] **Pages.** `/fpl prep`, `/fpl consumables`, `/fpl reference`, `/fpl gear` and `/fpl options`: pictures, icons and
