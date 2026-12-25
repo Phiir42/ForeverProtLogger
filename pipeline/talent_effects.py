@@ -292,8 +292,10 @@ class TalentEffects:
             spells[ps.EXORCISM] = replace(spells[ps.EXORCISM], cooldown=spells[ps.EXORCISM].cooldown * (1 - cut))
         if tree.rank("Seal of Command"):
             spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST * instant, gcd=GCD)
-            fields["command"] = (ps.COMMAND_PPM, self.rank_value("Seal of Command", r"equal to (\d+)%", 70.0) / 100,
-                                 *COMMAND_JUDGEMENT)
+            seals = 1 + self.rank_value("Improved Seals", r"Seals and Judgements by (\d+)%", 3.0) / 100 \
+                * tree.rank("Improved Seals")
+            share = self.rank_value("Seal of Command", r"equal to (\d+)%", 70.0) / 100
+            fields["command"] = (ps.COMMAND_PPM, *(seals * x for x in (share, *COMMAND_JUDGEMENT)))
         if tree.rank("Holy Shock"):
             low, high = (number(nodes["Holy Shock"]["text"], p, d) for p, d in ((r"causing (\d+) to", 161.0),
                                                                                 (r"to (\d+) Holy damage", 172.0)))
