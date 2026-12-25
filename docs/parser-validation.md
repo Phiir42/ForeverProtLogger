@@ -8,6 +8,38 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## How much can be pulled safely, 24 December 2026
+
+Can the risk of a pull be known before it starts, well enough to say how much more to add? No simulator unless a row says so.
+Trash fights in dungeons near his level, 7 November to 22 December (before noon): 990 fights, 32 visits, 67 with the lowest health
+under 35% or a death, 42 with 8 or more enemies in the first 8 s. Marks were fixed before each result. Ranges are 95% over whole
+visits, or over tanks. Scripts, reports and the frozen models are on the desktop in `inputs/local-comparisons/defensible/pulls`.
+
+**What one more enemy costs.** Damage a second inside a fight goes as the enemies on him to the power 0.93 (0.86 to 1.00), and the
+share of blocked swings doesn't fall as they become more (power -0.02 to +0.17). Above 7 enemies there are 397 seconds only. In 351
+sets of the same first pack with and without extra enemies, each extra one goes with 0.31 health bars more damage (0.24 to 0.37), a
+lowest health 7 points lower and 5.8 s more. His health, mana and cooldowns at the start don't differ by pull size. Bigger pulls hold
+weaker enemies: health per enemy goes as their number to the power -0.28.
+
+**Three forecasts of a fall under 35%**, each visit forecast from the others. The outside check scored the frozen models once on
+public logs of 50 other tanks (2,084 trash pulls, 134 falls, most at level 60), with one new starting level for each model.
+
+| Forecast from | Gain in log score over the number of enemies, his logs | Other tanks |
+|---|---:|---:|
+| the first wave's total health over the group's usual damage a second | +0.010 (-0.001 to +0.020) | +0.027 (0.016 to 0.039) |
+| planned damage by creature | +0.012 (0.002 to 0.021), after a repaired input | the same as the row above, +0.0004 (-0.005 to +0.006) |
+| planned damage and his state at the start | +0.005 (-0.005 to +0.015) | not scored |
+
+With t = total maximum health of the first wave / enemy health that the group kills a second, the first row is
+1 / (1 + exp(8.7441 - 1.2119 log2 t)): 3% at 20 s, 9% at 40 s, 25% at 80 s. It ranks other tanks' pulls (AUC 0.75 against 0.62 for the
+number), but its level doesn't carry over: 100 falls forecast against 134. For 8 or more enemies it forecast 14.9 against 11 there.
+
+**Why it sets no pull size.** One of his 42 pulls of 8 or more ended in his death. Even 42 without one would leave a rate of up to 7%
+possible, and 299 are needed to show one under 1%. The other tanks died in 5 of 147. Tanks choose their pulls, so a pull that somebody declined
+may be worse than it looks. The simulator on planned pulls has 0.04 of the logged falls under 35%, or 0.31 with late arrivals, where 0.67 to 1.5
+was required. Replays of recorded pulls don't have this fault. A comparison of late arrivals with planned enemies failed its check on
+made-up fights and was dropped.
+
 ## Enemy damage in level 50 and higher dungeons, 24 December 2026
 
 Blizzard's hotfix of 1 December 2026 raised enemy damage in "high-level (50+) dungeons" by 10%. The projection of a
