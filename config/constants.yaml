@@ -311,6 +311,7 @@ buffs:
   1311033: {name: "Iron Creed", kind: class_buff, effects: {}}  # Temporary damage reduction changes no sheet stat.
   1229741: {name: "Camp Benefits", kind: camp, effects: camp}
   1324308: {name: "Ogre Dominance", kind: proc, effects: {sta: 1}, per_stack: true}   # 5-piece set proc: "Stamina by 1 for 30 sec, stacking up to 20 times"
+  21970: {name: "Mark of the Chosen", kind: proc, effects: tooltip}   # the trinket's proc, up for a minute: "All stats increased by 21"
   # ---- Group buffs, every rank (Wowhead Forever spell data, read 2026-12-09; ranks inferred from Classic ID order).
   # The export reads each buff's own tooltip too and uses its numbers, so a rank whose value differs is reported.
   1243: {name: "Power Word: Fortitude", rank: 1, kind: group, effects: {sta: 4}}
@@ -405,7 +406,12 @@ buffs_by_name:
   none: ["Find Minerals", "Find Herbs", "Find Treasure", "Sense Undead", "Well-Rested", "Summon Warhorse",
          "Summon Charger", "Campfire Nearby", "Honorless Target", "Forbearance", "Renew", "Power Word: Shield",
          "Weakened Soul", "Abolish Disease", "Drink", "Food", "Refreshment", "Resurrection Sickness",
-         "Ghost", "Dazed", "Resting", "Welcoming Campfire"]
+         "Ghost", "Dazed", "Resting", "Welcoming Campfire",
+         "Trueshot Aura",   # a hunter's, on the party: "Ranged Attack Power increased by 45." (25 Dec 2026, level 55)
+         # seen in Chris's saves up to 25 Dec 2026. Shieldsworn's text is "Able to Block spells", and the cloud is the
+         # trinket Chained Essence of Eranikus working on enemies.
+         "Shieldsworn", "Cloud of Chained Essence", "Thorns", "Healing Stream", "Aspect of the Pack",
+         "Winter Wondervolt"]
   # read from the buff's own text, like "effects: tooltip": each food gives a Well Fed with a spell ID of its own
   consumable: ["Well Fed"]
 

@@ -56,10 +56,12 @@ what the saves showed for them, are in the archive's
   between pulls and goes away once its effect is up.
 - [ ] **Run review.** After a dungeon run and a /reload outside the dungeon about 35 minutes later, the review
   opens once with a bar for each pull. Clicking a bar changes the line under the bars.
-- [ ] **Cleanse overlay.** With a magic, poison or disease effect on you or a party member, in and out of combat,
-  the Cleanse button shows a blue, green or brown layer inside an animated blue glow. Check that it animates again on
+- [ ] **Blue and red borders.** The blue border (Hammer of Justice, Cleanse, a worn item) and the red one (Templar's
+  Bulwark, Lay on Hands, the healing potion) move like the gold one, and the icon inside keeps its own colours.
+- [ ] **Cleanse highlight.** With a magic, poison or disease effect on you or a party member, in and out of combat,
+  the Cleanse button has the animated blue border and no colour over its icon. Check that it animates again on
   a second effect and clicking still casts Cleanse. Move the button to
-  another bar page outside combat: the layer follows it. BugSack shows no ForeverProtLogger error. If nothing
+  another bar page outside combat: the border follows it. BugSack shows no ForeverProtLogger error. If nothing
   shows, the save's `workarounds.cleanse_overlay` tells the PC how far setup got.
 
 - [ ] **Dungeon notes.** In a dungeon with notes, the panel names no enemies between pulls. A click on its header opens

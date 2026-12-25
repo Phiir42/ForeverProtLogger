@@ -420,7 +420,9 @@ combat that the client hides. Its frame is `FPLWindow<name>`, and its place is s
 cast, equip or click anything. An error in a page is recorded and leaves the others usable.
 
 `UIGlow.lua` draws one highlight per action button with a layer per colour: gold for what to press now, blue for something
-to consider, red for an emergency. Red wins over gold and gold over blue. A red layer that depends on hidden health takes
+to consider, red for an emergency. All three are the client's animated proc border: gold as it is, blue from the client's
+own blue copy, and red as a tint of the gold. Nothing is drawn over the middle of the icon and the button itself is never
+changed. Red wins over gold and gold over blue. A red layer that depends on hidden health takes
 its colour from the client, together with a cover that clears the gold beneath it. `UIGlyphs.lua` draws the symbols from lines, because
 `tools/deploy.ps1` installs only the files that the `.toc` lists. The picture band uses the game's own loading screens, and
 a bronze band with a symbol where the zone has none.
