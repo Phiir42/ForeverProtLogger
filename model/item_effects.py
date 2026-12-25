@@ -14,6 +14,7 @@ cooldown and duration, and one of these kinds:
 - enemy_armor: armor taken off the target
 - threat: a change to all threat you make, in percent
 - fear_immunity: immunity to fear for a while, worth the threat the measured fears on you would have cost
+- helper: a creature that fights beside you for a while, at an assumed damage per second (model/item_judgements.py)
 - summon_weapon: a weapon a use effect summons, valued by model_modes as a main-hand swap for its share of time
 - none: an effect with no value in a fight the model plays, with the reason (mount speed, a profession, crowd
   control the model doesn't play, a pet whose damage is unknown)
@@ -43,6 +44,7 @@ from model.tooltip_numbers import number as _n
 from model.tooltip_numbers import seconds as _seconds
 from model import item_effect_rules as rules
 from model import item_effect_values
+from model import item_judgements
 from model import paladin_mods
 from model.guardians import GUARDIANS, summon_damage, summons_per_pull
 from model.item_products import PRODUCTS
@@ -59,6 +61,8 @@ ONCE_EVERY = re.compile(r"(?:This effect )?(?:cannot|can only) (?:occur|trigger)
                         r"(sec|min)\w*\.?", re.I)
 ZONE_BONUS = re.compile(r"[.,]?\s*(?:This [\w ]*? is |[Cc]hance )?(doubled|tripled|quadrupled) in ((?:the )?[A-Z][\w']+"
                         r"(?: (?:and|or) [A-Z][\w']+)?)(?: areas)?\.?")
+# "Effect and duration are doubled in Forest and Grassland areas" (Golden Banana): the biome lengthens the buff too.
+DURATION_BONUS = re.compile(r"\bEffect and duration are (?:doubled|tripled|quadrupled) in ")
 BIOME_MULT = {"doubled": 2.0, "tripled": 3.0, "quadrupled": 4.0}
 VS_TYPE = re.compile(r"\.?\s*(?:This (?:spell damage increase|effect) (?:is|deals) |Deals |Restores "
                      r")?(?:(\d+) times as "
@@ -189,6 +193,7 @@ def parse(text):
         return [dict(_base(text, e["trigger"]), **e) for e in ENCHANT_EFFECTS[m.group(1)]]
     t = re.sub(r"\s*Allows the acquisition of Scourgestones on behalf of the Argent Dawn\.?", "", text.strip())
     t, cooldown, chance_wh, ppm_wh = _rate_tails(t)
+    longer = DURATION_BONUS.search(t)
     t, zone, zone_mult, vs = _zone_and_types(t)
     t, pieces, kind_label, trig, chance, rest = _effect_trigger(t)
     if trig == "use" and SUMMONS.match(rest):
@@ -197,7 +202,10 @@ def parse(text):
     if trig in PROC_TRIGGERS and guardian and guardian.group(1) in GUARDIANS:
         return [_record(text, trig, dict(kind="guardian", product=guardian.group(1)), cooldown, chance, chance_wh,
                         ppm_wh, {})]
-    if trig == "equip":
+    judged = item_judgements.read(rest) if trig in ("equip", "use") else None
+    if judged:
+        outs = judged
+    elif trig == "equip":
         outs = paladin_mods.read(rest) or _passive(rest)
     elif trig == "use":
         outs = _use(rest) or outcomes(rest)
@@ -207,7 +215,8 @@ def parse(text):
         reason = next((why for rx, why in NO_VALUE if rx.search(t)), None) or rules.no_value(t)
         return [dict(_base(text, trig or "equip", kind="none", reason=reason), cooldown_s=cooldown)] if reason else []
     trig, chance = _struck_chance(trig, chance, chance_wh, outs)
-    extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, pieces=pieces, set=kind_label == "Set")
+    extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, zone_longer=bool(zone and longer), pieces=pieces,
+                 set=kind_label == "Set")
     return [_record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra) for o in outs]
 
 
@@ -545,7 +554,10 @@ def addon_rates():
 
 
 def rate_sd(effect):
-    """Relative standard error of an effect's rate (0 for an effect that isn't a proc)."""
+    """Relative standard error of an effect's value: judged_sd where the effect itself is an assumption
+    (model/item_judgements.py), else that of a proc's rate (0 for an effect that isn't a proc)."""
+    if effect.get("judged_sd"):
+        return float(effect["judged_sd"])
     if effect.get("trigger") not in PROC_TRIGGERS or effect.get("kind") == "none":
         return 0.0
     if effect.get("rate_source") == "log" or effect.get("rate_sd") is not None:
@@ -763,6 +775,11 @@ def _type_factor(effect, r):
     return 1 + sum((mult - 1) * types.get(name, 0.0) for name, mult in vs.items())
 
 
+def _only_share(effect, r):
+    """The share of the encounter's enemies of the one creature type the effect needs; 1 when it names none."""
+    return r["types"].get(effect["only_vs"], 0.0) if effect.get("only_vs") else 1.0
+
+
 def proc_rate(effect, r):
     """Procs a second for a triggered effect; uses a second for a use effect."""
     trig = effect["trigger"]
@@ -821,14 +838,18 @@ def uptime(effect, r):
 def equivalents(effect, r):
     """Model swap stats for one effect record in the encounter with rates r (from rates()). A biome effect counts
     where the encounter's zone has that biome: "in <biome> areas" only there, "doubled/tripled in <biome> areas"
-    times its factor there and once elsewhere. A record with a condition ("while affected by a Bleed") counts at the
-    share of pull time under it in the encounter's band (model/conditions.py)."""
+    times its factor there and once elsewhere; zone_longer multiplies the buff's duration as well. A record with a
+    condition ("while affected by a Bleed") counts at the share of pull time under it in the encounter's band
+    (model/conditions.py)."""
     biomes = r.get("biomes") or ()
     if effect.get("zone_only") and not biomes_mod.in_biome(effect["zone_only"], biomes):
         return {}
-    out = _equivalents(rules.in_points(effect, r), r)
+    mult = 1.0
     if effect.get("zone_bonus") and biomes_mod.in_biome(effect["zone_bonus"], biomes):
-        out = {k: v * (effect.get("zone_mult") or 2.0) for k, v in out.items()}
+        mult = effect.get("zone_mult") or 2.0
+        if effect.get("zone_longer"):
+            effect = {**effect, "seconds": effect["seconds"] * mult}
+    out = {k: v * mult for k, v in _equivalents(rules.in_points(effect, r), r).items()}
     if effect.get("condition"):
         share = conditions.share(effect["condition"], r)
         out = {k: v * share for k, v in out.items() if share}
@@ -886,6 +907,8 @@ def _event_rate(effect, r):
         return rate
     if effect["trigger"] == "equip" and effect.get("per_s"):
         return effect["per_s"]
+    if effect.get("per_kill"):
+        return min(r["n_mobs"] / r["t_pull"], 1 / max(1e-9, effect.get("cooldown_s") or 0))
     return proc_rate(effect, r)
 
 
@@ -912,8 +935,10 @@ def _damage(effect, r, rate):
 def _heal(effect, r, rate):
     """Healing per second, gross: the simulator applies it to missing health, so the share that full health can't
     take is lost there (gear_trials.ITEM_RATES)."""
+    if effect.get("needs_corpse") and r.get("boss"):
+        return {}
     channel = "Use healing per s" if effect.get("per_s") else "Proc healing per s"
-    return {channel: effect["amount"] * _type_factor(effect, r) * rate}
+    return {channel: effect["amount"] * _type_factor(effect, r) * _only_share(effect, r) * rate}
 
 
 def _mana(effect, r, rate):
@@ -921,7 +946,7 @@ def _mana(effect, r, rate):
     if effect.get("per_cast"):
         amount = min(effect["per_cast"], r["mana_cost"]) * r["spell_casts"] * effect["seconds"]
     else:
-        amount = effect["amount"] * _type_factor(effect, r)
+        amount = effect["amount"] * _type_factor(effect, r) * _only_share(effect, r)
     return {"MP5": amount * rate * 5}
 
 
@@ -1016,7 +1041,7 @@ def fear_immunity(effect, r):
                                r.get("use_band"))
                  if cd >= r["defaults"]["long_use_s"]
                  else min(1.0, r["interval"] / (cd * share)))
-        prevented = feared * ready * min(1.0, secs / r["t_pull"])
+        prevented = feared * ready * min(1.0, secs / r["t_pull"]) * effect.get("share", 1.0)
     else:
         return {}
     return {"Threat (%)": 100 * r["defaults"]["fear_lost_share"] * prevented / r["t_pull"]} if prevented > 0 else {}

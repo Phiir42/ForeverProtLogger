@@ -65,6 +65,7 @@ PALADIN_RX = re.compile(r"\b(?:Hammer of Justice|Seal spells|Seal of the Crusade
                         r"Turn Undead|Forbearance|Judgements)\b")
 
 NO_VALUE = (
+    (re.compile(r"doubled while in or on Water", re.I), "the base amount is in the item's stats; more only on water"),
     (re.compile(r"in the Battle Ring and The Maul", re.I), "only in Dire Maul's arena"),
     (re.compile(r"duration of all Blessings", re.I), "Blessings already last longer than a pull; recast time only"),
     (re.compile(r"(?:Your Flash of Light and Holy Light spells|Your casts of Greater Heal, Healing "

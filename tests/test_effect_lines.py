@@ -64,6 +64,19 @@ class Biomes(unittest.TestCase):
             self.assertEqual(ie.equivalents(e, rates("Dire Maul")), {stat: 3 * n})
             self.assertEqual(ie.equivalents(e, rates()), {stat: n})     # unknown zone: the base value
 
+    def test_golden_banana_is_stronger_and_longer_in_forest_and_grassland(self):
+        """Item 270226: 16 to all stats for 15 s, 32 for 30 s in Forest and Grassland. Only the amount was doubled."""
+        (e,) = ie.parse("Use: Increases all attributes by 16 for 15 sec. Effect and duration are doubled in Forest and "
+                        "Grassland areas. (5 Min Cooldown)")
+        self.assertEqual((e["seconds"], e["cooldown_s"]), (15.0, 300.0))
+        there, elsewhere = (ie.equivalents(e, rates(zone, t_pull=40.0)) for zone in ("Dire Maul", "Maraudon"))
+        self.assertEqual(sorted(elsewhere), ["Agility", "Intellect", "Spirit", "Stamina", "Strength"])
+        self.assertAlmostEqual(elsewhere["Stamina"], 16 * ie.USE_POLICY["defensive"][0][1][0] * 15 / 40)
+        self.assertAlmostEqual(there["Stamina"], 4 * elsewhere["Stamina"])
+        # A pull shorter than the longer buff cuts it.
+        self.assertAlmostEqual(ie.equivalents(e, rates("Dire Maul", t_pull=20.0))["Stamina"],
+                               32 * ie.USE_POLICY["defensive"][0][1][0])
+
     def test_an_effect_only_in_a_biome_counts_only_there(self):
         (e,) = ie.parse("Equip: Restores 4 Mana per 5 sec in Forest and Grassland areas.")
         self.assertEqual(ie.equivalents(e, rates("Maraudon")), {})
@@ -114,6 +127,14 @@ class EveryLineCounted(unittest.TestCase):
         self.assertEqual(reasons["Equip: Reduces the hit chance of Charm effects against you by 10%."],
                          "charm resistance (charms on you are not modeled)")
 
+    def test_a_use_that_raises_block_value_is_read(self):
+        (e,) = ie.parse("Use: Increases the block value of your shield by 235 for 20 sec. (2 Min Cooldown)")
+        self.assertEqual((e["stats"], e["seconds"], e["cooldown_s"]), ({"Block value": 235.0}, 20.0, 120.0))
+
+    def test_a_trinket_keeps_its_value_when_you_outlevel_it(self):
+        lines = [key for key, _ in line_values.known_lines(60)]
+        self.assertTrue(any(key.startswith("Use: Increases all attributes by 16 for 15 sec.") for key in lines))
+
     def test_the_addon_finds_lines_as_the_game_prints_them(self):
         """A candidate list writes "(15s cooldown)" behind a line for the model. The game doesn't, so the addon, which
         looks for the whole line, counted nothing for it."""
@@ -139,7 +160,7 @@ class EveryLineCounted(unittest.TestCase):
         self.assertAlmostEqual(got[place[beasts] - 1], values[beasts] / 2 * 0.5, places=1)
         # A proc whose rate is assumed carries the error of that rate, also where no weight has an error.
         effects = dict(line_values.known_lines(54))
-        assumed = [k for k, e in effects.items() if len(e) == 1 and ie.rate_sd(e[0]) and values.get(k, 0) > 1]
+        assumed = [k for k, e in effects.items() if len(e) == 1 and ie.rate_sd(e[0]) * values.get(k, 0) > 0.1]
         self.assertTrue(assumed)
         for key in assumed:
             self.assertGreater(got[place[key] - 1], 0, key)
@@ -156,6 +177,70 @@ class EveryLineCounted(unittest.TestCase):
         self.assertIn("Equip: +18 Attack Power against Beasts.", values)
         self.assertNotIn("(Proc chance", " ".join(values))     # keys are the game's text, without Wowhead's tail
 
+
+class Judgements(unittest.TestCase):
+    """Lines whose tooltip leaves a number out (model/item_judgements.py): valued by a stated assumption, with a wide
+    error so that the score doesn't call them better than a close alternative."""
+
+    def value(self, line, **kw):
+        effects = ie.parse(line)
+        for e in effects:
+            self.assertGreaterEqual(ie.rate_sd(e), 0.5, line)
+        return ie.stats_for(effects, rates(**{"boss": False, **kw}))
+
+    def test_force_reactive_disk_deals_its_damage_at_every_block_to_the_enemies_near(self):
+        line = ("Equip: When the shield blocks, it releases an electrical charge that damages all nearby enemies. This "
+                "also has a chance of damaging the shield.")
+        self.assertAlmostEqual(self.value(line, n_mobs=3)["Item magic damage per s"], 25 * 3 * 0.3)
+
+    def test_summoned_helpers_fight_for_their_time_inside_the_pull(self):
+        barov = "Use: Calls forth 3 servants of the House Barov that will fight, cook, and clean for you. (6 Min Cooldown)"
+        uses = ie.policy_uses(360, "target", "5+")
+        self.assertAlmostEqual(self.value(barov, n_mobs=5)["Guardian damage per s"], uses * 3 * 32.5 / 2 * 20 / 40)
+        hound = "Use: Summons a tracking hound that will protect you for 3 min. (10 Min Cooldown)"
+        self.assertAlmostEqual(self.value(hound, n_mobs=5)["Guardian damage per s"],
+                               ie.policy_uses(600, "target", "5+") * 25)
+        chicken = ("Use: Creates a Battle Chicken that will fight for you for 1.5 min or until it is destroyed. (30 Min "
+                   "Cooldown)")
+        self.assertGreater(self.value(chicken, n_mobs=5)["Guardian damage per s"], 0)
+
+    def test_effects_on_one_creature_type_count_at_its_share(self):
+        corpse = ("Use: Releases the spirit from an Undead corpse within 10 yds, laying it to rest and restoring 878 to "
+                  "988 Health. (5 Min Cooldown)")
+        per_pull = 933 * ie.policy_uses(300, "defensive", "5+")
+        self.assertAlmostEqual(self.value(corpse, n_mobs=5)["Proc healing per s"], 0.3 * per_pull / 40)
+        self.assertEqual(self.value(corpse, boss=True), {})
+        shard = ("Equip: Restores 235 Mana when you kill a Dragonkin that gives experience. This effect cannot occur more "
+                 "than once every 10 sec.")
+        self.assertEqual(self.value(shard), {})
+        few, many = (self.value(shard, n_mobs=n, types={"Dragonkin": 1.0})["MP5"] for n in (2, 9))
+        self.assertAlmostEqual(few, 235 / 2 * 2 / 40 * 5)
+        self.assertAlmostEqual(many, 235 / 2 / 10 * 5)
+
+    def test_an_insignia_shortens_fears_and_a_libram_heals_you(self):
+        insignia = "Use: Dispels all Fear, Polymorph and Stun effects. (5 Min Cooldown)"
+        self.assertEqual(self.value(insignia), {})
+        self.assertGreater(self.value(insignia, n_mobs=5, feared_s=1.0, fear_pulls=0.2)["Threat (%)"], 0)
+        libram = "Equip: Causes Judgement to heal all nearby party members for 23 to 28."
+        self.assertAlmostEqual(self.value(libram)["Use healing per s"], 2.55)
+
+    def test_a_struck_by_spell_line_counts_only_on_the_spells_that_hit_you(self):
+        plate = ("Equip: When struck by a non-periodic damage spell you have a 30% chance of getting a 6 sec spell shield "
+                 "that absorbs 300 to 500 of that school of damage.")
+        # 5 magic damage a second for 6 s is less than the shield holds.
+        got = self.value(plate)["Absorb per s"]
+        self.assertGreater(got, 0)
+        self.assertLessEqual(got, 6 * 5 * 0.3 * 0.15)
+
+    def test_the_part_beyond_a_plain_stat_is_added_to_it_once(self):
+        line = "Equip: +38 Attack Power. In Haunted areas, gain an additional 12 Attack Power."
+        (e,) = ie.parse(line)
+        self.assertEqual(ie.equivalents(e, rates("Maraudon")), {"Attack power": 12.0})
+        self.assertEqual(ie.equivalents(e, rates()), {})
+        ring = dict(name="Loop of Lingering Echoes", item_id=278433, stats={"ITEM_MOD_ATTACK_POWER_SHORT": 38},
+                    tooltip=[dict(l="Loop of Lingering Echoes"), dict(l=line)])
+        rec = fpl_items.item_record(ring, fpl_common.load_constants(), {}, 60)
+        self.assertEqual((rec["stats"]["Attack power"], len(rec["effects"]), rec["unscored"]), (38, 1, []))
 
 
 class ControlAndSummons(unittest.TestCase):

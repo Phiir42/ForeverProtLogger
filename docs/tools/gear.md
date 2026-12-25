@@ -123,7 +123,8 @@ wide error that widens the gear score's margin.
 `--catalog` adds every effect line and set bonus of every wearable item in Forever's game files
 (`config/items/forever_items.json.gz`), one row per distinct line, and a count of the no-value lines by reason.
 `tests/test_effect_lines.py` fails when any catalog line is unread, so a new rule or reason goes in
-`model/item_effect_rules.py`.
+`model/item_effect_rules.py`. A line that leaves out a number the model needs goes in `model/item_judgements.py`, with the
+assumption it rests on and a wide error.
 
 ## Forever item catalog (`forever_catalog.py`)
 
@@ -170,7 +171,7 @@ place totals and the upgrade order.
 
 Read the plan with these limits in mind. Every score is for your current level and gear, so an item you can't equip for several levels is scored as if you wore it today. Procs, use effects and the set bonuses of a candidate's own set are not counted and are named in the last column. An item marked † replaces a piece of a set you wear: its score is for the first piece replaced, and a second swap loses further set bonuses that no row shows. Rerun the plan after a new recording or a few levels.
 
-`config\candidates\levels_48_60.yaml` holds 326 items for levels 48 to 60 from eleven dungeons, crafting, vendors and the auction house, read from Wowhead on 2026-12-11. Its header comment says what was left out.
+`config\candidates\levels_48_60.yaml` holds 402 items for levels 48 to 60 from eleven dungeons, crafting, vendors, quests and the auction house, read from Wowhead on 2026-12-11 and 2026-12-15 and from the client data on 2026-12-24. Its header comment says what was left out.
 
 ## Complete inventory sets
 

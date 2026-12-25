@@ -666,11 +666,11 @@ class ItemRecord(unittest.TestCase):
         r = fpl_items.item_record(satchel, CONSTS, {}, 48)
         self.assertEqual(r["use_effect"], dict(cooldown_s=600, heal=80, mana=188))
         self.assertEqual(r["unscored"], [])
-        whistle = dict(satchel, name="Dog Whistle", item_id=3456,
-                       tooltip=[dict(l="Use: Summons a tracking hound that will protect you for 3 min.")])
-        r = fpl_items.item_record(whistle, CONSTS, {}, 48)
+        line = "Use: Activates your Mechanical Dragonling to fight for you for 1 min. (1 Hour Cooldown)"
+        dragonling = dict(satchel, name="Mechanical Dragonling", item_id=4396, tooltip=[dict(l=line)])
+        r = fpl_items.item_record(dragonling, CONSTS, {}, 48)
         self.assertNotIn("use_effect", r)
-        self.assertEqual(r["unscored"], ["Use: Summons a tracking hound that will protect you for 3 min."])
+        self.assertEqual(r["unscored"], [line])
         self.assertEqual(r["effects"][0]["reason"], "summoned helper (damage unmeasured)")
 
     def test_a_proc_without_a_number_takes_the_items_known_forever_rate(self):
@@ -1030,7 +1030,8 @@ class ItemLines(unittest.TestCase):
         r = self.rec(dict(l="Use: Increases the block value of your shield by 200 for 20 sec."),
                      dict(l="Equip: Increased Defense +3."))
         self.assertEqual(r["stats"], {"Defense": 3.0})
-        self.assertIn("Use: Increases the block value of your shield by 200 for 20 sec.", r["unscored"])
+        self.assertEqual([(e["trigger"], e["stats"], e["seconds"]) for e in r["effects"]],
+                         [("use", {"Block value": 200.0}, 20.0)])
 
     def test_set_lines_carry_pieces_and_stats(self):
         r = self.rec(dict(l="Set: +100 Armor.", c="00ff00"), dict(l="(3) Set: Increased Defense +5.", c="808080"))

@@ -276,7 +276,8 @@ class ItemCues(unittest.TestCase):
             for rec in candidate_items.records(yaml.safe_load(path.read_text(encoding="utf-8"))):
                 for e in rec.get("effects") or []:
                     valued = e.get("kind") == "stats" or e.get("kind") in item_effects._RATED
-                    if e.get("trigger") != "use" or not valued:
+                    # The panel can't see a corpse, so Spectral Essence gets no cue.
+                    if e.get("trigger") != "use" or not valued or e.get("needs_corpse"):
                         continue
                     cooldown = e["cooldown_s"]
                     if e["kind"] == "mana":
