@@ -47,6 +47,7 @@ Options.lua
 SelfCheck.lua
 ItemVerdicts.lua
 RunReview.lua
+TrinketPlan.lua
 PrepView.lua
 ConsumablesView.lua
 RotationView.lua

@@ -33,6 +33,8 @@ what the saves showed for them, are in the archive's
   Both clear when your mana falls below that share. Invite someone: the header reads PROTECTION again.
 - [ ] **Worn item cue.** With Chained Essence of Eranikus worn and ready, five enemies on you for 2 seconds: a row on the
   panel, and gold or blue on its button. It clears after the use.
+- [ ] **Trinket change.** In a dungeon, use Chained Essence of Eranikus and end the pull: the panel shows "Put on:" with the
+  third trinket's name. Put it on: the line goes. When a minute of the cooldown is left, "Put back:" names the Essence.
 - [ ] **Nameplate mark.** Outdoors in a group, the gold mark sits over the enemy that attacks a party member and leaves
   with its nameplate. It is not expected inside dungeons, where the client hides the readings.
 - [ ] **Marks on the party's enemies.** In a dungeon, an arrow with a spell's icon sits at the left of each nameplate whose

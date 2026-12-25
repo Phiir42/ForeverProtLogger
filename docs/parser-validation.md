@@ -726,6 +726,31 @@ whether a tick has a limit on enemies, because the 3 logged uses neither show no
 press. On the 16 visits this script finds the cue's 44 uses with 1,308 hits, and the table above says 1,216. That table's
 script looked once a second, which probably explains the difference (not checked).
 
+### A trinket for the time that another one cools, 24 December 2026
+
+8 dungeon visits near level 54, 357 pulls, 24 trials of each rule on the same dice, snapshot #321, on the desktop. All
+rules wear Mark of the Chosen. The other slot holds Chained Essence of Eranikus, Jewel of the Guard Captain, or both in
+turn: the Jewel once the pull with the use is over, and the Essence again when 60 s of its cooldown are left. SIMULATED
+on recorded pulls; changes of the exchange against each other way, ± two standard errors over the visits:
+
+| Against | Survival cost | Threat |
+|---|---:|---:|
+| Mark and Essence all run | -0.43% ± 0.20 | +1.1% ± 0.7 |
+| Mark and Jewel all run | -0.43% ± 0.22 | +2.3% ± 1.0 |
+| the best pair of each pull size, changed before the pull | -0.5% ± 0.3 | +1.0% ± 0.8 |
+
+That is about 2 to 3 Stamina for 8 exchanges a run. Going back at 30, 60 or 120 s makes no difference. With other
+cooldowns on the Essence's use, the Jewel is on for this share of the combat time:
+
+| Cooldown | 90 s | 180 s | 300 s | 600 s | 900 s | 1,800 s |
+|---|---:|---:|---:|---:|---:|---:|
+| Share | 20% | 46% | 61% | 78% | 85% | 91% |
+
+The exchange pays from about 10 minutes, is unclear at 5, and does not pay at 3 or less. `model/run_trinkets.py` uses the
+shares from 10 minutes up. The player confirmed in game that a trinket's cooldown runs while it is not worn. That a use
+waits 30 s after equipping and that no trinket can be changed in combat come from addon pages and a wiki, not from a
+check in game.
+
 ## Plans for spending mana over whole runs, 22 December 2026
 
 [`python -m research.run_planner`](../research/docs/run-planner.md) at 37ed8fc on the desktop: 32 runs with 1,306 pulls, 894 of them

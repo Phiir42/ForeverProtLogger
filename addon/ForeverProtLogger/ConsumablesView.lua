@@ -126,7 +126,7 @@ local function build()
     C.cueHead = UI.section(body, "bolt", "Potions in combat")
     C.cues = UI.list(body, tickRow)
     C.keepHead = UI.section(body, "flask", "Buffs between pulls")
-    C.master = UI.check(body, "Reminders between pulls", "Turn this on to resume the reminders below.",
+    C.master = UI.check(body, "Reminders between pulls", "Turn this on to resume the reminders below and the trinket reminder.",
         function() return R.savedSettings().prep ~= false end,
         function(on)
             if (R.savedSettings().prep ~= false) ~= (on == true) then R.command("prep", silent) end

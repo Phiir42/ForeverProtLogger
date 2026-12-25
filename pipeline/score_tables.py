@@ -28,6 +28,7 @@ from pipeline.recordings import (encounter_groups, encounter_inputs, item_key, m
 from pipeline.rotation_cumulative import PACKS
 from model import model_modes
 from model import item_lines
+from model import run_trinkets
 from pipeline import rotation_observations
 from model.run_rejected import RunRejected
 
@@ -426,6 +427,50 @@ def history_enemies(sessions, level):
     return out
 
 
+def band_weights(sessions, level):
+    """{band: the level weight of its pulls in the dungeon history}, the mix of pulls that one run is scored for."""
+    from pipeline import rotation_cumulative
+    out: collections.Counter[str] = collections.Counter()
+    for weight, row in rotation_cumulative.weigh(sessions or {}, level):
+        out[rotation_cumulative.band_of(row)] += weight
+    return out
+
+
+def _profile_band(label):
+    return label if label in PACKS else "Single boss"
+
+
+def settle_trinkets(profiles, weights):
+    """Give every set of a goal the run's one pair of trinkets (model/run_trinkets.py) and return {goal: {wear, use,
+    fill, seconds, gain}} for the addon. weights is band_weights; the bosses share their band's weight equally. Without
+    a history, each profile counts by its recorded pulls."""
+    from model import gear_sets
+    found = [(p, run) for p in profiles if (run := (p.get("gear") or {}).pop("run", None))]
+    if not found:
+        return {}
+    in_band = collections.Counter(_profile_band(p["label"]) for p, _ in found)
+    runs = [(weights[_profile_band(p["label"])] / in_band[_profile_band(p["label"])] if weights else p["samples"], run)
+            for p, run in found]
+    chosen = run_trinkets.choose(runs, gear_sets.GOALS, gear_sets.meets_floor)
+    if not chosen:
+        return {}
+    owned = found[0][1]["owned"]
+    for profile, run in found:
+        pins = {goal: run["pairs"][pick["pair"]][0] for goal, pick in chosen.items()}
+        profile["gear"] = run["refit"](pins=pins)
+    return {goal: _trinket_entry(pick, owned, found) for goal, pick in chosen.items()}
+
+
+def _trinket_entry(pick, owned, found):
+    def item(key):
+        return dict(item=owned[key]["item_id"], name=owned[key]["name"])
+    entry = dict(wear=[item(key) for key in sorted(pick["pair"], key=str)])
+    if "fill" in pick:
+        seconds = next(run["uses"][pick["use"]]["seconds"] for _, run in found if pick["use"] in run["uses"])
+        entry.update(use=item(pick["use"]), fill=item(pick["fill"]), seconds=seconds, gain=round(pick["gain"], 2))
+    return entry
+
+
 def selected_loadouts(profiles):
     """Index the exact item variants needed by winning sets, even without a legal single swap."""
     from model import gear_sets
@@ -662,14 +707,17 @@ def _groups(data, consts, paths, recordings):
     return zone, groups, mixed_labels, traces
 
 
-def _score_table(tables, db, consts, talents):
+def _score_table(tables, db, consts, talents, weights):
     snap, inventory, zone = tables.snap, tables.inventory, tables.zone
     data, records = tables.data, tables.records
     profiles, sets = tables.profiles, tables.sets
     if not profiles and not sets:
         raise RunRejected("No encounter has an inventory comparison")
+    trinkets = settle_trinkets(profiles + sets, weights)
     extra = _extras(db, snap, consts, profiles, sets, inventory, tables.review_samples, tables.preview_scores,
                     tables.enchant_info)
+    if trinkets:
+        extra["run_trinkets"] = trinkets
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap),
                 snapshot_id=snap["id"],
                 zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
@@ -718,7 +766,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             windows = {n: spans for n, spans in windows.items() if n >= 5}
         tables.score(label, group, (fight, fallback, samples), windows, history,
                      (block_samples or {}).get(label, (None, 0)), event_weights)
-    return _score_table(tables, db, consts, talents)
+    return _score_table(tables, db, consts, talents, band_weights(sessions, fpl_sv.level_of(snap)))
 
 
 class _ProfileTables:
@@ -751,9 +799,10 @@ class _ProfileTables:
         fight, fallback, samples = profile_fight
         model = self.model
         response, count, *dynamic = block_sample
-        band = label if label in PACKS else "Single boss"
+        band = _profile_band(label)
         measured = (event_weights or {}).get(band) if not self.adjust_fight else None
         scored = _scored_data(self.data, model, self.snap, fight, self.formulas, response if history else None)
+        scored = dict(scored, _run_trinkets=True)
         if measured:
             scored = dict(scored, _event_weights=measured)
         phases = (add_aura_scores(model, scored, fight, windows, self.learned,

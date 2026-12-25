@@ -806,6 +806,11 @@ function R.refresh()
     if not R.pull then R.sealAdvice = frame:IsShown() and seals or nil end
     st.prep = not R.pull and s.prep ~= false and R.prep or nil
     st.talent = talent
+    st.trinket = nil
+    if not R.pull and s.prep ~= false and ns.trinkets then
+        local okL, line = pcall(ns.trinkets.line)
+        st.trinket = okL and line or nil
+    end
     draw(st)
     if R.cues then R.cues.panel(frame:IsShown() and st or nil) end
 end

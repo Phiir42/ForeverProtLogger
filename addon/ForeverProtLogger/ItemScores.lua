@@ -164,6 +164,8 @@ local function checkBaseline(cache)
     for slot = 1, 18 do
         if slot ~= 4 then -- shirt
             local same = sameAsBuilt(cache, slot)
+            -- the planned change of a trinket while another one cools isn't new gear
+            if same == false and (slot == 13 or slot == 14) and ns.trinkets and ns.trinkets.exchanged(cache) then same = true end
             if same == false then return false, "Scored before you changed your " .. SLOT_NAMES[slot] .. " item." end
             if same == nil then unreadWhy = unreadWhy or "Your " .. SLOT_NAMES[slot] .. " item can't be read right now." end
         end
