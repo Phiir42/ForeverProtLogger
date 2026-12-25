@@ -54,21 +54,36 @@ class Reductions(unittest.TestCase):
         sheet = setup(item_procs=(replace(proc, chance=1),))
         sim = ps.Pull(sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0))
         sim.state[0] = 1  # Enemy in contact.
-        self.assertEqual(sim._absorb(100, 0), 100)
+        self.assertEqual(sim._less_items(200, 0), 200)
         sim._items(0, "hurt")
-        self.assertEqual(sim._absorb(100, 1), 49)
-        self.assertEqual(sim._absorb(40, 2), 0)
-        self.assertEqual(sim._absorb(100, 3, discrete=False), 100)
-        self.assertEqual(sim._absorb(100, 10), 100)
+        self.assertEqual(sim._less_items(200, 1), 149)
+        self.assertEqual(sim._less_items(40, 2), 20)        # never more than half of a hit
+        self.assertEqual(sim._absorb(200, 3, discrete=False), 200)
+        self.assertEqual(sim._less_items(200, 10), 200)
         sim.now = 29.99
         sim._items(0, "hurt")
-        self.assertEqual(sim._absorb(100, 29.99), 100)
+        self.assertEqual(sim._less_items(200, 29.99), 200)
         sim.now = 30
         sim._items(0, "hurt")
-        sim._other_damage((0, 100), 31)
-        self.assertEqual(sim.taken["other"], 49)
-        self.assertEqual(sim.taken["item"], 142)
+        sim._other_damage((0, 200), 31)
+        self.assertEqual(sim.taken["other"], 149)
+        self.assertEqual(sim.taken["item"], 51 + 20 + 51)
         self.assertEqual(sim.counts["item_procs"], 2)
+
+    def test_force_of_will_comes_off_a_swing_before_armor(self):
+        proc, = item_events.procs_of([FORCE], 2.2, 11810)
+        sheet = setup(item_procs=(replace(proc, chance=1),))
+        enemy, = mobs()
+        sim = ps.Pull(sheet, ps.Encounter(mobs=(enemy,)), ps.Start(mana=0))
+        sim.state[0] = 1
+        full = sim._swing_size(0, replace(enemy, swing_bases=(400.0,)), 0, 1.0, 0.4, 0.0)
+        sim._items(0, "hurt")
+        less = sim._swing_size(0, replace(enemy, swing_bases=(400.0,)), 0, 1.0, 0.4, 1.0)
+        small = sim._swing_size(0, replace(enemy, swing_bases=(60.0,)), 0, 1.0, 0.4, 1.0)
+        self.assertEqual(full, 160)
+        self.assertAlmostEqual(less, 0.4 * 349)
+        self.assertAlmostEqual(small, 0.4 * 30)
+        self.assertAlmostEqual(sim.taken["item"], 0.4 * (51 + 30))
 
     def test_unsupported_effect_does_not_silently_score_as_zero(self):
         with self.assertRaisesRegex(ValueError, "unidentified effect"):

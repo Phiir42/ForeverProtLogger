@@ -934,6 +934,22 @@ facts:
     - {at: config/constants.yaml, expr: "c['struck_cooldowns'][17774]", equals: 120}
   refit_if: A shorter gap than 119 s.
 
+- id: item.flat_reduction
+  fact: An item effect that reduces damage taken by a fixed amount takes it off the hit before your armor, and at most half of the
+    hit.
+  value: before armor, at most 0.5 of the hit
+  source: Warcraft Logs Forever
+  confidence: B
+  evidence: Force of Will (buff 15595) on 20 players in 22 public runs, 25 December 2026. 1,777 white swings with the buff that were
+    not blocked, critical or absorbed were 19.9 +/- 0.5 smaller than swings of the same creature at the same armor without it. 51
+    before armor gives 20.0, after armor 51. Hits under 100 before armor (89) kept half of their size. It fired on 6.1 to 6.3% of
+    the swings that did damage, and 520 gaps were 30.0 s or longer, as the client data says. Not measured are its order against
+    a block, critical hits, spells, and other items with such a line.
+  feeds: [model/pull_incoming.py, model/item_effects.py, model/ability_formulas.py]
+  checks:
+    - {at: model/ability_formulas.py, expr: "FLAT_REDUCTION_CAP", equals: 0.5}
+  refit_if: Chris wears Force of Will, or another item with such a line is logged.
+
 - id: item.struck_procs
   fact: A "when struck" proc with a chance rolls only on swings that do damage, not on a full block or a full absorb.
   value: 0.78 of the swings that reach you

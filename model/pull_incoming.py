@@ -5,7 +5,7 @@ Pull inherits these methods. They read and change the Pull's state and are not u
 """
 import math
 
-from model.ability_formulas import enemy_crit, physical_share
+from model.ability_formulas import FLAT_REDUCTION_CAP, enemy_crit, physical_share
 from model.pull_events import EV_FINISH, EV_HEALER, EV_MOB_SWING, EV_OGRE_EXPIRE, RECORDED_ARGS, EV_WAKE
 from model.pull_state import PullState
 from model.procs import RECKONING_LOCKOUT
@@ -53,13 +53,6 @@ class EnemyActions(PullState):
     # ----- damage taken and healing -----
     def _absorb(self, amount, when, *, discrete=True):
         amount *= self.incoming_pct          # INC_PCT: an item effect on all damage you take (pull_init)
-        # Judgement pending worn logs: flat reductions follow armor and block and precede shield pools.
-        # A continuous damage rate has no hit count. Never subtract a per-hit amount on each scheduler step.
-        if discrete and self.item_reductions:
-            reduction = sum(value for end, value in self.item_reductions.values() if when < end)
-            saved = min(amount, reduction)
-            self.taken["item"] = self.taken.get("item", 0.0) + saved
-            amount -= saved
         if discrete and self.item_bank > 0:
             used = min(amount, self.item_bank)
             self.item_bank -= used
@@ -84,6 +77,17 @@ class EnemyActions(PullState):
             self.taken["bulwark"] += used
             amount -= used
         return amount
+
+    def _less_items(self, amount, when, kept=1.0):
+        """One hit after the worn items' flat reductions (Force of Will), at most half of it (config/facts.yaml,
+        item.flat_reduction). Give a swing's size before armor and the share that armor leaves as kept, for the count of what
+        the items saved you. A continuous damage rate has no hits, so nothing comes off it. That spells and recorded
+        special attacks, whose size is known only as you took it, lose as much is assumed."""
+        if not self.item_reductions:
+            return amount
+        off = min(sum(value for end, value in self.item_reductions.values() if when < end), FLAT_REDUCTION_CAP * amount)
+        self.taken["item"] = self.taken.get("item", 0.0) + off * kept
+        return amount - off
 
     def _ogre_contact(self, now):
         """A contact that can gain an Ogre Dominance stack. With health per stack set (a priced gear trial), maximum
@@ -474,9 +478,8 @@ class EnemyActions(PullState):
         armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
         if physical and armor is not None:
             kept = physical_share(armor, m.level) * self.taken_mult
-        amount = raw * kept
-        if now < self.creed_end:
-            amount *= 1 - self.creed
+        creed = 1 - self.creed if now < self.creed_end else 1.0
+        amount = self._less_items(raw, now, kept * creed) * kept * creed
         self.taken["raw"] += raw
         self.by_mob[i]["raw"] += raw
         return amount
@@ -495,6 +498,7 @@ class EnemyActions(PullState):
         if now < self.immune_end and not self.immune_physical:
             self.counts["immune"] += 1
             return
+        amount = self._less_items(amount, now)
         shield = self.shield_charges > 0 and self.shield_end > now + EPS
         blocked = False
         if now + EPS < self.spell_block_end:
