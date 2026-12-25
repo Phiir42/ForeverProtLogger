@@ -72,6 +72,29 @@ class Visits(unittest.TestCase):
         self.assertEqual(limit(dead, away=(0., 8.), now=1.), .2)
         self.assertEqual([limit(held, ready=r) for r in (0., 60.)], [.7, .4])
 
+    def test_a_share_can_wait_until_a_spell_and_a_potion_are_both_spent(self):
+        rule = {r.name: r for r in ev.rules("hands 30% while Bulwark and the potion can't be used")}[ps.LAY_ON_HANDS]
+        key = SPENDS[cs.HEALING_POTION].key
+
+        def limit(bulwark=0., potion=0., left=5, forbearance=0.):
+            cues = ev.Cues(None, (), SPENDS, left={cs.HEALING_POTION: left})
+            return cues._limit(mock.Mock(engaged=5, now=10., healer=mock.Mock(away=None), forbearance_end=forbearance,
+                                         ready={ps.BULWARK: bulwark, key: potion},
+                                         spells={ps.BULWARK: mock.Mock(family=None)}), rule)
+        self.assertEqual([limit(), limit(bulwark=60.), limit(potion=60.), limit(bulwark=60., potion=60.)], [.2, .2, .2, .3])
+        self.assertEqual([limit(bulwark=60., left=0), limit(forbearance=30., potion=60.)], [.3, .3])
+
+    def test_one_cue_can_be_answered_faster_than_the_others(self):
+        rules = {r.name: r for r in ev.rules("hands answered after 0.7 s")}
+        cues = ev.Cues(None, tuple(rules.values()), SPENDS, reaction=1.5)
+        sim = mock.Mock(engaged=5, now=0., health=10., max_hp=100., spells={}, ready={}, healer=mock.Mock(away=None))
+        due = {}
+        for now in (0., .8, 1.6):
+            sim.now = now
+            due[now] = [cues._due(sim, n, rules[name]) for n, name in enumerate((ps.LAY_ON_HANDS, ps.BULWARK))]
+        self.assertEqual(due, {0.: [False, False], .8: [True, False], 1.6: [True, True]})
+        self.assertEqual(cues.reaction, 1.5)
+
     def test_the_report_compares_with_the_first_share(self):
         text = "\n".join(ev.report(ev.compare(self.study, (.2, .4), (1.5,)), (.2, .4)))
         self.assertIn("+0.00 ± 0.00", text)
