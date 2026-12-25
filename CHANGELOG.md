@@ -80,6 +80,8 @@
 
 ## 0.5.163 (2026-12-25)
 
+- The red Lay on Hands cue comes under 25% health instead of 20%, which gives you more time to press it. In the simulator,
+  answered after 1.5 seconds, that is about 0.5 fewer deaths in 100 pulls that go wrong. Expect the cue about twice as often.
 - Your Blessing of Protection on another player no longer hides your own emergency cues for 50 seconds. The addon counted the
   other player's Forbearance as yours and took away the cues for Templar's Bulwark and Divine Shield. In your Sunken Temple run
   of 24 December this happened once, while your health was high enough that no cue was due.

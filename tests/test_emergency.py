@@ -110,7 +110,7 @@ class EmergencyCues(unittest.TestCase):
         self.health(0.15)
         self.assertEqual(row("""rowOf("Lay on Hands")"""), 1)
         self.assertEqual(row("""offered["emergency Lay on Hands"].kind"""), "red")
-        self.assertEqual(row("""offered["emergency Lay on Hands"].sub"""), "Health under 20%")
+        self.assertEqual(row("""offered["emergency Lay on Hands"].sub"""), "Health under 25%")
         self.assertTrue(row("""offered["emergency Lay on Hands"].order < offered["emergency Templar's Bulwark"].order"""))
         self.cool("Lay on Hands")
         self.assertIsNone(row("""offered["emergency Lay on Hands"]"""))

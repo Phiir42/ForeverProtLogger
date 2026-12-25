@@ -266,7 +266,7 @@ def troubled(cases, trouble):
 
 # Options
 
-CUES = ((ps.BULWARK, .70, ()), (POTION, .30, ()), (ps.LAY_ON_HANDS, .20, ()), (ps.DIVINE_SHIELD, .30, (ps.LAY_ON_HANDS,)))
+CUES = ((ps.BULWARK, .70, ()), (POTION, .30, ()), (ps.LAY_ON_HANDS, .25, ()), (ps.DIVINE_SHIELD, .30, (ps.LAY_ON_HANDS,)))
 
 
 def cues(**shares):

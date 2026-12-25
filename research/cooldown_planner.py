@@ -41,7 +41,7 @@ CROWDS = ("1", "2-4", "5+")
 # group's damage need not be the same for each.
 MEASURES = ("survival", "threat", "dealt", "taken", "healer", "turned", *(f"turned {n}" for n in CROWDS), "deaths",
             "lowest", "seconds")
-# The shares of health at which the installed cues are tried with Lay on Hands. EVERY_CUE has it at the installed 20%.
+# The shares of health at which the installed cues are tried with Lay on Hands. EVERY_CUE has it at the installed 25%.
 EVERY_CUE = "every cue"
 RAISED = {f"Lay on Hands at {share:.0%}": share for share in (0.3, 0.4, 0.5, 0.6)}
 

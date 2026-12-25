@@ -16,7 +16,7 @@ start times:
 - Health, seal, Holy Shield and Consecration at the start stay as recorded.
 
 A run is played with the installed advice (switch_trials.Auto over RotationData.lua) and the addon's emergency
-ladder (Emergency.lua: Templar's Bulwark under 70% health, Lay on Hands under 20%, Divine Shield under 30% while
+ladder (Emergency.lua: Templar's Bulwark under 70% health, Lay on Hands under 25%, Divine Shield under 30% while
 Lay on Hands is cooling down). The recorded casts of those spells are taken out (defensive_thresholds.strip). The
 ways of playing compared:
 
@@ -259,7 +259,7 @@ def way_lines(rows):
     yield "## Ways of playing the run"
     yield ""
     yield ("Every way plays the installed advice with the emergency ladder (Templar's Bulwark under 70% health, Lay "
-           "on Hands under 20%, Divine Shield under 30% while Lay on Hands cools down), the healer as modeled and "
+           "on Hands under 25%, Divine Shield under 30% while Lay on Hands cools down), the healer as modeled and "
            "the same dice. carried: mana, cooldowns and Forbearance carry from pull to pull. fresh: each pull at "
            "its recorded mana with every defensive ready (the one-pull model). saved: carried, with Lay on Hands "
            "and Divine Shield kept for boss pulls. protection: carried, with Blessing of Protection under 15% "
