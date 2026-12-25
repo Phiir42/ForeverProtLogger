@@ -943,8 +943,9 @@ facts:
   evidence: Force of Will (buff 15595) on 20 players in 22 public runs, 25 December 2026. 1,777 white swings with the buff that were
     not blocked, critical or absorbed were 19.9 +/- 0.5 smaller than swings of the same creature at the same armor without it. 51
     before armor gives 20.0, after armor 51. Hits under 100 before armor (89) kept half of their size. It fired on 6.1 to 6.3% of
-    the swings that did damage, and 520 gaps were 30.0 s or longer, as the client data says. Not measured are its order against
-    a block, critical hits, spells, and other items with such a line.
+    the swings that did damage, and 520 gaps were 30.0 s or longer, as the client data says. A block then takes its full
+    amount (199 blocked swings lost 21.8 +/- 1.0, predicted 20.7), and a critical hit doubles what is left (30 lost 40.0 +/- 2.3,
+    predicted 41.1). Not measured are spells and other items with such a line.
   feeds: [model/pull_incoming.py, model/item_effects.py, model/ability_formulas.py]
   checks:
     - {at: model/ability_formulas.py, expr: "FLAT_REDUCTION_CAP", equals: 0.5}
