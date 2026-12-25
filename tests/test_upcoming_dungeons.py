@@ -73,9 +73,17 @@ class Catalog(unittest.TestCase):
         catalog = up.load_catalog()
         self.assertIn("Maraudon", catalog)
         self.assertTrue(any(not c["elite"] for c in catalog["Blackrock Depths"]))
-        self.assertTrue(all(c["elite"] for c in catalog["Scholomance"]))
         bosses = {c["name"] for c in catalog["Scholomance"] if c["boss"]}
         self.assertIn("Darkmaster Gandling", bosses)
+
+    def test_classic_dungeons_of_level_50_and_up_list_their_ordinary_creatures(self):
+        # Without one, an ordinary enemy of the template pulls stays a creature of the old dungeon (_Projection.pick).
+        catalog = up.load_catalog()
+        for dungeon in ("Blackrock Depths", "Blackrock Spire", "Dire Maul", "Scholomance", "Stratholme"):
+            with self.subTest(dungeon=dungeon):
+                placed = [c for c in catalog[dungeon] if not c["elite"] and c["spawns"] > 0]
+                self.assertTrue(placed)
+                self.assertTrue(all(c["hp"] and c.get("classic_hit") for c in placed))
 
     def test_creatures_of_the_level_58_dungeons_have_a_health(self):
         catalog = up.load_catalog()

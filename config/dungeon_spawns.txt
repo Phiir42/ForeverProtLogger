@@ -17,6 +17,7 @@ spawn|Blackrock Depths|8897|Doomforge Craftsman|24
 spawn|Blackrock Depths|8898|Anvilrage Marshal|12
 spawn|Blackrock Depths|8899|Doomforge Dragoon|16
 spawn|Blackrock Depths|8900|Doomforge Arcanasmith|29
+spawn|Blackrock Depths|8901|Anvilrage Reservist|244
 spawn|Blackrock Depths|8902|Shadowforge Citizen|16
 spawn|Blackrock Depths|8903|Anvilrage Captain|2
 spawn|Blackrock Depths|8904|Shadowforge Senator|40
@@ -82,6 +83,7 @@ spawn|Blackrock Depths|9476|Watchman Doomgrip|0
 spawn|Blackrock Depths|9537|Hurley Blackbreath|0
 spawn|Blackrock Depths|9541|Blackbreath Crony|0
 spawn|Blackrock Depths|9543|Ribbly Screwspigot|1
+spawn|Blackrock Depths|9956|Shadowforge Flame Keeper|12
 spawn|Blackrock Depths|10043|Ribbly's Crony|3
 spawn|Blackrock Depths|10096|High Justice Grimstone|0
 spawn|Blackrock Depths|16049|Lefty|0
@@ -108,6 +110,7 @@ melee|Blackrock Depths|8897|178.5
 melee|Blackrock Depths|8898|346.5
 melee|Blackrock Depths|8899|379.8
 melee|Blackrock Depths|8900|138.2
+melee|Blackrock Depths|8901|108.5
 melee|Blackrock Depths|8902|183.6
 melee|Blackrock Depths|8903|397.8
 melee|Blackrock Depths|8904|140.9
@@ -170,6 +173,7 @@ melee|Blackrock Depths|9476|508.5
 melee|Blackrock Depths|9537|821.2
 melee|Blackrock Depths|9541|344.8
 melee|Blackrock Depths|9543|344.8
+melee|Blackrock Depths|9956|108.5
 melee|Blackrock Depths|10043|315.2
 melee|Blackrock Depths|10096|380.2
 melee|Blackrock Depths|16049|409.5
@@ -382,6 +386,8 @@ spawn|Dire Maul|11471|Eldreth Apparition|14
 spawn|Dire Maul|11472|Eldreth Spirit|15
 spawn|Dire Maul|11473|Eldreth Spectre|8
 spawn|Dire Maul|11475|Eldreth Phantasm|11
+spawn|Dire Maul|11476|Skeletal Highborne|19
+spawn|Dire Maul|11477|Rotting Highborne|17
 spawn|Dire Maul|11480|Arcane Aberration|16
 spawn|Dire Maul|11483|Mana Remnant|24
 spawn|Dire Maul|11484|Residual Monstrosity|9
@@ -394,8 +400,12 @@ spawn|Dire Maul|11492|Alzzin the Wildshaper|1
 spawn|Dire Maul|11496|Immol'thar|1
 spawn|Dire Maul|11501|King Gordok|1
 spawn|Dire Maul|13021|Warpwood Crusher|13
+spawn|Dire Maul|13022|Whip Lasher|134
+spawn|Dire Maul|13036|Gordok Mastiff|66.33
+spawn|Dire Maul|13160|Carrion Swarmer|70
 spawn|Dire Maul|13196|Phase Lasher|10
 spawn|Dire Maul|13197|Fel Lash|8.5
+spawn|Dire Maul|13276|Wildspawn Imp|20
 spawn|Dire Maul|13280|Hydrospawn|1
 spawn|Dire Maul|13285|Death Lash|12.5
 spawn|Dire Maul|14303|Petrified Guardian|10
@@ -407,6 +417,7 @@ spawn|Dire Maul|14349|Pimgib|1
 spawn|Dire Maul|14351|Gordok Bushwacker|0
 spawn|Dire Maul|14398|Eldreth Darter|9
 spawn|Dire Maul|14399|Arcane Torrent|10
+spawn|Dire Maul|14400|Arcane Feedback|38
 spawn|Dire Maul|14506|Lord Hel'nurath|0
 melee|Dire Maul|11441|483.6
 melee|Dire Maul|11444|405.0
@@ -435,6 +446,8 @@ melee|Dire Maul|11471|406.8
 melee|Dire Maul|11472|345.5
 melee|Dire Maul|11473|425.9
 melee|Dire Maul|11475|528.3
+melee|Dire Maul|11476|115.2
+melee|Dire Maul|11477|117.0
 melee|Dire Maul|11480|446.0
 melee|Dire Maul|11483|433.2
 melee|Dire Maul|11484|669.0
@@ -446,8 +459,12 @@ melee|Dire Maul|11492|594.0
 melee|Dire Maul|11496|984.4
 melee|Dire Maul|11501|654.0
 melee|Dire Maul|13021|637.9
+melee|Dire Maul|13022|80.4
+melee|Dire Maul|13036|442.7
+melee|Dire Maul|13160|139.3
 melee|Dire Maul|13196|659.4
 melee|Dire Maul|13197|622.5
+melee|Dire Maul|13276|111.5
 melee|Dire Maul|13280|688.4
 melee|Dire Maul|13285|690.9
 melee|Dire Maul|14303|465.8
@@ -459,6 +476,7 @@ melee|Dire Maul|14349|415.0
 melee|Dire Maul|14351|405.0
 melee|Dire Maul|14398|429.6
 melee|Dire Maul|14399|669.0
+melee|Dire Maul|14400|111.5
 melee|Dire Maul|14506|4566.7
 share|Maraudon|0.453
 spawn|Maraudon|11783|Theradrim Shardling|0
@@ -530,6 +548,9 @@ spawn|Scholomance|10472|Scholomance Occultist|5
 spawn|Scholomance|10476|Scholomance Necrolyte|10
 spawn|Scholomance|10477|Scholomance Necromancer|15
 spawn|Scholomance|10478|Splintered Skeleton|5
+spawn|Scholomance|10480|Unstable Corpse|21
+spawn|Scholomance|10481|Reanimated Corpse|24
+spawn|Scholomance|10485|Risen Aberration|46
 spawn|Scholomance|10486|Risen Warrior|2
 spawn|Scholomance|10487|Risen Protector|4
 spawn|Scholomance|10488|Risen Construct|12
@@ -546,6 +567,7 @@ spawn|Scholomance|10505|Instructor Malicia|1
 spawn|Scholomance|10506|Kirtonos the Herald|0
 spawn|Scholomance|10507|The Ravenian|1
 spawn|Scholomance|10508|Ras Frostwhisper|1
+spawn|Scholomance|10678|Plagued Hatchling|22
 spawn|Scholomance|10901|Lorekeeper Polkelt|1
 spawn|Scholomance|11257|Scholomance Handler|5
 spawn|Scholomance|11261|Doctor Theolen Krastinov|1
@@ -565,6 +587,9 @@ melee|Scholomance|10472|425.1
 melee|Scholomance|10476|406.6
 melee|Scholomance|10477|425.1
 melee|Scholomance|10478|480.0
+melee|Scholomance|10480|411.2
+melee|Scholomance|10481|117.5
+melee|Scholomance|10485|287.5
 melee|Scholomance|10486|725.0
 melee|Scholomance|10487|430.9
 melee|Scholomance|10488|900.0
@@ -581,6 +606,7 @@ melee|Scholomance|10505|562.5
 melee|Scholomance|10506|1350.0
 melee|Scholomance|10507|847.0
 melee|Scholomance|10508|466.0
+melee|Scholomance|10678|116.5
 melee|Scholomance|10901|484.0
 melee|Scholomance|11257|446.0
 melee|Scholomance|11261|1327.3
@@ -593,6 +619,7 @@ melee|Scholomance|16118|879.1
 share|Stratholme|0.273
 spawn|Stratholme|10381|Ravaged Cadaver|30
 spawn|Stratholme|10382|Mangled Cadaver|35
+spawn|Stratholme|10387|Vengeful Phantom|4
 spawn|Stratholme|10390|Skeletal Guardian|53
 spawn|Stratholme|10391|Skeletal Berserker|48
 spawn|Stratholme|10393|Skul|2
@@ -648,6 +675,7 @@ spawn|Stratholme|11143|Postmaster Malown|0
 spawn|Stratholme|14684|Balzaphon|1
 melee|Stratholme|10381|417.5
 melee|Stratholme|10382|398.0
+melee|Stratholme|10387|112.9
 melee|Stratholme|10390|185.1
 melee|Stratholme|10391|197.5
 melee|Stratholme|10393|1947.4
