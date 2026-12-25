@@ -322,6 +322,10 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual({k: x[k] for k in ("raw", "heals", "hots", "mana")},
                          {k: y[k] for k in ("raw", "heals", "hots", "mana")})
 
+    def test_only_the_discounted_heals_cost_less_than_the_log_says(self):
+        self.assertEqual([ih.paid(x) for x in ("Greater Heal", "Heal", "Lesser Heal", "Flash Heal", "Renew")],
+                         [0.85, 0.85, 0.85, 1.0, 1.0])
+
     def test_a_group_heal_of_the_healer_stays_as_logged_in_the_replay(self):
         never = replace(FIXED, start_deficit=(2.0,))
         r = row([(0.5, 300, 700), (8.0, 300, None)], [heal(4.0, 200, 900, spell="Holy Nova")])

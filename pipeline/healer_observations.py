@@ -49,12 +49,19 @@ MAIN_HEALER = "Player-6925-004D7177"
 # Heals that land on the next hit you take instead of after a cast the healer decides on (Healer.mend). They are
 # left out of the direct heals' sizes and thresholds and fitted on their own (mending_samples).
 MENDING = frozenset({"Prayer of Mending"})
-# Healing that reaches you while the healer casts something else: group heals centered on the caster or the party, and
-# Shadow damage that heals the party. None is a heal the healer started because your health was low, and none is a cast
-# aimed at you. Until 25 December 2026 the fit took them for direct heals: 492 of the main healer's 2,724 (Holy Nova 228
-# at 4% of your health, Prayer of Healing 141 at 9%, Vampiric Embrace 123 at 0.4%), each charged a full direct heal.
+# Healing that reaches you while the healer casts something else: group heals centered on the caster or the party,
+# and Shadow damage that heals the party. None is a heal the healer started because your health was low, and none is
+# a cast aimed at you. Until 25 December 2026 the fit took them for direct heals: 492 of the main healer's 2,724
+# (Holy Nova 228 at 4% of your health, Prayer of Healing 141 at 9%, Vampiric Embrace 123 at 0.4%), each charged a
+# full direct heal.
 UNAIMED = frozenset({"Holy Nova", "Prayer of Healing", "Vampiric Embrace"})
-# What a direct heal really takes from the healer's mana bar, as a share of the cost in the log.
+# The log gives a cast's cost before the caster's talents. The main healer's mana bar has paid DIRECT_PAID of it for
+# the DISCOUNTED heals since 24 November 2026 (18 of her readings within 0.3 s of the next one: Greater Heal 0.85 on
+# 12, Heal 0.85 to 0.87 on 6), and the whole cost of Renew (29) and Holy Nova (17); the Alcaz Prison healer paid all
+# of Flash Heal (33) and 0.85 of Lesser Heal (2). The Forever talent Improved Healing fits this. Her casts before 24
+# November cost the whole price (25 readings) and are counted with the discount too, because the advice plans for her
+# as she is now.
+DISCOUNTED = frozenset({"Lesser Heal", "Heal", "Greater Heal"})
 DIRECT_PAID = 0.85
 
 # While enemies attack the healer it starts a heal on you within a second of your missing health reaching 40%
@@ -66,49 +73,49 @@ DIRECT_PAID = 0.85
 ATTACKED_SHARE = 0.51
 ATTACKED_CHANCE = ((1, 0.0062), (13, 0.17))
 
-# MAIN_HEALER fitted on the logs of 7 November to 16 December 2026 (1,857 pulls, 947 healed by her with damage
-# taken). Direct heals (thresholds, sizes, cast time, mana) come from all of them (HEAL_RECENT None: 2,551 direct
-# heals, 2,354 matched to their cast start), hot_chance from her newest HOT_RECENT (833 heals over time in all).
-# Fitted with LOOKBACK and THRESHOLD by fit(); validation in docs/parser-validation.md, "Healing received from the
-# group", and archive validation/2026-12-16.md, "Victoria's heals apart from the Alcaz Prison healer". Shares are of
-# the character's maximum health and of the healer's mana pool.
+# MAIN_HEALER fitted on the logs of 7 November to 19 December 2026 (2,198 pulls, 1,024 healed by her with damage
+# taken). Direct heals (thresholds, sizes, cast time, mana) come from all of them (HEAL_RECENT None: 2,245 heals),
+# without UNAIMED ones and at the price she pays. hot_chance comes from her 237 pulls since HOT_SINCE: the newest
+# HOT_RECENT begin inside the Maraudon run of 14 December and left its first pulls with the rate of November. Fitted
+# with LOOKBACK and THRESHOLD; docs/parser-validation.md, "What the healer pays for extra damage". Shares are of the
+# character's maximum health and of the healer's mana pool.
 GROUP_HEALER = ps.Healer(
-    start_deficit=(0.0, 0.1324, 0.2064, 0.2435, 0.266, 0.2862, 0.3076, 0.3269, 0.3433, 0.3597, 0.3741, 0.3935,
-                   0.411, 0.4298, 0.4499, 0.4723, 0.5, 0.5314, 0.5815, 0.6632, 0.9947),
-    size=(0.033, 0.0448, 0.0773, 0.118, 0.1822, 0.2118, 0.2406, 0.2582, 0.2689, 0.2776, 0.284, 0.2916, 0.3034,
-          0.3184, 0.3278, 0.3382, 0.3524, 0.3694, 0.3901, 0.4253, 0.6155),
-    cast=2.505, lookback=3.0,
-    hot_deficit=(0.0, 0.038, 0.0671, 0.0899, 0.108, 0.1215, 0.1357, 0.1497, 0.1568, 0.1683, 0.1793, 0.1905, 0.1976,
-                 0.2078, 0.2189, 0.2319, 0.2455, 0.2652, 0.2885, 0.3446, 0.8053),
-    hot=0.1453, hot_chance=0.756, heal_mana=0.103, hot_mana=0.0612,
-    # Prayer of Mending, fitted on her 87 pulls from its first use (Maraudon, 15 December 2026, and later; 262 heals
-    # on you; fit with mending_samples and fit_mend_wait).
-    mend=0.0605,
-    mend_first=(0.0, 0.0, 0.0, 0.02, 0.029, 0.039, 0.122, 3.123, 5.844, 6.715, 7.763, 8.917, 10.57, 11.674, 13.423,
-                17.523, 20.282, 22.407, 25.976, 34.894, 42.547),
-    mend_gap=(0.101, 1.111, 1.464, 2.186, 2.472, 3.095, 3.832, 4.467, 5.129, 5.911, 6.666, 7.59, 8.718, 9.723,
-              10.649, 11.862, 12.763, 13.514, 16.629, 22.764, 46.332),
+    start_deficit=(0.0, 0.2225, 0.2521, 0.2729, 0.2931, 0.3116, 0.329, 0.3445, 0.3609, 0.3735, 0.39, 0.4082, 0.4246,
+                   0.4428, 0.4613, 0.4835, 0.5088, 0.5431, 0.5943, 0.6732, 0.9947),
+    size=(0.0536, 0.1592, 0.1951, 0.2214, 0.2433, 0.2581, 0.2676, 0.2754, 0.2816, 0.2871, 0.2942, 0.3046, 0.3183,
+          0.3263, 0.3358, 0.3467, 0.3609, 0.3752, 0.3964, 0.4348, 0.6155),
+    cast=2.504, lookback=3.0,
+    hot_deficit=(0.0, 0.033, 0.0617, 0.0859, 0.1029, 0.1179, 0.129, 0.1461, 0.1555, 0.1663, 0.1755, 0.1881, 0.196,
+                 0.2054, 0.2178, 0.2286, 0.2435, 0.262, 0.2849, 0.3446, 0.8053),
+    hot=0.1453, hot_chance=0.744, heal_mana=0.0912, hot_mana=0.0607,
+    # Prayer of Mending, fitted on her pulls from its first use (Maraudon, 15 December 2026, and later; fit with
+    # mending_samples and fit_mend_wait).
+    mend=0.08,
+    mend_first=(0.0, 0.0, 0.031, 0.043, 0.138, 4.075, 6.391, 7.567, 8.837, 10.085, 12.422, 13.763, 15.127, 16.97,
+                21.178, 23.436, 26.4, 32.08, 40.087, 55.243, 85.677),
+    mend_gap=(0.114, 1.343, 1.745, 2.517, 3.129, 4.132, 4.959, 5.683, 6.606, 7.512, 8.749, 10.036, 11.541, 12.504,
+              13.806, 14.871, 16.754, 18.745, 21.628, 28.378, 90.511),
     attacked_share=ATTACKED_SHARE, attacked_chance=ATTACKED_CHANCE)
 # Healers other than MAIN_HEALER with a fit of their own, used to replay the pulls they healed (healer_on). The
 # planning healer stays GROUP_HEALER. Player-6797-008C3C69: the priest who healed the Alcaz Prison run of 16 December
-# 2026 while Victoria played Shadow (36 pulls; fit(rows, healer_guid=...)). It cast 4.9 direct heals a pull against
-# her 2.1 (from the 320 newest of hers), at a median 24% missing health against her 37%, smaller heals (median 14%
-# of maximum health against 24%), Renew on nearly every chance and Prayer of Mending from the first pull.
+# 2026 while Victoria played Shadow (36 pulls, 105 direct heals; fit(rows, healer_guid=...)). It healed at a median
+# 25% missing health against her 39%, with smaller heals (median 15% of maximum health against 29%), Renew on nearly
+# every chance and Prayer of Mending from the first pull.
 OTHER_HEALERS = {
     "Player-6797-008C3C69": ps.Healer(
-        start_deficit=(0.0, 0.025, 0.0784, 0.1068, 0.1446, 0.1694, 0.1822, 0.2005, 0.2104, 0.223, 0.2429, 0.2583,
-                       0.2772, 0.2939, 0.3092, 0.3395, 0.3734, 0.4171, 0.477, 0.5581, 0.8086),
-        size=(0.0184, 0.038, 0.0395, 0.0426, 0.0626, 0.077, 0.1055, 0.1205, 0.1326, 0.1368, 0.1406, 0.1462, 0.1682,
-              0.1856, 0.1941, 0.2037, 0.2132, 0.2667, 0.2842, 0.302, 0.4547),
-        cast=2.503, lookback=3.0,
+        start_deficit=(0.0, 0.0597, 0.0863, 0.1377, 0.1522, 0.1792, 0.187, 0.2057, 0.2178, 0.2327, 0.2484, 0.271,
+                       0.2819, 0.3058, 0.3128, 0.3554, 0.3734, 0.4103, 0.477, 0.5581, 0.8086),
+        size=(0.0184, 0.0376, 0.0387, 0.0419, 0.0582, 0.1091, 0.1271, 0.1349, 0.1376, 0.141, 0.1462, 0.1556, 0.1846,
+              0.1914, 0.1988, 0.2094, 0.2165, 0.2709, 0.2889, 0.309, 0.4547),
+        cast=2.502, lookback=3.0,
         hot_deficit=(0.0, 0.0, 0.0053, 0.0286, 0.0434, 0.059, 0.0652, 0.0705, 0.0788, 0.0896, 0.1068, 0.1332, 0.1385,
                      0.1611, 0.2105, 0.2249, 0.2369, 0.2474, 0.2616, 0.3207, 0.38),
-        hot=0.1774, hot_chance=0.998, heal_mana=0.0641, hot_mana=0.0655,
+        hot=0.1774, hot_chance=0.994, heal_mana=0.0644, hot_mana=0.0655,
         mend=0.069,
-        mend_first=(0.038, 2.398, 4.541, 5.687, 6.791, 7.672, 9.604, 10.1, 10.304, 10.912, 11.299, 11.34, 12.934,
-                    13.306, 14.015, 15.641, 20.394, 23.635, 32.063, 33.767, 50.979),
-        mend_gap=(0.82, 1.647, 2.25, 2.691, 3.394, 3.656, 3.872, 4.474, 5.129, 6.608, 9.092, 11.261, 12.183, 12.999,
-                  14.9, 15.724, 15.903, 17.588, 22.034, 27.703, 60.497),
+        mend_first=(0.039, 2.423, 4.59, 5.748, 6.863, 7.754, 9.707, 10.208, 10.414, 11.029, 11.419, 11.461, 13.072,
+                    13.449, 14.165, 15.808, 20.612, 23.887, 32.405, 34.128, 51.523),
+        mend_gap=(0.829, 1.665, 2.275, 2.719, 3.43, 3.696, 3.913, 4.522, 5.184, 6.678, 9.189, 11.382, 12.314, 13.138,
+                  15.059, 15.892, 16.073, 17.776, 22.27, 27.999, 61.144),
         attacked_share=ATTACKED_SHARE, attacked_chance=ATTACKED_CHANCE),
 }
 # Between the end of the last pull without the healer's Prayer of Mending (00:18:11) and the start of the first one
@@ -117,10 +124,10 @@ OTHER_HEALERS = {
 MENDING_SINCE = "2026-12-15T00:18:20"
 
 
-# GROUP_HEALER.hot_chance is fitted on MAIN_HEALER's newest HOT_RECENT pulls, which begin at HOT_SINCE. On her 787
-# pulls before them the same fit gives EARLIER_HOT_CHANCE; replays of those pulls use it.
+# GROUP_HEALER.hot_chance is fitted on MAIN_HEALER's 237 pulls since HOT_SINCE (HOT_RECENT when it was chosen). On
+# her 787 pulls before them the same fit gives EARLIER_HOT_CHANCE; replays of those pulls use it.
 HOT_SINCE = "2026-12-08T23:06:31"
-EARLIER_HOT_CHANCE = 0.408
+EARLIER_HOT_CHANCE = 0.404
 
 
 def healer_on(start, heals=()):
@@ -233,6 +240,11 @@ class _HealEvents:
             given=[(round(t - lo, 3), *rest) for t, *rest in self.given if inside(t)],
             party_hits=[(round(t - lo, 3), *rest) for t, *rest in self.party_hits if inside(t)],
             starts=[(round(t - lo, 3), *rest) for t, *rest in self.cast_starts if lo - 10 <= t < hi])
+
+
+def paid(spell):
+    """The share of a heal's logged cost that the healer's mana bar pays."""
+    return DIRECT_PAID if spell in DISCOUNTED else 1.0
 
 
 def healer_of(row):
@@ -391,7 +403,7 @@ def _healer_cast_samples(out, row, healer, mine, missing):
             out["hot"].append(total / hp_max)
             out["hot_mana"].append(c[3] / c[5])
         elif c[2] in direct:
-            out["heal_mana"].append(DIRECT_PAID * c[3] / c[5])
+            out["heal_mana"].append(paid(c[2]) * c[3] / c[5])
 
 
 def mending_rows(rows):
@@ -521,7 +533,7 @@ def logged(row):
     return dict(mends=sum(1 for h in mine if h["spell"] in MENDING), raw=sum(h["amount"] for h in mine),
                 healed=sum(h["amount"] - h["over"] for h in mine),
                 low=low / hp_max, true_low=true_low / hp_max,
-                mana=sum((1 if c[2] in periodic else DIRECT_PAID) * c[3] / c[5] for c in at_me),
+                mana=sum(paid(c[2]) * c[3] / c[5] for c in at_me),
                 heals=sum(1 for c in at_me if c[2] not in periodic), hots=sum(1 for c in at_me if c[2] in periodic))
 
 
