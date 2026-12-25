@@ -33,7 +33,7 @@ MODEL_STATS = {"Agility", "Arcane resistance", "Armor", "Attack power", "Block (
 def rates(zone="", **kw):
     r = dict(hits=1.0, spells=0.2, attacks=1.2, struck=1.0, blocks=0.3, weapon_speed=2.0, t_pull=40.0,
              interval=80.0, n_mobs=1, types={"Humanoid": 0.5, "Undead": 0.3, "Beast": 0.2}, defaults=ie.DEFAULTS,
-             phys_dps=30.0, magic_dps=5.0, magic_hits=0.1, mag_shares={"Fire": 0.5}, landed_hit=60.0,
+             phys_dps=30.0, magic_dps=5.0, magic_hits=0.1, mag_shares={"Fire": 0.5}, raw_hit=150.0, landed_hit=60.0,
              mana_cost=100.0, spell_casts=0.3, feared_s=0.0, fear_pulls=0.0, boss=True, biomes=biomes.biomes_of(zone))
     r.update(kw)
     return r
@@ -48,6 +48,15 @@ def candidate_lines():
 
 
 class Biomes(unittest.TestCase):
+    def test_a_flat_reduction_comes_off_before_armor(self):
+        line, = ie.parse("Equip: When struck in combat has a 6% chance to reduce all damage taken by 51 for 10 sec. (30s cooldown)")
+
+        def saved(**kw):
+            r = rates(magic_hits=0.0, **kw)
+            return ie._absorb(line, r, 0.0)["Absorb per s"] / ie.uptime(line, r)
+        self.assertAlmostEqual(saved(), 51 * 60 / 150)                                  # armor lets 40% through
+        self.assertAlmostEqual(saved(raw_hit=60.0, landed_hit=24.0), 30 * 24 / 60)      # half of a small hit
+
     def test_zones_from_the_wowhead_forever_guide(self):
         self.assertEqual(biomes.biomes_of("Maraudon"), ("marsh and swamp", "haunted", "cavernous or underground"))
         self.assertIn("forest and grassland", biomes.biomes_of("Dire Maul"))

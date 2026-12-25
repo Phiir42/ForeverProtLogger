@@ -55,7 +55,7 @@ class Visits(unittest.TestCase):
         self.assertEqual(ev.rules("installed"), ev.rules(.25))
         for name, changes in ev.KITS.items():
             mine, base = ({r.name: r for r in ev.rules(s)} for s in (name, "installed"))
-            self.assertEqual({n for n in base if mine[n] != base[n]}, set(changes), name)
+            self.assertEqual({n for n in mine if mine[n] != base.get(n)}, set(changes), name)
 
     def test_a_varied_share_follows_the_state_of_the_pull(self):
         rule = {r.name: r for r in ev.rules("hands 30% with 12+")}[ps.LAY_ON_HANDS]
@@ -94,6 +94,13 @@ class Visits(unittest.TestCase):
             due[now] = [cues._due(sim, n, rules[name]) for n, name in enumerate((ps.LAY_ON_HANDS, ps.BULWARK))]
         self.assertEqual(due, {0.: [False, False], .8: [True, False], 1.6: [True, True]})
         self.assertEqual(cues.reaction, 1.5)
+
+    def test_a_second_heal_comes_beside_the_potion(self):
+        spends = {**SPENDS, ev.SECOND.name: ev.SECOND}
+        rules = ev.rules("second heal 45%")
+        played = cs.play(self.study.visits[0], self.study.orders, rules, spends, 1)
+        self.assertIn(ev.SECOND.name, {name for o in played for _, name, _ in o.uses})
+        self.assertNotIn(ev.SECOND.name, {r.name for r in ev.rules("installed")})
 
     def test_the_report_compares_with_the_first_share(self):
         text = "\n".join(ev.report(ev.compare(self.study, (.2, .4), (1.5,)), (.2, .4)))

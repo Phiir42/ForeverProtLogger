@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Force of Will is worth about half of what it was. Public logs of 20 wearers show that its 51 comes off a hit before your armor,
+  where the PC had taken it off afterwards, and that it never takes more than half of a hit.
 - Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved
   Seals on Seal of Command, Conviction on Judgement, Improved Hammer of Justice, and Purifying Power on Holy Wrath. The
   talents you have now and the points up to level 60 in the addon don't change.
@@ -29,6 +31,10 @@
   fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
   others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
   close comparison uncertain.
+- The upgrade plan and the item tooltips have the PC's score for seventeen more items you can earn, buy or have made by
+  level 60: four librams (Divinity, Law, Steadfast, Sentinel's), the Hammer of the Fallen Thane from the quests that
+  start with Oi!, crafted Justice and thorium plate, Dark Iron Leggings, Ornate Adamantium Breastplate, Vindicator's
+  Belt, Stalwart Cloak, Orb of the Darkmoon and Don Julio's Band.
 - The upgrade plan and the item tooltips have the PC's score for seven more items that you can buy or earn outside a
   dungeon: The Immovable Object, Avalanchion's Stony Hide, Skullflame Shield, Sacred Protector, Antique Bulwark,
   Enchanted Thorium Helm and Sapphiron's Scale Boots. The plan also says that Lightforge Gauntlets bind on equip.
@@ -76,8 +82,8 @@
 - With a full bag, the recommended sets now find an armor set whose bonus comes only with its last piece.
 - Librams and gloves with a line about a Paladin ability, such as "Increases the duration of your Seal spells by
   4 sec", now count toward the gear score. The PC step that simulates those lines never ran. From level 57 on this
-  matters most for the Steadfast Libram (30% more block value during Holy Shield), which only an enchanter can make for
-  their own use, and the Libram of Hope from Dire Maul. The value shows in the item's own tooltip.
+  matters most for the Steadfast Libram (30% more block value during Holy Shield), which enchanters make and anyone can
+  buy, and the Libram of Hope from Dire Maul. The value shows in the item's own tooltip.
 - With Fiery Weapon on your weapon, slower weapons score higher and faster ones lower than before: the enchant
   procs 6 times a minute at any weapon speed.
 - Items that deal Physical damage when you block, such as the Girdle of Extracted Answers, count for about twice as

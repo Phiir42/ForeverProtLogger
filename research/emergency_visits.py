@@ -20,7 +20,7 @@ from pathlib import Path
 from statistics import fmean
 
 from pipeline import carried_runs, fpl_common, run_predictions, run_trials, sim_pool
-from research import adversity as ad, cooldown_planner as cp, cooldown_spends as cs
+from research import adversity as ad, cooldown_planner as cp, cooldown_spends as cs, cooldown_visits as cv
 
 ps = cs.ps
 SHARES = (.2, .25, .3, .35, .4, .5)
@@ -77,6 +77,9 @@ class Cues(cs.Planner):
 
 
 BULWARK, HANDS, POTION = ps.BULWARK, ps.LAY_ON_HANDS, cs.HEALING_POTION
+# A second emergency heal that shares no cooldown with potions, as a warlock's Healthstone or a Whipper Root Tuber of
+# Classic (700 to 900 health, 2 minutes; ASSUMED for Forever). Only the kits that name it use it.
+SECOND = cs.Spend("Second heal", cooldown=120., key="second heal", heal=800.)
 # {name: the cues that differ from the installed ones: a share for every pull, or what Varied adds to the installed share}
 # Lay on Hands is installed at 25% since 25 December 2026. The records before then were made with 20%.
 KITS = {
@@ -99,6 +102,13 @@ KITS = {
     "Bulwark 85% with 8+": {BULWARK: dict(crowd=((8, .85),))},
     "Bulwark 50% with 12+": {BULWARK: dict(crowd=((12, .5),))},
     "Bulwark 40% while hands can't be cast": {BULWARK: dict(spent=(HANDS, .4))},
+    "Bulwark on bosses only": {BULWARK: dict(where="boss")},
+    "hands on bosses only": {HANDS: dict(where="boss")},
+    "hands 15%, 25% once the potion can't be used": {HANDS: dict(limits=(.15,) * 3, spent=(POTION, .25))},
+    "potion 40%": {POTION: .4},
+    "potion 40%, hands 15% until it is used": {POTION: .4, HANDS: dict(limits=(.15,) * 3, spent=(POTION, .25))},
+    "second heal 30%": {SECOND.name: .3},
+    "second heal 45%": {SECOND.name: .45},
     "potion 40% with 8+": {POTION: dict(crowd=((8, .4),))},
     "potion 50% with 8+": {POTION: dict(crowd=((8, .5),))},
 }
@@ -111,14 +121,14 @@ def rules(share):
     cues[POTION] = cs.Rule(POTION, (POTION_SHARE,) * 3)
     if isinstance(share, str):
         for name, change in KITS[share].items():
-            old = cues[name]
+            old = cues.get(name) or cs.Rule(name, (None,) * 3)
             cues[name] = (Varied(**{**vars(old), **change}) if isinstance(change, dict)
                           else replace(old, limits=(change,) * 3))
     elif share is None:
         del cues[ps.LAY_ON_HANDS]
     else:
         cues[ps.LAY_ON_HANDS] = replace(cues[ps.LAY_ON_HANDS], limits=(share,) * 3)
-    return tuple(cues[n] for n in cs.ORDER if n in cues)
+    return tuple(cues[n] for n in (*cs.ORDER, SECOND.name) if n in cues)
 
 
 @functools.lru_cache(maxsize=16)
@@ -245,14 +255,19 @@ def main(argv=None):
     p.add_argument("--shares", type=float, nargs="+", default=SHARES)
     p.add_argument("--kits", nargs="+", choices=list(KITS), help="play these cues instead of --shares; the first is the base")
     p.add_argument("--reactions", type=float, nargs="+", default=(1.5, .5, 3.))
+    p.add_argument("--raised", type=float, help="you and the enemies six levels higher, hits this many times as large")
     p.add_argument("--workers", type=int, default=sim_pool.workers())
     a = p.parse_args(argv)
     saved = a.work / "save-copy" / "ForeverProtLogger.lua"
     sv = a.sv or (saved if saved.is_file() else fpl_common.load_constants()["paths"]["saved_variables"])
     visits, template = cp.read(str(a.work), str(sv), a.workers, a.log)
     orders = run_trials.installed(carried_runs.rotation_input(a.work))
-    study = cp.study_of(visits, cs.available(template.base.snap), orders, template.base.char, a.trials, last=a.last,
-                        seed=a.seed)
+    char = template.base.char
+    if a.raised:
+        visits = [cv.raised(v, a.raised) for v in visits if v.pulls]
+        char = {**char, "LEVEL": char["LEVEL"] + cv.SIX_LEVELS["LEVEL"]}
+    study = cp.study_of(visits, {**cs.available(template.base.snap), SECOND.name: SECOND}, orders, char, a.trials,
+                        last=a.last, seed=a.seed)
     shares = a.kits or [*a.shares, None]
     print("\n".join(report(compare(study, shares, a.reactions, a.workers), shares)))
 

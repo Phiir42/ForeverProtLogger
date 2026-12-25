@@ -109,7 +109,7 @@ def _mixed_stats(r):
         lower = _n(m.group(8))
         out.append(dict(kind="stats", stats={stat: _n(m.group(2)), stat_targets(m.group(6))[0]: -lower,
                                               stat_targets(m.group(7))[0]: -lower}, seconds=secs))
-        out.append(dict(kind="absorb", absorb_per_hit=_n(m.group(3)), school="Physical", seconds=secs))
+        out.append(dict(kind="absorb", absorb_per_hit=_n(m.group(3)), school="Physical", before_armor=True, seconds=secs))
         out.append(dict(kind="absorb", absorb_per_hit=-_n(m.group(9)), school="Magic", seconds=secs))
         return out
     return None
@@ -228,7 +228,8 @@ def _defense(r):
     # within 20 sec by 60"
     m = re.match(r"^reduce all damage taken by " + NUM + r" for " + NUM + r" sec$", r)
     if m:
-        return [dict(kind="absorb", absorb_per_hit=_n(m.group(1)), school="All", seconds=_n(m.group(2)))]
+        return [dict(kind="absorb", absorb_per_hit=_n(m.group(1)), school="All", before_armor=True,
+                     seconds=_n(m.group(2)))]
     m = re.match(r"^reduce the next instance of (\w+) damage taken within " + NUM + r" sec by " + NUM + r"$", r)
     if m:
         return [dict(kind="absorb", amount=_n(m.group(3)), school=m.group(1).capitalize(), seconds=_n(m.group(2)))]

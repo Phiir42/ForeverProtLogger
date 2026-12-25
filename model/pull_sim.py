@@ -951,7 +951,7 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         if when < self.immune_end and not self.immune_physical:
             self.counts["immune"] += 1
         elif source is None or self.state[source] == 1:
-            damage = self._absorb(amount, when)
+            damage = self._absorb(self._less_items(amount, when), when)
             self._take(damage, "other", when)
             if (self.died_at is None and damage > 0 and self.ret_on and self.melee_specials
                     and source is None and len(arg) == 2):
