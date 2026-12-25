@@ -3,7 +3,8 @@
 # read (Maraudon's two without health). Twenty ordinary creatures were added on 2026-12-25 because public Forever logs
 # meet them and the reading of the zone pages had left them out: fourteen of Dire Maul, Scholomance, Blackrock Depths
 # and Stratholme with the classic world database's levels and health, and the six most frequent of Blackmaw Hold with
-# their logged levels. One creature per line: zone
+# their logged levels. The second Fireguard Destroyer (224386) was left out: none of 10 public runs met it. One creature
+# per line: zone
 # id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) | boss
 # flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health is
 # lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the script
@@ -257,7 +258,6 @@ zone|id|name|min|max|cls|boss|hp
 1584|16058|Volida|60|60|1|0|7476
 1584|16059|Theldren|60|60|1|1|10682
 1584|222525|Anvilrage Patrol|50|50|1|0|
-1584|224386|Fireguard Destroyer|50|51|1|0|
 2017|10381|Ravaged Cadaver|56|57|1|0|8352
 2017|10382|Mangled Cadaver|55|56|1|0|8097
 2017|10393|Skul|58|58|2|1|13065

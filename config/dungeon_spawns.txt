@@ -28,7 +28,7 @@ spawn|Blackrock Depths|8907|Wrath Hammer Construct|8
 spawn|Blackrock Depths|8908|Molten War Golem|6
 spawn|Blackrock Depths|8909|Fireguard|11
 spawn|Blackrock Depths|8910|Blazing Fireguard|19
-spawn|Blackrock Depths|8911|Fireguard Destroyer|22.5
+spawn|Blackrock Depths|8911|Fireguard Destroyer|45
 spawn|Blackrock Depths|8912|Twilight's Hammer Torturer|24
 spawn|Blackrock Depths|8913|Twilight Emissary|18
 spawn|Blackrock Depths|8914|Twilight Bodyguard|5
@@ -98,7 +98,6 @@ spawn|Blackrock Depths|16058|Volida|0
 spawn|Blackrock Depths|16059|Theldren|0
 spawn|Blackrock Depths|16095|Gnashjaw|0
 spawn|Blackrock Depths|222525|Anvilrage Patrol|0
-spawn|Blackrock Depths|224386|Fireguard Destroyer|22.5
 melee|Blackrock Depths|8889|344.4
 melee|Blackrock Depths|8890|292.5
 melee|Blackrock Depths|8891|308.4
@@ -187,7 +186,6 @@ melee|Blackrock Depths|16055|409.5
 melee|Blackrock Depths|16058|409.5
 melee|Blackrock Depths|16059|258.7
 melee|Blackrock Depths|16095|292.0
-melee|Blackrock Depths|224386|394.2
 health|Blackrock Depths|8889|3
 health|Blackrock Depths|8890|3
 health|Blackrock Depths|8891|3
