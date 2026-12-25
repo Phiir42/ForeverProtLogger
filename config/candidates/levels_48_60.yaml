@@ -12,6 +12,8 @@
 # and trinkets for level 46 and up that the list lacked, except those with none of Strength, Agility, Stamina,
 # Defense, armor, avoidance, block, hit or attack power and the Alliance reward Theramore Defender's Gauntlets.
 # Every entry's stats were checked against its Forever tooltip on 2026-12-15.
+# On 2026-12-24 five shields, a helm and a pair of boots that can be bought or earned outside a dungeon were added
+# from the client data in config/items/forever_items.json.gz.
 #
 # armor_type is the tooltip's armor type for armor that is not plate (gear_plan.py marks it as loot meant for other
 # classes).
@@ -2194,7 +2196,7 @@ items:
   - name: Lightforge Gauntlets
     id: 16724
     place: Stratholme
-    from: Timmy the Cruel
+    from: "Timmy the Cruel (bind on equip)"
     chance: 0.18
     equip_loc: INVTYPE_HAND
     req_level: 54
@@ -2833,6 +2835,63 @@ items:
     req_level: 60
     stats: {Armor: 2468, Block value: 44, Stamina: 16, "Crit (1%)": 1, Spell power: 8}
     mithril_spike: false
+  - name: The Immovable Object
+    id: 19321
+    place: Other sources
+    from: "Frostwolf Clan Exalted (Alterac Valley), about 80 gold"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 60
+    stats: {Armor: 2291, Block value: 66, Stamina: 14}
+    mithril_spike: false
+  - name: "Avalanchion's Stony Hide"
+    id: 18673
+    place: Other sources
+    from: "Avalanchion in Azshara (bind on equip)"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 55
+    stats: {Armor: 2057, Block value: 50, Stamina: 16}
+    mithril_spike: false
+  - name: Skullflame Shield
+    id: 1168
+    place: Other sources
+    from: "World drop (auction house)"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 54
+    stats: {Armor: 2256, Block value: 40, Fire resistance: 10, Shadow resistance: 10}
+    mithril_spike: false
+    unscored:
+      - "When struck in melee combat, has a 3% chance of stealing 270 life from target enemy."
+      - "When struck in combat has a 2% chance of dealing 90 to 140 Fire damage to all targets around you."
+  - name: Sacred Protector
+    id: 16998
+    place: Other sources
+    from: "Quest: The Scarlet Oracle, Demetria"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 56
+    stats: {Armor: 2121, Block value: 39, Stamina: 15, Intellect: 10}
+    mithril_spike: false
+  - name: Antique Bulwark
+    id: 281637
+    place: Other sources
+    from: "Quest: Greater Friend of the Library (35 books)"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 50
+    stats: {Armor: 1994, Block value: 36, Stamina: 13, Defense: 8}
+    mithril_spike: false
+  - name: Enchanted Thorium Helm
+    id: 12620
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_HEAD
+    req_level: 57
+    stats: {Armor: 526, Strength: 12, Stamina: 25, Defense: 9}
+  - name: "Sapphiron's Scale Boots"
+    id: 13070
+    place: Other sources
+    from: "World drop (auction house)"
+    equip_loc: INVTYPE_FEET
+    req_level: 53
+    stats: {Armor: 417, Strength: 14, Agility: 9, Stamina: 14}
   - name: Stockade Pauldrons
     id: 14552
     place: Other sources
