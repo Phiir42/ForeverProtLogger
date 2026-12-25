@@ -130,7 +130,8 @@ class Values(unittest.TestCase):
 
 class FakeEvents:
     """Two bands of one pull whose survival cost swings by 10% from run to run around 1. 10 Stamina save 5% in packs,
-    but with fewer than 20 runs the dice say it costs 5%, and on bosses it always seems to. Every modifier saves 2%."""
+    but with fewer than 20 runs the dice say it costs 5%, and on bosses it always seems to. Every modifier saves 2%.
+    Opening with Seal of the Crusader, an order only its modifiers add, saves 3% by itself."""
     mana_value, stamina_hp, modifier = 0.0, 150.0, None
 
     def __init__(self, ctx, history, rotation, runs, boss):
@@ -142,12 +143,14 @@ class FakeEvents:
         for name, b in self.bands.items():
             n = b.get("runs", self.runs)
             self.played.append((name, n, bool(stamina)))
-            level = 0.98 if self.modifier else 1.0
+            level = 0.98 if self.modifier and self.modifier[1] else 1.0
             if stamina:
                 level = 0.95 if n >= 20 and name != "Single boss" else 1.05
             cost = [level * (0.9 if k % 2 else 1.1) for k in range(n)]
-            out[name] = [[dict(weight=1.0, cost=cost, threat=[100.0] * n, spend=[0.0] * n, seconds=[10.0] * n,
-                               dealt=[100.0] * n, taken=[100.0] * n, raw=1000.0, hp=1000.0)]]
+            opening = (1.0, 0.97) if self.modifier and self.modifier[0] in me.CRUSADER_MODS else (1.0,)
+            out[name] = [[dict(weight=1.0, cost=[c * f for c in cost], threat=[100.0] * n, spend=[0.0] * n,
+                               seconds=[10.0] * n, dealt=[100.0] * n, taken=[100.0] * n, raw=1000.0, hp=1000.0,
+                               order=("a",))] for f in opening]
         return out
 
 
@@ -167,6 +170,15 @@ class Unit(unittest.TestCase):
         self.assertEqual(events.played, [("2-4 attackers", 20, False), ("Single boss", 80, False),
                                          ("2-4 attackers", 20, True), ("Single boss", 80, True),
                                          ("2-4 attackers", 2, False), ("2-4 attackers", 2, False)])
+
+    def test_a_crusader_line_is_not_credited_with_the_order_it_adds(self):
+        """Libram of Fervor would have been paid for opening with Seal of the Crusader, which you can do without it."""
+        ctx = SimpleNamespace(saved={}, lam=1.0, base=SimpleNamespace(char={"LEVEL": 55}))
+        with mock.patch.object(me.te.tp, "make_context", return_value=ctx), \
+                mock.patch.object(me, "ModifierEvents", FakeEvents):
+            bands = me.value_all(None, None, None, None, 2, [("crusader_power", 33.0), ("seal_s", 4.0)])[2]
+        for key in ("crusader_power=33", "seal_s=4"):
+            self.assertAlmostEqual(bands["2-4 attackers"][key], 10 * math.log(0.98) / math.log(0.95), 3)
 
     def test_the_standard_error_of_a_value_counts_survival_and_threat(self):
         def rows(cost, threat):

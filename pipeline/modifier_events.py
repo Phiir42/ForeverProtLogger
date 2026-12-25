@@ -21,7 +21,7 @@ How a modifier changes the simulator (pull_rules.Setup and Spell):
 - shock_light_cast: Holy Light's cast shorter by the seconds when you have Holy Shock.
 - shield_block_pct: block value times 1 + percent / 100 on blocks while Holy Shield is up.
 
-Writes JSON {"snapshot", "level", "runs", "bands": {band: {"<mod>=<amount>": Stamina equivalents}}, "errors":
+Writes JSON {"snapshot", "level", "runs", "method", "bands": {band: {"<mod>=<amount>": Stamina equivalents}}, "errors":
 {...} (standard errors from the simulator's dice, the unit's included), "units": {band: [unit, standard error]},
 "reasons": {"<mod>=<amount>": why it is worth nothing}},
 the file item_effects.rates reads (inputs/auto/ability-modifiers.json by default), and a Markdown report.
@@ -142,7 +142,8 @@ CRUSADER_MODS = ("crusader_power", "crusader_ap", "judge_duration_pct")
 class ModifierEvents(te.Events):
     """talent_events.Events that also applies one ability modifier to every pull. A Seal of the Crusader modifier
     also plays each order with Seal of the Crusader first, since the installed orders may leave it out; the scorer
-    takes the band's best order, so the modifier is worth what it adds over the base build's best order."""
+    takes the band's best order, and value_all lets the base build choose from the same orders, so the modifier is worth
+    what it adds and not what opening with Seal of the Crusader does without it."""
     modifier: tuple[str, float] | None = None
 
     def orders_for(self, b, spells):
@@ -192,11 +193,14 @@ def value_all(inputs, sv, history, rotation, runs=RUNS, mods=None):
         raise ValueError("Stamina saves no measurable survival cost in any band")
     base = events.run(saved)
     scorer = te.Scorer(events, None, ctx.lam, {b: unit for b, (unit, _) in units.items()})
+    if any(mod in CRUSADER_MODS for mod, _ in mods):
+        events.modifier = ("crusader_power", 0.0)     # the saved build, with the orders these modifiers are played on
+        crusader_base = events.run(saved)
     bands: dict[str, dict[str, float]] = {b: {} for b in events.bands}
     errors: dict[str, dict[str, float]] = {b: {} for b in events.bands}
     for mod, a in mods:
         events.modifier = (mod, a)
-        per = scorer.bands(events.run(saved), base)
+        per = scorer.bands(events.run(saved), crusader_base if mod in CRUSADER_MODS else base)
         k = paladin_mods.key(dict(mod=mod, amount=a))
         for b, row in per.items():
             bands[b][k] = round(row["value"], 3)
@@ -264,7 +268,8 @@ def main(argv=None):
         ctx, events, bands, errors, units = value_all(args.inputs, args.sv, args.history, args.rotation, args.runs)
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         ap.exit(2, f"Cannot value the ability modifiers: {exc!r}\n")
-    data = dict(snapshot=ctx.base.snap["id"], level=ctx.base.char["LEVEL"], runs=args.runs, bands=bands, errors=errors,
+    data = dict(snapshot=ctx.base.snap["id"], level=ctx.base.char["LEVEL"], runs=args.runs, method=paladin_mods.METHOD,
+                bands=bands, errors=errors,
                 units={b: [round(x, 5) for x in unit] for b, unit in units.items()}, reasons=reasons(events, bands))
     write_atomic(args.out, json.dumps(data, indent=1, sort_keys=True))
     text = report(ctx, events, bands, errors, units)

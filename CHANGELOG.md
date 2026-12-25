@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Item lines that strengthen Seal or Judgement of the Crusader (Libram of Fervor, some PvP gauntlets) count only what
+  they add. They were also paid for opening with Seal of the Crusader, which you can do without them.
 - Librams that change an ability have steady scores, with a margin. On 25 December, Libram of Law and Sentinel's Libram
   scored 20 to 27 points below an empty slot on bosses, because too few simulated fights measured what a point of
   Stamina is worth there. Both are small improvements.
