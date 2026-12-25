@@ -181,7 +181,8 @@ class TalentEffects:
             fields["judgement_return"] = ((0., .33, .66, 1.)[r], min(1.0, per["Sanctified Judgement"][0] * r / 100))
         if HOJ in diff and ps.JUSTICE in spells:
             s = spells[ps.JUSTICE]
-            spells[ps.JUSTICE] = replace(s, cooldown=max(0.0, s.cooldown - per[HOJ][0] * diff[HOJ]))
+            spells[ps.JUSTICE] = replace(s, cooldown=max(0.0, s.cooldown - diff[HOJ] * self.rank_value(
+                HOJ, r"by (\d+) sec", 5.0)))
         cost = cut("Benediction") if "Benediction" in diff else 1.0
         ground = cut("Holy Conduit") if "Holy Conduit" in diff else 1.0
         if cost != 1.0 or ground != 1.0:
