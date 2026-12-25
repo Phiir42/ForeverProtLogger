@@ -160,7 +160,7 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size, or `auto` to follow the pull. A one-word profile label also works. |
 | `/fpl rotation lock` | Lock or unlock the panel's position. |
 | `/fpl rotation scale <0.5-2>` | Panel scale. Once the panel has been dragged, its top-left corner stays put. |
-| `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
+| `/fpl rotation width <n\|auto>` | The panel's width in UI units (220 to 420), or `auto` for 300. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
 | `/fpl rotation compact` | The next actions only (on by default), without the ability list, conditions and notes. The aura, talent and prep lines stay. |
 | `/fpl rotation prep` | Toggle the reminders ticked in the consumables checklist: carried items out of combat, in any zone or group size. |
@@ -492,16 +492,23 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   - "Likely next", the two casts that follow if the highlighted ones succeed;
   - up to one red and two blue cues. Other files hand them over with `V.offer(key, cue)`. A cue that depends on hidden
     health or mana is an "armed" row: the client gives it its colour, transparent above the share, and Lua never learns
-    whether it shows (`V.recolor`). Armed rows have one fixed place, so nothing moves when one appears;
+    whether it shows (`V.recolor`). Armed rows lie over the first blue cue, else over a place that a red cue leaves free
+    for them, else over the notes. Nothing moves when one appears;
   - with Compact off, one row per ability with its condition, and the notes.
 
   Before a pull, it shows the first self-buff to cast by its icon and the rest on the line below. It uses
-  textures and the game's `GameFont*` objects, or EllesmereUI's font with the style below. Its width follows the
-  longest line, from 220 to 420 px. A resize grip and `/fpl rotation width` set a smallest width, and the top-left
-  corner stays put when the width changes. The grip adjusts visible prep rows vertically when there are at least
-  two carried reminders. Otherwise it adjusts rotation rows. Prep filters out zero and unknown bag counts before
-  sorting and shows all eligible rows unless the player shortened the list. The heading gives the hidden count.
-  Compact mode keeps aura, talent and prep reminders. `/fpl rotation reset` restores all prep rows.
+  textures and the game's `GameFont*` objects, or EllesmereUI's font with the style below.
+
+  Its size depends only on the settings and the installed table (`V.resize`), never on the fight, a cue or a text, so it
+  can't grow over another frame. The width is 300 or the one set with the grip or `/fpl rotation width`. The compact height
+  is the header, the action and one area of 72 units below it (`placeLower`). "Likely next" takes 32 of them and one cue 40.
+  Two cues take the whole area. Three, or two beside a note about an enemy on a party member, get 24 each and
+  show no reason line. Notes fill what is left in a fixed order, and one that doesn't fit whole is left out. Out of combat
+  the last line then says "More in Preparation". The talent note comes first there, because that page doesn't show it. The
+  carried consumables are one note, without zero and unknown bag counts. When the client hides your casts, the ability
+  list uses the same area. With Compact off, the ability list and three more lines of notes add a fixed height, set by
+  the rows setting and the longest list in the table, and the grip also changes the rows. `RotationCues.lua` records a
+  note as shown only when it had room.
 
   It skips a redraw when none of these changed: the pull size, the count, the next ability, the buffs, the order,
   the notes, the glow style or a setting. It reads each icon once until `SPELLS_CHANGED`, and an icon the client
@@ -697,7 +704,7 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 
 ```
 settings   shown (boolean), locked (boolean), fade (boolean, absent = on), scale (0.5-2), point ({point,
-           relativePoint, x, y}, the top-left corner), width (220-420, absent = Auto), rows (3-8, absent = 8), prepRows (absent = all),
+           relativePoint, x, y}, the top-left corner), width (220-420, absent = 300), rows (3-8, absent = 8),
            compact (boolean), eui (boolean, the EllesmereUI style), buttons (boolean, the action bar glow),
            prep (boolean, absent = on), talents (boolean, absent = on),
            profile ("auto", "boss", "1", "2-4", "5+" or a profile label)

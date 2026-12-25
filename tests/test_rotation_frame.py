@@ -6,7 +6,7 @@ import test_rotation_display as display
 import os
 import unittest
 
-from harness import ADDON_DIR
+from harness import ADDON_DIR, prep_items
 from test_rotation_display import CORE_FILES, HIDDEN_COOLDOWNS, ROTATION, Base
 
 VIEW = [os.path.join(ADDON_DIR, name) for name in ("UIKit.lua", "UIGlyphs.lua", "UIGlow.lua", "RotationFrame.lua")]
@@ -617,6 +617,10 @@ class StyledDisplay(StyledBase):
     def notes(self):
         return [n[2] for n in self.state().notes.values()]
 
+    def prep(self):
+        self.state()
+        return prep_items(self.g.ns.rotationView)
+
     def test_the_talent_line_out_of_combat_while_a_point_is_unspent(self):
         from test_rotation_display import RotationDisplay
         g = self.start(HIDDEN_COOLDOWNS)
@@ -647,15 +651,12 @@ class StyledDisplay(StyledBase):
         g.lua.execute(self.KEEP_PREP)
         g.lua.execute(self.PREP)
         g.advance(1.5)
-        self.assertIn("Prep", self.notes())                             # solo outdoors
+        both = "Use: Elixir of Holy Power (2), Greater Arcane Elixir (1)"
+        self.assertIn(both, self.notes())                               # solo outdoors
         g.setInstance()
         g.advance(1.5)
-        notes = self.notes()
-        i = notes.index("Prep")
-        self.assertEqual(notes[i + 1:i + 3], ["Elixir of Holy Power (2 in bags)", "Greater Arcane Elixir (1 in bags)"])
-        self.assertFalse(any("none in bags" in n or "Armor kit" in n or "more" in n for n in notes))
+        self.assertIn(both, self.notes())                               # nothing that isn't in the bags
         V = g.ns.rotationView
-        self.assertFalse(g.lua.eval("Mock.addon.rotationView.ui.notes[%d].dot:IsShown()" % (i + 1)))
         # A new list with the same contents doesn't redraw; a changed count does.
         g.advance(3.0)
         drawn = V.drawn
@@ -664,29 +665,29 @@ class StyledDisplay(StyledBase):
         self.assertEqual(V.drawn, drawn)
         g.lua.execute("Mock.addon.rotation.R.prep[1].count = 5")
         g.advance(1.5)
-        self.assertIn("Elixir of Holy Power (5 in bags)", self.notes())
+        self.assertIn("Use: Elixir of Holy Power (5), Greater Arcane Elixir (1)", self.notes())
         g.lua.execute("Mock.addon.rotation.R.prep[5].value = 9")                  # a new value reorders
         g.advance(1.5)
-        notes = self.notes()
-        self.assertEqual(notes[notes.index("Prep") + 1], "Greater Arcane Elixir (1 in bags)")
+        both = "Use: Greater Arcane Elixir (1), Elixir of Holy Power (5)"
+        self.assertIn(both, self.notes())
         # Compact mode keeps it; in combat it goes; the setting turns it off.
         g.slash("/fpl rotation compact")
-        self.assertIn("Prep", self.notes())
+        self.assertIn(both, self.notes())
         g.slash("/fpl rotation compact")
         g.setTarget({})
         g.enter_combat()
         g.advance(0.5)
-        self.assertNotIn("Prep", self.notes())
+        self.assertEqual(self.prep(), [])
         g.leave_combat()
         g.lua.execute(self.PREP)                                        # the data side fills it again out of combat
         g.advance(1.5)
-        self.assertIn("Prep", self.notes())
+        self.assertEqual(len(self.prep()), 2)
         self.assertIn("off", g.slash("/fpl rotation prep")[-1])
-        self.assertNotIn("Prep", self.notes())
+        self.assertEqual(self.prep(), [])
         g.slash("/fpl rotation prep")
         g.lua.execute("Mock.addon.rotation.R.prep = {}")
         g.advance(1.5)
-        self.assertNotIn("Prep", self.notes())
+        self.assertEqual(self.prep(), [])
 
     def test_prep_order_and_carried_unknown_kits(self):
         g = self.start(HIDDEN_COOLDOWNS)
@@ -698,21 +699,18 @@ class StyledDisplay(StyledBase):
             { kind = "elixir", name = "Elixir of Holy Power", count = 1, value = 2 },
         }""")
         g.advance(1.5)
-        notes = self.notes()
-        i = notes.index("Prep")
         # The valued entry first, then the unvalued ones in the data's order.
-        self.assertEqual(notes[i + 1:i + 4], ["Elixir of Holy Power (1 in bags)", "Lobster Stew (1 in bags)",
-                                              "Armor kit: feet (check)"])
+        self.assertEqual(self.prep(), ["Elixir of Holy Power (1)", "Lobster Stew (1)", "Armor kit: feet (check)"])
         # Prep no longer depends on instance type or visibility.
         g.setInstance(g.to_lua({"name": "Warsong Gulch", "type": "pvp", "maxPlayers": 10}))
         g.lua.execute("Mock.addon.rotation.R.prep[1].count = 3")
         g.advance(1.5)
-        self.assertIn("Prep", self.notes())
+        self.assertIn("Lobster Stew (3)", self.prep())
         g.setInstance()
         g.lua.execute('IsInInstance = function() return Mock.secret("boolean", "IsInInstance") end')
         g.lua.execute("Mock.addon.rotation.R.prep[1].count = 2")
         g.advance(1.5)
-        self.assertIn("Prep", self.notes())
+        self.assertIn("Lobster Stew (2)", self.prep())
         self.assertEqual(g.errors, [])
 
     def drag_vertical(self, distance):
@@ -726,35 +724,38 @@ class StyledDisplay(StyledBase):
             grip:GetScript("OnMouseUp")(grip, "LeftButton")
         """ % distance)
 
-    def test_prep_drag_and_empty_bags(self):
+    def test_empty_bags_and_a_drag_leave_the_reminders_alone(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute(self.KEEP_PREP)
         g.setInstance()
         g.lua.execute(self.PREP + "; for _, e in ipairs(Mock.addon.rotation.R.prep) do e.count = 0 end")
-        self.assertNotIn("Prep", self.notes())
+        self.assertEqual(self.prep(), [])
         g.lua.execute("for _, e in ipairs(Mock.addon.rotation.R.prep) do e.count = 1 end")
-        self.assertIn("Greater Arcane Elixir (1 in bags)", self.notes())
+        self.assertIn("Greater Arcane Elixir (1)", self.prep())
+        g.slash("/fpl rotation compact")
+        self.state()
+        settings = g.G.FPLRotationDB.settings
+        settings.prepRows = 2                                           # saved by an older version: no longer read
         frame = g.ns.rotationView.frame
-        full = frame.GetHeight(frame)
-        self.drag_vertical(-30)
-        self.assertIn("Prep (+2 more)", self.notes())
-        self.assertNotIn("Greater Arcane Elixir (1 in bags)", self.notes())
-        self.assertLess(frame.GetHeight(frame), full)
-        self.assertEqual(g.G.FPLRotationDB.settings.prepRows, 3)
-        self.drag_vertical(60)
-        self.assertIn("Greater Arcane Elixir (1 in bags)", self.notes())
-        self.assertEqual(frame.GetHeight(frame), full)
-        self.assertIsNone(g.G.FPLRotationDB.settings.width)
-        self.assertIsNone(g.G.FPLRotationDB.settings.prepRows)
+        size, items = frame.GetHeight(frame), self.prep()
+        self.drag_vertical(-30)                                         # the compact panel has one height
+        self.assertEqual((frame.GetHeight(frame), self.prep()), (size, items))
+        self.assertEqual((settings.rows, settings.width), (None, None))
+        g.slash("/fpl rotation reset")
+        self.assertIsNone(settings.prepRows)
         self.assertEqual(g.errors, [])
 
-    def test_vertical_drag_without_prep(self):
-        self.start()
+    def test_a_vertical_drag_changes_the_rows_of_the_ability_list(self):
+        g = self.start()
         full = len(self.state().rows)
-        self.drag_vertical(-36)
-        self.assertEqual(len(self.state().rows), full - 2)
-        self.drag_vertical(36)
+        view = g.ns.rotationView
+        height = view.frame.GetHeight(view.frame)
+        self.drag_vertical(-54)                                         # the longest list has 8 abilities, this one 7
+        self.assertEqual((len(self.state().rows), g.G.FPLRotationDB.settings.rows), (5, 5))
+        self.assertEqual(view.frame.GetHeight(view.frame), height - 54)
+        self.drag_vertical(54)
         self.assertEqual(len(self.state().rows), full)
+        self.assertEqual((view.frame.GetHeight(view.frame), g.G.FPLRotationDB.settings.rows), (height, 8))
 
     def test_preview_target_before_pull_and_judge_on_contact(self):
         g = self.start(HIDDEN_COOLDOWNS)
@@ -1004,7 +1005,7 @@ class StyledDisplay(StyledBase):
         self.assertEqual(g.G.FPLRotationDB.accuracy[1].planMana.observed, 150)
         self.assertEqual(g.errors, [])
 
-    def test_prep_lines_widen_the_panel(self):
+    def test_a_long_reminder_is_cut_and_leaves_the_width_alone(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute(self.KEEP_PREP)
         g.setInstance()
@@ -1013,7 +1014,8 @@ class StyledDisplay(StyledBase):
         g.lua.execute('Mock.addon.rotation.R.prep = { { kind = "food", name = "%s", count = 3 } }'
                       % ("Very long food name " * 3))
         g.advance(1.5)
-        self.assertGreater(g.ns.rotationView.width, before)
+        self.assertEqual(g.ns.rotationView.width, before)
+        self.assertEqual(len(self.prep()), 1)
 
     def test_the_state_table_is_reused(self):
         g = self.start(HIDDEN_COOLDOWNS)
@@ -1256,7 +1258,7 @@ class StyledDisplay(StyledBase):
             end
             return t end)()""")
 
-    def test_width_fits_the_names_and_conditions(self):
+    def test_a_condition_is_cut_before_a_name(self):
         g = self.start()
         g.setTarget({})
         self.state()
@@ -1265,10 +1267,8 @@ class StyledDisplay(StyledBase):
         self.assertEqual(frame.GetWidth(frame), V.width)
         for name_w, room in self.room(g).values():
             self.assertGreaterEqual(room, name_w)                       # no name is cut
-        # A long condition widens the panel, up to 420; past that the condition is cut, never the name.
-        wide = self.wide_state(g, "x" * 30)
-        self.assertGreater(wide, 300)
-        self.assertLessEqual(self.wide_state(g, "x" * 90), 420)
+        # A long condition is cut, never the name, and the panel keeps its width.
+        self.assertEqual(self.wide_state(g, "x" * 90), 300)
         for name_w, room in self.room(g).values():
             self.assertGreaterEqual(room, name_w)
 
@@ -1323,7 +1323,7 @@ class StyledDisplay(StyledBase):
             g:GetScript("OnMouseUp")(g, "LeftButton")
         """)
         self.assertEqual(g.G.FPLRotationDB.settings.width, start + 60)
-        # Dragged down to the saved width again: the panel still lays out to fit its text.
+        # Dragged further than it goes: the smallest width.
         g.lua.execute("""
             local g = Mock.addon.rotationView.ui.grip
             FPLTestCursor = 500
@@ -1333,9 +1333,10 @@ class StyledDisplay(StyledBase):
             g:GetScript("OnMouseUp")(g, "LeftButton")
         """)
         self.state()
-        self.assertGreaterEqual(V.width, start)
+        self.assertEqual((V.width, g.G.FPLRotationDB.settings.width), (220, 220))
         g.slash("/fpl rotation width auto")
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))              # no OnUpdate once let go
+        self.state()
         g.slash("/fpl rotation lock")
         g.lua.execute("""
             local g = Mock.addon.rotationView.ui.grip
@@ -1576,8 +1577,8 @@ class StyledDisplay(StyledBase):
         self.assertEqual([w for w in g.warnings if "has no method or field" in w], [])
 
 
-class CombatPanel(StyledBase):
-    """What the panel shows since the redesign: the action, the Judgement beside it, "Likely next" and the cues."""
+class PanelBase(StyledBase):
+    """The compact panel in a pull, and cues offered to it."""
     COMPACT = True
 
     def pull(self, *priority):
@@ -1614,6 +1615,10 @@ class CombatPanel(StyledBase):
 
     def titles(self, field):
         return [cue.title for cue in self.state()[field].values()]
+
+
+class CombatPanel(PanelBase):
+    """What the panel shows since the redesign: the action, the Judgement beside it, "Likely next" and the cues."""
 
     def test_compact_becomes_the_look_once_and_the_players_later_choice_stays(self):
         g = self.start()
@@ -1662,7 +1667,7 @@ class CombatPanel(StyledBase):
         g.G.FPLRotationDB.settings.upcoming = False
         st = self.state()
         self.assertEqual((st.next1, st.next2, self.shown(ui.strip)), (None, None, False))
-        self.assertLess(g.ns.rotationView.frame.GetHeight(g.ns.rotationView.frame), height)
+        self.assertEqual(g.ns.rotationView.frame.GetHeight(g.ns.rotationView.frame), height)
         self.assertEqual(g.errors, [])
 
     def test_the_panel_shows_one_red_cue_then_two_blue_ones(self):
