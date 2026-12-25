@@ -70,11 +70,15 @@ PROJECTED_SHARE = 0.5
 HP_RATIO = 1.30
 # Maximum health of a standard elite by level in Forever: the most common value among elite trash of level 50 to 62 in
 # public Warcraft Logs runs of the level 50 and higher dungeons, 2 to 25 December 2026 (82 runs, 8,700 elite trash
-# enemies). A creature's health is this times its classic HealthMultiplier / 3, whatever its class: 17 of the 18
-# creature and level pairs first compared fit to one point of health (docs/parser-validation.md, "Who the projected
-# enemies are"). 1.30 times the classic health is 7 to 10% too low from level 55, and 40% for creatures with mana.
+# enemies). A creature's health is this times its classic HealthMultiplier / 3, whatever its class: 533 of 561
+# creature and level pairs fit within 0.5%, and 24 of the other 28 are the Upper Spire's, at exactly 1.5 times
+# (docs/parser-validation.md, "Who the projected enemies are"). 1.30 times the classic health is 7 to 10% too low from
+# level 55, and 40% for creatures with mana.
 STANDARD_ELITE = {50: 8727, 51: 9120, 52: 9522, 53: 9951, 54: 10374, 55: 10806, 56: 11265, 57: 11727, 58: 12315,
                   59: 12702, 60: 13095, 61: 13487, 62: 13887}
+# The multiplier of a creature with neither classic data nor a health: a standard elite, or the middle of the ordinary
+# creatures of Blackmaw Hold, 0.7 to 1.0 in 10 public runs.
+STANDARD_MULTIPLIER = {True: 3.0, False: 0.75}
 # A recorded enemy with less than this share of an elite's health at its level is ordinary. Measured 14 December
 # 2026 on the creatures the catalog classes: ordinary ones (Earthen Rocksmasher, Stonebreaker, Sculptor, Deadly Cleft
 # Scorpid) have 0.23 to 0.41 of the elites' 6,951 at level 44, elites 0.89 or more.
@@ -97,11 +101,12 @@ FOREVER_ORDINARY = 0.17
 # 2026 (10 to 15 runs a dungeon; the 90% range over runs is 0.02 to 0.06 either way). Groups pull packs with more
 # ordinary creatures than the dungeon's placements hold, and summoned ones have no placement.
 LOGGED_ORDINARY = {"Blackrock Depths": 0.72, "Blackrock Spire": 0.36, "Dire Maul": 0.40, "Scholomance": 0.37,
-                   "Stratholme": 0.39}
+                   "Stratholme": 0.39, "Blackmaw Hold": 0.49}
 # Melee damage per 2.0 seconds before armor of four creatures that public runs meet often and whose classic damage is
 # far from it (the rest of the trash is within a few percent of CLASSIC_HIT): landed swings at full attack power, 2 to
-# 25 December 2026. Blizzard's increase of 1 December is in them.
-LOGGED_HIT = {11441: 1523.0, 10480: 76.0, 10678: 596.0, 9416: 346.0}
+# 25 December 2026, 500 to 2,420 swings each. Gordok Brute swings irregularly, every 1.2 to 1.5 seconds, so 1,600 is
+# good to about 20%. Blizzard's increase of 1 December is in them.
+LOGGED_HIT = {11441: 1600.0, 10480: 76.0, 10678: 593.0, 9416: 471.0}
 # A boss of Forever's own (no classic data) hits this many times its dungeon's median elite trash hit: median of the
 # 13 recorded ones, 1.45 to 3.08, in Krol'dok Stronghold (3), The Drowned City (4), Atal'Byzal (1) and Alcaz Prison
 # (5), 17 December 2026; 2.10 over the 8 recorded before Alcaz Prison. The classic bosses run 1.0 to 1.7
@@ -267,9 +272,12 @@ def non_elite(enemy, fit):
 
 
 def standard_health(creature):
-    """STANDARD_ELITE's health at the creature's level times its classic multiplier, or None without either."""
-    standard = STANDARD_ELITE.get(creature["level"])
-    return standard * creature["health_multiplier"] / 3 if standard and creature.get("health_multiplier") else None
+    """STANDARD_ELITE's health at the creature's level times its classic multiplier, or None without either. A trash
+    creature without classic data or a health of its own takes STANDARD_MULTIPLIER."""
+    standard, multiplier = STANDARD_ELITE.get(creature["level"]), creature.get("health_multiplier")
+    if multiplier is None and not creature["hp"] and not creature["boss"]:
+        multiplier = STANDARD_MULTIPLIER[creature["elite"]]
+    return standard * multiplier / 3 if standard and multiplier else None
 
 
 def health(creature, kinds, fit, enemy=None, hp_scale=1.0):

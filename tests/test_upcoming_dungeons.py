@@ -148,7 +148,12 @@ class Projection(unittest.TestCase):
         self.assertAlmostEqual(out["swing_bases"][0], 250 * grow)
         self.assertAlmostEqual(out["kind"]["hit"], 250 * grow)
         self.assertIsNone(out["armor"])
-        # No Wowhead health: the replaced enemy's, grown by the curve's slope.
+        # No Wowhead health: a standard elite's of its level.
+        self.assertAlmostEqual(out["hp"], up.STANDARD_ELITE[51])
+
+    def test_a_boss_without_health_grows_the_replaced_health_by_level(self):
+        creature = dict(CATALOG["Near Dungeon"][1], boss=True)
+        out = up.project_enemy(enemy(level=45), creature, KINDS, self.fit)
         self.assertAlmostEqual(out["hp"], 6000 * math.exp(0.02 * 6))
 
     def test_known_kind_uses_its_profile(self):
@@ -192,6 +197,12 @@ class Projection(unittest.TestCase):
         # The logs' own health comes first, and a level without a standard keeps the classic health times the ratio.
         self.assertEqual(up.health(dict(caster, measured_hp=9000), KINDS, self.fit), 9000)
         self.assertAlmostEqual(up.health(dict(caster, level=45), KINDS, self.fit), 8140 * self.fit["ratio"])
+
+    def test_an_unlisted_creature_of_forevers_own_dungeon_has_the_standard_health(self):
+        catalog = {c["name"]: c for c in up.load_catalog()["Blackmaw Hold"]}
+        self.assertEqual(up.health(catalog["Blackmaw Thrall"], KINDS, self.fit), 11265)
+        self.assertEqual(up.health(catalog["Swarming Imp"], KINDS, self.fit), 11265 * 0.25)
+        self.assertIsNone(up.standard_health(dict(catalog["Blackmaw Thrall"], boss=True)))
 
     def test_a_logged_hit_replaces_a_wrong_classic_one(self):
         brute = dict(id=11441, name="Gordok Brute", level=58, elite=True, boss=False, hp=16000, classic_hit=484.0)

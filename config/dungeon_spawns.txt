@@ -579,7 +579,7 @@ spawn|Dire Maul|11496|Immol'thar|1
 spawn|Dire Maul|11501|King Gordok|1
 spawn|Dire Maul|13021|Warpwood Crusher|13
 spawn|Dire Maul|13022|Whip Lasher|134
-spawn|Dire Maul|13036|Gordok Mastiff|66.33
+spawn|Dire Maul|13036|Gordok Hound|66.33
 spawn|Dire Maul|13160|Carrion Swarmer|70
 spawn|Dire Maul|13196|Phase Lasher|10
 spawn|Dire Maul|13197|Fel Lash|8.5

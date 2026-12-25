@@ -87,13 +87,15 @@ def ordinary_share(counts, templates):
 
 
 def catalog_counts(creatures, counts, templates):
-    """{catalog id: placements} for one dungeon, with Forever IDs given their classic namesake's count."""
+    """{catalog id: placements} for one dungeon, by the creature's classic name (Forever renamed a few), with Forever
+    IDs given their classic namesake's count."""
     by_name: dict[str, float] = defaultdict(float)
     for e, n in counts.items():
         if e in templates:
             by_name[templates[e]["Name"]] += n
-    namesakes = Counter(c["name"] for c in creatures)
-    return {c["id"]: by_name.get(c["name"], 0) / namesakes[c["name"]] for c in creatures}
+    names = {c["id"]: templates[c["id"]]["Name"] if c["id"] in templates else c["name"] for c in creatures}
+    namesakes = Counter(names.values())
+    return {e: by_name.get(name, 0) / namesakes[name] for e, name in names.items()}
 
 
 def measured_speed(template):

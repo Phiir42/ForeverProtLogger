@@ -1,8 +1,9 @@
 # Hostile creatures of level 40 to 63 listed on Wowhead's WoW Forever zone pages, read 2026-12-14 for
 # pipeline/upcoming_dungeons.py: every elite, and the ordinary creatures with 1,000 health or more whose pages were
-# read (none for Blackmaw Hold; Maraudon's two without health). Fourteen ordinary creatures of Dire Maul, Scholomance,
-# Blackrock Depths and Stratholme were added on 2026-12-25 with the classic world database's levels and health, because
-# public Forever logs meet them there and the zone pages' reading had left them out. One creature per line: zone
+# read (Maraudon's two without health). Twenty ordinary creatures were added on 2026-12-25 because public Forever logs
+# meet them and the reading of the zone pages had left them out: fourteen of Dire Maul, Scholomance, Blackrock Depths
+# and Stratholme with the classic world database's levels and health, and the six most frequent of Blackmaw Hold with
+# their logged levels. One creature per line: zone
 # id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) | boss
 # flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health is
 # lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the script
@@ -427,7 +428,7 @@ zone|id|name|min|max|cls|boss|hp
 2557|11476|Skeletal Highborne|57|58|0|0|3676
 2557|11477|Rotting Highborne|58|59|0|0|3790
 2557|13022|Whip Lasher|54|54|0|0|1900
-2557|13036|Gordok Mastiff|57|59|0|0|3878
+2557|13036|Gordok Hound|57|59|0|0|3878
 2557|13160|Carrion Swarmer|57|58|0|0|835
 2557|13276|Wildspawn Imp|56|56|0|0|3644
 2557|14400|Arcane Feedback|59|60|0|0|1924
@@ -436,6 +437,12 @@ zone|id|name|min|max|cls|boss|hp
 16554|250027|Blackmaw Headhunter|55|57|1|0|
 16554|255347|Legashi Slayer|55|57|1|0|
 16554|255394|Blackmaw Champion|57|57|1|0|
+16554|247249|Felfire Imp|55|56|0|0|
+16554|249064|Ethereal Spider|55|56|0|0|
+16554|255247|Swarming Imp|55|56|0|0|
+16554|268865|Festering Swarmer|55|56|0|0|
+16554|268878|Flesh Maggot|55|55|0|0|
+16554|277474|Blackmaw Devotee|56|57|0|0|
 1176|7276|Zul'Farrak Dead Hero|45|46|0|0|1919
 1176|7787|Sandfury Slave|43|44|0|0|1337
 1176|7788|Sandfury Drudge|44|45|0|0|2218
