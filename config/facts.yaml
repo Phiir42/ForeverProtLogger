@@ -79,22 +79,27 @@ facts:
   recipe: pipeline/level_crit.py
 
 - id: crit.enemy_below_40
-  fact: Enemies almost never crit the character while it is below level 40; from level 40 the classic formula
-    applies (5% less 0.04% per point of defense above 5 x the enemy's level).
-  value: 0.0713% below level 40
+  fact: Before the maintenance of 1 December 2026 enemies almost never crit a player of any level; since then the
+    classic formula applies (5% less 0.04% per point of defense above 5 x the enemy's level).
+  value: 0.0713% before 1 December, which the code reads as a character below level 40
   source: logs
   confidence: A
-  evidence: 26 crits in 36,460 swings, 7 to 29 November, character levels 19 to 39. At level 41 on 1 December
-    enemies crit 3.3% of 5,253 swings. Level 40 itself has no swings; it is put with the levels above by judgement.
+  evidence: Chris's logs - 26 crits in 36,460 swings, 7 to 29 November, character levels 19 to 39, and 3.3% of 5,253
+    swings on 1 December at level 41. That it was the date and not his level comes from about 80 public Warcraft
+    Logs reports (open share, 24 December) - 0.1% of about 119,000 enemy swings crit from 17 to 29 November and 3%
+    of about 70,000 from 4 to 21 December. Players of level 57 to 60 were crit on 0.09% of swings on 29 November,
+    players of level 23 to 30 on 4.18% on 2 December. The last report without the change ended at 12:39 PM ET on 1
+    December, the first with it began at 5:15 PM. No mention was found in Blizzard's notes.
   feeds: [model/ability_formulas.py]
   checks:
     - {at: model/ability_formulas.py, expr: "LOW_LEVEL_ENEMY_CRIT * 36460 / 100", equals: 26}
     - {at: model/ability_formulas.py, expr: ENEMY_CRIT_LEVEL, equals: 40}
-  refit_if: A rate outside 0.03% to 0.12% (about three standard errors) on 5,000 or more swings at a character
-    below level 40.
+  notes: He was below level 40 in every pull recorded before 1 December and above it in every later one, so the level
+    test gives each of his pulls the right rule. It would be wrong for another character.
+  refit_if: A character below level 40 after 1 December 2026, or a rate outside 0.03% to 0.12% in pulls before it.
 
 - id: crit.enemy_formula
-  fact: From level 40 an enemy's swing crits on 5% less 0.04% per point of your defense above 5 x the enemy's level.
+  fact: Since 1 December 2026 an enemy's swing crits on 5% less 0.04% per point of your defense above 5 x the enemy's level.
   value: max(0, 5 - 0.04 x (defense - 5 x enemy level)) %
   source: logs
   confidence: A
