@@ -179,7 +179,7 @@ def catalog(ch, level):
             if name != blessings.KINGS}
     lost = own[blessings.OFF]
     camp = {k: v * .2 for k, v in lost.items()}      # 2 of the 10% are lost
-    out["Camp 8%, no blessing"] = Effect(camp)
+    out["Camp 8% without a blessing"] = Effect(camp)
     for name, points in own.items():
         if name not in (blessings.KINGS, blessings.OFF):
             gain = {k: points.get(k, 0.) - lost.get(k, 0.) + camp.get(k, 0.) for k in {*points, *lost}}
@@ -197,6 +197,8 @@ def arm(ch, cases, name, known, rest=0.):
 
 def study(ch, world, names, known, seeds=2, rest=0.):
     """{band: {arm: [row per seed]}}, each arm against the first one, `nothing`."""
+    for part in {p.strip() for n in names for p in n.split("+")} - {NOTHING, *known}:
+        raise ValueError(f"No effect is called {part!r}. Known: {', '.join(known)}")
     out = {}
     for band_name, band in world.bands.items():
         arms = [arm(ch, band.cases, n, known, rest) for n in (NOTHING, *names)]
