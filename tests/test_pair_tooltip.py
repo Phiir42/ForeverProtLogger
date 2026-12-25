@@ -86,6 +86,8 @@ class BothSwaps(Base):
             ("  Single target", "+1.9? / +12.9"), ("    Survival", "+0.9 / +6.5"),
             ("  2-4 mobs", "+9.6 / +13.6"), ("    Survival", "+4.8 / +6.8"),
             ("  5+ mobs", "+15.5 / -36.0"), ("    Survival", "+7.8 / -18.0")])
+        self.assertIn("Each column is one swap: the other ring or trinket stays on. The first is better over your usual mix of "
+                      "pulls", dict(lines))
         colors = dict(self.block())["  Single target"]
         self.assertTrue(colors.startswith("|cff999999+1.9?|r / |cff82db"), colors)     # grey within the margin, then green
 
