@@ -69,6 +69,8 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.163 (2026-12-25)
+
 ## 0.5.162 (2026-12-25)
 
 - The tooltip counts "Use" effects on items that are not in the score table. The game hands the addon "(5 Min Cooldown)"
