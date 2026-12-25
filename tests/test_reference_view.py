@@ -127,6 +127,7 @@ class Reference(Views):
             g.ns.ui.open("rotation", key)
             note = g.ns.rotationPage.frame.note
             self.assertEqual("Exorcism is left out here on purpose" in note.GetText(note), said, key)
+            self.assertEqual("only for a single enemy." in note.GetText(note), said, key)
         self.assertNotIn("Exorcism", self.names("priority", "2-4"))
 
     def test_page_opens_on_a_pull_size_without_changing_the_live_one(self):

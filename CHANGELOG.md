@@ -73,6 +73,10 @@
 
 ## 0.5.163 (2026-12-25)
 
+- The rotation reference lists Exorcism at the place where the live highlight uses it. It stood last, whatever its place.
+  The pull sizes that leave it out on purpose say so, and so do the dungeon notes on the preparation page: at present the
+  highlight uses it only for a single Undead or Demon. When it lights up does not change.
+
 ## 0.5.162 (2026-12-25)
 
 - The tooltip counts "Use" effects on items that are not in the score table. The game hands the addon "(5 Min Cooldown)"

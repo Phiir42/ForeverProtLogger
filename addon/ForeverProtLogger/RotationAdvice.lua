@@ -46,7 +46,8 @@ for _, id in ipairs({
 -- 30 out-of-combat target reads matched to the combat log): plain on 3 of 3 Voidwalker Minion reads (Demon), nil on
 -- the other 27 (Searing Blade cultists and enforcers, troggs, shamans, Taragaman). On 3 of those 27 Hammer of Wrath's
 -- range answer, same 30 yards, was plain, so the nil comes from the target's type, not its distance. Holy Strike's
--- range answer flips plainly in combat in the same save (events_instance.reach), so the read works in a pull.
+-- range answer flips plainly in combat in the same save (events_instance.reach), so the read works in a pull. On Undead
+-- too: true in combat on an Unliving Atal'ai (Sunken Temple, 19 December 2026).
 local function exorcismReach(d)
     -- Without an Exorcism place the rebuilt spells lack it; the learned rank still answers for Holy Wrath.
     local rule = d and d.spells[EXORCISM] or (R.book and R.book[EXORCISM])
@@ -102,6 +103,21 @@ function L.undeadOrder(profile, d, order)
     if wrath then cached = insert(cached, HOLY_WRATH, wrath, AFTER_WRATH) end
     withUndead[order] = cached
     return cached
+end
+
+-- The pull sizes whose order has Exorcism, in words, or nil when all or none do. The build compares each size with and
+-- without it (live_encounters.exorcism_check); 2-4 enemies were compared over whole runs (research/README.md).
+local SIZE_WORDS = { ["1 attacker"] = "a single enemy", ["2-4 attackers"] = "2-4 enemies", ["5+ attackers"] = "5 or more" }
+function L.exorcismSizes(d)
+    if not d.spells[EXORCISM] then return end
+    local with, without = {}, false
+    for _, p in ipairs(d.profiles) do
+        local words = p.kind == "boss" and p.generic and "bosses" or p.kind == "pack" and SIZE_WORDS[p.label]
+        if words then
+            if p.exorcism then with[#with + 1] = words else without = true end
+        end
+    end
+    return without and with[1] and table.concat(with, ", ") or nil
 end
 
 local function targetOrder(profile, d)

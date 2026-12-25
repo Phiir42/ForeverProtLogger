@@ -179,17 +179,12 @@ local function paintRow(row, item, i)
     return ROW
 end
 
--- Why the highlight skips Exorcism on an Undead or Demon at this pull size while another size has it. The build compares each
--- size with and without it (live_encounters.exorcism_check); 2-4 enemies were compared over whole runs (research/README.md).
-local LEFT_OUT = "Exorcism is left out here on purpose, also against Undead and Demons: in the simulation its mana did as much or "
-    .. "more in the other casts. "
+-- Why the highlight skips Exorcism on an Undead or Demon at this pull size while another size has it.
 local function exorcismNote(profile)
     local d = tables()
-    if not d or not profile or profile.exorcism or not d.spells[EXORCISM] then return "" end
-    for _, p in ipairs(d.profiles) do
-        if p.exorcism then return LEFT_OUT end
-    end
-    return ""
+    local sizes = d and profile and not profile.exorcism and L.exorcismSizes(d)
+    return sizes and "Exorcism is left out here on purpose, also against Undead and Demons: the simulation found no clear gain "
+        .. "for its mana at this pull size. The highlight uses it only for " .. sizes .. ". " or ""
 end
 
 local function footnote(key, available, goal, profile)

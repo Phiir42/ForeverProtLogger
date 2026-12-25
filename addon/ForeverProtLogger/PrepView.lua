@@ -353,7 +353,10 @@ function P.notes(zone)
         if type(names) == "table" and #names > 0 then
             local text = n.list == "mana" and table.concat(names, ", ") or #names == 1 and names[1]
                 or table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
-            out[#out + 1] = { spell = n.spell, title = n.title, text = n.text:format(text) }
+            text = n.text:format(text)
+            local sizes = n.list == "exorcism" and L.exorcismSizes(R.d)
+            if sizes then text = text .. " The highlight uses it only for " .. sizes .. "." end
+            out[#out + 1] = { spell = n.spell, title = n.title, text = text }
         end
     end
     return out
