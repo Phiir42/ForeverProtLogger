@@ -68,6 +68,13 @@ PROJECTED_SHARE = 0.5
 # Wowhead's health against the logs, used when the catalog and the kind profiles have no creature in common.
 # Measured 14 December 2026: median of recorded over Wowhead health on 29 creatures (docs/parser-validation.md).
 HP_RATIO = 1.30
+# Maximum health of a standard elite by level in Forever: the most common value among elite trash of level 50 to 62 in
+# public Warcraft Logs runs of the level 50 and higher dungeons, 2 to 25 December 2026 (82 runs, 8,700 elite trash
+# enemies). A creature's health is this times its classic HealthMultiplier / 3, whatever its class: 17 of the 18
+# creature and level pairs first compared fit to one point of health (docs/parser-validation.md, "Who the projected
+# enemies are"). 1.30 times the classic health is 7 to 10% too low from level 55, and 40% for creatures with mana.
+STANDARD_ELITE = {50: 8727, 51: 9120, 52: 9522, 53: 9951, 54: 10374, 55: 10806, 56: 11265, 57: 11727, 58: 12315,
+                  59: 12702, 60: 13095, 61: 13487, 62: 13887}
 # A recorded enemy with less than this share of an elite's health at its level is ordinary. Measured 14 December
 # 2026 on the creatures the catalog classes: ordinary ones (Earthen Rocksmasher, Stonebreaker, Sculptor, Deadly Cleft
 # Scorpid) have 0.23 to 0.41 of the elites' 6,951 at level 44, elites 0.89 or more.
@@ -86,6 +93,15 @@ KIND_TO_PULL = 1.3
 # 0.31 (412), bosses left out, 17 December 2026. The classic dungeons Chris ran averaged 0.33. Before this the
 # projection of Alcaz Prison kept the templates' 0.40 (docs/parser-validation.md, "Classic melee damage").
 FOREVER_ORDINARY = 0.17
+# The share of ordinary creatures among the trash that fought the tank in public Warcraft Logs runs of 2 to 25 December
+# 2026 (10 to 15 runs a dungeon; the 90% range over runs is 0.02 to 0.06 either way). Groups pull packs with more
+# ordinary creatures than the dungeon's placements hold, and summoned ones have no placement.
+LOGGED_ORDINARY = {"Blackrock Depths": 0.72, "Blackrock Spire": 0.36, "Dire Maul": 0.40, "Scholomance": 0.37,
+                   "Stratholme": 0.39}
+# Melee damage per 2.0 seconds before armor of four creatures that public runs meet often and whose classic damage is
+# far from it (the rest of the trash is within a few percent of CLASSIC_HIT): landed swings at full attack power, 2 to
+# 25 December 2026. Blizzard's increase of 1 December is in them.
+LOGGED_HIT = {11441: 1523.0, 10480: 76.0, 10678: 596.0, 9416: 346.0}
 # A boss of Forever's own (no classic data) hits this many times its dungeon's median elite trash hit: median of the
 # 13 recorded ones, 1.45 to 3.08, in Krol'dok Stronghold (3), The Drowned City (4), Atal'Byzal (1) and Alcaz Prison
 # (5), 17 December 2026; 2.10 over the 8 recorded before Alcaz Prison. The classic bosses run 1.0 to 1.7
@@ -120,9 +136,9 @@ def measurements(path, before):
 
 
 def ordinary_target(dungeon, shares):
-    """The ordinary share a dungeon's projection aims at: its placements' share (load_spawns), or FOREVER_ORDINARY
-    for a dungeon of Forever's own."""
-    return shares.get(dungeon, FOREVER_ORDINARY)
+    """The ordinary share a dungeon's projection aims at: the logged one (LOGGED_ORDINARY), its placements' share
+    (load_spawns), or FOREVER_ORDINARY for a dungeon of Forever's own."""
+    return LOGGED_ORDINARY.get(dungeon, shares.get(dungeon, FOREVER_ORDINARY))
 
 
 def load_spawns(path=SPAWNS):
@@ -141,14 +157,15 @@ def load_spawns(path=SPAWNS):
     return counts, shares
 
 
-def load_classic_hits(path=SPAWNS):
-    """{dungeon: {creature id: classic melee damage per 2.0 second swing}} from config/dungeon_spawns.txt."""
+def load_classic(kind, path=SPAWNS):
+    """{dungeon: {creature id: value}} of one kind of line in config/dungeon_spawns.txt: "melee", the classic melee
+    damage per 2.0 second swing, or "health", the classic health multiplier."""
     out: dict[str, dict[int, float]] = {}
     if Path(path).exists():
         for line in Path(path).read_text(encoding="utf-8").splitlines():
-            if line.startswith("melee|"):
-                _, dungeon, npc, hit = line.split("|")
-                out.setdefault(dungeon, {})[int(npc)] = float(hit)
+            if line.startswith(kind + "|"):
+                _, dungeon, npc, value = line.split("|")
+                out.setdefault(dungeon, {})[int(npc)] = float(value)
     return out
 
 
@@ -167,10 +184,11 @@ def classic_classes(path=SPAWNS):
 def load_catalog(path=CATALOG, *, before=None):
     """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range. Each
     creature carries its placements in the dungeon (`spawns`) when the dungeon has classic placements, and its classic
-    melee damage per 2.0 second swing (`classic_hit`) when the classic data has it."""
+    melee damage per 2.0 second swing (`classic_hit`) and health multiplier when the classic data has them."""
     observed = measurements(Path(path).with_name("dungeon_observations.txt"), before)
     spawns, _ = load_spawns(Path(path).with_name(SPAWNS.name))
-    classic = load_classic_hits(Path(path).with_name(SPAWNS.name))
+    classic = load_classic("melee", Path(path).with_name(SPAWNS.name))
+    multipliers = load_classic("health", Path(path).with_name(SPAWNS.name))
     out: dict[str, list[dict]] = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#") or line.startswith("zone|"):
@@ -188,6 +206,8 @@ def load_catalog(path=CATALOG, *, before=None):
             out[dungeon][-1]["spawns"] = spawns[dungeon].get(int(npc), 0.0)
         if classic.get(dungeon, {}).get(int(npc)):
             out[dungeon][-1]["classic_hit"] = classic[dungeon][int(npc)]
+        if multipliers.get(dungeon, {}).get(int(npc)):
+            out[dungeon][-1]["health_multiplier"] = multipliers[dungeon][int(npc)]
         pairs = observed.get((int(zone), int(npc)))
         if pairs:
             creature = out[dungeon][-1]
@@ -246,10 +266,16 @@ def non_elite(enemy, fit):
     return seen < NORMAL_SHARE * hp * math.exp(fit["curve"][1] * ((enemy.get("level") or level) - level))
 
 
+def standard_health(creature):
+    """STANDARD_ELITE's health at the creature's level times its classic multiplier, or None without either."""
+    standard = STANDARD_ELITE.get(creature["level"])
+    return standard * creature["health_multiplier"] / 3 if standard and creature.get("health_multiplier") else None
+
+
 def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
     """Health of a creature at its catalog level, by the first source that has it: its recorded health (moved to the
-    level by the curve's slope), Wowhead's
-    times the measured ratio, or the recorded enemy it replaces grown by the level curve's slope. The curve itself is
+    level by the curve's slope), the standard health of its level (standard_health), Wowhead's times the measured
+    ratio, or the recorded enemy it replaces grown by the level curve's slope. The curve itself is
     fit on outdoor enemies too and gives dungeon elites about two thirds of their health, so only its slope is used."""
     if creature.get("measured_hp"):
         return creature["measured_hp"]
@@ -258,6 +284,9 @@ def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
         seen = sum(kind["levels"]) / 2 if kind.get("levels") else creature["level"]
         slope = fit["curve"][1] if fit["curve"] else 0.0
         return kind["hp"] * math.exp(slope * (creature["level"] - seen))
+    standard = standard_health(creature)
+    if standard:
+        return standard
     if creature["hp"]:
         return creature["hp"] * fit["ratio"]
     if enemy and full_health(enemy) and fit["curve"]:
@@ -361,6 +390,8 @@ def _projected_hit(enemy, creature, kinds, profile, scale):
     """The creature's melee hit before armor: from its measured profile, else its classic melee damage times
     CLASSIC_HIT, else the recorded enemy's hit times scale (growth by level and the elite change), else the pooled
     curve."""
+    if not profile and creature["id"] in LOGGED_HIT:
+        return LOGGED_HIT[creature["id"]]
     if not profile and creature.get("classic_hit"):
         return creature["classic_hit"] * CLASSIC_HIT * creature.get("tuning", 1.0)
     # An unseen creature without classic data keeps the recorded enemy's hit grown by level. The pooled curve would

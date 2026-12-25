@@ -1,8 +1,9 @@
 # Placements of the catalog's creatures (config/dungeon_npcs.txt) in the cmangos classic world database
-# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Four kinds of line:
+# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Five kinds of line:
 # share|dungeon|ordinary share of the dungeon's placements at level
 # spawn|dungeon|creature id|name|placements (fractions where a placement picks one of several creatures)
 # melee|dungeon|creature id|classic melee damage per 2.0 second swing (creature_template)
+# health|dungeon|creature id|classic HealthMultiplier (creature_template), 3 for the standard elite
 # rank|creature id|1 for an elite, 0 for an ordinary creature placed in a classic five-player dungeon
 share|Blackrock Depths|0.566
 spawn|Blackrock Depths|8889|Anvilrage Overseer|4
@@ -187,6 +188,97 @@ melee|Blackrock Depths|16058|409.5
 melee|Blackrock Depths|16059|258.7
 melee|Blackrock Depths|16095|292.0
 melee|Blackrock Depths|224386|394.2
+health|Blackrock Depths|8889|3
+health|Blackrock Depths|8890|3
+health|Blackrock Depths|8891|3
+health|Blackrock Depths|8892|3
+health|Blackrock Depths|8893|3
+health|Blackrock Depths|8894|3
+health|Blackrock Depths|8895|3
+health|Blackrock Depths|8896|1.3
+health|Blackrock Depths|8897|1.3
+health|Blackrock Depths|8898|3
+health|Blackrock Depths|8899|3
+health|Blackrock Depths|8900|1.3
+health|Blackrock Depths|8901|0.3
+health|Blackrock Depths|8902|1
+health|Blackrock Depths|8903|3
+health|Blackrock Depths|8904|1.35
+health|Blackrock Depths|8905|3
+health|Blackrock Depths|8906|3
+health|Blackrock Depths|8907|3
+health|Blackrock Depths|8908|5.5
+health|Blackrock Depths|8909|3
+health|Blackrock Depths|8910|3
+health|Blackrock Depths|8911|3
+health|Blackrock Depths|8912|3
+health|Blackrock Depths|8913|3
+health|Blackrock Depths|8914|3
+health|Blackrock Depths|8915|1.3
+health|Blackrock Depths|8916|1.3
+health|Blackrock Depths|8920|1
+health|Blackrock Depths|8921|1.25
+health|Blackrock Depths|8922|1.3
+health|Blackrock Depths|8923|5
+health|Blackrock Depths|8925|1.8
+health|Blackrock Depths|8926|3
+health|Blackrock Depths|8927|1
+health|Blackrock Depths|8928|2.5
+health|Blackrock Depths|8929|6.5
+health|Blackrock Depths|8932|1
+health|Blackrock Depths|8933|2.5
+health|Blackrock Depths|8983|6
+health|Blackrock Depths|9017|6.5
+health|Blackrock Depths|9018|5
+health|Blackrock Depths|9022|3
+health|Blackrock Depths|9023|8
+health|Blackrock Depths|9024|5
+health|Blackrock Depths|9025|5
+health|Blackrock Depths|9027|6
+health|Blackrock Depths|9028|9
+health|Blackrock Depths|9029|9
+health|Blackrock Depths|9030|8
+health|Blackrock Depths|9031|8
+health|Blackrock Depths|9032|8.5
+health|Blackrock Depths|9033|8
+health|Blackrock Depths|9034|4.5
+health|Blackrock Depths|9035|4.5
+health|Blackrock Depths|9036|4.5
+health|Blackrock Depths|9037|4.5
+health|Blackrock Depths|9038|4.5
+health|Blackrock Depths|9039|6
+health|Blackrock Depths|9040|4.5
+health|Blackrock Depths|9041|4
+health|Blackrock Depths|9042|4
+health|Blackrock Depths|9056|7
+health|Blackrock Depths|9156|10
+health|Blackrock Depths|9319|4.5
+health|Blackrock Depths|9398|3
+health|Blackrock Depths|9436|1.25
+health|Blackrock Depths|9437|3
+health|Blackrock Depths|9438|3
+health|Blackrock Depths|9439|3
+health|Blackrock Depths|9441|3
+health|Blackrock Depths|9442|3
+health|Blackrock Depths|9443|3
+health|Blackrock Depths|9445|3
+health|Blackrock Depths|9476|5
+health|Blackrock Depths|9537|5
+health|Blackrock Depths|9541|3
+health|Blackrock Depths|9543|3
+health|Blackrock Depths|9956|0.3
+health|Blackrock Depths|10043|3
+health|Blackrock Depths|10096|4.5
+health|Blackrock Depths|16049|2.625
+health|Blackrock Depths|16050|2.625
+health|Blackrock Depths|16051|2.625
+health|Blackrock Depths|16052|3.5
+health|Blackrock Depths|16053|3.5
+health|Blackrock Depths|16054|2.625
+health|Blackrock Depths|16055|3.5
+health|Blackrock Depths|16058|3.5
+health|Blackrock Depths|16059|3.5
+health|Blackrock Depths|16095|1
 share|Blackrock Spire|0.137
 spawn|Blackrock Spire|9045|Scarshield Acolyte|14
 spawn|Blackrock Spire|9096|Rage Talon Dragonspawn|21
@@ -358,6 +450,92 @@ melee|Blackrock Spire|10899|738.3
 melee|Blackrock Spire|11859|260.0
 melee|Blackrock Spire|16066|145.1
 melee|Blackrock Spire|16080|928.2
+health|Blackrock Spire|9045|3
+health|Blackrock Spire|9096|5
+health|Blackrock Spire|9097|3
+health|Blackrock Spire|9098|3
+health|Blackrock Spire|9196|8
+health|Blackrock Spire|9197|5
+health|Blackrock Spire|9198|5
+health|Blackrock Spire|9199|5
+health|Blackrock Spire|9200|5
+health|Blackrock Spire|9201|5
+health|Blackrock Spire|9216|5
+health|Blackrock Spire|9217|6
+health|Blackrock Spire|9218|6
+health|Blackrock Spire|9219|6
+health|Blackrock Spire|9236|9
+health|Blackrock Spire|9237|10
+health|Blackrock Spire|9239|3
+health|Blackrock Spire|9240|3
+health|Blackrock Spire|9241|3
+health|Blackrock Spire|9257|3
+health|Blackrock Spire|9258|3
+health|Blackrock Spire|9259|3
+health|Blackrock Spire|9260|3
+health|Blackrock Spire|9261|3
+health|Blackrock Spire|9262|3
+health|Blackrock Spire|9263|3
+health|Blackrock Spire|9264|3
+health|Blackrock Spire|9265|3
+health|Blackrock Spire|9266|3
+health|Blackrock Spire|9267|3
+health|Blackrock Spire|9268|3
+health|Blackrock Spire|9269|3
+health|Blackrock Spire|9416|1.3
+health|Blackrock Spire|9568|11
+health|Blackrock Spire|9583|3
+health|Blackrock Spire|9596|3
+health|Blackrock Spire|9692|3
+health|Blackrock Spire|9693|3
+health|Blackrock Spire|9696|1
+health|Blackrock Spire|9701|1.35
+health|Blackrock Spire|9708|0.5
+health|Blackrock Spire|9716|3
+health|Blackrock Spire|9717|3
+health|Blackrock Spire|9718|3
+health|Blackrock Spire|9736|8
+health|Blackrock Spire|9817|3
+health|Blackrock Spire|9818|3
+health|Blackrock Spire|9819|3
+health|Blackrock Spire|10083|3
+health|Blackrock Spire|10161|1
+health|Blackrock Spire|10177|1.35
+health|Blackrock Spire|10220|8
+health|Blackrock Spire|10221|1.3
+health|Blackrock Spire|10258|3.5
+health|Blackrock Spire|10261|1
+health|Blackrock Spire|10263|4
+health|Blackrock Spire|10264|8
+health|Blackrock Spire|10268|10
+health|Blackrock Spire|10316|2.5
+health|Blackrock Spire|10317|5
+health|Blackrock Spire|10318|5
+health|Blackrock Spire|10319|4
+health|Blackrock Spire|10339|10
+health|Blackrock Spire|10366|6
+health|Blackrock Spire|10371|6
+health|Blackrock Spire|10372|6
+health|Blackrock Spire|10374|3
+health|Blackrock Spire|10375|1
+health|Blackrock Spire|10376|3
+health|Blackrock Spire|10442|1.5
+health|Blackrock Spire|10447|5
+health|Blackrock Spire|10509|3
+health|Blackrock Spire|10584|8
+health|Blackrock Spire|10596|8
+health|Blackrock Spire|10601|5
+health|Blackrock Spire|10602|5
+health|Blackrock Spire|10680|3
+health|Blackrock Spire|10681|3
+health|Blackrock Spire|10683|3
+health|Blackrock Spire|10742|3
+health|Blackrock Spire|10762|5
+health|Blackrock Spire|10814|8
+health|Blackrock Spire|10899|4
+health|Blackrock Spire|11859|1.85
+health|Blackrock Spire|16066|0.5
+health|Blackrock Spire|16080|19
 share|Dire Maul|0.431
 spawn|Dire Maul|11441|Gordok Brute|36.33
 spawn|Dire Maul|11444|Gordok Mage-Lord|24.83
@@ -478,6 +656,66 @@ melee|Dire Maul|14398|429.6
 melee|Dire Maul|14399|669.0
 melee|Dire Maul|14400|111.5
 melee|Dire Maul|14506|4566.7
+health|Dire Maul|11441|5
+health|Dire Maul|11444|5
+health|Dire Maul|11445|6
+health|Dire Maul|11446|1e-06
+health|Dire Maul|11448|5
+health|Dire Maul|11450|5
+health|Dire Maul|11451|3
+health|Dire Maul|11452|3
+health|Dire Maul|11453|3
+health|Dire Maul|11454|3
+health|Dire Maul|11455|3
+health|Dire Maul|11456|3
+health|Dire Maul|11457|3
+health|Dire Maul|11458|3
+health|Dire Maul|11459|6
+health|Dire Maul|11461|3
+health|Dire Maul|11462|3
+health|Dire Maul|11464|3
+health|Dire Maul|11465|3
+health|Dire Maul|11466|0.25
+health|Dire Maul|11467|6
+health|Dire Maul|11469|3
+health|Dire Maul|11470|3
+health|Dire Maul|11471|3
+health|Dire Maul|11472|3
+health|Dire Maul|11473|3
+health|Dire Maul|11475|3
+health|Dire Maul|11476|1.3
+health|Dire Maul|11477|1.3
+health|Dire Maul|11480|3
+health|Dire Maul|11483|3
+health|Dire Maul|11484|6
+health|Dire Maul|11486|10
+health|Dire Maul|11487|8.5
+health|Dire Maul|11488|7
+health|Dire Maul|11489|11
+health|Dire Maul|11490|8
+health|Dire Maul|11492|14
+health|Dire Maul|11496|12
+health|Dire Maul|11501|9
+health|Dire Maul|13021|6
+health|Dire Maul|13022|0.75
+health|Dire Maul|13036|1.35
+health|Dire Maul|13160|0.3
+health|Dire Maul|13196|6
+health|Dire Maul|13197|6
+health|Dire Maul|13276|1.35
+health|Dire Maul|13280|10
+health|Dire Maul|13285|6
+health|Dire Maul|14303|2.5
+health|Dire Maul|14308|5
+health|Dire Maul|14324|8
+health|Dire Maul|14325|9
+health|Dire Maul|14327|8
+health|Dire Maul|14349|3
+health|Dire Maul|14351|5
+health|Dire Maul|14398|3
+health|Dire Maul|14399|7
+health|Dire Maul|14400|0.8
+health|Dire Maul|14506|12
 share|Maraudon|0.453
 spawn|Maraudon|11783|Theradrim Shardling|0
 spawn|Maraudon|11784|Theradrim Guardian|7
@@ -537,6 +775,35 @@ melee|Maraudon|13323|288.0
 melee|Maraudon|13533|236.5
 melee|Maraudon|13596|334.5
 melee|Maraudon|13601|334.5
+health|Maraudon|11783|1
+health|Maraudon|11784|3
+health|Maraudon|11789|1
+health|Maraudon|11790|3
+health|Maraudon|11791|3
+health|Maraudon|11792|3
+health|Maraudon|11793|3
+health|Maraudon|11794|3
+health|Maraudon|12201|10
+health|Maraudon|12203|7
+health|Maraudon|12206|6
+health|Maraudon|12207|5.5
+health|Maraudon|12219|4.5
+health|Maraudon|12220|3
+health|Maraudon|12221|2.5
+health|Maraudon|12222|3
+health|Maraudon|12223|3
+health|Maraudon|12224|3
+health|Maraudon|12225|8
+health|Maraudon|12236|7.5
+health|Maraudon|12237|3
+health|Maraudon|12258|6.5
+health|Maraudon|13141|3
+health|Maraudon|13142|3
+health|Maraudon|13282|7
+health|Maraudon|13323|3
+health|Maraudon|13533|3
+health|Maraudon|13596|7
+health|Maraudon|13601|8
 share|Scholomance|0.339
 spawn|Scholomance|1853|Darkmaster Gandling|0
 spawn|Scholomance|10432|Vectus|1
@@ -616,6 +883,45 @@ melee|Scholomance|11622|801.5
 melee|Scholomance|14512|591.5
 melee|Scholomance|14513|591.5
 melee|Scholomance|16118|879.1
+health|Scholomance|1853|20
+health|Scholomance|10432|10
+health|Scholomance|10433|10
+health|Scholomance|10469|3
+health|Scholomance|10470|3
+health|Scholomance|10471|3
+health|Scholomance|10472|3
+health|Scholomance|10476|3
+health|Scholomance|10477|3
+health|Scholomance|10478|3
+health|Scholomance|10480|1.35
+health|Scholomance|10481|0.5
+health|Scholomance|10485|0.75
+health|Scholomance|10486|5
+health|Scholomance|10487|3
+health|Scholomance|10488|5
+health|Scholomance|10489|3
+health|Scholomance|10491|3
+health|Scholomance|10495|3
+health|Scholomance|10498|3
+health|Scholomance|10499|3
+health|Scholomance|10500|3
+health|Scholomance|10502|11
+health|Scholomance|10503|12
+health|Scholomance|10504|9
+health|Scholomance|10505|14
+health|Scholomance|10506|12
+health|Scholomance|10507|12
+health|Scholomance|10508|13
+health|Scholomance|10678|1.35
+health|Scholomance|10901|9
+health|Scholomance|11257|3
+health|Scholomance|11261|10
+health|Scholomance|11551|3
+health|Scholomance|11582|3
+health|Scholomance|11622|12
+health|Scholomance|14512|3
+health|Scholomance|14513|3
+health|Scholomance|16118|15
 share|Stratholme|0.273
 spawn|Stratholme|10381|Ravaged Cadaver|30
 spawn|Stratholme|10382|Mangled Cadaver|35
@@ -719,6 +1025,62 @@ melee|Stratholme|11120|725.4
 melee|Stratholme|11142|383.5
 melee|Stratholme|11143|927.0
 melee|Stratholme|14684|12.5
+health|Stratholme|10381|3
+health|Stratholme|10382|3
+health|Stratholme|10387|0.3
+health|Stratholme|10390|1.35
+health|Stratholme|10391|1
+health|Stratholme|10393|6.5
+health|Stratholme|10394|3
+health|Stratholme|10398|3
+health|Stratholme|10399|1
+health|Stratholme|10400|3
+health|Stratholme|10405|3
+health|Stratholme|10406|3
+health|Stratholme|10407|3
+health|Stratholme|10408|3
+health|Stratholme|10409|3
+health|Stratholme|10412|3
+health|Stratholme|10413|3
+health|Stratholme|10414|6
+health|Stratholme|10416|5
+health|Stratholme|10417|5
+health|Stratholme|10418|3
+health|Stratholme|10419|3
+health|Stratholme|10420|3
+health|Stratholme|10421|3
+health|Stratholme|10422|3
+health|Stratholme|10423|3
+health|Stratholme|10424|3
+health|Stratholme|10425|3
+health|Stratholme|10426|3
+health|Stratholme|10435|10
+health|Stratholme|10436|15
+health|Stratholme|10437|10
+health|Stratholme|10438|10
+health|Stratholme|10439|9
+health|Stratholme|10440|18
+health|Stratholme|10463|3
+health|Stratholme|10464|3
+health|Stratholme|10516|4
+health|Stratholme|10808|8
+health|Stratholme|10809|5
+health|Stratholme|10811|8
+health|Stratholme|10812|10
+health|Stratholme|10876|1
+health|Stratholme|10955|0.5
+health|Stratholme|10997|12
+health|Stratholme|11030|0.4
+health|Stratholme|11032|7
+health|Stratholme|11043|3
+health|Stratholme|11054|1
+health|Stratholme|11058|9
+health|Stratholme|11082|4.5
+health|Stratholme|11120|5
+health|Stratholme|11121|3
+health|Stratholme|11142|2.5
+health|Stratholme|11143|6.5
+health|Stratholme|14684|6
 share|Sunken Temple|0.369
 spawn|Sunken Temple|5226|Murk Worm|17.5
 spawn|Sunken Temple|5228|Saturated Ooze|5
@@ -782,6 +1144,46 @@ melee|Sunken Temple|8656|43.0
 melee|Sunken Temple|8657|143.2
 melee|Sunken Temple|8658|134.0
 melee|Sunken Temple|224255|624.2
+health|Sunken Temple|5226|3
+health|Sunken Temple|5228|3
+health|Sunken Temple|5256|3
+health|Sunken Temple|5259|3
+health|Sunken Temple|5267|3
+health|Sunken Temple|5270|3
+health|Sunken Temple|5271|3
+health|Sunken Temple|5273|3
+health|Sunken Temple|5277|3
+health|Sunken Temple|5280|3
+health|Sunken Temple|5283|3
+health|Sunken Temple|5291|3
+health|Sunken Temple|5708|3
+health|Sunken Temple|5709|13
+health|Sunken Temple|5710|5
+health|Sunken Temple|5711|3
+health|Sunken Temple|5712|5
+health|Sunken Temple|5713|3
+health|Sunken Temple|5714|3
+health|Sunken Temple|5715|5
+health|Sunken Temple|5716|7.5
+health|Sunken Temple|5717|6
+health|Sunken Temple|5719|5
+health|Sunken Temple|5720|5
+health|Sunken Temple|5721|5
+health|Sunken Temple|5722|5
+health|Sunken Temple|8317|3
+health|Sunken Temple|8318|1.25
+health|Sunken Temple|8319|1.25
+health|Sunken Temple|8324|1.25
+health|Sunken Temple|8336|3
+health|Sunken Temple|8384|3
+health|Sunken Temple|8437|1
+health|Sunken Temple|8438|3.5
+health|Sunken Temple|8440|3
+health|Sunken Temple|8497|4
+health|Sunken Temple|8580|7.5
+health|Sunken Temple|8656|1.5
+health|Sunken Temple|8657|0.85
+health|Sunken Temple|8658|1
 share|Uldaman|0.509
 spawn|Uldaman|2748|Archaedas|1
 spawn|Uldaman|4848|Shadowforge Darkcaster|2
@@ -837,6 +1239,33 @@ melee|Uldaman|7396|107.5
 melee|Uldaman|7397|94.5
 melee|Uldaman|7405|75.3
 melee|Uldaman|10120|264.0
+health|Uldaman|2748|15
+health|Uldaman|4848|3
+health|Uldaman|4849|3
+health|Uldaman|4853|3
+health|Uldaman|4854|5
+health|Uldaman|4855|3
+health|Uldaman|4857|3
+health|Uldaman|4860|3
+health|Uldaman|6906|3
+health|Uldaman|6907|3
+health|Uldaman|6908|3.5
+health|Uldaman|6910|3
+health|Uldaman|7011|1.2
+health|Uldaman|7012|1.2
+health|Uldaman|7023|5
+health|Uldaman|7030|3
+health|Uldaman|7091|1.2
+health|Uldaman|7206|5
+health|Uldaman|7228|10
+health|Uldaman|7290|3
+health|Uldaman|7291|9
+health|Uldaman|7320|3
+health|Uldaman|7321|3
+health|Uldaman|7396|1.2
+health|Uldaman|7397|1.2
+health|Uldaman|7405|0.75
+health|Uldaman|10120|4
 share|Zul'Farrak|0.257
 spawn|Zul'Farrak|5648|Sandfury Shadowcaster|19.67
 spawn|Zul'Farrak|5649|Sandfury Blood Drinker|46.5
@@ -904,6 +1333,39 @@ melee|Zul'Farrak|8877|107.7
 melee|Zul'Farrak|10080|219.9
 melee|Zul'Farrak|10081|219.9
 melee|Zul'Farrak|10082|219.9
+health|Zul'Farrak|5648|3
+health|Zul'Farrak|5649|3
+health|Zul'Farrak|5650|3
+health|Zul'Farrak|7246|3
+health|Zul'Farrak|7247|3
+health|Zul'Farrak|7267|7
+health|Zul'Farrak|7268|3
+health|Zul'Farrak|7271|7
+health|Zul'Farrak|7272|5
+health|Zul'Farrak|7273|10
+health|Zul'Farrak|7274|5
+health|Zul'Farrak|7275|5
+health|Zul'Farrak|7276|1
+health|Zul'Farrak|7286|3
+health|Zul'Farrak|7604|10
+health|Zul'Farrak|7605|3.5
+health|Zul'Farrak|7606|3.5
+health|Zul'Farrak|7608|3.5
+health|Zul'Farrak|7787|0.75
+health|Zul'Farrak|7788|1.2
+health|Zul'Farrak|7789|3
+health|Zul'Farrak|7795|3
+health|Zul'Farrak|7796|3
+health|Zul'Farrak|7797|5
+health|Zul'Farrak|8095|3
+health|Zul'Farrak|8120|2
+health|Zul'Farrak|8127|8
+health|Zul'Farrak|8156|3
+health|Zul'Farrak|8876|1.2
+health|Zul'Farrak|8877|1.2
+health|Zul'Farrak|10080|3
+health|Zul'Farrak|10081|3
+health|Zul'Farrak|10082|3
 rank|598|0
 rank|622|1
 rank|634|1

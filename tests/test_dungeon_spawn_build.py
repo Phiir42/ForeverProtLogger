@@ -38,10 +38,11 @@ CREATE TABLE `creature_template` (
   `MinMeleeDmg` float NOT NULL,
   `MaxMeleeDmg` float NOT NULL,
   `DamageMultiplier` float NOT NULL,
-  `MeleeBaseAttackTime` int NOT NULL
+  `MeleeBaseAttackTime` int NOT NULL,
+  `HealthMultiplier` float NOT NULL
 ) ENGINE=MyISAM;
-INSERT INTO `creature_template` VALUES (11,'Brawler',44,45,1,7,100,200,2,2000),\
-(12,'Rocksmasher',43,44,0,4,90,110,1,1000),(13,'Rat',1,1,0,8,1,2,1,2000),(14,'Brawler',44,45,1,7,100,200,2,2000);
+INSERT INTO `creature_template` VALUES (11,'Brawler',44,45,1,7,100,200,2,2000,3),\
+(12,'Rocksmasher',43,44,0,4,90,110,1,1000,1.35),(13,'Rat',1,1,0,8,1,2,1,2000,1),(14,'Brawler',44,45,1,7,100,200,2,2000,5);
 """
 
 
@@ -76,6 +77,8 @@ class Build(unittest.TestCase):
         catalog = {"Uldaman": [dict(id=11, name="Brawler"), dict(id=12, name="Rocksmasher")]}
         text = dsb.lines(DUMP, catalog)
         self.assertIn("melee|Uldaman|11|300.0", text)
+        self.assertIn("health|Uldaman|11|3", text)
+        self.assertIn("health|Uldaman|12|1.35", text)
         self.assertIn("rank|11|1", text)
         self.assertIn("rank|12|0", text)
         self.assertIn("rank|13|0", text)

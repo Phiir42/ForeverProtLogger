@@ -83,7 +83,7 @@ class Catalog(unittest.TestCase):
             with self.subTest(dungeon=dungeon):
                 placed = [c for c in catalog[dungeon] if not c["elite"] and c["spawns"] > 0]
                 self.assertTrue(placed)
-                self.assertTrue(all(c["hp"] and c.get("classic_hit") for c in placed))
+                self.assertTrue(all(c["hp"] and c["health_multiplier"] for c in placed))
 
     def test_creatures_of_the_level_58_dungeons_have_a_health(self):
         catalog = up.load_catalog()
@@ -183,6 +183,19 @@ class Projection(unittest.TestCase):
         self.assertAlmostEqual(up.project_enemy(e, brute, KINDS, fit)["hp"], 6750)
         unseen = dict(brute, measured_hp=None, hp=None, level=45)
         self.assertAlmostEqual(up.health(unseen, KINDS, fit, e), 6000)
+
+    def test_health_follows_the_levels_standard_and_the_classic_multiplier(self):
+        # A caster's classic health (8,140 at level 60) is 0.8 of a fighter's; Forever gives both the same.
+        caster = dict(id=1, name="Caster", level=60, elite=True, boss=False, hp=8140, health_multiplier=3.0)
+        self.assertEqual(up.health(caster, KINDS, self.fit), 13095)
+        self.assertAlmostEqual(up.health(dict(caster, health_multiplier=5.0), KINDS, self.fit), 21825)
+        # The logs' own health comes first, and a level without a standard keeps the classic health times the ratio.
+        self.assertEqual(up.health(dict(caster, measured_hp=9000), KINDS, self.fit), 9000)
+        self.assertAlmostEqual(up.health(dict(caster, level=45), KINDS, self.fit), 8140 * self.fit["ratio"])
+
+    def test_a_logged_hit_replaces_a_wrong_classic_one(self):
+        brute = dict(id=11441, name="Gordok Brute", level=58, elite=True, boss=False, hp=16000, classic_hit=484.0)
+        self.assertEqual(up.project_enemy(enemy(), brute, KINDS, self.fit)["raw"], up.LOGGED_HIT[11441])
 
     def test_ordinary_enemies_stay_ordinary(self):
         fit = dict(self.fit, elite=(45, 7000), classes={7: False})
@@ -299,6 +312,7 @@ class Projection(unittest.TestCase):
         self.assertFalse(up.non_elite(dict(enemy(hp=100), id=4852), fit))
         self.assertEqual(up.ordinary_target("Alcaz Prison", {"Uldaman": 0.509}), up.FOREVER_ORDINARY)
         self.assertEqual(up.ordinary_target("Uldaman", {"Uldaman": 0.509}), 0.509)
+        self.assertEqual(up.ordinary_target("Stratholme", {"Stratholme": 0.273}), up.LOGGED_ORDINARY["Stratholme"])
 
     def test_recorded_dungeons_are_not_projected(self):
         sessions = {"2026-12-05T20:00:00": dict(rows=[row()])}
