@@ -2,16 +2,6 @@
 
 ## Unreleased
 
-- The rotation panel keeps one size and place. A pull, a boss's name, a cue or a reminder no longer makes it taller or wider,
-  so it can't grow over your other frames. "Likely next", the cues and the reminders share a fixed area under the action.
-  Auto width is now 300. A text that is too long ends in "...".
-- The panel no longer lists a dungeon's enemies between pulls. They are in Preparation under "Dungeon notes". A click on the
-  panel's header opens that page.
-- When cues are due, an enemy on a party member stays named on the panel. The line takes the place of "Likely next".
-- Between pulls the carried consumables are one line, "Use: ...". When the reminders need more than the panel's room, its last
-  line says "More in Preparation".
-- With Compact off, the panel's grip changes how many abilities are listed. It no longer changes the number of reminders.
-- When you should change your aura, Preparation also shows the aura for each pull size.
 - A hunter's Trueshot Aura on you no longer stops the PC from building new tables. It raises ranged attack power only, so
   no advice or score changes because of it.
 - Neither does Mark of the Chosen's proc, Shieldsworn, the cloud of Chained Essence of Eranikus, Thorns, Healing Stream,
@@ -85,6 +75,16 @@
 
 ## 0.5.163 (2026-12-25)
 
+- The rotation panel keeps one size and place. A pull, a boss's name, a cue or a reminder no longer makes it taller or wider,
+  so it can't grow over your other frames. "Likely next", the cues and the reminders share a fixed area under the action.
+  Auto width is now 300. A text that is too long ends in "...".
+- The panel no longer lists a dungeon's enemies between pulls. They are in Preparation under "Dungeon notes". A click on the
+  panel's header opens that page.
+- When cues are due, an enemy on a party member stays named on the panel. The line takes the place of "Likely next".
+- Between pulls the carried consumables are one line, "Use: ...". When the reminders need more than the panel's room, its last
+  line says "More in Preparation".
+- With Compact off, the panel's grip changes how many abilities are listed. It no longer changes the number of reminders.
+- When you should change your aura, Preparation also shows the aura for each pull size.
 - The Cleanse button keeps its own picture. While Cleanse can remove an effect, the button has the animated blue border and no
   longer a blue, green or brown layer over the icon. Your raid frames still show the kind of effect and who has it. The
   border now fits buttons of any size.
