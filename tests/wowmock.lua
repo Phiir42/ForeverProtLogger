@@ -1108,6 +1108,8 @@ addEvents({ "PLAYER_LOGIN", "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" })
 addEvents({ "ADDON_LOADED", "VARIABLES_LOADED", "PLAYER_LOGOUT", "PLAYER_LEAVING_WORLD" })
 -- ASSUMED (design "Assumed" list; Mock.removeUnverified() makes it unknown).
 addEvents({ "BANKFRAME_CLOSED" })
+-- ASSUMED: in the Forever client's own API documentation, not registered by the probe.
+addEvents({ "UNIT_SPELLCAST_SENT" })
 -- Every other event is UNKNOWN by default: registering it raises the client's
 -- unknown-event error, as LEARNED_SPELL_IN_TAB did on Forever (probe 0.1.2 l.205), and
 -- Mock.fire refuses it. Neither probe nor the design shows that the events below exist on

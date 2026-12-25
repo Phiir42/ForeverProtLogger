@@ -224,6 +224,14 @@ function E.color()
     E.shown = shown
 end
 
+-- Blessing of Protection puts Forbearance on whoever receives it. UNIT_SPELLCAST_SENT names the receiver, and the end of
+-- the cast doesn't. A hidden or missing name counts as you: 20 of 29 in the logs before 22 December 2026 were.
+local receiver
+local function onYourself(name)
+    if name ~= "Blessing of Protection" then return true end
+    return receiver == nil or receiver == UnitName("player")
+end
+
 -- Reads the Bulwark tooltip's Forbearance length out of combat.
 local function readForbearance()
     local entry = R.book and R.book[BULWARK]
@@ -238,18 +246,22 @@ local events = CreateFrame("Frame")
 E.events = events
 pcall(events.RegisterUnitEvent, events, "UNIT_HEALTH", "player")
 pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SUCCEEDED", "player")
+pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SENT", "player")
 for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "GROUP_ROSTER_UPDATE", "ACTIONBAR_SLOT_CHANGED",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
     pcall(events.RegisterEvent, events, event)
 end
-events:SetScript("OnEvent", function(_, event, unit, _, spellID)
+events:SetScript("OnEvent", function(_, event, unit, target, spellID)
     local now = GetTime()
-    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+    if event == "UNIT_SPELLCAST_SENT" then
+        receiver = not secret(target) and target ~= "" and target or nil
+        return
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if unit ~= "player" or not plainNumber(spellID) then return end
         for name, entry in pairs(R.book or {}) do
             if entry.spell_id == spellID then
                 E.lastCast[name] = now
-                if E.FORBEARANCE[name] then
+                if E.FORBEARANCE[name] and onYourself(name) then
                     E.forbearanceUntil = now + E.forbearanceSeconds
                     -- The cue of a spell Forbearance blocks clears now and the next one shows when it ends.
                     if C_Timer and C_Timer.After then C_Timer.After(E.forbearanceSeconds + 0.1, function() E.refresh() end) end

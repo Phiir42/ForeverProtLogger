@@ -22,9 +22,12 @@ what the saves showed for them, are in the archive's
 - [ ] **Combat panel.** After the first `/reload` it is compact. In a pull the large icon and its button's gold highlight
   move right after each cast, and the highlight fits both the large and the small icon. A click on the header opens
   Preparation out of combat and does nothing in combat; a drag moves the panel. With "Match EllesmereUI style" no ability
-  name ends in "...".
+  name in a pull ends in "...".
+- [ ] **Fixed size.** From standing in town to a pull with cues, a boss and the reminders after the pull, the panel's four
+  edges stay where they are, and no text or icon crosses them or covers another. Only a red row that depends on hidden health
+  may cover the lines under it.
 - [ ] **Red cues.** In a pull under 70% health with Templar's Bulwark ready, its button turns red, any gold on it
-  disappears, and a red row shows directly under the panel. Both clear after a heal. If the row shows only its icon, the
+  disappears, and a red row shows in the lower part of the panel. Both clear after a heal. If the row shows only its icon, the
   client refused a hidden colour on text: say so. The healing potion does the same under 30%.
 - [ ] **Survival cover.** On Auto, in a pull with Holy Shield ready but not the next action, drop under 50% health: Holy
   Shield covers the action with its text, and clears above 50%.
@@ -64,8 +67,8 @@ what the saves showed for them, are in the archive's
   another bar page outside combat: the border follows it. BugSack shows no ForeverProtLogger error. If nothing
   shows, the save's `workarounds.cleanse_overlay` tells the PC how far setup got.
 
-- [ ] **Dungeon mobs.** Between pulls in a dungeon with tips, the panel lists one mob per line with its action at the
-  right edge, and nothing overlaps.
+- [ ] **Dungeon notes.** In a dungeon with notes, the panel names no enemies between pulls. A click on its header opens
+  Preparation, and "Dungeon notes" there lists the Crusader targets, the Undead and demons, and the likely casters.
 
 ## Tooltips and gear
 

@@ -2,7 +2,7 @@
 
 Inside an instance the client hides each enemy's name, ID and creature type (Blizzard's 12.0 API notes; Maraudon,
 16 December 2026), so the live glows cannot tell one trash mob from another. The instance's own name stays readable,
-so the panel shows these lists by dungeon and the player, who can see the mob, applies them:
+so the Preparation page shows these lists by dungeon and the player, who can see the mob, applies them:
 
 - long: trash enemies expected to live at least LONG_SECONDS when alone (rotation_cumulative.lifetimes), the
   line from which opening with Seal of the Crusader and Judgement gains threat on a single target
@@ -17,7 +17,7 @@ so the panel shows these lists by dungeon and the player, who can see the mob, a
   as every enemy of a projected dungeon Chris has not run, counts by config/dungeon_mana.txt (the classic unit
   class, which agreed with the log's power field on all 485 logged kinds, docs/parser-validation.md).
 
-A dungeon's list is also given under the other names the game may use for its instance (ALIASES), so the panel finds
+A dungeon's list is also given under the other names the game may use for its instance (ALIASES), so the page finds
 it whichever name GetInstanceInfo returns.
 """
 from collections import Counter

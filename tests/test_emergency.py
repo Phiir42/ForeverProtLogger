@@ -153,6 +153,25 @@ class EmergencyCues(unittest.TestCase):
         self.assertEqual(self.alpha("Templar's Bulwark"), 0)
         self.assertGreater(self.e.forbearanceUntil, 0)
 
+    def test_blessing_of_protection_on_another_player_leaves_your_cues(self):
+        """24 December 2026: one on the healer hid the Divine Shield cue for 50 s, though only the healer had Forbearance."""
+        self.g.lua.execute("""
+            local R = Mock.addon.rotation.R
+            R.book["Blessing of Protection"] = R.book["Blessing of Protection"] or { spell_id = 10278 }
+            hiddenName = Mock.secret("string", "name")
+        """)
+        self.e.events.RegisterUnitEvent(self.e.events, "UNIT_SPELLCAST_SENT", "player")
+        sid = self.g.ns.rotation.R.book["Blessing of Protection"].spell_id
+        own = self.g.lua.eval('(UnitName("player"))')
+        self.health(0.3)
+        for target, shown in (("Healer", 1), (own, 0), (self.g.G.hiddenName, 0), ("", 0)):
+            self.g.advance(51)                                      # past the Forbearance of the case before
+            self.e.refresh()
+            self.assertEqual(self.alpha("Templar's Bulwark"), 1)
+            self.g.fire("UNIT_SPELLCAST_SENT", "player", target, "Cast-a", sid)
+            self.g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-a", sid)
+            self.assertEqual(self.alpha("Templar's Bulwark"), shown)
+
     def test_setting_off_clears_cues(self):
         self.health(0.3)
         self.g.slash("/fpl rotation emergency")
