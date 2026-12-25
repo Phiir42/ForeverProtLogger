@@ -875,15 +875,31 @@ facts:
     healer level and spell rank grew along with maximum health there, so that share does not show scaling. Touch of the
     Grave, Lay on Hands and Templar's Bulwark do scale with maximum health.
 
+- id: healer.heal_price
+  fact: A priest's Lesser Heal, Heal and Greater Heal take 15% less mana than the cost in the log; Flash Heal, Renew and
+    Holy Nova take all of it.
+  value: 0.85 of the logged cost
+  source: logs
+  confidence: B
+  evidence: Falls of the caster's mana bar between readings within 0.3 s without another cast or gain. The main healer paid
+    0.85 of Greater Heal (12) and 0.85 to 0.87 of Heal (6) since 24 November 2026, the whole cost of Heal and Lesser Heal
+    before (25), of Renew (29) and of Holy Nova (17). Another priest paid the whole cost of Flash Heal (33) and 0.85 of
+    Lesser Heal (2). The talent Improved Healing (3 ranks) fits; its number was not read from the client.
+  feeds: [pipeline/healer_observations.py]
+  checks:
+    - {at: pipeline/healer_observations.py, expr: DIRECT_PAID, equals: 0.85}
+  refit_if: A healer with other talents, or a talent change of the main healer.
+  recipe: pipeline/healer_observations.py
+
 - id: healer.hot_chance_early
   fact: On pulls before 8 December 23:06 the main healer used heals over time at a lower rate.
-  value: 0.408
+  value: 0.404
   source: logs
   confidence: B
   evidence: The same fit on her 787 earlier pulls.
   feeds: [pipeline/healer_observations.py]
   checks:
-    - {at: pipeline/healer_observations.py, expr: EARLIER_HOT_CHANCE, equals: 0.408}
+    - {at: pipeline/healer_observations.py, expr: EARLIER_HOT_CHANCE, equals: 0.404}
   refit_if: Used only to replay old pulls; drop when they are no longer replayed.
   recipe: pipeline/healer_observations.py
 
