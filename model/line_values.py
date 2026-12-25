@@ -97,7 +97,8 @@ def errors_for(inputs, weights, channels, errors):
         for e in effects:
             worth = sum(v * (weights.get(stat, channels.get(stat)) or 0.0)
                         for stat, v in item_effects.equivalents(e, r).items())
-            total += (worth * item_effects.rate_sd(e)) ** 2 + paladin_mods.dice_error(e, r) ** 2
+            dice = (weights.get("Stamina") or 0.0) * paladin_mods.dice_error(e, r)
+            total += (worth * item_effects.rate_sd(e)) ** 2 + dice ** 2
         out.append(round(total ** 0.5, 1))
     return out
 

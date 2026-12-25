@@ -66,7 +66,7 @@ def rate_error(items, assumptions, weights, channel_weights):
             if sd:
                 value = sum(w.get(k, 0.0) * v for k, v in item_effects.equivalents(e, rates).items())
                 total += (value * sd) ** 2
-            total += paladin_mods.dice_error(e, rates) ** 2
+            total += (w.get("Stamina", 0.0) * paladin_mods.dice_error(e, rates)) ** 2
     return total ** 0.5
 
 

@@ -80,11 +80,11 @@ class Values(unittest.TestCase):
         rates = item_effects.rates(inputs)
         item = dict(effects=item_effects.parse(line))
         with mock.patch.object(encounter_scores.model_modes, "item_effects_of", side_effect=lambda x: x["effects"]):
-            self.assertEqual(encounter_scores.rate_error([item], {"ITEM_RATES": rates}, {"Stamina": 1.0}, {}), 6.0)
+            self.assertEqual(encounter_scores.rate_error([item], {"ITEM_RATES": rates}, {"Stamina": 1.5}, {}), 9.0)
             self.assertEqual(encounter_scores.rate_error([item], {"ITEM_RATES": dict(rates, boss=True)},
                                                          {"Stamina": 1.0}, {}), 9.0)
         with mock.patch.object(line_values, "_candidate_lines", return_value=[(line, 1, "Test Libram")]):
-            self.assertEqual(line_values.errors_for(inputs, {"Stamina": 1.0}, {}, {}), [6.0])
+            self.assertEqual(line_values.errors_for(inputs, {"Stamina": 1.5}, {}, {}), [9.0])
 
     def test_a_table_without_errors_gives_no_margin(self):
         """Tables written before 25 December have "se" instead, which a unit near 0 made meaningless."""
