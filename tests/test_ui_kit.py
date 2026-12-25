@@ -183,6 +183,49 @@ class UiKit(unittest.TestCase):
         self.assertFalse(self.lua("return G:Paint(function() error('refused') end)"))
         self.assertEqual(self.shown(), {"gold": 1})
 
+    def test_every_colour_is_the_gold_border_and_leaves_the_icon_alone(self):
+        # A bar button as the client has it: its icon, and a record of every write to either of them.
+        self.lua("""
+            B, WRITES, PLAYS = CreateFrame('Button', nil, UIParent), {}, 0
+            B:SetSize(45, 45)
+            B.icon = B:CreateTexture(nil, 'BACKGROUND')
+            local function watch(o)
+                for _, m in ipairs({ 'SetVertexColor', 'SetDesaturated', 'SetDesaturation', 'SetAlpha', 'SetTexture',
+                    'SetColorTexture', 'SetAtlas', 'SetBlendMode', 'Hide', 'SetShown', 'CreateTexture',
+                    'CreateMaskTexture' }) do
+                    o[m] = function() WRITES[#WRITES + 1] = m end
+                end
+            end
+            watch(B); watch(B.icon)
+            C_Texture = { GetAtlasInfo = function(name) return { name = name } end }
+            G = UI.glow(B, nil, 40)
+            G:SetSize(45, 45)
+        """)
+        border = {"gold": "UI-HUD-ActionBar-Proc-Loop-Flipbook", "red": "UI-HUD-ActionBar-Proc-Loop-Flipbook",
+                  "blue": "RotationHelper-ProcLoopBlue-Flipbook"}
+        self.lua("TestShare = 0.1")
+        for kind, atlas in border.items():
+            for light in ("G:Set('%s')", "G:Arm(UI.armed(0.3, '%s')); G:Paint(TestRead)"):
+                self.lua(light % kind)
+                self.assertEqual(self.shown(), {kind: 1})
+                # One drawing, 1.4 times the button: no fill over the icon and no still frame.
+                self.assertEqual(self.lua("local f = G.layers.%s; return f.style, #S(f).regions, S(f.tex).atlas, "
+                                          "math.floor(f.tex:GetWidth() + 0.5), f.anim ~= nil" % kind),
+                                 ("proc", 1, atlas, 63, True))
+                self.assertEqual(self.lua("local t, a = S(G.layers.%s.tex).vertex, UI.GLOW.%s.art; "
+                                          "return t[1] == a[1] and t[2] == a[2] and t[3] == a[3]" % (kind, kind)), True)
+                self.lua("G:Set(nil); G:Arm(nil)")
+        self.assertEqual(self.lua("return #WRITES"), 0)
+        self.assertEqual(self.g.errors, [])
+
+    def test_a_client_without_the_blue_animation_tints_a_grey_copy_of_the_gold(self):
+        self.lua("""
+            C_Texture = { GetAtlasInfo = function(name) return not name:find('Blue') and {} or nil end }
+            G = UI.glow(CreateFrame('Button', nil, UIParent)); G:Set('blue')
+        """)
+        self.assertEqual(self.lua("local t = S(G.layers.blue.tex); return t.atlas, t.vertex[1]"),
+                         ("UI-HUD-ActionBar-Proc-Loop-Flipbook", 0.36))
+
     def test_outline_where_the_client_lacks_the_animation(self):
         self.lua("""
             C_Texture = C_Texture or {}

@@ -178,6 +178,18 @@ class ClassifyAuras(unittest.TestCase):
             record, = fpl_buffs.classify_auras(snap, CONSTS, {})
             self.assertEqual((record["kind"], record["effects"]), ("none", {}))
 
+    def test_your_own_procs_and_harmless_party_buffs_do_not_block_the_export(self):
+        # Mark of the Chosen's proc was up in four saved snapshots; the model adds its average, so the sheet loses it.
+        snap = dict(auras=[aura(21970, "Mark of the Chosen", "All stats increased by 21.", mine=True),
+                           aura(1328551, "Shieldsworn", "Able to Block spells.", mine=True),
+                           aura(12766, "Cloud of Chained Essence", "", mine=True),
+                           aura(9756, "Thorns", "Causes 18 Nature damage to attackers.", rank="Rank 5"),
+                           aura(26157, "Winter Wondervolt", "")])
+        recs = fpl_buffs.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"]) for r in recs],
+                         [("proc", {"all_stats": 21})] + [("none", {})] * 4)
+        self.assertIn("proc", fpl_char.REMOVED_KINDS)
+
     def test_a_percent_of_one_stat_is_read_apart_from_points(self):
         self.assertEqual(fpl_buffs.parse_effects("Spirit increased by 15%."), {"spi_pct": 15})
         self.assertEqual(fpl_buffs.parse_effects("Spirit increased by 15."), {"spi": 15})

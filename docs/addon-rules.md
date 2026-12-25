@@ -9,7 +9,7 @@ changing one.
   addon failed to start, when its own status display can't show it (`Ev.startFailed` in `Events.lua`).
 - Support EllesmereUI action bars and panels.
 - Show dispellable effects only on the addon's own frames. `CleanseOverlay.lua` makes its own `AuraContainer`
-  frames over the Cleanse button and colours them by dispel type, as EllesmereUI does on its raid frames. Never
+  frames over the Cleanse button and draws the blue animated border on them. Never
   write to, hook or reparent Blizzard's frames, because that taints them.
 - Advice in combat is display only: no screen reading and no outside programs (Blizzard addon policy).
 - Check in-game behaviour with the addon's silent self-checks (`SelfCheck.lua`, read by `pipeline/self_checks.py`)

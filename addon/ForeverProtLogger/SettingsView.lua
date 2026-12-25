@@ -19,7 +19,7 @@ local COMBAT = {
     { "emergency", "Emergency cues", "Mark emergency heals and defensives in red." },
     { "use_items", "Equipped items", "Highlight items when it's time to use them." },
     { "target_mark", "Target mark", "Mark enemies worth switching to." },
-    { "cleanse_overlay", "Cleanse cue", "Color Cleanse by the effect it can remove." },
+    { "cleanse_overlay", "Cleanse cue", "Highlight Cleanse while it can remove an effect." },
 }
 local DISPLAY = {
     { "shown", "Rotation panel", "Right-click the minimap button to toggle it." },

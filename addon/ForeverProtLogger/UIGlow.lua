@@ -1,6 +1,7 @@
 -- The highlight around an icon or an action button in three colours: gold (do this now), blue (consider this) and red
--- (urgent). It is the client's proc animation on a frame of our own, desaturated and tinted for blue and red, or a
--- plain outline where the client lacks the atlas. On one button red wins over gold, and gold over blue.
+-- (urgent). It is the client's animated proc border on a frame of our own, or a plain outline where the client lacks the
+-- animation. The middle of the border's art is clear, so the icon under it keeps its colours: never add a fill or change
+-- the icon itself. On one button red wins over gold, and gold over blue.
 local _, ns = ...
 local UI = ns.ui
 if not UI then return end
@@ -8,23 +9,39 @@ if not UI then return end
 -- 6 x 5 frames, one second a loop, 1.4 times the button's size, as Blizzard and EllesmereUI draw it.
 local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
 local PROC_SCALE = 1.4
+-- The client's own blue copy of the same animation, with the same frames, size and light sparks.
+local BLUE_ATLAS = "RotationHelper-ProcLoopBlue-Flipbook"
 local EDGE = 3
 local ORDER = { "red", "gold", "blue" }
 local RANK = { red = 1, gold = 2, blue = 3 }
--- The tint of each kind. The gold animation keeps its own colours, so `art` is white.
+-- The colour of each kind for text and the plain outline, and `art`, the tint of its animation. Gold keeps the client's
+-- colours. Blue takes the green out of the client's blue, which is nearly cyan. Red tints the gold art, whose ring is
+-- (1, 0.89, 0.25) and whose sparks are nearly white: the ring turns red and the sparks a lighter rose, so the movement
+-- stays visible. `grey` tints a colourless copy of the gold art, for a client without the blue one.
 UI.GLOW = {
     gold = { 1, 0.69, 0.12, art = { 1, 1, 1 } },
-    blue = { 0.33, 0.78, 1, art = { 0.36, 0.80, 1 } },
-    red = { 1, 0.28, 0.20, art = { 1, 0.26, 0.18 } },
+    blue = { 0.33, 0.78, 1, art = { 0.62, 0.80, 1 }, grey = { 0.36, 0.80, 1 } },
+    red = { 1, 0.28, 0.20, art = { 1, 0.26, 0.45 } },
 }
 
-local function animated()
-    return not (C_Texture and type(C_Texture.GetAtlasInfo) == "function" and not C_Texture.GetAtlasInfo(PROC_ATLAS))
+local function atlasInfo(name)
+    local get = C_Texture and C_Texture.GetAtlasInfo
+    if type(get) == "function" then return get(name) or false end
+end
+
+local function animated() return atlasInfo(PROC_ATLAS) ~= false end
+
+-- The tint of a kind's animation, and whether its art has to lose its own colour first.
+local function artOf(kind)
+    local c = UI.GLOW[kind]
+    if c.grey and not atlasInfo(BLUE_ATLAS) then return c.grey, true end
+    return c.art, false
 end
 
 local function flipbook(tex, kind)
-    if tex:SetAtlas(PROC_ATLAS) == false then tex:Hide(); return end
-    if kind ~= "gold" then tex:SetDesaturated(true) end
+    local _, grey = artOf(kind)
+    if tex:SetAtlas(kind == "blue" and not grey and BLUE_ATLAS or PROC_ATLAS) == false then tex:Hide(); return end
+    if grey then tex:SetDesaturated(true) end
     local group = tex:CreateAnimationGroup()
     group:SetLooping("REPEAT")
     local flip = group:CreateAnimation("FlipBook")
@@ -37,18 +54,19 @@ local function flipbook(tex, kind)
     return group
 end
 
--- Aura slots accept writes only at creation, before the button is sized. Leave the loop running and let
--- the client show it with the slot. Eight pixels per side gives the usual scale on a 40 pixel button.
-function UI.cleanseGlow(slot)
+-- Aura slots accept writes only at creation. Leave the loop running and let the client show it with the slot. The slot
+-- has no size yet, so the caller gives the button's.
+function UI.cleanseGlow(slot, size)
     local tex
     local ok, started = pcall(function()
         if not animated() then return end
         tex = slot:CreateTexture(nil, "OVERLAY", nil, 1)
-        tex:SetPoint("TOPLEFT", slot, "TOPLEFT", -8, 8)
-        tex:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", 8, -8)
+        local out = size * (PROC_SCALE - 1) / 2
+        tex:SetPoint("TOPLEFT", slot, "TOPLEFT", -out, out)
+        tex:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", out, -out)
         local group = flipbook(tex, "blue")
         if not group then return end
-        local c = UI.GLOW.blue.art
+        local c = artOf("blue")
         tex:SetVertexColor(c[1], c[2], c[3], 1)
         group:Play()
         return true
@@ -100,7 +118,7 @@ local function layerOf(g, kind)
     local ok, made = false, nil
     if animated() then ok, made = pcall(proc, f, kind) end
     if ok and made then
-        f.color = UI.GLOW[kind].art
+        f.color = artOf(kind)
         f.style = "proc"
     else
         if f.tex then f.tex:Hide() end
@@ -233,8 +251,8 @@ function UI.armed(share, kind, over)
         set = { share = share, kind = kind }
         for i = RANK[kind], #ORDER do
             local k = ORDER[i]
-            local c, above = UI.GLOW[k], (k ~= kind) ~= (over == true)
-            set[k] = { proc = UI.step(share, c.art[1], c.art[2], c.art[3], above),
+            local c, art, above = UI.GLOW[k], artOf(k), (k ~= kind) ~= (over == true)
+            set[k] = { proc = UI.step(share, art[1], art[2], art[3], above),
                        outline = UI.step(share, c[1], c[2], c[3], above) }
         end
         if not set[kind].proc then set = false end
