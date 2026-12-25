@@ -68,6 +68,37 @@ put 10% on all damage of the projected enemies there, slightly more than the cod
 changes. 3,160 listed item scores move by a median 0.5 Stamina, 90% of them by at most 2.2. Stratholme, Dire Maul and
 Scholomance do not count yet at that level.
 
+## Effects of choices tested with the game's dice, 24 December 2026
+
+Pulls in which he chose differently also differ in other ways, so they can't show what a choice does. The rolls of enemy swings
+don't depend on his choices. "Luck" is the sum over the melee swings of a pull of the rolled result minus the result expected from
+his sheet and buffs, times that enemy's usual hit. The tests were written and frozen on simulated logs, then run once on 894 pulls
+near his level (19 visits, all before noon Eastern on 22 December). Intervals are 95%, resampled by visit.
+
+| Response to one health bar of extra enemy damage | Logged over simulated |
+|---|---|
+| Lowest health | 0.94 (0.65 to 1.23) |
+| Healer mana | 0.49 (0.28 to 0.70) |
+| Healer mana, level 45 and up (207 pulls) | 0.68 (0.14 to 1.22) |
+
+A later rerun gave 0.54 for healer mana, 0.61 without the heaviest pull and 0.50 to 0.62 without any one visit. Luck does not
+predict the healing in the pull before it. Healing received agrees too (0.96), but it must nearly equal the damage in a pull he
+survives, so it doesn't test the healer. Afterwards the gap was split: the real healer overheals less after bad luck and the
+simulated one more, and the simulated one adds casts of Renew. Most of the gap is cheaper casts in the log, a third of it explained.
+
+With healer mana counted at 0.7 and 0.5 of today, no aura, order, opening seal, verdict on an owned item or sign of 3,304 item
+comparisons changes. Threat gains 7 and 13% against Stamina with 2 to 4 enemies. The healer model stays, because the error isn't
+shown at his level and no advice depends on it. About 450 more pulls near his level would settle it.
+
+- **Enemies on somebody else.** Their next swing within 3 s was at him after 58% of 305 Holy Strikes that landed and 30% of 27 that were
+  avoided (28 points, 8 to 43). Only 8 of the 27 were misses, which alone prove nothing.
+- **Comparing his own timing is biased.** In simulated logs, where the truth is known, the moments he pressed Holy Shield make it look
+  28% better than it is.
+- **Overlap.** From level 45 up his casts match the installed order of 24 December at 50% of the free global cooldowns, but
+  throughout only 46 of 542 windows of 10 s and 2 of 207 pulls.
+- **A coin at every pull** would need 503 to 3,361 pulls to show the simulated 5.7% less damage of Devotion against Retribution,
+  and 236 to 1,580 to show the 7.6% of the advice, followed exactly, against his own casts (80% power).
+
 ## Forecasts and replays against the logged pulls, 24 December 2026
 
 Does the simulator predict fights from what was known before them, and would the measured errors change advice? Code
