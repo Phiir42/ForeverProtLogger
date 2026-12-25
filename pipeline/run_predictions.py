@@ -29,6 +29,7 @@ RUNS = 20                  # simulator runs per shape; Maraudon (84 pulls) took 
 SOURCES = {"dungeon": "Forecast", "level": "Planner"}
 SHOWN = ("taken", "lowest", "threat", "healer", "seconds")
 MIN_BAND_PULLS = 3         # bands with fewer own pulls are left out of the summary table
+LATER_S = 60               # a run whose last pull ends this much later than an attempt saw has more pulls
 RETRIES = 2                # failed attempts at one run before it is skipped
 SHORT = dict(seconds="Pull length (s)", threat="Threat/s", dealt="Damage dealt/s", taken="Damage taken/s",
              lowest="Lowest health", spent="Mana spent per pull", healer="Healer's pool spent on you per pull")
@@ -69,8 +70,9 @@ def save_state(state, work=WORK):
 
 
 def pending(work=WORK, now=None, sessions=None):
-    """Finished runs after the state's start time that have no row file and have not failed RETRIES + 1 times,
-    newest first."""
+    """Finished runs after the state's start time, newest first, that have no row file and have not failed
+    RETRIES + 1 times, or that have later pulls than their last attempt (`ends`) saw: while you play on the other PC,
+    a part of a run arrives and looks finished until the rest comes."""
     now = now or time.time()
     state = load_state(work, now)
     if sessions is None:
@@ -79,9 +81,30 @@ def pending(work=WORK, now=None, sessions=None):
         except (OSError, ValueError, KeyError):
             return []
     rows = folder(work) / "rows"
-    return [r for r in finished_runs(sessions, now)
-            if r["end"] >= state["since"] and not (rows / f"{run_id(r['session'], r['zone'])}.json").exists()
-            and state.get("failures", {}).get(run_id(r["session"], r["zone"]), 0) <= RETRIES]
+    out = []
+    for run in finished_runs(sessions, now):
+        name = run_id(run["session"], run["zone"])
+        failed = state.get("failures", {}).get(name, 0)
+        done = (rows / f"{name}.json").exists() or failed > RETRIES
+        # Reports of earlier versions have no end. A written one stands; a run given up on gets another try.
+        seen = state.get("ends", {}).get(name, 0 if failed else run["end"])
+        if run["end"] >= state["since"] and (not done or run["end"] > seen + LATER_S):
+            out.append(run)
+    return out
+
+
+def ended(run, name, failed, work=WORK):
+    """Save the outcome of an attempt and how far the run went in it. Returns the failures on this much of the run:
+    those on a shorter part of it no longer count."""
+    state = load_state(work)
+    failures, ends = state.setdefault("failures", {}), state.setdefault("ends", {})
+    if run["end"] > ends.get(name, 0) + LATER_S:
+        failures.pop(name, None)
+        ends[name] = run["end"]
+    if failed:
+        failures[name] = failures.get(name, 0) + 1
+    save_state(state, work)
+    return failures.get(name, 0)
 
 
 def log_for(consts, session):
@@ -408,15 +431,14 @@ def auto(work=WORK):
         print(f"{dt.datetime.now():%H:%M:%S} {run['zone']} ({run['session']}), {run['pulls']} pulls", flush=True)
         try:
             report_run(run, consts, sessions, work)
+            ended(run, name, False, work)
             done += 1
             print(f"{dt.datetime.now():%H:%M:%S} wrote after-run/{name}.md", flush=True)
         except Exception as exc:  # one run's failure must not stop the others; counted, then skipped
-            state = load_state(work)
-            state.setdefault("failures", {})[name] = state.get("failures", {}).get(name, 0) + 1
-            save_state(state, work)
+            failures = ended(run, name, True, work)
             traceback.print_exc()
-            if state["failures"][name] > RETRIES:
+            if failures > RETRIES:
                 write_atomic(folder(work) / f"{name}.md", f"# {run['zone']}, {run['session'][:10]}\n\n"
-                             f"No report: the comparison failed {state['failures'][name]} times. Last error: {exc}\n")
+                             f"No report: the comparison failed {failures} times. Last error: {exc}\n")
                 write_index(work)
     return done

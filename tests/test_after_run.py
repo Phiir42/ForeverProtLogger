@@ -75,8 +75,8 @@ class Finished(unittest.TestCase):
         now = 61_000.0 + ar.SETTLE_S
         with tempfile.TemporaryDirectory() as d:
             work = Path(d)
-            ar.save_state(dict(since=10_000.0, failures={ar.run_id("2026-12-15T11:43:09", "Sunken Temple"):
-                                                         ar.RETRIES + 1}), work)
+            temple = ar.run_id("2026-12-15T11:43:09", "Sunken Temple")
+            ar.save_state(dict(since=10_000.0, failures={temple: ar.RETRIES + 1}, ends={temple: 61_000.0}), work)
             rows = ar.folder(work) / "rows"
             rows.mkdir(parents=True)
             (rows / f"{ar.run_id('2026-12-14T21:44:28', 'Maraudon')}.json").write_text("{}", encoding="utf-8")
@@ -153,6 +153,41 @@ class Diagnostics(unittest.TestCase):
                 unittest.mock.patch.object(ar, "summary", return_value="report\n"), \
                 unittest.mock.patch.object(ar, "install_review", return_value="installed") as install:
             return ar.auto(work), install.call_count, len(ar.pending(work))
+
+    def test_the_rest_of_a_run_that_arrives_later_is_reported(self):
+        # 24 December 2026: 29 of 65 Temple pulls had arrived when the job took the run for finished, and three
+        # failures on that part kept the whole run without a report.
+        session, now = "2026-12-24T21:52:02", ar.time.time()
+        for failing in (True, False):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as folder:
+                work, part, whole = Path(folder), now - 3 * ar.SETTLE_S, now - ar.SETTLE_S - 1
+
+                def attempt(pulls, end, result):
+                    (work / "dungeon-history.json").write_text(json.dumps(dict(sessions=history(
+                        (session, "Sunken Temple", pulls, end)))), encoding="utf-8")
+                    with unittest.mock.patch.object(ar, "analyse", return_value=result), \
+                            unittest.mock.patch.object(ar.fpl_common, "load_constants", return_value=dict(paths={})), \
+                            unittest.mock.patch.object(ar, "weight_errors", return_value={}), \
+                            unittest.mock.patch.object(ar, "summary", return_value="report\n"), \
+                            unittest.mock.patch.object(ar.traceback, "print_exc"), \
+                            unittest.mock.patch.object(ar, "install_review", return_value="installed"):
+                        return ar.auto(work)
+
+                for _ in range(ar.RETRIES + 1):
+                    attempt(29, part, None if failing else row())
+                self.assertEqual(attempt(29, part, row()), 0)        # given up on, or reported already
+                with self.assertRaises(KeyboardInterrupt), \
+                        unittest.mock.patch.object(ar, "report_run", side_effect=KeyboardInterrupt):
+                    attempt(65, whole, row())                        # the watcher stops the job for a new save
+                self.assertEqual(attempt(65, whole, row()), 1)
+                self.assertEqual(attempt(65, whole, row()), 0)
+
+    def test_a_run_given_up_on_before_its_end_was_recorded_gets_another_try(self):
+        sessions = history(("2026-12-24T21:52:02", "Sunken Temple", 65, 61_000.0))
+        with tempfile.TemporaryDirectory() as folder:
+            name = ar.run_id("2026-12-24T21:52:02", "Sunken Temple")
+            ar.save_state(dict(since=10_000.0, failures={name: ar.RETRIES + 1}), Path(folder))
+            self.assertEqual(len(ar.pending(Path(folder), 61_000.0 + ar.SETTLE_S, sessions)), 1)
 
     def test_ranges_that_cannot_be_written_do_not_cost_the_run_its_review(self):
         with tempfile.TemporaryDirectory() as folder:
