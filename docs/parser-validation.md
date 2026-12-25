@@ -110,6 +110,12 @@ sets of dice the orders, the reserve, the opening seals and Devotion stay in all
 comparisons turns from upgrade to downgrade or back; scores move by a median 1.9 points of Stamina.
 At 60 a safe and a threat set keep their distance (-0.9% against -0.7% survival cost, standard error 1.2).
 
+**Averaged over other healers it isn't a half either.** On public Warcraft Logs dungeon runs with tanks of level 55 to 60, the luck of a swing is its
+result against the same tank's other pulls, and the healer model is fitted to each class. One frozen test on 120 locked runs (2 to 24
+December, 118 healers, 5,712 pulls) gave 0.81 (0.67 to 0.96) of the simulated slope for heals aimed at the tank; the prediction was 0.8, with
+0.5 and 1 excluded. Priests gave 1.10 (0.89 to 1.31), druids 0.35 (0.13 to 0.56). Heals aimed at anyone gave 1.36 (1.09 to 1.63) where 1 was
+predicted, and we can't say why. So the healer's mana isn't discounted any further.
+
 The survival cost's two rates were measured with an older healer. On snapshot 321 `seal_comparison.py --rates` gives 1.40 and 0.284
 with the old fit and 1.038 and 0.240 with this one, against 1.198 and 0.327 in `survival_cost.py`. They weigh parts of the
 objective and changed no choice either, so they stay as they are until Chris decides otherwise.
