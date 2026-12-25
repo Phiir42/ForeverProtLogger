@@ -385,6 +385,28 @@ class EffectsTest(unittest.TestCase):
         self.assertEqual([changed.spells[n].cost for n in named], [60] * 3)
         self.assertEqual(changed.spells["Unrelated"].cost, 100)
 
+    def changed_with(self, extra, spells=(), **ranks):
+        """The sheet of the saved build plus `extra` tree nodes, with these ranks."""
+        from pipeline.talent_effects import TalentEffects
+        from dataclasses import replace
+        ctx = tp.Context(Base(), mobs=(1,), length=30, start=.6)
+        nodes = {n["name"]: dict(tab=n["tab"], row=0, rank=0, max=n["max_rank"], text=n["desc_rank"], node_id=1)
+                 for n in extra}
+        sheet, enc, _ = tp.build_case(ctx, ctx.saved, 1)
+        ctx.nodes, ctx.saved = {**ctx.nodes, **nodes}, {**ctx.saved, **dict.fromkeys(nodes, 0)}
+        sheet = replace(sheet, spells={**sheet.spells, **dict(spells)})
+        wanted = {**ctx.saved, **{k.replace("_", " "): v for k, v in ranks.items()}}
+        return TalentEffects(ctx).build_case(sheet, enc, wanted)[0]
+
+    def test_benediction_discounts_the_instant_spells_a_build_adds(self):
+        from model import pull_sim as ps
+        extra = [node("Holy Shock", HOLY, 4, 0, 1), node("Seal of Command", RET, 2, 0, 1), node("Repentance", RET, 4, 0, 1)]
+        taken = dict(Holy_Shock=1, Seal_of_Command=1, Repentance=1)
+        full, none = (self.changed_with(extra, **taken, Benediction=r) for r in (5, 0))
+        for name, cost in ((ps.HOLY_SHOCK, 225), (ps.COMMAND, 80), (ps.REPENTANCE, 60)):
+            self.assertAlmostEqual(none.spells[name].cost, cost)
+            self.assertAlmostEqual(full.spells[name].cost, .9 * cost)
+
     def test_iron_creed_reduction_can_be_set(self):
         ctx = tp.Context(Base(), mobs=(1,), length=30.0, start=0.6, iron_creed_dr=5.0)
         self.assertEqual(ctx.per["Iron Creed"], (10.0, 5.0))
