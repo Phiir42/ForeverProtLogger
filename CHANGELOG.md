@@ -5,6 +5,9 @@
 - Pulls projected for the level 50 and higher dungeons you have not run yet hold the enemies that groups meet there: more ordinary
   creatures among the elites, and health that matches public logs. Dire Maul, Scholomance and Blackmaw Hold no longer borrow
   creatures from your old dungeons.
+- Three set bonuses count at rates from public logs or the game files instead of a guess, and each is worth less than half of
+  what it was: the spell damage of Lightforge Armor (5 pieces) and Soulforge Armor (4), the heal of Battlegear of Valor (5)
+  and Heroism (4), and the spell damage of Deathbone Guardian (3), which can happen only once a minute.
 - The simulated healer spends 11 to 15% less mana on you in pulls of two or more enemies, closer to her logs. The PC had
   counted Holy Nova, Prayer of Healing and Vampiric Embrace as full heals aimed at you, and her heals at a price before her
   15% discount. Item scores move by about 2 points of Stamina. No verdict, ability order or aura that was compared changes.
