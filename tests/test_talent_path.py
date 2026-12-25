@@ -414,6 +414,14 @@ class EffectsTest(unittest.TestCase):
         for a, b in zip(plain[1:], better[1:]):
             self.assertAlmostEqual(b, 1.15 * a)
 
+    def test_conviction_raises_judgements_crit_chance(self):
+        plain, less = (self.changed_with([], Conviction=r) for r in (3, 0))
+        for level in (45, 48, 51):
+            a, b = plain.table(level), less.table(level)
+            self.assertAlmostEqual(b["judge_crit"], max(0.0, a["judge_crit"] - .06))
+            self.assertEqual({k: v for k, v in a.items() if k != "judge_crit"},
+                             {k: v for k, v in b.items() if k != "judge_crit"})
+
     def test_iron_creed_reduction_can_be_set(self):
         ctx = tp.Context(Base(), mobs=(1,), length=30.0, start=0.6, iron_creed_dr=5.0)
         self.assertEqual(ctx.per["Iron Creed"], (10.0, 5.0))
