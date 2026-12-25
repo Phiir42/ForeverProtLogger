@@ -113,7 +113,7 @@ class Reference(Views):
                     local out = {}
                     for i = 1, 4 do
                         out[i] = r.pick(one, r.d, GetTime())
-                        if out[i] then r.readyAt[out[i]] = GetTime() + 60 end
+                        if out[i] then Mock.setCooldown(r.d.spells[out[i]].spell_id, GetTime(), 60) end
                     end
                     return unpack(out)
                 end""")()
