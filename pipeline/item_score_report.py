@@ -23,6 +23,7 @@ def report(cache, overlaps=None, inventory=None):
         rows.extend(inventory_review.lines(cache, inventory, item_key))
     loadouts = [p for p in profiles if p.get("gear")] + cache.get("extra_sets", [])
     rows += _effect_lines(loadouts)
+    rows += _trinket_lines(cache)
     rows += _set_lines(cache, loadouts)
     if profiles:
         rows += _table_lines(cache, profiles)
@@ -135,6 +136,19 @@ def _effect_lines(loadouts):
                 rows.append(f"| {p['label']} | {name} | {effect['threat']:+.2f} | {effect['speed']:+.2f} "
                             f"| {effect['survival']:.2f} |")
     return rows
+
+
+def _trinket_lines(cache):
+    """The trinkets that every set of a goal holds for the whole run (model/run_trinkets.py)."""
+    rows = []
+    for goal, plan in (cache.get("run_trinkets") or {}).items():
+        text = " and ".join(item["name"] for item in plan["wear"])
+        if "fill" in plan:
+            text += (f". Wear {plan['fill']['name']} while {plan['use']['name']} cools down "
+                     f"({plan['gain']:+.1f} Stamina equivalents)")
+        rows.append(f"- {goal.title()}: {text}.")
+    return ["", "## Trinkets for a whole run", "", "One pair for every pull size and boss, weighted by how often you "
+            "meet each.", "", *rows] if rows else []
 
 
 def _set_lines(cache, loadouts):

@@ -4,7 +4,7 @@ from itertools import product
 import math
 import re
 
-from model import enchants, event_weights, item_effects, item_lines
+from model import enchants, event_weights, item_effects, item_lines, run_trinkets
 from model.gear_limits import TAKEN_TOLERANCE, VALUE_TOLERANCE
 from model import model_modes as mm
 
@@ -219,9 +219,11 @@ def _set_change(sid, counts, summary, records, inputs, totals):
                          + ("" if values else " (outside score)"))
 
 
-def compare_copies(goal, plan, metrics, candidates):
+def compare_copies(goal, plan, metrics, candidates, skip=()):
     """Remove one physical copy from every possible slot. Worn gear scores zero."""
     for option in plan:
+        if any(option is o for o in skip):
+            continue
         remaining = (pair for pair in candidates if all(o["i"] != option["i"] for o in pair[0]))
         empty: dict[str, float] = {}
         other, fallback = max(remaining, key=lambda pair: rank(goal, pair), default=((), empty))
@@ -330,7 +332,20 @@ class _MeasuredPlans(_PlanScorer):
         return scores
 
 
-def _rank_plans(model, data, inputs, pulls, inventory, worn):
+def _search_with(pin, inventory, worn, evaluate, samples):
+    """search over the plans that hold the trinkets of pin (its options, none for the worn pair). Without a pin, every
+    plan."""
+    if pin is None:
+        return search(inventory, worn, evaluate, samples)
+
+    def pinned(plans):
+        return [(plan, metrics) for plan, (_, metrics) in zip(plans, evaluate([pin + plan for plan in plans]))]
+    rest = [o for o in inventory if o["slot"] not in run_trinkets.SLOTS]
+    results, exact = search(rest, {**worn, **{o["slot"]: o["item"] for o in pin}}, pinned, samples)
+    return evaluate([pin] if pin else []) + [(pin + plan, metrics) for plan, metrics in results], exact
+
+
+def _rank_plans(model, data, inputs, pulls, inventory, worn, pin=None):
     """Restart from all candidates if a later group needs the fallback, including any pruned earlier sets."""
     trials = inputs.get("event_weights") or {}
     ref = trials.get("reference") or {}
@@ -341,14 +356,14 @@ def _rank_plans(model, data, inputs, pulls, inventory, worn):
             and {"Stamina", "spells", "swings"} <= defense.keys() <= (trials.get("threat") or {}).keys()):
         measured = _MeasuredPlans(model, data, inputs, worn, {}, chars, pulls, GOALS)
         try:
-            return search(inventory, worn, measured, count), GOALS
+            return _search_with(pin, inventory, worn, measured, count), GOALS
         except (_IncompleteTrials, model.SurvivalRateError):
             pass
     # The rate model starts from a sheet without use effects. Include them on both sides of each comparison.
     uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
     samples, available = _plan_samples(model, inputs, pulls, chars, uses)
     evaluate = _PlanScorer(model, data, inputs, worn, uses, chars, samples, available)
-    return search(inventory, worn, evaluate, len(samples)), available
+    return _search_with(pin, inventory, worn, evaluate, len(samples)), available
 
 
 def _mana_survival(result, base):
@@ -413,19 +428,70 @@ def _plan_samples(model, inputs, pulls, chars, uses):
     return samples, available
 
 
-def best_plan(model, data, inputs, pulls, inventory):
+def trinket_values(model, data, inputs, pulls, inventory):
+    """What run_trinkets.choose needs of one pull size: each pair of owned trinkets as (plan, metrics) against the worn
+    pair, and the value of each long use."""
+    worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
+    options = [o for o in inventory if o["slot"] in run_trinkets.SLOTS]
+    (results, _), goals = _rank_plans(model, data, inputs, pulls, options, worn)
+    at_worn = run_trinkets.pair_of((), worn)
+    pairs = {at_worn: ((), dict.fromkeys(goals, 0.0))}
+    # The same two trinkets can come from more than one plan: the one with the fewest changes stands for them.
+    for plan, metrics in sorted(results, key=lambda row: (len(row[0]), [o["slot"] for o in row[0]])):
+        pairs.setdefault(run_trinkets.pair_of(plan, worn), (plan, metrics))
+    measured = bool(results) and all(metrics.get("measured") for _, metrics in results)
+    if measured:
+        pairs[at_worn][1].update(measured=True, stamina_log_cost=inputs["event_weights"].get("stamina_log_cost"))
+    owned = {-slot: worn[slot] for slot in run_trinkets.SLOTS if slot in worn}
+    owned.update({o["i"]: o["item"] for o in options})
+    return dict(worn=at_worn, goals=goals, measured=measured, pairs=pairs, owned=owned,
+                uses=_trinket_uses(model, inputs, pulls, owned))
+
+
+def _trinket_uses(model, inputs, pulls, owned):
+    """{trinket, as run_trinkets.pair_of names it: its long use's cooldown in seconds and value for each goal in
+    Stamina equivalents}."""
+    rates = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
+    found = {name: use for name, item in owned.items() if (use := item_effects.long_use(item, rates))}
+    survival: dict[object, float] = {}
+    values = mm.item_values(model, inputs, pulls, {name: _use_stats(owned[name], inputs) for name in found},
+                            survival=survival) if found else {}
+    return {name: dict(seconds=found[name][1]["cooldown_s"], balanced=values[name], survival=survival[name])
+            for name in values}
+
+
+def _use_stats(item, inputs):
+    """The part of an item's stats that its use effects give."""
+    return mm.use_effect_stats(dict(effects=[e for e in item.get("effects") or () if e["trigger"] == "use"],
+                                    use_effect=item.get("use_effect")), inputs["ASSUMPTIONS"])
+
+
+def best_plan(model, data, inputs, pulls, inventory, pins=None):
     """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
     links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
-    the pulls cannot score it."""
+    the pulls cannot score it. pins gives a goal the plan of its trinkets for the whole run (run_trinkets.choose): its
+    set always holds those, also on a pull size where another pair scores better."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
-    (results, exact), available = _rank_plans(model, data, inputs, pulls, inventory, worn)
+    pins = pins or {}
+    searches: dict[tuple | None, tuple] = {}
+
+    def ranked(goal):
+        pin = pins.get(goal)
+        key = None if pin is None else tuple((o["i"], o["slot"]) for o in pin)
+        if key not in searches:
+            searches[key] = _rank_plans(model, data, inputs, pulls, inventory, worn, pin)
+        return searches[key]
+    available = ranked("balanced")[1]
     uses = _use_lines(model, inputs, pulls, [*worn.values(), *(o["item"] for o in inventory)])
     goals, selected = {}, {}
     review: dict[str, list[dict]] = {"copies": []} if data.get("_compare_copies") else {}
     count = max(1, len(pulls or ()))
     for goal in available:
+        results, pin = ranked(goal)[0][0], pins.get(goal)
         candidates = [(p, m) for p, m in results if meets_floor(goal, m)
                       and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
+        if pin:
+            candidates = [(p, m) for p, m in results if goal in m]
         plan, metrics = max(candidates, key=lambda pair: rank(goal, pair), default=((), {}))
         goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), count)
         final = {**worn, **{o["slot"]: o["item"] for o in plan}}
@@ -433,7 +499,9 @@ def best_plan(model, data, inputs, pulls, inventory):
         if plan:
             selected[goal] = [(o["item"]["link"], o["item"]["name"]) for o in plan if o["item"].get("link")]
             if review:
-                review["copies"].extend(compare_copies(goal, plan, metrics, candidates))
+                # Every set of the goal holds the run's trinkets, so there is none without them to compare with.
+                review["copies"].extend(compare_copies(goal, plan, metrics, candidates, skip=pin or ()))
+    (results, exact), _ = ranked("balanced")
     excluded = sum("balanced" not in m for _, m in results)
     main = goals.get("balanced") or goals["damage"]
     return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals,
@@ -454,9 +522,7 @@ def _use_lines(model, inputs, pulls, items):
     on how many enemies, and what the use is worth. Without the use the item loses that much."""
     rates = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
     found = {r["name"]: (r, use) for r in items if (use := item_effects.long_use(r, rates))}
-    stats = {name: mm.use_effect_stats(dict(effects=[e for e in r.get("effects") or () if e["trigger"] == "use"],
-                                            use_effect=r.get("use_effect")), inputs["ASSUMPTIONS"])
-             for name, (r, _) in found.items()}
+    stats = {name: _use_stats(r, inputs) for name, (r, _) in found.items()}
     values = mm.item_values(model, inputs, pulls, stats) if stats else {}
     lines = {}
     for name, (_, (per_pull, effect)) in found.items():

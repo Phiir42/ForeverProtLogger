@@ -1,5 +1,7 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
 
+from functools import partial
+
 from model import enchant_values
 from model import enchants
 from model import event_weights
@@ -158,7 +160,11 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     evaluated = model_modes.evaluate_gear(model_module, {**data, "items": candidates}, inputs, pulls,
                                           general=False, inventory=inventory, options_only=sets_only,
                                           score_swaps=model_modes.item_values)
-    plan = gear_sets.best_plan(model_module, data, without_missing_spike(data, inputs), pulls, inventory)
+    gear_args = model_module, data, without_missing_spike(data, inputs), pulls, inventory
+    plan = gear_sets.best_plan(*gear_args)
+    if data.get("_run_trinkets"):
+        # pipeline/score_tables.py takes this out again, once it has the values of every pull size.
+        plan["run"] = dict(gear_sets.trinket_values(*gear_args), refit=partial(gear_sets.best_plan, *gear_args))
     if sets_only:
         return plan
     table = errors_table or WEIGHT_ERROR

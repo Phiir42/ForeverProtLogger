@@ -193,6 +193,16 @@ def _combat_use(item, cache, scores, level):
     return None
 
 
+def _run_trinket(item, cache):
+    """The part of an item in the balanced set's trinkets for a whole run, if it has one."""
+    plan = (cache.get("run_trinkets") or {}).get("balanced") or {}
+    if any(worn["item"] == item.get("item_id") for worn in plan.get("wear") or ()):
+        return "Wear", "one of the two trinkets for a whole run"
+    if plan.get("fill") and plan["fill"]["item"] == item.get("item_id"):
+        return "Keep", f"wear it while {plan['use']['name']} cools down"
+    return None
+
+
 def trade_ups(cache, inventory):
     """{item id: why to keep it} for each piece of TRADE_UPS whose reward isn't worn or in the bags or bank. The addon
     reads it too, so that a piece on a loot roll shows the reason before a bag scan."""
@@ -215,7 +225,7 @@ def verdict(item, cache, key):
     utility = _utility(item)
     scores = ((cache.get("items") or {}).get(key) or {}).get("scores") if key else None
     if item.get("usable") and scores:
-        use = _combat_use(item, cache, scores, level)
+        use = _run_trinket(item, cache) or _combat_use(item, cache, scores, level)
         if use:
             return use
     if _in_balanced_set(cache, key):
