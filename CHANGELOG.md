@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Three set bonuses count at rates from public logs or the game files instead of a guess, and each is worth less than half of
+  what it was: the spell damage of Lightforge Armor (5 pieces) and Soulforge Armor (4), the heal of Battlegear of Valor (5)
+  and Heroism (4), and the spell damage of Deathbone Guardian (3), which can happen only once a minute.
 - A new weapon has to make up for the enchant you leave on the old one. The list of gear to wear, keep or sell and the best
   sets compared weapons without enchants, so an unenchanted Fist of the Damned read "Wear" over Inventor's Focal Sword with
   Fiery Weapon. It now reads "Keep: replaces Inventor's Focal Sword once it has Fiery Weapon too".
