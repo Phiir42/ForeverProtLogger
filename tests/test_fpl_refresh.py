@@ -8,6 +8,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from private_home import setUpModule  # noqa: F401
+from model import paladin_mods
 from pipeline import checkout_lock
 from pipeline import fpl_refresh as fr
 from pipeline import run_windows
@@ -417,13 +418,13 @@ class ModifierValues(unittest.TestCase):
             with mock.patch.object(fr, "MODIFIERS", table):
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
                 self.assertEqual(generate.call_args.args[0], "modifier_events.py")
-                table.write_text(json.dumps({"level": 54, "errors": {}}))
+                table.write_text(json.dumps({"level": 54, "method": paladin_mods.METHOD}))
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)   # a day's table stays
                 self.assertEqual((generate.call_count, log), (1, []))
-                table.write_text(json.dumps({"level": 53, "errors": {}}))
+                table.write_text(json.dumps({"level": 53, "method": paladin_mods.METHOD}))
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
                 self.assertEqual((generate.call_count, log), (2, []))
-                table.write_text(json.dumps({"level": 54, "se": {}}))   # its unit could be below 0
+                table.write_text(json.dumps({"level": 54, "errors": {}}))   # an older method
                 fr.value_modifiers(export, "sv", root, root / "RotationData.lua", generate, log)
                 self.assertEqual((generate.call_count, log), (3, []))
 

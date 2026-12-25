@@ -21,7 +21,7 @@ How a modifier changes the simulator (pull_rules.Setup and Spell):
 - shock_light_cast: Holy Light's cast shorter by the seconds when you have Holy Shock.
 - shield_block_pct: block value times 1 + percent / 100 on blocks while Holy Shield is up.
 
-Writes JSON {"snapshot", "level", "runs", "bands": {band: {"<mod>=<amount>": Stamina equivalents}}, "errors":
+Writes JSON {"snapshot", "level", "runs", "method", "bands": {band: {"<mod>=<amount>": Stamina equivalents}}, "errors":
 {...} (standard errors from the simulator's dice, the unit's included), "units": {band: [unit, standard error]},
 "reasons": {"<mod>=<amount>": why it is worth nothing}},
 the file item_effects.rates reads (inputs/auto/ability-modifiers.json by default), and a Markdown report.
@@ -268,7 +268,8 @@ def main(argv=None):
         ctx, events, bands, errors, units = value_all(args.inputs, args.sv, args.history, args.rotation, args.runs)
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         ap.exit(2, f"Cannot value the ability modifiers: {exc!r}\n")
-    data = dict(snapshot=ctx.base.snap["id"], level=ctx.base.char["LEVEL"], runs=args.runs, bands=bands, errors=errors,
+    data = dict(snapshot=ctx.base.snap["id"], level=ctx.base.char["LEVEL"], runs=args.runs, method=paladin_mods.METHOD,
+                bands=bands, errors=errors,
                 units={b: [round(x, 5) for x in unit] for b, unit in units.items()}, reasons=reasons(events, bands))
     write_atomic(args.out, json.dumps(data, indent=1, sort_keys=True))
     text = report(ctx, events, bands, errors, units)

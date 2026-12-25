@@ -28,6 +28,7 @@ SPELLS = {"Hammer of Justice": "Hammer of Justice", "Blessing of Protection": "B
           "Cleanse": "Cleanse", "Purify": "Purify", "Turn Undead": "Turn Undead", "Seal": "seals",
           "Repentance": "Repentance"}
 SPELL = "(" + "|".join(sorted(SPELLS, key=len, reverse=True)) + ")"
+METHOD = 2      # written into the simulator's table; raise it when older tables hold wrong values, and the PC replaces them
 _data = None    # modifier_events.py's JSON, set by load(); None: not loaded, so reason() judges nothing
 _loads = 0
 
