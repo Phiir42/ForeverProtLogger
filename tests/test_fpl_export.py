@@ -170,6 +170,14 @@ class ClassifyAuras(unittest.TestCase):
         self.assertEqual([(r["kind"], r["effects"]) for r in recs],
                          [("group", {"spi_pct": 15}), ("world", {}), ("none", {}), ("none", {})])
 
+    def test_a_hunters_trueshot_aura_does_not_block_the_export_or_change_stats(self):
+        # A hunter's higher rank has another spell ID, so the name is what counts.
+        for spell in (19506, 990002):
+            snap = dict(auras=[aura(spell, "Trueshot Aura", "Ranged Attack Power increased by 45.", rank="Rank 3",
+                                    source="party4")])
+            record, = fpl_buffs.classify_auras(snap, CONSTS, {})
+            self.assertEqual((record["kind"], record["effects"]), ("none", {}))
+
     def test_a_percent_of_one_stat_is_read_apart_from_points(self):
         self.assertEqual(fpl_buffs.parse_effects("Spirit increased by 15%."), {"spi_pct": 15})
         self.assertEqual(fpl_buffs.parse_effects("Spirit increased by 15."), {"spi": 15})
