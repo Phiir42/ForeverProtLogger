@@ -429,6 +429,15 @@ class EffectsTest(unittest.TestCase):
         spells = {ps.JUSTICE: ps.Spell(cost=100, cooldown=60)}
         self.assertEqual(self.changed_with(extra, spells, Improved_Hammer_of_Justice=3).spells[ps.JUSTICE].cooldown, 45)
 
+    def test_purifying_power_shortens_exorcism_and_holy_wrath(self):
+        from model import pull_sim as ps
+        extra = [node("Purifying Power", HOLY, 1, 0, 2, "Reduces the mana cost of your Cleanse and Purify spells by 10% "
+                      "and reduces the cooldown of your Exorcism and Holy Wrath spells by 17%.")]
+        spells = {ps.EXORCISM: ps.Spell(cost=100, cooldown=15), ps.HOLY_WRATH: ps.Spell(cost=100, cooldown=60, cast_time=2)}
+        got = self.changed_with(extra, spells, Purifying_Power=1).spells
+        self.assertAlmostEqual(got[ps.EXORCISM].cooldown, 15 * .83)
+        self.assertAlmostEqual(got[ps.HOLY_WRATH].cooldown, 60 * .83)
+
     def test_iron_creed_reduction_can_be_set(self):
         ctx = tp.Context(Base(), mobs=(1,), length=30.0, start=0.6, iron_creed_dr=5.0)
         self.assertEqual(ctx.per["Iron Creed"], (10.0, 5.0))
