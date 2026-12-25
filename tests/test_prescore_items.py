@@ -57,11 +57,11 @@ class Records(unittest.TestCase):
         sets = [r for r in records if r["set_lines"]]
         from pipeline import gear_plan
         summary = gear_plan.set_table([dict(set_name=r["set_name"], bonuses=r["set_lines"]) for r in sets])
-        self.assertEqual(sum(s.startswith("| ") for s in summary), 31)
+        self.assertEqual(sum(s.startswith("| ") for s in summary), 35)
         self.assertTrue(any("Assumed proc rate" in s for s in summary))
         self.assertTrue(any("control or utility" in s for s in summary))
-        self.assertEqual(len(sets), 34)
-        self.assertEqual(len({r["set_id"] for r in sets}), 8)
+        self.assertEqual(len(sets), 37)
+        self.assertEqual(len({r["set_id"] for r in sets}), 9)
         for item in sets:
             self.assertFalse(any(t.startswith("Set bonuses") for t in item["unscored"]))
             self.assertTrue(all(not line["active"] for line in item["set_lines"]))
