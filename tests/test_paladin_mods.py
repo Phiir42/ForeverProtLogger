@@ -1,11 +1,14 @@
 """Tests of model/paladin_mods.py (item lines that change a paladin ability), the event simulator's Holy Shield block
 value modifier and pipeline/modifier_events.py's changes to a simulator setup."""
+import math
 import unittest
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest import mock
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from pipeline import fpl_common
+from model import encounter_scores
 from model import item_effects
 from model import line_values
 from pipeline import modifier_events as me
@@ -16,6 +19,8 @@ from test_pull_sim import mobs, one, setup
 TABLE = {"bands": {"1 attacker": {"stun:Hammer of Justice=0.5": 20.0, "cost:Cleanse=25": 0.0},
                    "2-4 attackers": {"stun:Hammer of Justice=0.5": 0.0, "cost:Cleanse=25": 0.0},
                    "Single boss": {"stun:Hammer of Justice=0.5": 8.0, "cost:Cleanse=25": 0.0}},
+         "errors": {"1 attacker": {"stun:Hammer of Justice=0.5": 6.0, "cost:Cleanse=25": 0.0},
+                    "Single boss": {"stun:Hammer of Justice=0.5": 9.0, "cost:Cleanse=25": 0.0}},
          "reasons": {"cost:Cleanse=25": "your simulated pulls don't cast Cleanse"}}
 
 
@@ -67,6 +72,26 @@ class Values(unittest.TestCase):
             values = line_values.values_for(inputs, {"Stamina": 1.0}, {})
         self.assertEqual(values[line_values.addon_key(line)], 20.0)
 
+    def test_the_error_of_a_simulated_value_reaches_the_margins(self):
+        """An item with only such a line had a margin of 0 whatever the simulator's dice did."""
+        paladin_mods.load(TABLE)
+        line = "Equip: Increases the duration of Hammer of Justice by 0.5 sec."
+        inputs = {"CHAR": {}, "FIGHT": {"N_MOBS": 1, "MOB_SPEED": 2.0}, "ASSUMPTIONS": {}}
+        rates = item_effects.rates(inputs)
+        item = dict(effects=item_effects.parse(line))
+        with mock.patch.object(encounter_scores.model_modes, "item_effects_of", side_effect=lambda x: x["effects"]):
+            self.assertEqual(encounter_scores.rate_error([item], {"ITEM_RATES": rates}, {"Stamina": 1.5}, {}), 9.0)
+            self.assertEqual(encounter_scores.rate_error([item], {"ITEM_RATES": dict(rates, boss=True)},
+                                                         {"Stamina": 1.0}, {}), 9.0)
+        with mock.patch.object(line_values, "_candidate_lines", return_value=[(line, 1, "Test Libram")]):
+            self.assertEqual(line_values.errors_for(inputs, {"Stamina": 1.5}, {}, {}), [9.0])
+
+    def test_a_table_without_errors_gives_no_margin(self):
+        """Tables written before 25 December have "se" instead, which a unit near 0 made meaningless."""
+        paladin_mods.load(dict(TABLE, errors=None, se=TABLE["errors"]))
+        self.assertEqual(paladin_mods.dice_error(dict(kind="ability_mod", mod="stun:Hammer of Justice", amount=0.5),
+                                                 dict(ability_mod_errors=paladin_mods.errors(), n_mobs=1)), 0.0)
+
     def test_a_pack_profile_takes_the_band_its_label_names(self):
         """The 5+ attackers profile has 4 enemies on you at once on average and took the 2-4 attackers value."""
         table = {b: {"seal_s=4": v} for b, v in (("2-4 attackers", 2.7), ("5+ attackers", 9.5))}
@@ -101,6 +126,57 @@ class Values(unittest.TestCase):
             self.assertIn(key, dict(line_values.known_lines(judge=False)))
         finally:
             line_values._candidate_lines = original
+
+
+class FakeEvents:
+    """Two bands of one pull whose survival cost swings by 10% from run to run around 1. 10 Stamina save 5% in packs,
+    but with fewer than 20 runs the dice say it costs 5%, and on bosses it always seems to. Every modifier saves 2%."""
+    mana_value, stamina_hp, modifier = 0.0, 150.0, None
+
+    def __init__(self, ctx, history, rotation, runs, boss):
+        self.runs, self.played = runs, []
+        self.bands = {b: dict(cases=[(1.0, None)], orders=[("a",)], weight=1.0) for b in ("2-4 attackers", "Single boss")}
+
+    def run(self, ranks, stamina=0.0):
+        out = {}
+        for name, b in self.bands.items():
+            n = b.get("runs", self.runs)
+            self.played.append((name, n, bool(stamina)))
+            level = 0.98 if self.modifier else 1.0
+            if stamina:
+                level = 0.95 if n >= 20 and name != "Single boss" else 1.05
+            cost = [level * (0.9 if k % 2 else 1.1) for k in range(n)]
+            out[name] = [[dict(weight=1.0, cost=cost, threat=[100.0] * n, spend=[0.0] * n, seconds=[10.0] * n,
+                               dealt=[100.0] * n, taken=[100.0] * n, raw=1000.0, hp=1000.0)]]
+        return out
+
+
+class Unit(unittest.TestCase):
+    def test_the_unit_is_played_with_more_runs_and_a_band_without_a_clear_one_is_left_out(self):
+        """On 25 December the unit came out below 0 on bosses, and Libram of Law scored -25 there."""
+        ctx = SimpleNamespace(saved={}, lam=1.0, base=SimpleNamespace(char={"LEVEL": 55}))
+        with mock.patch.object(me.te.tp, "make_context", return_value=ctx), \
+                mock.patch.object(me, "ModifierEvents", FakeEvents):
+            _, events, bands, errors, units = me.value_all(None, None, None, None, 2, [("judge_damage_pct", 4.0)])
+        self.assertEqual(list(bands), ["2-4 attackers"])
+        self.assertLess(units["Single boss"][0], 0)
+        self.assertAlmostEqual(units["2-4 attackers"][0], -100 * math.log(0.95) / 10)
+        self.assertAlmostEqual(bands["2-4 attackers"]["judge_damage_pct=4"], 10 * math.log(0.98) / math.log(0.95), 3)
+        self.assertGreater(errors["2-4 attackers"]["judge_damage_pct=4"], 0)
+        # the unit's pulls first, then the base build and the modifier with the ordinary runs
+        self.assertEqual(events.played, [("2-4 attackers", 20, False), ("Single boss", 80, False),
+                                         ("2-4 attackers", 20, True), ("Single boss", 80, True),
+                                         ("2-4 attackers", 2, False), ("2-4 attackers", 2, False)])
+
+    def test_the_standard_error_of_a_value_counts_survival_and_threat(self):
+        def rows(cost, threat):
+            return [dict(weight=1.0, cost=cost, threat=threat, spend=[0.0] * 2, seconds=[10.0] * 2, dealt=[1.0] * 2,
+                         taken=[1.0] * 2, raw=1000.0, hp=1000.0)]
+        base = rows([1.0, 1.0], [100.0, 100.0])
+        self.assertAlmostEqual(me.te.paired_value_se(rows([0.99, 1.01], [100.0] * 2), base, 1.0, 0.0), 1.0)
+        self.assertAlmostEqual(me.te.paired_value_se(rows([1.0] * 2, [97.0, 103.0]), base, 0.5, 0.0), 1.5)
+        # a run that costs 1% more life and gains 3% threat at half weight: 0.5 either side
+        self.assertAlmostEqual(me.te.paired_value_se(rows([0.99, 1.01], [97.0, 103.0]), base, 0.5, 0.0), 0.5)
 
 
 class Simulator(unittest.TestCase):

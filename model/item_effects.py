@@ -762,8 +762,8 @@ def rates(inputs, defaults=None):
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
                 spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, char=c,
-                ability_mods=paladin_mods.table(), feared_s=f.get("FEARED_S") or 0.0,
-                fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
+                ability_mods=paladin_mods.table(), ability_mod_errors=paladin_mods.errors(),
+                feared_s=f.get("FEARED_S") or 0.0, fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
                 use_band=a.get("USE_BAND") or "",
                 biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d,
                 mob_level=f.get("MOB_LVL"), mob_armor=f.get("MOB_ARMOR"))

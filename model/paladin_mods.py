@@ -121,6 +121,11 @@ def table():
     return (_data or {}).get("bands") or {}
 
 
+def errors():
+    """The loaded {band: {key: standard error of the value from the simulator's dice, in Stamina equivalents}}."""
+    return (_data or {}).get("errors") or {}
+
+
 def reason(effects):
     """Why a line's ability_mod records are worth nothing in every band, or None when one of them has a value or no
     table was loaded."""
@@ -158,7 +163,18 @@ def value(effect, r):
     """Stamina equivalents of an ability_mod record in the encounter's band, or None when the simulator has not
     valued it. A band the table lacks takes the 1 attacker band (bosses) or the mean of the bands it has; an amount
     the table lacks scales a valued amount of the same mod linearly."""
-    t = r.get("ability_mods") or {}
+    return _look_up(r.get("ability_mods") or {}, effect, r)
+
+
+def dice_error(effect, r):
+    """Standard error of value() from the simulator's dice, in Stamina equivalents; 0 for any other kind of effect."""
+    if effect.get("kind") != "ability_mod":
+        return 0.0
+    return abs(_look_up(r.get("ability_mod_errors") or {}, effect, r) or 0.0)
+
+
+def _look_up(t, effect, r):
+    """The figure of table t ({band: {key: figure}}) for the effect in the encounter's band, as value() describes."""
     if not t:
         return None
     rows = t.get(band(r)) or (t.get("1 attacker") if r.get("boss") else None)

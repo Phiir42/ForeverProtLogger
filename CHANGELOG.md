@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Librams that change an ability have steady scores, with a margin. On 25 December, Libram of Law and Sentinel's Libram
+  scored 20 to 27 points below an empty slot on bosses, because too few simulated fights measured what a point of
+  Stamina is worth there. Both are small improvements.
 - Force of Will is worth about half of what it was. Public logs of 20 wearers show that its 51 comes off a hit before your armor,
   where the PC had taken it off afterwards, and that it never takes more than half of a hit.
 - Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved

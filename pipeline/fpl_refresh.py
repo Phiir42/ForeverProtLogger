@@ -449,8 +449,8 @@ MODIFIERS_MAX_AGE_S = 24 * 3600
 
 def value_modifiers(export: Path, sv: str, build: Path, rotation: Path, generate: Generate, log: Log) -> None:
     """Play the item lines that change a paladin ability on the event simulator (modifier_events.py, about 2 min)
-    when the table is missing, older than a day or from another level. Item scores read it on the next build; a
-    failure keeps the old table."""
+    when the table is missing, older than a day, from another level or without errors (written before December 25).
+    Item scores read it on the next build; a failure keeps the old table."""
     try:
         level = json.loads(Path(export).read_text(encoding="utf-8"))["CHAR"]["buff_independent"]["LEVEL"]
         level = level.get("value") if isinstance(level, dict) else level   # an export keeps {"value": 54, "source": ...}
@@ -458,7 +458,7 @@ def value_modifiers(export: Path, sv: str, build: Path, rotation: Path, generate
     except (OSError, ValueError, KeyError) as exc:
         log.append(f"Item lines that change your abilities were not simulated. {type(exc).__name__}: {exc}")
         return
-    if old.get("level") == level and time.time() - MODIFIERS.stat().st_mtime < MODIFIERS_MAX_AGE_S:
+    if old.get("level") == level and "errors" in old and time.time() - MODIFIERS.stat().st_mtime < MODIFIERS_MAX_AGE_S:
         return
     if not (build / "dungeon-history.json").is_file():
         return
