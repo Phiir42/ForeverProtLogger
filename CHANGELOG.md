@@ -6,6 +6,8 @@
   no advice or score changes because of it.
 - Neither does Mark of the Chosen's proc, Shieldsworn, the cloud of Chained Essence of Eranikus, Thorns, Healing Stream,
   Aspect of the Pack or Winter Wondervolt when one of them is on you as the addon reads your character.
+- The after-run report and the review in game cover the whole run when its log reaches the building PC in parts. On 24 December
+  the first 29 pulls of a Sunken Temple run were taken for a finished run, and the other 36 never got a report.
 - About 25 unusual item effects whose tooltip leaves out a number have a value: Force Reactive Disk's shock, summoned
   fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
   others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
