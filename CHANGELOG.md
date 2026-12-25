@@ -42,6 +42,9 @@
   its doubled strength. It was worth half as much there as it should be.
 - Trinkets below your level by more than ten levels keep a value in the tooltip. Uses that raise your shield's block value
   count.
+- Pulls projected for the level 50 and higher dungeons you have not run yet hold the enemies that groups meet there: more ordinary
+  creatures among the elites, and health that matches public logs. Dire Maul, Scholomance and Blackmaw Hold no longer borrow
+  creatures from your old dungeons.
 - Pulls projected for the dungeons you have not run yet use Blizzard's change of 1 December: enemies of the level 50 and higher
   dungeons deal 10% more damage, spells included. At level 54 no order, aura or verdict changes.
 - A "when struck" proc, such as Mark of the Chosen's, now counts only on swings that hurt you. In your logs it never came

@@ -8,6 +8,72 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Who the projected enemies are, 25 December 2026
+
+A dungeon Chris has not run is projected from his recorded pulls with each enemy replaced by one of the dungeon's creatures. This compares the
+replacements with 82 public Warcraft Logs runs of the level 50 and higher dungeons, 2 to 25 December, 10 to 15 a dungeon. An enemy counts when
+it fought the tank. Scripts and tables are on the desktop in `inputs/local-comparisons/endgame/enemies`; no player or report is named there.
+
+**Two faults hid each other.** The projection had too few ordinary creatures, so its mean hit was 14 to 54% too high in five dungeons, and its
+creatures had too little health. The catalog listed no ordinary creature for Dire Maul, Scholomance and Blackmaw Hold, so 41, 31 and 19% of
+their enemies were creatures of his old dungeons moved up in level.
+
+**Health follows one law.** Maximum health is the standard elite's of the level times the classic `HealthMultiplier` over 3, whatever the class:
+533 of 561 creature and level pairs fit within 0.5%. Of the other 28, 24 are Upper Blackrock Spire's, at exactly 1.5 times the law. The classic
+health times 1.30 was too low because classic casters have less health than fighters and Forever's do not, and because the ratio grows with level.
+
+| Trash, projected before and after against the logs | Ordinary share | Mean health | Mean hit before armor |
+|---|---:|---:|---:|
+| Blackrock Depths | 0.56, 0.72 (0.72) | 6,024, 4,866 (4,523) | 367, 294 (320) |
+| Lower Blackrock Spire | 0.13, 0.36 (0.36) | 9,534, 9,128 (9,754) | 485, 454 (401) |
+| Dire Maul | 0.42, 0.39 (0.40) | 8,689, 10,388 (11,627) | 516, 582 (594) |
+| Scholomance | 0.32, 0.36 (0.37) | 8,081, 9,566 (9,211) | 519, 530 (453) |
+| Stratholme | 0.25, 0.39 (0.39) | 9,035, 9,302 (9,352) | 558, 529 (488) |
+| Blackmaw Hold | 0.19, 0.48 (0.49) | 8,927, 7,228 (7,418) | 466, 328 (302) |
+
+The logs' values are in parentheses. Their hits are those at the creature's full attack power, because a lowered attack power is the group's doing.
+
+**Confirmed on 70 runs not read before** (61 reports, marks and values fixed first, one look on 25 December, 8:39 AM ET).
+
+| Test | Mark | Result |
+|---|---|---|
+| Health law, bosses included | 85% of creature and level pairs within 0.5% | 545 of 593 (92%); most misses are Upper Spire creatures at 1.5 times |
+| Ordinary share | 5 of 6 dungeons within 0.08 | 5 of 6; Dire Maul has 0.54, not 0.40 |
+| The four logged hits | within 10% | 4 of 4 (0% off, Gordok Brute 3% above 1,600) |
+
+Dire Maul's share differs by wing and group, so take its 0.40 as good to about 0.14.
+
+**What it does to the advice** (his character at level 55, and raised to 60; the old enemies against the new ones, same healer and same dice).
+The pulls get easier: survival cost falls by 4 to 15% at 55 and by 0 to 8% at 60. No aura changes, and none of 1,206 scores of 402 purchasable
+items changes sign outside its margin (rank correlation 0.99). At 55 one owned item's thin Keep, Horns of Eranikus, becomes Sell; at 60 no
+verdict changes. The old ability orders were then scored on the new enemies with the same dice:
+
+| Order changed for | Survival cost of the old order against the new | Threat |
+|---|---:|---:|
+| 2 to 4 enemies, 55 and 60 | 0.0 and 0.0% | 0.0 and 0.0% |
+| 5 or more, 55 | +0.6% (error 0.16) | -1.0% |
+| 5 or more, 60 | -0.2% (0.1) | +1.5% |
+| Boss, 55 | -0.2% (0.4) | 0.0% |
+| Boss, 60 | +0.9% (0.2) | -1.8% |
+
+At 60 with 5 or more enemies the search missed the better old order, because it compares only close neighbours of its first result. A refresh keeps
+the installed order unless another wins both batches and the confirmation (`live_encounters.incumbent`), so that loss should not reach him.
+
+**Limits.**
+
+- The ordinary share is set to the logged one, so its agreement is no test. Health and hits are not fitted to the dungeon, except the hits of four
+  creatures (`LOGGED_HIT`) and Blackmaw Hold's (`LOGGED_TRASH_HIT`), which has no classic damage.
+- Melee a second for each living enemy stays 48% too high in Scholomance, 27% in Blackmaw Hold and 18% in Stratholme and Blackrock Depths. The
+  logged enemies land 0.23 swings a second in Scholomance and 0.25 in Blackmaw Hold, the projected ones 0.29, because those keep the swing times
+  of the recorded enemy and casters stand and cast.
+- Dire Maul's health stays 11% low because groups meet more of the North wing's stronger elites than the placements hold. Creature by creature
+  it fits.
+- The catalog lists no boss for Blackmaw Hold, so its boss pulls hold elites. The logs mark seven bosses there, which hit a median 1.33 times as
+  hard as its elite trash.
+- Hits are given per 2.0 seconds. A creature that swings faster hits smaller, so block takes more from it than the projection says: a Gordok Brute
+  hits for about 1,150 and is projected at 1,600.
+- Direct magic from trash is 1.7 to 3.0 times the projection's in these dungeons, also on the unread runs. This change does not touch it.
+
 ## What the healer pays for extra damage, 25 December 2026
 
 A test with the dice of enemy swings (24 December) found that the healer's mana answers extra damage 0.49 times as strongly as in

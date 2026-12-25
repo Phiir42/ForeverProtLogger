@@ -73,9 +73,17 @@ class Catalog(unittest.TestCase):
         catalog = up.load_catalog()
         self.assertIn("Maraudon", catalog)
         self.assertTrue(any(not c["elite"] for c in catalog["Blackrock Depths"]))
-        self.assertTrue(all(c["elite"] for c in catalog["Scholomance"]))
         bosses = {c["name"] for c in catalog["Scholomance"] if c["boss"]}
         self.assertIn("Darkmaster Gandling", bosses)
+
+    def test_classic_dungeons_of_level_50_and_up_list_their_ordinary_creatures(self):
+        # Without one, an ordinary enemy of the template pulls stays a creature of the old dungeon (_Projection.pick).
+        catalog = up.load_catalog()
+        for dungeon in ("Blackrock Depths", "Blackrock Spire", "Dire Maul", "Scholomance", "Stratholme"):
+            with self.subTest(dungeon=dungeon):
+                placed = [c for c in catalog[dungeon] if not c["elite"] and c["spawns"] > 0]
+                self.assertTrue(placed)
+                self.assertTrue(all(c["hp"] and c["health_multiplier"] for c in placed))
 
     def test_creatures_of_the_level_58_dungeons_have_a_health(self):
         catalog = up.load_catalog()
@@ -140,7 +148,12 @@ class Projection(unittest.TestCase):
         self.assertAlmostEqual(out["swing_bases"][0], 250 * grow)
         self.assertAlmostEqual(out["kind"]["hit"], 250 * grow)
         self.assertIsNone(out["armor"])
-        # No Wowhead health: the replaced enemy's, grown by the curve's slope.
+        # No Wowhead health: a standard elite's of its level.
+        self.assertAlmostEqual(out["hp"], up.STANDARD_ELITE[51])
+
+    def test_a_boss_without_health_grows_the_replaced_health_by_level(self):
+        creature = dict(CATALOG["Near Dungeon"][1], boss=True)
+        out = up.project_enemy(enemy(level=45), creature, KINDS, self.fit)
         self.assertAlmostEqual(out["hp"], 6000 * math.exp(0.02 * 6))
 
     def test_known_kind_uses_its_profile(self):
@@ -183,6 +196,31 @@ class Projection(unittest.TestCase):
         self.assertAlmostEqual(up.project_enemy(e, brute, KINDS, fit)["hp"], 6750)
         unseen = dict(brute, measured_hp=None, hp=None, level=45)
         self.assertAlmostEqual(up.health(unseen, KINDS, fit, e), 6000)
+
+    def test_health_follows_the_levels_standard_and_the_classic_multiplier(self):
+        # A caster's classic health (8,140 at level 60) is 0.8 of a fighter's; Forever gives both the same.
+        caster = dict(id=1, name="Caster", level=60, elite=True, boss=False, hp=8140, health_multiplier=3.0)
+        self.assertEqual(up.health(caster, KINDS, self.fit), 13095)
+        self.assertAlmostEqual(up.health(dict(caster, health_multiplier=5.0), KINDS, self.fit), 21825)
+        # The logs' own health comes first, and a level without a standard keeps the classic health times the ratio.
+        self.assertEqual(up.health(dict(caster, measured_hp=9000), KINDS, self.fit), 9000)
+        self.assertAlmostEqual(up.health(dict(caster, level=45), KINDS, self.fit), 8140 * self.fit["ratio"])
+
+    def test_an_unlisted_creature_of_forevers_own_dungeon_has_the_standard_health(self):
+        catalog = {c["name"]: c for c in up.load_catalog()["Blackmaw Hold"]}
+        self.assertEqual(up.health(catalog["Blackmaw Thrall"], KINDS, self.fit), 11265)
+        self.assertEqual(up.health(catalog["Swarming Imp"], KINDS, self.fit), 11265 * 0.25)
+        self.assertIsNone(up.standard_health(dict(catalog["Blackmaw Thrall"], boss=True)))
+
+    def test_a_logged_hit_replaces_a_wrong_classic_one(self):
+        catalog = up.load_catalog()
+        brute = next(c for c in catalog["Dire Maul"] if c["id"] == 11441)
+        self.assertGreater(brute["classic_hit"], 0)
+        self.assertEqual(up.project_enemy(enemy(), brute, KINDS, self.fit)["raw"], up.LOGGED_HIT[11441])
+        for creature in catalog["Blackmaw Hold"]:
+            if not creature["boss"]:
+                self.assertEqual(up.project_enemy(enemy(), creature, KINDS, self.fit)["raw"],
+                                 up.LOGGED_TRASH_HIT["Blackmaw Hold"][creature["elite"]])
 
     def test_ordinary_enemies_stay_ordinary(self):
         fit = dict(self.fit, elite=(45, 7000), classes={7: False})
@@ -299,6 +337,7 @@ class Projection(unittest.TestCase):
         self.assertFalse(up.non_elite(dict(enemy(hp=100), id=4852), fit))
         self.assertEqual(up.ordinary_target("Alcaz Prison", {"Uldaman": 0.509}), up.FOREVER_ORDINARY)
         self.assertEqual(up.ordinary_target("Uldaman", {"Uldaman": 0.509}), 0.509)
+        self.assertEqual(up.ordinary_target("Stratholme", {"Stratholme": 0.273}), up.LOGGED_ORDINARY["Stratholme"])
 
     def test_recorded_dungeons_are_not_projected(self):
         sessions = {"2026-12-05T20:00:00": dict(rows=[row()])}

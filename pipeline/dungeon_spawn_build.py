@@ -69,7 +69,7 @@ def placements(text):
 def creature_templates(text):
     cols = columns(text, "creature_template")
     keep = ("Entry", "Name", "MinLevel", "MaxLevel", "Rank", "CreatureType", "MinMeleeDmg", "MaxMeleeDmg",
-            "DamageMultiplier", "MeleeBaseAttackTime")
+            "DamageMultiplier", "MeleeBaseAttackTime", "HealthMultiplier")
     idx = [cols.index(c) for c in keep]
     return {int(r[idx[0]]): dict(zip(keep, (r[i] for i in idx))) for r in sql_rows(text, "creature_template")}
 
@@ -87,13 +87,15 @@ def ordinary_share(counts, templates):
 
 
 def catalog_counts(creatures, counts, templates):
-    """{catalog id: placements} for one dungeon, with Forever IDs given their classic namesake's count."""
+    """{catalog id: placements} for one dungeon, by the creature's classic name (Forever renamed a few), with Forever
+    IDs given their classic namesake's count."""
     by_name: dict[str, float] = defaultdict(float)
     for e, n in counts.items():
         if e in templates:
             by_name[templates[e]["Name"]] += n
-    namesakes = Counter(c["name"] for c in creatures)
-    return {c["id"]: by_name.get(c["name"], 0) / namesakes[c["name"]] for c in creatures}
+    names = {c["id"]: templates[c["id"]]["Name"] if c["id"] in templates else c["name"] for c in creatures}
+    namesakes = Counter(names.values())
+    return {e: by_name.get(name, 0) / namesakes[name] for e, name in names.items()}
 
 
 def measured_speed(template):
@@ -125,15 +127,23 @@ def classic_hits(creatures, counts, templates):
     return out
 
 
+def health_multipliers(creatures, templates):
+    """{catalog id: classic HealthMultiplier} for one dungeon's creatures that the classic data hold by ID
+    (upcoming_dungeons.standard_health)."""
+    found = {c["id"]: float(templates[c["id"]]["HealthMultiplier"]) for c in creatures if c["id"] in templates}
+    return {npc: value for npc, value in found.items() if value > 0}
+
+
 def lines(text, catalog):
     templates = creature_templates(text)
     where = placements(text)
     out = [
         "# Placements of the catalog's creatures (config/dungeon_npcs.txt) in the cmangos classic world database",
-        "# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Four kinds of line:",
+        "# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Five kinds of line:",
         "# share|dungeon|ordinary share of the dungeon's placements at level",
         "# spawn|dungeon|creature id|name|placements (fractions where a placement picks one of several creatures)",
         "# melee|dungeon|creature id|classic melee damage per 2.0 second swing (creature_template)",
+        "# health|dungeon|creature id|classic HealthMultiplier (creature_template), 3 for the standard elite",
         "# rank|creature id|1 for an elite, 0 for an ordinary creature placed in a classic five-player dungeon",
     ]
     for dungeon, map_id in sorted(MAPS.items()):
@@ -148,6 +158,8 @@ def lines(text, catalog):
             out.append(f"spawn|{dungeon}|{npc}|{name}|{round(n, 2):g}")
         for npc, hit in sorted(classic_hits(catalog[dungeon], counts, templates).items()):
             out.append(f"melee|{dungeon}|{npc}|{hit:.1f}")
+        for npc, value in sorted(health_multipliers(catalog[dungeon], templates).items()):
+            out.append(f"health|{dungeon}|{npc}|{value:g}")
     placed = {e for m in INSTANCE_MAPS for e in where.get(m, {}) if e in templates}
     out += [f"rank|{e}|{int(templates[e]['Rank'] != '0')}" for e in sorted(placed)]
     return out

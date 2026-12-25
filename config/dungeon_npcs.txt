@@ -1,6 +1,10 @@
 # Hostile creatures of level 40 to 63 listed on Wowhead's WoW Forever zone pages, read 2026-12-14 for
 # pipeline/upcoming_dungeons.py: every elite, and the ordinary creatures with 1,000 health or more whose pages were
-# read (none for Dire Maul, Scholomance and Blackmaw Hold; Maraudon's two without health). One creature per line: zone
+# read (Maraudon's two without health). Twenty ordinary creatures were added on 2026-12-25 because public Forever logs
+# meet them and the reading of the zone pages had left them out: fourteen of Dire Maul, Scholomance, Blackrock Depths
+# and Stratholme with the classic world database's levels and health, and the six most frequent of Blackmaw Hold with
+# their logged levels. The second Fireguard Destroyer (224386) was left out: none of 10 public runs met it. One creature
+# per line: zone
 # id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) | boss
 # flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health is
 # lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the script
@@ -254,7 +258,6 @@ zone|id|name|min|max|cls|boss|hp
 1584|16058|Volida|60|60|1|0|7476
 1584|16059|Theldren|60|60|1|1|10682
 1584|222525|Anvilrage Patrol|50|50|1|0|
-1584|224386|Fireguard Destroyer|50|51|1|0|
 2017|10381|Ravaged Cadaver|56|57|1|0|8352
 2017|10382|Mangled Cadaver|55|56|1|0|8097
 2017|10393|Skul|58|58|2|1|13065
@@ -338,6 +341,10 @@ zone|id|name|min|max|cls|boss|hp
 2057|14512|Corrupted Spirit|59|60|1|0|9020
 2057|14513|Malicious Spirit|59|60|1|0|9020
 2057|16118|Kormok|60|60|1|0|35542
+2057|10480|Unstable Corpse|58|59|0|0|3936
+2057|10481|Reanimated Corpse|58|59|0|0|1458
+2057|10485|Risen Aberration|57|58|0|0|2120
+2057|10678|Plagued Hatchling|57|59|0|0|3878
 2100|11784|Theradrim Guardian|47|48|1|0|
 2100|11790|Putridus Satyr|43|44|1|0|
 2100|11791|Putridus Trickster|44|45|1|0|
@@ -418,11 +425,24 @@ zone|id|name|min|max|cls|boss|hp
 2557|14398|Eldreth Darter|58|59|1|0|6999
 2557|14399|Arcane Torrent|59|60|1|0|16838
 2557|14506|Lord Hel'nurath|62|62|1|1|31080
+2557|11476|Skeletal Highborne|57|58|0|0|3676
+2557|11477|Rotting Highborne|58|59|0|0|3790
+2557|13022|Whip Lasher|54|54|0|0|1900
+2557|13036|Gordok Hound|57|59|0|0|3878
+2557|13160|Carrion Swarmer|57|58|0|0|835
+2557|13276|Wildspawn Imp|56|56|0|0|3644
+2557|14400|Arcane Feedback|59|60|0|0|1924
 16554|247237|Blackmaw Berserker|55|57|1|0|
 16554|250023|Blackmaw Thrall|55|57|1|0|
 16554|250027|Blackmaw Headhunter|55|57|1|0|
 16554|255347|Legashi Slayer|55|57|1|0|
 16554|255394|Blackmaw Champion|57|57|1|0|
+16554|247249|Felfire Imp|55|56|0|0|
+16554|249064|Ethereal Spider|55|56|0|0|
+16554|255247|Swarming Imp|55|56|0|0|
+16554|268865|Festering Swarmer|55|56|0|0|
+16554|268878|Flesh Maggot|55|55|0|0|
+16554|277474|Blackmaw Devotee|56|57|0|0|
 1176|7276|Zul'Farrak Dead Hero|45|46|0|0|1919
 1176|7787|Sandfury Slave|43|44|0|0|1337
 1176|7788|Sandfury Drudge|44|45|0|0|2218
@@ -472,6 +492,8 @@ zone|id|name|min|max|cls|boss|hp
 1584|8933|Cave Creeper|50|52|0|0|5928
 1584|9436|Spawn of Bael'Gar|50|50|0|0|2769
 1584|16095|Gnashjaw|60|60|0|0|3052
+1584|8901|Anvilrage Reservist|54|55|0|0|772
+1584|9956|Shadowforge Flame Keeper|54|55|0|0|772
 2017|10390|Skeletal Guardian|55|56|0|0|2915
 2017|10391|Skeletal Berserker|56|57|0|0|2784
 2017|10399|Thuzadin Acolyte|59|60|0|0|3052
@@ -479,6 +501,7 @@ zone|id|name|min|max|cls|boss|hp
 2017|10955|Summoned Water Elemental|55|56|0|0|1350
 2017|11030|Mindless Undead|56|57|0|0|1114
 2017|11054|Crimson Rifleman|60|60|0|0|3052
+2017|10387|Vengeful Phantom|56|57|0|0|822
 2100|11783|Theradrim Shardling|46|46|0|0|
 2100|11789|Deep Borer|46|48|0|0|
 16620|255262|Alcaz Chaplain|49|51|1|0|

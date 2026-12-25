@@ -96,6 +96,7 @@ Dire Maul|14349|Pimgib
 Dire Maul|14398|Eldreth Darter
 Dire Maul|14399|Arcane Torrent
 Dire Maul|14506|Lord Hel'nurath
+Dire Maul|14400|Arcane Feedback
 Maraudon|11793|Celebrian Dryad
 Maraudon|12224|Cavern Shambler
 Maraudon|12225|Celebras the Cursed
