@@ -839,6 +839,10 @@ class ItemScoresTest(unittest.TestCase):
         # 1 landed swing a second x 2% = 0.02 procs a second, 0.02 / (1 + 0.02 x 120) with the cooldown;
         # up 60 x that of combat. 21 x uptime Stamina and Agility (weights 1 and 0.5), less the worn belt's 3.
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * 1.2 / 3.4 * 1.5 - 3, places=1)
+        # With the table's share of swings that do damage, the others roll nothing: 0.0156 procs a second.
+        self.cache.effect_defaults.struck_hurts = 0.78
+        lines = self.render(link, texts=["Mark", effect])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * 0.936 / 2.872 * 1.5 - 3, places=1)
         # Pack has no rates in this table: the proc counts as nothing, and the row still shows.
         self.assertEqual(dict(lines)["  Pack"], "-3.0")
 

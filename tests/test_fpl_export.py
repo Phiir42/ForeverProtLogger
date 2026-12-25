@@ -725,11 +725,12 @@ class ItemRecord(unittest.TestCase):
         self.assertEqual(effect["cooldown_s"], 120)           # constants.yaml struck_cooldowns
         self.assertEqual(effect["seconds"], 60)
         self.assertEqual(set(effect["stats"]), {"Strength", "Agility", "Stamina", "Intellect", "Spirit"})
-        # 1 landed swing a second: 0.02 procs a second, up 0.02 x 60 / (1 + 0.02 x 120) of combat
+        # 1 swing a second that reaches you, 0.78 of them doing damage: 0.0156 procs a second, up 0.0156 x 60 /
+        # (1 + 0.0156 x 120) of combat
         rates = dict(item_effects.rates({}), struck=1.0)
         got = model_modes.use_effect_stats(r, {"PULL_INTERVAL": 60, "ITEM_RATES": rates})
-        self.assertAlmostEqual(got["Stamina"], 21 * 1.2 / 3.4)
-        self.assertAlmostEqual(item_effects.uptime(dict(effect, cooldown_s=0), rates), 1 - math.exp(-0.02 * 60))
+        self.assertAlmostEqual(got["Stamina"], 21 * 0.936 / 2.872)
+        self.assertAlmostEqual(item_effects.uptime(dict(effect, cooldown_s=0), rates), 1 - math.exp(-0.0156 * 60))
         # 2 enemies at 2 s, defense 250 against level 50 (miss 5%), dodge 6%, parry 5%, a quarter from behind
         inputs = dict(CHAR=dict(DEF=250, DODGE=6, PARRY=5), FIGHT=dict(N_MOBS=2, MOB_SPEED=2.0, MOB_LVL=50, BEHIND=.25))
         self.assertAlmostEqual(item_effects.rates(inputs)["struck"], 1.0 * (.75 * .84 + .25 * .95))

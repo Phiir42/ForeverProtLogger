@@ -422,6 +422,8 @@ class EnemyActions(PullState):
             self._resolve()
         mine["taken"] += amount
         self._items(i, "struck")
+        if amount > 0:
+            self._items(i, "hurt")
         if blocked:
             self._items(i, "block")
         # what the swing brings back on the enemy; a hit that kills it ends the rest

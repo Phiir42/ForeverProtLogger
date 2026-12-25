@@ -561,6 +561,12 @@ def rate_sd(effect):
 DEFAULTS = dict(
     hit_ppm=1.95,         # median of the 137 weapon rates wowsims/forever measured on Forever (config/proc_rates.yaml)
     struck_chance=0.05,   # judgement: "when struck ... has a chance" with no number
+    # The share of the swings that reach you (not missed, dodged or parried) that do damage. A "when struck" proc with a
+    # chance rolls only on those: LOG, Mark of the Chosen had no proc of its own on 568 fully blocked and 562 fully
+    # absorbed swings while ready, where an equal rate gives 11.8 and 11.7 (15 to 19 December), and wowsims/forever's log
+    # of a Skullflame Shield wearer agrees. LOG, 202 pulls of level 45 and up of 13 to 19 December: full blocks 9.7%, full
+    # absorbs 12.6% of such swings; the share is 0.76 with 5 or more enemies, 0.81 to 0.84 otherwise.
+    struck_hurts=0.78,
     spell_chance=0.10,    # judgement: "chance on harmful spellcast" with no number
     attack_chance=0.05,   # judgement: "dealing damage has a chance" / "chance on melee autoattack and spellcast"
     block_chance=1.0,     # "Chance on block" with no number: every block (Krol'dok Resolve, measured 31.5 per block)
@@ -709,8 +715,8 @@ def _struck_rates(c, f):
     """(enemy swings that strike you a second, landed hit size, magic damage a second, magic hits a second) from the
     CHAR and FIGHT inputs."""
     # struck: enemy swings that reach you per second, less misses, dodges and parries (a swing from behind can only
-    # miss). Blocks and crits count. Whether Forever's "when struck" procs also roll on dodged or parried swings is
-    # unmeasured, so this is the lower of the two readings.
+    # miss). Blocks and crits count, full blocks and full absorbs included: proc_rate leaves those out for a proc
+    # (DEFAULTS["struck_hurts"]).
     miss = max(0.0, 5 + 0.04 * ((c.get("DEF") or 0) - (f.get("MOB_LVL") or 0) * 5)) / 100
     front = max(0.0, 1 - miss - ((c.get("DODGE") or 0) + (c.get("PARRY") or 0)) / 100)
     behind = f.get("BEHIND") or 0.0
@@ -777,6 +783,8 @@ def proc_rate(effect, r):
                                 "damage" and trig == "struck"):
         return opportunity
     chance, ppm = effect.get("chance"), effect.get("ppm")
+    if trig == "struck" and chance != 1:
+        opportunity *= d.get("struck_hurts", 1.0)
     if chance is None and ppm is None:
         if trig == "hit":
             ppm = d["hit_ppm"]
