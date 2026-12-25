@@ -148,7 +148,7 @@ def _trinket_lines(cache):
                      f"({plan['gain']:+.1f} Stamina equivalents)")
         rows.append(f"- {goal.title()}: {text}.")
     return ["", "## Trinkets for a whole run", "", "One pair for every pull size and boss, weighted by how often you "
-            "meet each.", "", *rows] if rows else []
+            "meet each. A pull size that suits another pair can score below your worn gear.", "", *rows] if rows else []
 
 
 def _set_lines(cache, loadouts):

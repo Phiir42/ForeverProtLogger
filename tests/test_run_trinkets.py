@@ -107,7 +107,11 @@ class RunTrinkets(unittest.TestCase):
                          ("Wear", "one of the two trinkets for a whole run"))
         self.assertEqual(inventory_verdicts.verdict(self.jewel, cache, "b"),
                          ("Keep", "wear it while Cloud cools down"))
-        self.assertIn(scores.item_key("item:502"), cache["loadouts"])
+        # The totals of a set say nothing about the third trinket, which the set does not hold.
+        self.assertNotIn(scores.item_key("item:502"), cache["loadouts"])
+        cache["run_trinkets"] = dict(survival=plan["balanced"])
+        self.assertEqual(inventory_verdicts.verdict(self.jewel, cache, "b"),
+                         ("Keep", "wear it while Cloud cools down"))
 
     def test_the_time_covered_follows_the_cooldown(self):
         self.assertEqual([run_trinkets.cover(s) for s in (300, 600, 900, 1800, 3600)], [0, .78, .85, .91, .91])

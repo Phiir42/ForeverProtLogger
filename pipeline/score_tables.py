@@ -457,13 +457,7 @@ def settle_trinkets(profiles, weights):
     owned = found[0][1]["owned"]
     for profile, run in found:
         pins = {goal: run["pairs"][pick["pair"]][0] for goal, pick in chosen.items()}
-        fills = {goal: owned[pick["fill"]] for goal, pick in chosen.items() if "fill" in pick}
         profile["gear"] = run["refit"](pins=pins)
-        for goal, item in fills.items():
-            # A best set needs the third trinket too, so the inventory verdict keeps it.
-            pieces = profile["gear"]["selected"].setdefault(goal, [])
-            if item.get("link") and (item["link"], item["name"]) not in pieces:
-                pieces.append((item["link"], item["name"]))
     return {goal: _trinket_entry(pick, owned, found) for goal, pick in chosen.items()}
 
 

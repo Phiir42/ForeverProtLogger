@@ -194,12 +194,15 @@ def _combat_use(item, cache, scores, level):
 
 
 def _run_trinket(item, cache):
-    """The part of an item in the balanced set's trinkets for a whole run, if it has one."""
-    plan = (cache.get("run_trinkets") or {}).get("balanced") or {}
-    if any(worn["item"] == item.get("item_id") for worn in plan.get("wear") or ()):
+    """The part of an item in the trinkets for a whole run, if it has one. A pair for survival alone counts as a best set
+    (_in_balanced_set), but its third trinket is in no set."""
+    plans = cache.get("run_trinkets") or {}
+    if any(worn["item"] == item.get("item_id") for worn in (plans.get("balanced") or {}).get("wear") or ()):
         return "Wear", "one of the two trinkets for a whole run"
-    if plan.get("fill") and plan["fill"]["item"] == item.get("item_id"):
-        return "Keep", f"wear it while {plan['use']['name']} cools down"
+    for goal in ("balanced", "survival"):
+        plan = plans.get(goal) or {}
+        if plan.get("fill") and plan["fill"]["item"] == item.get("item_id"):
+            return "Keep", f"wear it while {plan['use']['name']} cools down"
     return None
 
 
