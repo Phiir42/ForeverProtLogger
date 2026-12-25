@@ -187,7 +187,6 @@ function R.sample(now)
             end
         end
         if not p.boss and isBoss() then p.boss = true end
-        if R.emergency then R.emergency.tick(now) end
         if R.itemCues then R.itemCues.tick(now) end
         if R.stunCue then R.stunCue.tick(now) end
         if R.partyMark then R.partyMark.tick(now) end
