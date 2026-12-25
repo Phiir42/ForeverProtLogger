@@ -15,8 +15,6 @@ local COL = (W - 8 - 2 * PAD - 2 * GAP) / 2     -- a column's content, with GAP 
 local WHITE, MUTED = { 1, 1, 1 }, { 0.73, 0.72, 0.71 }
 local SIZES = { body = 15, small = 13, number = 13 }
 local SWAPS = 5                             -- the equipment page lists the rest
--- The rotation objective in the settings, as the gear tables name it (GOALS in ItemScores.lua).
-local GOAL = { speed = "damage", sustain = "mana", threat = "threat", survival = "survival" }
 local ROLE = { TANK = "guard", HEALER = "heal", DAMAGER = "cross" }
 
 local function hex(c)
@@ -124,7 +122,7 @@ end
 function P.swaps()
     local swaps = ns.gear and ns.gear.swaps
     if not swaps then return nil, "The gear comparison isn't available." end
-    local ok, list, why = pcall(swaps, GOAL[R.savedSettings().objective] or "balanced")
+    local ok, list, why = pcall(swaps, ns.trinkets and ns.trinkets.goal())
     if not ok then return nil, "The gear tables couldn't be read." end
     if type(list) ~= "table" then return nil, why or "No gear recommendations yet." end
     return list
@@ -228,7 +226,7 @@ local function swapRow(row, s, i)
     local slot = names and names[s.slot] or "slot"
     local change = from.name and "Replace " .. from.name or "Equip in the " .. slot .. " slot"
     local pulls = s.pulls and #s.pulls > 0 and (ns.gear.pullNames(s.pulls) or "every pull")
-    row.sub:SetText(change .. (pulls and "\n" .. pulls:gsub("^%l", string.upper) or ""))
+    row.sub:SetText(change .. (s.when and "\n" .. s.when or pulls and "\n" .. pulls:gsub("^%l", string.upper) or ""))
     local bank = plainString(to.where) and to.where:lower() == "bank"
     row.action:SetText(s.uncertain and "Uncertain" or bank and "In bank" or "Swap")
     colour(row.action, s.uncertain and UI.C.muted or UI.C.todo)
@@ -632,7 +630,7 @@ function P.reasons()
     if type(scores) == "table" then
         out[#out + 1] = { title = "Equipment", text = "The simulator compares your current gear with loadouts you can "
             .. "make from your bags and bank. It accounts for enchants and set bonuses, and how often you can "
-            .. "use items like trinkets." }
+            .. "use items like trinkets. You can't change trinkets in combat, so every pull size gets the same two." }
     end
     out[#out + 1] = { title = "Aura and blessings", text = "The simulator picks an aura for your usual pulls and "
         .. "a blessing for you. Healers get Wisdom, because running out of mana was their problem in your logs. Everyone "

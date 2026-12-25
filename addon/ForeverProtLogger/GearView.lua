@@ -191,7 +191,10 @@ local function refresh(cache, swap)
     swap.uncertain = swap.changed or not swap.clear
 end
 
--- The swaps of the best owned sets for a goal, those for the most pulls first, including the ones you have made.
+local function idOf(key) return key and tonumber(key:match("^item:(%d+)")) end
+
+-- The swaps of the best owned sets for a goal, those for the most pulls first, including the ones you have made. Then the
+-- trinket change to make now (TrinketPlan.lua). Or nil and why there are none.
 local function allSwaps(goal)
     local cache, why = gearTable()
     if not cache then return nil, why end
@@ -199,19 +202,42 @@ local function allSwaps(goal)
     if not GOALS[goal] then return nil, "No such set." end
     local sets = parse(cache, goal)
     if sets.pulls == 0 then return nil, "No set has been scored for " .. goal .. " yet." end
-    for _, swap in ipairs(sets.swaps) do refresh(cache, swap) end
-    return sets.swaps
+    local now, waiting, plan
+    if ns.trinkets then
+        now, waiting = ns.trinkets.due(goal)
+        plan = ns.trinkets.plan(goal)
+    end
+    for _, swap in ipairs(sets.swaps) do
+        refresh(cache, swap)
+        -- its use cools and the third trinket is on, as planned
+        swap.waiting = waiting and not swap.worn and idOf(swap.to.key) == plan.use.item or false
+    end
+    return sets.swaps, now
 end
 
 -- The swaps left to make for a goal (default balanced); an empty list when there are none. Each: { slot, from = { name,
 -- link } (no name for an empty slot), to = { name, link, where }, pulls = { profile labels }, gain, gainHigh (Stamina
 -- equivalents over those pulls; nil when a set changes several slots at once), uncertain }. nil and the reason when
--- there is nothing to show. The swaps are the same tables on the next call.
+-- there is nothing to show. The swaps are the same tables on the next call. The planned change of a trinket while another
+-- one cools (TrinketPlan.lua) comes first, with the reason in `when`, and a swap that waits for a cooldown is left out.
+local exchange = { to = {}, from = {} }
 function G.swaps(goal)
-    local every, why = allSwaps(goal or "balanced")
-    if not every then return nil, why end
+    local every, now = allSwaps(goal or "balanced")
+    if not every then return nil, now end
     local left = {}
-    for _, swap in ipairs(every) do if not swap.worn then left[#left + 1] = swap end end
+    if now then
+        local to = exchange.to
+        exchange.slot, exchange.from.name, to.name = now.slot, now.from.name, now.to.name
+        to.link, to.where = "item:" .. now.to.item, "Bags"
+        for _, item in ipairs(owned().bags) do
+            if idOf(item.key) == now.to.item then to.link, to.where = item.link, item.where; break end
+        end
+        exchange.when = now.back and "Its cooldown is almost over" or "While " .. now.from.name .. " cools down"
+        left[1] = exchange
+    end
+    for _, swap in ipairs(every) do
+        if not swap.worn and not swap.waiting and not (now and idOf(swap.to.key) == now.to.item) then left[#left + 1] = swap end
+    end
     return left
 end
 
@@ -245,6 +271,11 @@ function G.notes(goal)
     local cache = gearTable()
     if not cache then return {} end
     local sets, out = parse(cache, goal or "balanced"), {}
+    local plan = ns.trinkets and ns.trinkets.plan(goal or "balanced")
+    if plan then
+        out[1] = "After you use " .. plan.use.name .. ", wear " .. plan.fill.name .. " until " .. ns.trinkets.BACK
+            .. " seconds of the cooldown are left. In a dungeon, the panel tells you when."
+    end
     for _, use in ipairs(sets.uses) do
         local interval = use.lo == use.hi and tostring(use.lo) or use.lo .. " to " .. use.hi
         local when = interval == "1" and "every pull" or "about once every " .. interval .. " pulls"
@@ -295,10 +326,14 @@ function G.inventory()
             listed[item.key] = true
             local kind, loc, quality = kindOf(item.link)
             if loc and type(cache.slots) == "table" and cache.slots[loc] and quality ~= 0 then
-                local profession = E.professionOnly(item.key)
+                local plan = ns.trinkets and ns.trinkets.plan("balanced")
+                local id = plan and idOf(item.key)
+                local keep = E.professionOnly(item.key)
+                    or plan and id == plan.fill.item and "wear it while " .. plan.use.name .. " cools down"
+                    or plan and id == plan.use.item and "one of the two trinkets for a whole run"
                 rows[#rows + 1] = { key = item.key, name = item.link:match("%[(.-)%]") or "Unknown item", link = item.link,
-                    place = item.where, kind = kind, word = profession and "Keep" or "Check",
-                    why = profession or "picked up since the scores were built" }
+                    place = item.where, kind = kind, word = keep and "Keep" or "Check",
+                    why = keep or "picked up since the scores were built" }
             end
         end
     end
@@ -417,7 +452,7 @@ local function paintSwap(row, swap, i)
     local pulls = "On " .. (G.pullNames(swap.pulls) or "every pull")
     if swap.gain then pulls = pulls .. "  ·  " .. range(swap.gain, swap.gainHigh) end
     color(row.name, UI.C.item)
-    row.word:SetText(swap.worn and "Worn" or swap.uncertain and "Uncertain" or "Swap")
+    row.word:SetText(swap.worn and "Worn" or swap.waiting and "Cooling" or swap.uncertain and "Uncertain" or "Swap")
     color(row.word, swap.worn and UI.C.ok or UI.C.todo)
     return paintRow(row, i, item, swap.to.name,
         (swap.from.name and "Replace " .. swap.from.name
@@ -456,7 +491,9 @@ local function paint()
     local cache, why = gearTable()
     local swaps, items, goal = nil, nil, V.goal
     if cache then
-        swaps, why = allSwaps(goal)
+        local other
+        swaps, other = allSwaps(goal)
+        if not swaps then why = other end
         items = G.inventory()
     end
     -- in combat an open page keeps what it shows

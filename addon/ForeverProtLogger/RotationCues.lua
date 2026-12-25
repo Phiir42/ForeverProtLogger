@@ -70,6 +70,7 @@ function C.panel(st)
     R.cue("note not on you", view and st.taunt)
     R.cue("note rebuff", view and st.rebuff)
     R.cue("note seal before a pull", view and st.seals)
+    R.cue("note trinket", view and st.trinket)
     R.cue("note aura", view and st.aura and st.aura ~= st.aura_running)
     R.cue("armed Holy Shield cover", view and view.survivalShare)
     local armed = view and view.costlyShare and ARMED[st.costly] or nil

@@ -21,7 +21,7 @@ local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
 -- Each note's dot; other kinds use the gold (or EllesmereUI's accent).
-local DOTS = { mana = "blue", new = "todo", prep = "ok", talent = "todo", why = "muted", taunt = "bad" }
+local DOTS = { mana = "blue", new = "todo", prep = "ok", talent = "todo", why = "muted", taunt = "bad", trinket = "todo" }
 
 -- Rotation.lua loads first (the .toc order) and shares these two helpers. If it failed to load, this file
 -- still loads, with its own copy of secret(); nothing draws the panel then.
@@ -757,7 +757,7 @@ local function same(st, last)
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.auraSizes ~= last.auraSizes
         or st.seals ~= last.seals or st.eui ~= last.eui or st.tips ~= last.tips
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
-        or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent
+        or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent or st.trinket ~= last.trinket
         or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff
         or st.survival ~= last.survival or st.costly ~= last.costly or st.costlyShare ~= last.costlyShare then
         return false
@@ -947,6 +947,8 @@ local function fillRows(st)
     -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
     if st.taunt then addNote("taunt", st.taunt) end
     if st.rebuff then addNote("aura", "Rebuff: " .. st.rebuff) end
+    -- Between dungeon pulls, a trinket to put on: the time for it ends with the next pull.
+    if st.trinket then addNote("trinket", st.trinket) end
     if detail then
         if st.because then
             addNote("why", st.because .. (st.history and " (" .. st.history .. " kills)" or "")

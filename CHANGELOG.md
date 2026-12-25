@@ -75,6 +75,12 @@
   fight.
 - An absorb or a heal over time that the PC has not valued is named as not counted, instead of being read as damage or as a
   single heal.
+- The suggested sets hold the same two trinkets for every pull size and boss, the best pair over your usual mix of pulls. Before,
+  they asked for a change by pull size, which you can't make in combat.
+- When one of the two is worn for a use with a cooldown of 10 minutes or more, such as Chained Essence of Eranikus, the plan
+  names a third trinket to wear while it cools. Between pulls in a dungeon, the panel shows "Put on: Jewel of the Guard
+  Captain" after the use and "Put back: Chained Essence of Eranikus" when 60 seconds of the cooldown are left. In the
+  simulator that saves 0.4% of the survival cost and adds 1 to 2% threat. "Prep reminders" in the settings turns it off.
 
 ## 0.5.161 (2026-12-24)
 
