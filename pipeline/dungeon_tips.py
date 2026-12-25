@@ -23,12 +23,13 @@ it whichever name GetInstanceInfo returns.
 from collections import Counter
 from pathlib import Path
 
+from pipeline.upcoming_dungeons import mana_ids as mana_ids  # rotation_data reads it here
+
 LONG_SECONDS = 15.0
 MAX_NAMES = 5
 TRASH_PROFILES = {"Solo", "2–4", "5+"}
 MANA = 0                    # the advanced log fields' power type for mana
 TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "creature_types.txt"
-MANA_FILE = TYPES_FILE.with_name("dungeon_mana.txt")
 # Other instance names for a catalog dungeon. Wowhead's WoW Forever zone 1477 is "The Temple of Atal'Hakkar"
 # (read 17 December 2026); the catalog and the classic map call it Sunken Temple. GetInstanceInfo returns "Sunken
 # Temple" too, which the addon turns into the log's name (L.LOG_NAMES in Rotation.lua).
@@ -48,12 +49,6 @@ def creature_types(path=TYPES_FILE):
 def exorcism_ids(path=TYPES_FILE):
     """The creature IDs config/creature_types.txt lists as Undead or Demon."""
     return set(creature_types(path))
-
-
-def mana_ids(path=MANA_FILE):
-    """The creature IDs config/dungeon_mana.txt lists as having a mana bar."""
-    return {int(line.split("|")[1]) for line in path.read_text(encoding="utf-8").splitlines()
-            if line and not line.startswith("#")}
 
 
 def has_mana(enemy, mana):

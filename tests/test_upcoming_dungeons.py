@@ -7,6 +7,7 @@ from pathlib import Path
 import checkout_paths  # noqa: F401
 from pipeline import enemy_lifetimes
 from pipeline import rotation_cumulative as rc
+from pipeline import trash_magic
 from pipeline import upcoming_dungeons as up
 
 KINDS = dict(curve=[3.0, 0.045], hit_shift=0.0, speed=2.0, uptime=0.7, kinds={})
@@ -173,6 +174,39 @@ class Projection(unittest.TestCase):
         self.assertEqual(up.project_enemy(enemy(), fireguard, met, self.fit)["kind"]["swing_school"], 1)
         other = up.project_enemy(enemy(), CATALOG["Near Dungeon"][0], KINDS, self.fit)
         self.assertEqual(other["kind"]["swing_school"], 1)
+
+    def test_trash_of_a_classic_dungeon_casts_at_the_public_rate(self):
+        # 400 enemies seen for 60 s each: the mean magic a second is the dungeon's, 38.2 in Scholomance with a mana bar.
+        for mana, rate in ((True, 38.2), (False, 12.7)):
+            creature = dict(CATALOG["Near Dungeon"][0], id=900, trash_magic=trash_magic.rule("Scholomance", mana))
+            total = sum(a for k in range(400) for t, a in up.project_enemy(
+                dict(enemy(), first=float(k), life=60.0), creature, KINDS, self.fit)["magic"])
+            self.assertAlmostEqual(total / 400 / 60 / rate, 1.0, delta=0.2)
+
+    def test_the_rule_keeps_physical_abilities_and_leaves_other_creatures_alone(self):
+        e = dict(enemy(), first=2.0, life=30.0, magic=[(4.0, 100.0)], other=[(6.0, 80.0)])
+        creature = dict(CATALOG["Near Dungeon"][0], level=58)
+        old = up.project_enemy(e, creature, KINDS, self.fit)
+        new = up.project_enemy(e, dict(creature, trash_magic=trash_magic.rule("Stratholme", True)), KINDS, self.fit)
+        self.assertEqual(old["magic"][0][0], 4.0)
+        self.assertAlmostEqual(new["other"][0][1], old["other"][0][1] / 2)
+        self.assertTrue(all(2.0 <= t < 32.0 for t, _ in new["magic"]))
+
+    def test_an_enemy_without_a_recorded_death_casts_to_the_end_of_the_pull(self):
+        creature = dict(CATALOG["Near Dungeon"][0], id=900, trash_magic=trash_magic.rule("Scholomance", True))
+        times = [t for k in range(50) for t, _ in up.project_enemy(
+            dict(enemy(), first=10.0 + k / 100, life=None, magic=[(1.0, 5.0)]), creature, KINDS, self.fit,
+            seconds=40.0)["magic"]]
+        self.assertGreater(max(times), 35.0)
+        self.assertTrue(all(10.0 <= t < 40.0 for t in times))
+
+    def test_only_trash_of_the_five_classic_dungeons_gets_a_rule(self):
+        catalog = up.load_catalog()
+        ruled = {name for name, creatures in catalog.items() if any(c.get("trash_magic") for c in creatures)}
+        self.assertEqual(ruled, set(trash_magic.RATES))
+        self.assertFalse(any(c["boss"] and c.get("trash_magic") for creatures in catalog.values() for c in creatures))
+        fireguard = next(c for c in catalog["Blackrock Depths"] if c["id"] == 8909)     # has a mana bar
+        self.assertEqual(fireguard["trash_magic"], trash_magic.rule("Blackrock Depths", True))
 
     def test_boss_pull_takes_the_dungeons_boss_and_seeded_trash(self):
         boss = dict(row(profile="Old Boss", enemies=[enemy(name="Old Boss", hp=20000, party=16000), enemy()]),
