@@ -5,6 +5,10 @@
 - The upgrade plan and the item tooltips have the PC's score for seven more items that you can buy or earn outside a
   dungeon: The Immovable Object, Avalanchion's Stony Hide, Skullflame Shield, Sacred Protector, Antique Bulwark,
   Enchanted Thorium Helm and Sapphiron's Scale Boots. The plan also says that Lightforge Gauntlets bind on equip.
+- Golden Banana (Use: +16 to all stats for 15 seconds) counts its longer duration in Forest and Grassland areas as well as
+  its doubled strength. It was worth half as much there as it should be.
+- Trinkets below your level by more than ten levels keep a value in the tooltip. Uses that raise your shield's block value
+  count.
 - Pulls projected for the dungeons you have not run yet use Blizzard's change of 1 December: enemies of the level 50 and higher
   dungeons deal 10% more damage, spells included. At level 54 no order, aura or verdict changes.
 - A "when struck" proc, such as Mark of the Chosen's, now counts only on swings that hurt you. In your logs it never came
@@ -58,6 +62,15 @@
 - The Holy Shield hit that Shieldsworn adds to Holy Strike now counts its critical hits: 0.3 to 0.9% more threat in the plan.
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
+
+## 0.5.162 (2026-12-25)
+
+- The tooltip counts "Use" effects on items that are not in the score table. The game hands the addon "(5 Min Cooldown)"
+  in a coded form that it did not read. So 126 of the 161 different "Use" lines with a cooldown on items near level 54 said
+  "Not counted", and most of the others counted as nothing. All of them now show a value or the reason they have none in a
+  fight.
+- An absorb or a heal over time that the PC has not valued is named as not counted, instead of being read as damage or as a
+  single heal.
 
 ## 0.5.161 (2026-12-24)
 

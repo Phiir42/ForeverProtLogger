@@ -13,6 +13,16 @@ local function read(fn, ...)
     if ok and not (issecretvalue and issecretvalue(value)) then return value end
 end
 
+-- "|4one:many;" picks a word by the number before it. Tooltip data holds the code itself, "(5 |4Min:Min; Cooldown)",
+-- and the client resolves it only when it draws the line (as U.strip in ForeverProtLogger.lua).
+local function resolvePlurals(t)
+    if not t:find("|4", 1, true) then return t end
+    t = t:gsub("([%d%.,]*%d)(%s*)|4([^:;|]*):([^;|]*);", function(n, space, one, many)
+        return n .. space .. (tonumber(n) == 1 and one or many)
+    end)
+    return (t:gsub("|4[^:;|]*:([^;|]*);", "%1"))
+end
+
 -- Keep the enchant, gem positions, suffix, instance context and bonus/modifier
 -- fields. The unique ID, viewer level/spec and owner GUID are display metadata.
 -- Keep this in step with the Python score generator's item key.
@@ -301,11 +311,14 @@ local function readEffect(t, id, cache)
     local what, v, pct, n, unit = rest:match("^[Ii]ncreas%a* (.-) by ([%d.]+)(%%?) for (%d+) (%a+)")
     if what then
         what = what:lower():gsub("^your ", ""):gsub("^up to ", "")
-        local stats = what == "all stats" and ALL_STATS or what == "all resistances" and RESISTANCES or { buffWords[what] }
+        local stats = (what == "all stats" or what == "all attributes") and ALL_STATS or what == "all resistances" and RESISTANCES or { buffWords[what] }
         if not stats[1] or (pct == "%") ~= (stats[1]:find("(1%)", 1, true) ~= nil) or not TIME_UNITS[unit] then return end
         e.kind, e.stats, e.amount, e.seconds = "stats", stats, tonumber(v), tonumber(n) * TIME_UNITS[unit]
         return e
     end
+    -- "Absorbs 442 to 538 physical damage" is not damage dealt, and "Restores 50 health every 3 sec" is not one heal of
+    -- 50. The PC reads such lines (line_values); one it has no value for is named as not counted.
+    if rest:lower():find("absorb", 1, true) or rest:find(" every ", 1, true) then return end
     local low, high, school = rest:match("(%d+) to (%d+) (%a+) damage")
     if not low then
         low, school = rest:match("(%d+) (%a+) damage")
@@ -597,6 +610,7 @@ local function previewStats(link, data, cache)
         if not plain(line, "table") then return nil, "unsaved" end
         if issecretvalue and (issecretvalue(line.leftText) or issecretvalue(line.rightText)) then return nil, "unsaved" end
         local t = plain(line.leftText, "string") and line.leftText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or ""
+        t = resolvePlurals(t)
         -- The tooltip is still loading: stats read now would count the item as having none.
         if t == "Retrieving item information" or t == RETRIEVING_ITEM_INFO then return nil, "unsaved" end
         local low, high = t:match("^(%d+) %- (%d+) Damage$")
