@@ -302,7 +302,8 @@ names no casts and leaves out the Holy Shield and mana lines.
 
 The watcher starts `after_run.py --auto` while no save waits to be built, at most every 5 minutes, and stops it when
 one arrives, so the comparison never delays the tables; it starts over at the next quiet moment. Its output goes to
-`inputs\auto\after-run.log`. A run that fails three times gets a report naming the error and is not tried again.
+`inputs\auto\after-run.log`. A run that fails three times gets a report naming the error and is not tried again
+unless later pulls of it arrive. Then it is reported anew, as is a run whose report covers only its first part.
 On its first start the job reports runs finished in the last day only; `after-run\state.json` holds that start.
 
 ```powershell
