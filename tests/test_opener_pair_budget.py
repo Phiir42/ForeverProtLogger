@@ -13,6 +13,14 @@ class PairBudget(StyledBase):
             s["Holy Shield"].cost = 135
             s.Consecration.cost = 288
             C_Spell.IsSpellUsable = function() return true, false end
+            -- The client lists the table's prices, and Consecration at `full`: what your mana is known to cover.
+            full = 288
+            local names = {}
+            for name, spell in pairs(s) do names[spell.spell_id] = name end
+            C_Spell.GetSpellPowerCost = function(id)
+                local cost = names[id] == "Consecration" and full or s[names[id]] and s[names[id]].cost or 0
+                return {{type=0, cost=cost, minCost=cost, costPerSec=0, requiredAuraID=0}}
+            end
             UnitPower = function() return balance end
             balance = Mock.secret("number", "mana")
             Mock.addon.rotation.R.rebuild()
@@ -41,7 +49,12 @@ class PairBudget(StyledBase):
                 p.priority = {"Holy Strike", "Judgement", "Swift Judgement"}
             end
         """)
+        # Holy Strike and Judgement cost 215 together.
+        g.G.full = 214
         self.assertEqual(self.both(), ("Holy Strike", "Swift Judgement"))
+        g.G.full = 215
+        self.assertEqual(self.both(), ("Holy Strike", "Judgement"))
+        g.G.full = 214
         g.G.balance = 215
         self.assertEqual(self.both(), ("Holy Strike", "Judgement"))
         g.G.balance = 214
