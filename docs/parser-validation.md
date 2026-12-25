@@ -33,6 +33,22 @@ health times 1.30 was too low because classic casters have less health than figh
 
 The logs' values are in parentheses. Their hits are those at the creature's full attack power, because a lowered attack power is the group's doing.
 
+**What it does to the advice** (his character at level 55, and raised to 60; the old enemies against the new ones, same healer and same dice).
+The pulls get easier: survival cost falls by 4 to 15% at 55 and by 0 to 8% at 60. No aura changes, and none of 1,206 scores of 402 purchasable
+items changes sign outside its margin (rank correlation 0.99). At 55 one owned item's thin Keep, Horns of Eranikus, becomes Sell; at 60 no
+verdict changes. The old ability orders were then scored on the new enemies with the same dice:
+
+| Order changed for | Survival cost of the old order against the new | Threat |
+|---|---:|---:|
+| 2 to 4 enemies, 55 and 60 | 0.0 and 0.0% | 0.0 and 0.0% |
+| 5 or more, 55 | +0.6% (error 0.16) | -1.0% |
+| 5 or more, 60 | -0.2% (0.1) | +1.5% |
+| Boss, 55 | -0.2% (0.4) | 0.0% |
+| Boss, 60 | +0.9% (0.2) | -1.8% |
+
+At 60 with 5 or more enemies the search missed the better old order, because it compares only close neighbours of its first result. A refresh with
+installed tables starts from the installed orders.
+
 **Limits.**
 
 - The ordinary share is set to the logged one, so its agreement is no test. Health and hits are not fitted to the dungeon, except the hits of four
