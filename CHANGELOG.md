@@ -75,6 +75,9 @@
 
 ## 0.5.163 (2026-12-25)
 
+- Your Blessing of Protection on another player no longer hides your own emergency cues for 50 seconds. The addon counted the
+  other player's Forbearance as yours and took away the cues for Templar's Bulwark and Divine Shield. In your Sunken Temple run
+  of 24 December this happened once, while your health was high enough that no cue was due.
 - The rotation panel keeps one size and place. A pull, a boss's name, a cue or a reminder no longer makes it taller or wider,
   so it can't grow over your other frames. "Likely next", the cues and the reminders share a fixed area under the action.
   Auto width is now 300. A text that is too long ends in "...".
