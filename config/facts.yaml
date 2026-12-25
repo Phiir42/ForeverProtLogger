@@ -945,7 +945,9 @@ facts:
     before armor gives 20.0, after armor 51. Hits under 100 before armor (89) kept half of their size. It fired on 6.1 to 6.3% of
     the swings that did damage, and 520 gaps were 30.0 s or longer, as the client data says. A block then takes its full
     amount (199 blocked swings lost 21.8 +/- 1.0, predicted 20.7), and a critical hit doubles what is left (30 lost 40.0 +/- 2.3,
-    predicted 41.1). Not measured are spells and other items with such a line.
+    predicted 41.1). Not measured are crushing swings, spells, special attacks and other items with such a line. Spells and special
+    attacks lose the whole 51 in the simulator, because a recording has only their size after armor. For a physical special
+    attack that is about 2.5 times too much, so the item is worth at most a fifth less than its score says.
   feeds: [model/pull_incoming.py, model/item_effects.py, model/ability_formulas.py]
   checks:
     - {at: model/ability_formulas.py, expr: "FLAT_REDUCTION_CAP", equals: 0.5}
