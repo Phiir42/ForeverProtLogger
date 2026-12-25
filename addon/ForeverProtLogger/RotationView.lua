@@ -37,7 +37,6 @@ local CONDITION = { [HAMMER] = "Target below 20% health" }
 -- Holy Shield 1.5 s before every pull makes 1.3 +/- 0.2% more threat over eight recorded runs, in each of them, for no
 -- more survival cost: its global cooldown falls before the fight (research/whole_openers.py, 24 December 2026).
 local SHIELD, SHIELD_BEFORE = "Holy Shield", "About a second before you pull"
-local PLACE = { first = "first in the order", early = "early in the order", last = "last in the order" }
 
 local function tables()
     if type(L) ~= "table" or type(L.data) ~= "function" then return nil end
@@ -136,18 +135,8 @@ function REF.priority(key)
     local d, out = tables(), {}
     local profile = d and profileOf(d, key)
     if not profile then return out end
-    local listed = {}
-    for _, name in ipairs((orderOf(profile))) do
+    for _, name in ipairs(L.undeadOrder(profile, d, (orderOf(profile)))) do
         out[#out + 1] = { spell = name, note = noteOf(profile, d, name, CONDITION[name] or PURPOSE[name] or "") }
-        listed[name] = true
-    end
-    for _, name in ipairs({ EXORCISM, HOLY_WRATH }) do
-        local place = profile[name == EXORCISM and "exorcism" or "holy_wrath"]
-        if place and not listed[name] and d.spells[name] then
-            local note = noteOf(profile, d, name, PURPOSE[name])
-            if not profile.solo and PLACE[place] then note = note .. ", " .. PLACE[place] end
-            out[#out + 1] = { spell = name, note = note }
-        end
     end
     return out
 end
@@ -190,7 +179,20 @@ local function paintRow(row, item, i)
     return ROW
 end
 
-local function footnote(key, available, goal)
+-- Why the highlight skips Exorcism on an Undead or Demon at this pull size while another size has it. The build compares each
+-- size with and without it (live_encounters.exorcism_check); 2-4 enemies were compared over whole runs (research/README.md).
+local LEFT_OUT = "Exorcism is left out here on purpose, also against Undead and Demons: in the simulation its mana did as much or "
+    .. "more in the other casts. "
+local function exorcismNote(profile)
+    local d = tables()
+    if not d or not profile or profile.exorcism or not d.spells[EXORCISM] then return "" end
+    for _, p in ipairs(d.profiles) do
+        if p.exorcism then return LEFT_OUT end
+    end
+    return ""
+end
+
+local function footnote(key, available, goal, profile)
     if not available then return "No rotation available for this pull size yet." end
     if key == "solo" then
         return "The live highlight follows this order when you are not in a group. Against 2-4 enemies it leaves out Hammer "
@@ -202,6 +204,7 @@ local function footnote(key, available, goal)
     return (goal ~= "auto" and "Your current goal is " .. (objectives[goal] or goal) .. ". " or "")
         .. (key == "boss_adds" and "Put the opening Seal's Judgement on the boss. With five or more enemies on you, the "
             .. "highlight follows the 5+ order. " or "")
+        .. exorcismNote(profile)
         .. "Follow the live highlight when threat, health or mana changes."
 end
 
@@ -217,7 +220,7 @@ local function paint()
     win.note:ClearAllPoints()
     if pick.available then win.note:SetPoint("TOPLEFT", win.order, "BOTTOMLEFT", 0, -10)
     else win.note:SetPoint("TOPLEFT", win.tabs, "BOTTOMLEFT", 0, -GAP) end
-    win.note:SetText(footnote(pick.key, pick.available, goal))
+    win.note:SetText(footnote(pick.key, pick.available, goal, pick.profile))
     local note = UI.textHeight(win.note, pick.available and win.column or win.column * 2)
     win:SetBodyHeight(math.max(left, right + note + 10) + 112)
     win:SetCount(L.R.d and L.R.d.from_pc and L.R.d.level and "Orders built at level " .. L.R.d.level or "Built-in orders")

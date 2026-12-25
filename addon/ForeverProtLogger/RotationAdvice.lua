@@ -90,12 +90,11 @@ local function insert(order, name, place, after)
     return out
 end
 
-local function undeadOrder(profile, d)
-    local order = profile.priority
+-- `order` as it is against an Undead or Demon target. The rotation reference (RotationView.lua) lists the same one.
+function L.undeadOrder(profile, d, order)
     local exorcism = profile.exorcism and d.spells[EXORCISM] and profile.exorcism
     local wrath = profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
     if not exorcism and not wrath then return order end
-    if not exorcismTarget(d) then return order end
     local cached = withUndead[order]
     if cached then return cached end
     cached = order
@@ -103,6 +102,13 @@ local function undeadOrder(profile, d)
     if wrath then cached = insert(cached, HOLY_WRATH, wrath, AFTER_WRATH) end
     withUndead[order] = cached
     return cached
+end
+
+local function targetOrder(profile, d)
+    local order = profile.priority
+    local with = L.undeadOrder(profile, d, order)
+    if with == order or not exorcismTarget(d) then return order end
+    return with
 end
 
 -- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count); each plain read is kept in
@@ -874,7 +880,7 @@ end
 local function nextCasts(profile, d, now, c, forced)
     pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
     pkFree = math.max(now, c.free or 0)
-    pkPriority = pkTarget and undeadOrder(profile, d) or profile.priority
+    pkPriority = pkTarget and targetOrder(profile, d) or profile.priority
     for name in pairs(pkUsed) do pkUsed[name] = nil end
     local pick, rule
     if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end

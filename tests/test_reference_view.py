@@ -88,13 +88,46 @@ class Reference(Views):
         g = self.start(change=self.TABLES + 'few.exorcism = "early"; d.spells.Exorcism = { cooldown = 15, gcd = true, '
                                             'spell_id = C_Spell.GetSpellInfo("Exorcism").spellID }')
         self.assertEqual(self.names("priority", "2-4"), ["Judgement", "Swift Judgement", "Holy Shield",
-                                                         "Hammer of Wrath", FURY, "Holy Strike", "Exorcism"])
-        self.assertEqual(self.rows("priority", "2-4")[-1][1], "Undead and Demons only, early in the order")
+                                                         "Exorcism", "Hammer of Wrath", FURY, "Holy Strike"])
+        self.assertEqual(self.rows("priority", "2-4")[3][1], "Undead and Demons only")
         auto = self.names("priority", "5+")
         g.slash("/fpl rotation objective sustain")
         self.assertEqual(self.names("priority", "5+")[:2], ["Holy Shield", "Judgement"])
         self.assertNotEqual(self.names("priority", "5+"), auto)
         self.assertEqual(self.names("priority", "boss")[0], "Judgement")       # no Sustain plan: its own order
+
+    def test_exorcism_stands_where_the_live_highlight_uses_it(self):
+        rule = 'd.spells.Exorcism = { cooldown = 15, gcd = true, spell_id = C_Spell.GetSpellInfo("Exorcism").spellID }; '
+        for place in ("early", "last"):
+            with self.subTest(place=place):
+                g = self.start(change=self.TABLES + rule + f'one.exorcism = "{place}"; '
+                               'one.priority = { "Judgement", "Holy Shield", "Holy Strike" }')
+                g.setTarget({})
+                # Each pick in turn is put on cooldown, so the picks come out in the order that the highlight follows.
+                picks = g.lua.eval("""function()
+                    local r = Mock.addon.rotation.R
+                    UnitCreatureType = function() return "Undead" end
+                    local one
+                    for _, p in ipairs(r.d.profiles) do if p.label == "1 attacker" then one = p end end
+                    r.casts.seal, r.casts.seal_name = GetTime() + 30, "Seal of Fury"
+                    local out = {}
+                    for i = 1, 4 do
+                        out[i] = r.pick(one, r.d, GetTime())
+                        if out[i] then r.readyAt[out[i]] = GetTime() + 60 end
+                    end
+                    return unpack(out)
+                end""")()
+                self.assertEqual(list(picks), self.names("priority", "1"))
+                self.assertEqual(g.errors, [])
+
+    def test_the_page_says_that_exorcism_is_left_out_on_purpose(self):
+        g = self.start(change=self.TABLES + 'one.exorcism = "early"; d.spells.Exorcism = { cooldown = 15, gcd = true, '
+                                            'spell_id = C_Spell.GetSpellInfo("Exorcism").spellID }')
+        for key, said in (("1", False), ("2-4", True), ("5+", True), ("boss", True)):
+            g.ns.ui.open("rotation", key)
+            note = g.ns.rotationPage.frame.note
+            self.assertEqual("Exorcism is left out here on purpose" in note.GetText(note), said, key)
+        self.assertNotIn("Exorcism", self.names("priority", "2-4"))
 
     def test_page_opens_on_a_pull_size_without_changing_the_live_one(self):
         g = self.start(change=self.TABLES)
