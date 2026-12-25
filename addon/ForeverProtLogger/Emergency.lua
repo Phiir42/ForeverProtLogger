@@ -226,11 +226,11 @@ function E.color()
 end
 
 -- Blessing of Protection puts Forbearance on whoever receives it. UNIT_SPELLCAST_SENT names the receiver, and the end of
--- the cast doesn't. With a hidden or missing name it counts as another player: on yourself it stops you from tanking.
+-- the cast doesn't. A hidden or missing name counts as you: 20 of 29 in the logs before 22 December 2026 were.
 local receiver
 local function onYourself(name)
     if name ~= PROTECTION then return true end
-    return receiver ~= nil and receiver == UnitName("player")
+    return receiver == nil or receiver == UnitName("player")
 end
 
 -- Reads the Bulwark tooltip's Forbearance length out of combat.
@@ -255,7 +255,7 @@ end
 events:SetScript("OnEvent", function(_, event, unit, target, spellID)
     local now = GetTime()
     if event == "UNIT_SPELLCAST_SENT" then
-        receiver = not secret(target) and target or nil
+        receiver = not secret(target) and target ~= "" and target or nil
         return
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if unit ~= "player" or not plainNumber(spellID) then return end

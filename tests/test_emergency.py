@@ -164,7 +164,10 @@ class EmergencyCues(unittest.TestCase):
         sid = self.g.ns.rotation.R.book["Blessing of Protection"].spell_id
         own = self.g.lua.eval('(UnitName("player"))')
         self.health(0.3)
-        for target, shown in (("Healer", 1), (self.g.G.hiddenName, 1), (own, 0)):
+        for target, shown in (("Healer", 1), (own, 0), (self.g.G.hiddenName, 0), ("", 0)):
+            self.g.advance(51)                                      # past the Forbearance of the case before
+            self.e.refresh()
+            self.assertEqual(self.alpha("Templar's Bulwark"), 1)
             self.g.fire("UNIT_SPELLCAST_SENT", "player", target, "Cast-a", sid)
             self.g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-a", sid)
             self.assertEqual(self.alpha("Templar's Bulwark"), shown)
