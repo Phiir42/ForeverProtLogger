@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An item in your bags or bank that loses by less than the error of its score no longer reads "Sell". It reads "Keep" with
+  "too close to call" and the pull sizes, because a sale can't be taken back.
 - Force of Will is worth about half of what it was. Public logs of 20 wearers show that its 51 comes off a hit before your armor,
   where the PC had taken it off afterwards, and that it never takes more than half of a hit.
 - Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved

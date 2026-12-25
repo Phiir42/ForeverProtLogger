@@ -118,6 +118,18 @@ class VerdictTest(unittest.TestCase):
         table = cache({"a": {"scores": scores(-2, -1, -4, -5)}})
         self.assertEqual(self.run_one(item("a"), table), ("Sell", "69s 76c"))
 
+    def test_a_loss_inside_the_margin_is_kept_because_a_sale_is_final(self):
+        # Level 55, 25 December 2026: Horns of Eranikus lose by 3.8 with a margin of 31 on one enemy, and by more than
+        # the margin on the others.
+        rows = {i + 1: {"delta": d, "margin": m, "slot": 13} for i, (d, m) in
+                enumerate(((-3.8, 31), (-14.2, 11), (-18.5, 18), (-30, 20)))}
+        table = cache({"a": {"scores": rows}})
+        self.assertEqual(self.run_one(item("a"), table), ("Keep", "too close to call: single target"))
+        # Off-type armor still has to win.
+        self.assertEqual(self.run_one(item("a", subclass="Leather"), table)[0], "Sell")
+        rows[1]["delta"] = -31
+        self.assertEqual(self.run_one(item("a"), table), ("Sell", "69s 76c"))
+
     def test_off_type_must_clear_its_margin(self):
         table = cache({"a": {"scores": scores(1.5, 1.5, 1.5, 1.5, margin=1.0)}})
         self.assertEqual(self.run_one(item("a", subclass="Leather"), table)[0], "Sell")

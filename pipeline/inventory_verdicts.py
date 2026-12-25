@@ -241,6 +241,14 @@ def _combat_use(item, cache, entry, level):
     return None
 
 
+def _too_close(cache, scores):
+    """The fights in which the item's loss lies inside its error margin. A sale can't be taken back, so such an item is
+    kept until the scores tell the two apart."""
+    rows = [(p["label"], _row(scores, i)) for i, p in enumerate(cache.get("profiles") or [])]
+    return [label for label, row in rows if row and row.get("delta") is not None
+            and round(row["delta"] + (row.get("margin") or 0.0), 2) > 0]
+
+
 def _run_trinket(item, cache):
     """The part of an item in the trinkets for a whole run, if it has one. A pair for survival alone counts as a best set
     (_in_balanced_set), but its third trinket is in no set."""
@@ -290,6 +298,8 @@ def verdict(item, cache, key):
         return "Keep", profession
     if item.get("usable") and not scores:
         return "Keep", "not scored yet"
+    if item.get("usable") and not _off_type(item, level) and (close := _too_close(cache, scores)):
+        return "Keep", "too close to call: " + _fight_names(close, cache.get("profiles") or [])
     return "Sell", money(item.get("sell_price"))
 
 
@@ -322,7 +332,8 @@ def lines(found):
     out = ["", "## Bags and bank: wear, keep or sell", "",
            "Wear: the item beats the worn one in every pull size. Keep: it wins only in the named fights or "
            "situations, is a profession tool, a travel item, part of a best set, or needs a higher level. "
-           "Sell: it loses everywhere scored. Off-type armor (cloth, leather, mail) must win by 3, 2 or 1 times "
+           "Too close to call: it loses there by less than its error margin. Sell: it loses everywhere scored by more "
+           "than that. Off-type armor (cloth, leather, mail) must win by 3, 2 or 1 times "
            "its error margin.", "", "| Item | Where | Verdict | Why |", "|---|---|---|---|"]
     out += [f"| {v['name']} | {v['where']} | {v['verdict']} | {v['why']} |" for v in rows]
     if total:
