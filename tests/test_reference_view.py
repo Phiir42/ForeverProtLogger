@@ -129,6 +129,8 @@ class Reference(Views):
             self.assertEqual("Exorcism is left out here on purpose" in note.GetText(note), said, key)
             self.assertEqual("only for a single enemy." in note.GetText(note), said, key)
         self.assertNotIn("Exorcism", self.names("priority", "2-4"))
+        g.ns.ui.open("rotation", "solo")
+        self.assertIn("leaves out Hammer of Wrath and Exorcism.", note.GetText(note))
 
     def test_page_opens_on_a_pull_size_without_changing_the_live_one(self):
         g = self.start(change=self.TABLES)

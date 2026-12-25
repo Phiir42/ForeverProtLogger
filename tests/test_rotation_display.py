@@ -2335,7 +2335,12 @@ class RotationDisplay(Base):
         # As in Sunken Temple on 24 December 2026: only the order for one enemy has Exorcism, and the client hides the
         # target's type and ID, so Exorcism's own range answer finds the Undead.
         g = self.start(self.BAR + self.PLATES + """
-            TestPlates.nameplate1 = true
+            TestPlates.nameplate1 = true                       -- the target's own nameplate
+            local same = UnitIsUnit
+            UnitIsUnit = function(a, b)
+                if a == "nameplate1" and b == "target" or a == "target" and b == "nameplate1" then return true end
+                return same(a, b)
+            end
             UnitCreatureType = function() return Mock.secret("string", "type") end
             UnitGUID = function(unit) if unit == "player" then return "Player-1-1" end return Mock.secret("string", "guid") end
         """)
