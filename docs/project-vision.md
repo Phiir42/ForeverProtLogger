@@ -1,11 +1,29 @@
 # Project vision
 
-Help me make the best practical decision with the Protection Paladin I play in WoW Forever, the equipment I
-own and the party I have. Give me an answer in time to use it. Let me ask why later.
+**I want a personal theorycrafting simulator for my Protection Paladin in WoW Forever.** What I value most
+is being able to ask a question about my character, compare alternatives, and understand why the answer
+changes. For example, when does a faster weapon make up for losing spell power? Would the answer change
+if I pulled eight enemies or played with a different healer?
 
-The addon records what it can, highlights the next action and helps me prepare. I choose the pull, the target
-and every button press. The desktop runs the simulations. I use Claude and Codex to investigate surprising
-results, compare alternatives and plan future builds. Improving decisions I face in play comes first.
+My second priority is demonstrably playing better. I expect to learn the mechanics and gain confidence in
+the advice as we test predictions against actual play. I also enjoy studying obscure mechanics for their own
+sake. Keep those studies in [research](../research/README.md), available on demand without slowing ordinary
+updates or adding controls to the addon.
+
+The addon is the simulator's in-game interface. It records what it can, helps me prepare, and highlights
+the next action in time to use it. I choose the pull, the target, and every button press. The desktop runs
+the simulations. I use Claude and Codex outside the game to investigate results and plan my character.
+
+## My plans for level 60
+
+Dungeon tanking comes first. When solo, I expect to spend most of my time questing, grinding reputation,
+and farming large packs. Study difficult solo encounters and individual raid fights when I ask. My raid
+plans are open. For now, consider PvP rewards as possible upgrades for PvE.
+
+Keep the scope to this character. Test any legal Paladin talent distribution for tanking, including unusual
+hybrids. Dedicated Retribution and Holy roles and other characters can wait. Respeccing is expensive.
+Compare the best build for each activity with a single versatile tank build and the best pair I could keep
+with dual specialization. Show what I give up with each choice. Use my actual talents in the addon.
 
 ## Objective
 
@@ -61,15 +79,17 @@ I want one preparation panel with readable rows, familiar icons and the most imp
 Start with general advice, let me select a dungeon before travelling and recognize it on entry. Give useful
 first-visit advice and refine it with my runs.
 
-- Show the recommended set, actual swaps and worthwhile situational alternatives. Include enemy types, terrain
-  and boss mechanics where they change a decision. Put lessons from previous losses here in context.
+- Show the recommended set, actual swaps, and worthwhile drops in the selected dungeon. Include enemy types,
+  terrain, and boss mechanics where they change a decision. Put lessons from previous losses here in context.
 - Recommend a blessing for each party member and an aura for the group. Respect requests and account for buffs
   already provided. Include the time, mana and lost cast when comparing switches.
 - Show opening sequences by situation in cast order. Keep ordinary blessing, aura and rotation cues in their
   usual places during play.
 - Give consumables a separate toggleable checklist reachable from preparation. Show useful options, what I own
-  and reminders for effects I chose to maintain. Assume no routine consumable spending. Enable emergency health
-  potion cues by default and let me opt into mana potion cues.
+  and reminders for effects I choose to maintain. Enable emergency health potion cues by default and let me
+  opt into mana potion cues. Keep a baseline without routine consumables. Compare it with inexpensive options
+  for ordinary dungeons and, on request, the best compatible combination for difficult content. Show the extra
+  cost and benefit of each.
 
 ## During a pull
 
@@ -90,9 +110,11 @@ move the cue before the pull or study the choice offline.
 
 ## Gear and loot
 
-Give me a solo set and a group tanking set from what I own. Suggest alternatives when they matter for a dungeon
-or boss. Avoid routine armor changes between pulls. Compare complete loadouts including lost enchants, set
-thresholds, conditional effects, caps, procs and feasible swaps. Separate the value of wearing an item from the
+Start with a group tanking set and a solo set from what I own. I prefer two or three sets in practice, but
+show when another would save enough time or improve safety enough to justify the bag space and upkeep.
+Suggest alternatives when they matter for a dungeon or boss. Avoid routine armor changes between pulls.
+Compare complete loadouts including lost enchants, set thresholds, conditional effects, caps, procs, and
+feasible swaps. Separate the value of wearing an item from the
 value of activating it. If a recommendation relies on using a trinket, explain the assumption and cue a realistic
 opportunity to use it.
 
@@ -101,8 +123,15 @@ Name the slot replaced. Flag close or situational choices for discussion. Reserv
 something I can safely discard across relevant uses. The goal is to show performance separately from loot
 etiquette. Existing armor penalties remain in force until a scoring change is approved.
 
-Use my actual talents in live advice. I can ask agents about enchants, acquisition lists, future drops or
-unconventional talent builds that retain my preferences. Keep talent planning in the simulator.
+### Planning upgrades outside the game
+
+Keep broader progression planning with Claude and Codex. Show the theoretical best equipment alongside
+practical alternatives. For each worthwhile upgrade, compare the gain over what I own, where it helps,
+the likely time and gold to get it, and how soon I might replace it. I'll farm for a meaningful gain and
+spend heavily on an upgrade that lasts. Let me decide whether the difference is worth it.
+
+**Blacksmithing and Mining are permanent.** Distinguish what I can craft myself, what I can commission,
+and what requires a profession to equip or use. Exclude options I can't use with my professions.
 
 ## What earns trust
 
