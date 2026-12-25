@@ -36,11 +36,13 @@ TROUBLES = (
 @dataclass(frozen=True)
 class Varied(cs.Rule):
     """A Rule whose share follows the state of the pull. The first that holds counts: `dead` once the healer is dead,
-    `spent` while its spell can't be cast (cooling down or Forbearance), the last of `crowd` whose number of enemies is
-    fighting you, then the Rule's own limits."""
+    `spent` (names, then the share) while none of its spells and items can be used (cooling down, Forbearance or none
+    left), the last of `crowd` whose number of enemies is fighting you, then the Rule's own limits. answer: seconds until
+    you press this cue, None for the planner's."""
     dead: float | None = None
     spent: tuple = ()
     crowd: tuple = ()
+    answer: float | None = None
 
 
 class Cues(cs.Planner):
@@ -52,14 +54,24 @@ class Cues(cs.Planner):
         away = getattr(sim.healer, "away", None)
         if rule.dead is not None and away and away[0] <= sim.now and away[1] >= ad.FOREVER:
             return rule.dead
-        if rule.spent and self._spent(sim, rule.spent[0]):
-            return rule.spent[1]
+        if rule.spent and all(self._spent(sim, name) for name in rule.spent[:-1]):
+            return rule.spent[-1]
         crowd = [share for enemies, share in rule.crowd if sim.engaged >= enemies]
         return crowd[-1] if crowd else super()._limit(sim, rule)
 
-    @staticmethod
-    def _spent(sim, name):
-        """Cooling down or under Forbearance. The global cooldown and a cast under way don't count."""
+    def _due(self, sim, i, rule):
+        usual, answer = self.reaction, getattr(rule, "answer", None)
+        self.reaction = usual if answer is None else answer
+        try:
+            return super()._due(sim, i, rule)
+        finally:
+            self.reaction = usual
+
+    def _spent(self, sim, name):
+        """Cooling down, under Forbearance or none left. The global cooldown and a cast under way don't count."""
+        key = self.spends[name].key if name in self.spends else ""
+        if key:
+            return self.left.get(name, 1) < 1 or sim.ready.get(key, 0.) > sim.now + cs.EPS
         ready = sim.ready.get(sim.spells[name].family or name, 0.) if name in sim.spells else math.inf
         return max(ready, sim.forbearance_end if name in ps.FORBEARANCE_SPELLS else 0.) > sim.now + cs.EPS
 
@@ -69,11 +81,16 @@ BULWARK, HANDS, POTION = ps.BULWARK, ps.LAY_ON_HANDS, cs.HEALING_POTION
 KITS = {
     "installed": {},
     "hands 25%": {HANDS: .25},
+    "hands 30%": {HANDS: .3},
     "hands 30% with 8+": {HANDS: dict(crowd=((8, .3),))},
+    "hands 25%, 30% with 8+": {HANDS: dict(limits=(.25,) * 3, crowd=((8, .3),))},
     "hands 30% with 12+": {HANDS: dict(crowd=((12, .3),))},
     "hands 40% with 12+": {HANDS: dict(crowd=((12, .4),))},
     "hands 30% once the healer is dead": {HANDS: dict(dead=.3)},
     "hands 30% while Bulwark can't be cast": {HANDS: dict(spent=(BULWARK, .3))},
+    "hands 30% while Bulwark and the potion can't be used": {HANDS: dict(spent=(BULWARK, POTION, .3))},
+    "hands answered after 0.7 s": {HANDS: dict(answer=.7)},
+    "hands answered after 1 s": {HANDS: dict(answer=1.)},
     "Bulwark 50%": {BULWARK: .5},
     "Bulwark 85%": {BULWARK: .85},
     "Bulwark 50% up to 4 enemies": {BULWARK: dict(limits=(.5, .5, .7))},

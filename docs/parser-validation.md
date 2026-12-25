@@ -418,6 +418,40 @@ logged, a press 1.4 s after the cue, a cooldown of 20 minutes. This says when a 
 The first three press before the same 3 of the 8 deaths, 30% before 2. In 7 bad pulls your own Lay on Hands landed within a second after
 the lowest point, so the log can't show whether the 20% cue would have held long enough there.
 
+## The Lay on Hands cue at your answer time, 25 December 2026
+
+The study above asked for a gain at every answer time from 0.5 s. You have answered no cue that fast: the Templar's Bulwark cue took
+you a median 1.4 s (17 presses to 22 December, none within 0.5 s) and 1.5 s (10 in the Sunken Temple on 24 December). Your answer to the
+Lay on Hands cue is still unmeasured. So the rules were played again with 32 trials on new dice (`--seed 300000000`, base 9e227e02,
+snapshot 321, the same 8 visits). The mark, written down before: fewer deaths over the five troubles beyond two standard errors at
+1.5 s, the same sign at 1.0 and 2.0 s (16 trials), no trouble clearly worse, and at most 0.2% more healer mana. Deaths per 100 pulls:
+
+| Lay on Hands under | All five, 1.5 s | Change at 1.0 s | Change at 1.5 s | Change at 2.0 s | Healer mana a visit | Uses a visit |
+|---|---:|---:|---:|---:|---:|---:|
+| 20% | 2.73 | | | | | 0.12 |
+| 25% | 2.23 | -0.20 ± 0.15 | -0.51 ± 0.44 | -0.67 ± 0.63 | -0.16 ± 0.16% | 0.20 |
+| 30% with 8+ enemies, else 20% | 2.05 | -0.19 ± 0.12 | -0.70 ± 0.58 | -0.96 ± 0.85 | -0.14 ± 0.24% | 0.22 |
+| 30% with 8+ enemies, else 25% | 1.98 | -0.20 ± 0.13 | -0.76 ± 0.67 | -1.09 ± 0.95 | -0.22 ± 0.24% | 0.27 |
+| 30% while neither Bulwark nor a potion can be used | 2.14 | -0.18 ± 0.14 | -0.61 ± 0.55 | -0.88 ± 0.92 | -0.23 ± 0.23% | 0.28 |
+| 30% | 2.25 | +0.19 ± 0.18 | -0.48 ± 0.67 | -0.97 ± 1.11 | -0.23 ± 0.21% | 0.56 |
+
+All but the last pass. The last also has 1.04 ± 0.76 more deaths once the healer is dead. One visit holds over half of the saving; without
+it the best rule saves 0.43 ± 0.19. Answering Lay on Hands after 0.7 s with today's cue saves 0.84 ± 0.75, as much as any of these.
+These are the visits of the study above, so the new dice don't make the sample of dungeons larger. The cue in the addon is Chris's choice.
+
+**Against the logs** (the same 948 pulls, 33 bad), with a press 1.5 s after the cue plus the rest of a global cooldown, which Lay on
+Hands takes, and only if health is still under the share then:
+
+| Lay on Hands under | Presses | Bad pulls with a press by the lowest point | Bad pulls in which it is still cooling | Presses in pulls never under 20% |
+|---|---:|---:|---:|---:|
+| 20% | 9 | 6 | 3 | 0 |
+| 25% | 17 | 10 | 5 | 1 |
+| 30% with 8+ enemies, else 25% | 17 | 9 | 6 | 2 |
+| 30% | 20 | 9 | 8 | 4 |
+
+Each is pressed before 3 of the 8 deaths, 30% before 2. A cue by the speed of the fall, which the client's hidden health rules out,
+would be in time in 5. Around a fall under 20% you lose 10% of your health a second, and a direct heal lands within 1.5 s in half of them.
+
 ## Warning of a bad pull, 24 December 2026
 
 The same 948 pulls. Rules were chosen on the 787 pulls before 14 December (28 bad) and read once on the 161 later ones (5 bad, 3 of them
