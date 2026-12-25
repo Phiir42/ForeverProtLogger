@@ -590,6 +590,11 @@ facts:
   checks:
     - {at: model/pull_rules.py, expr: "(GRAVE_DAMAGE, GRAVE_HEAL, GRAVE_HEAL_EXPONENT)", equals: [0.04, 0.05, 1.72]}
   refit_if: Dungeon heals at level 52 or above off the curve by more than 5%.
+  notes: That result is in, and the value above has not been refitted yet. The heal follows the maximum health of a
+    standard elite, at the dungeon's level over at the enemy's level, with no cap at 1. On 565 dungeon heals of Chris from
+    8 December to noon on 22 December the mean error is 0.003 by health and 0.005 by the exponent. At level 55 in Sunken
+    Temple 0.666 was logged, against 0.667 and 0.708. The life drain of Skullflame Shield follows the same rule on public
+    logs. Some levels give the whole heal and nobody knows why, level 60 in Blackrock Spire and 56 in Dire Maul among them.
 
 - id: holy_wrath.coefficient
   fact: Holy Wrath rank 1 has spell power coefficient 0.19 and a 2 s cast.
@@ -875,15 +880,31 @@ facts:
     healer level and spell rank grew along with maximum health there, so that share does not show scaling. Touch of the
     Grave, Lay on Hands and Templar's Bulwark do scale with maximum health.
 
+- id: healer.heal_price
+  fact: A priest's Lesser Heal, Heal and Greater Heal take 15% less mana than the cost in the log; Flash Heal, Renew and
+    Holy Nova take all of it.
+  value: 0.85 of the logged cost
+  source: logs
+  confidence: B
+  evidence: Falls of the caster's mana bar between readings within 0.3 s without another cast or gain. The main healer paid
+    0.85 of Greater Heal (12) and 0.85 to 0.87 of Heal (6) since 24 November 2026, the whole cost of Heal and Lesser Heal
+    before (25), of Renew (29) and of Holy Nova (17). Another priest paid the whole cost of Flash Heal (33) and 0.85 of
+    Lesser Heal (2). The talent Improved Healing (3 ranks) fits; its number was not read from the client.
+  feeds: [pipeline/healer_observations.py]
+  checks:
+    - {at: pipeline/healer_observations.py, expr: DIRECT_PAID, equals: 0.85}
+  refit_if: A healer with other talents, or a talent change of the main healer.
+  recipe: pipeline/healer_observations.py
+
 - id: healer.hot_chance_early
   fact: On pulls before 8 December 23:06 the main healer used heals over time at a lower rate.
-  value: 0.408
+  value: 0.404
   source: logs
   confidence: B
   evidence: The same fit on her 787 earlier pulls.
   feeds: [pipeline/healer_observations.py]
   checks:
-    - {at: pipeline/healer_observations.py, expr: EARLIER_HOT_CHANCE, equals: 0.408}
+    - {at: pipeline/healer_observations.py, expr: EARLIER_HOT_CHANCE, equals: 0.404}
   refit_if: Used only to replay old pulls; drop when they are no longer replayed.
   recipe: pipeline/healer_observations.py
 
@@ -919,14 +940,32 @@ facts:
   source: logs
   confidence: B
   evidence: Mark of the Chosen, ready, 15 to 19 December. 2,927 swings that did damage gave 2.07% (1.60 to 2.67). 568 full
-    blocks and 562 full absorbs had no proc of their own (one shared each) where an equal rate gives 11.8 and 11.7. One
-    wearer's log of a Skullflame Shield (wowsims/forever pull request 1280) has no proc on a full block either. Taken for
-    every such item. The share is from 202 pulls of level 45 and up of 13 to 19 December. Effects that answer every contact
-    differ, as Ogre Dominance does (567 of 593 full blocks).
+    blocks and 562 full absorbs had no proc of their own (one shared each) where an equal rate gives 11.8 and 11.7. The
+    life drain of Skullflame Shield never followed one either, on 1,723 full blocks and 970 full absorbs of 21 players in
+    public logs (item.skullflame). Taken for every such item. The share is from 202 pulls of level 45 and up of 13 to 19
+    December. Effects that answer every contact differ, as Ogre Dominance does (567 of 593 full blocks).
   feeds: [model/item_effects.py]
   checks:
     - {at: model/item_effects.py, expr: "DEFAULTS['struck_hurts']", equals: 0.78}
   refit_if: 20 or more procs of another such item, or dungeons at level 55 and up.
+
+- id: item.skullflame
+  fact: One life drain of Skullflame Shield (1168) hits one enemy, the one whose damaging melee attack from the front set
+    it off. The fire effect hits every enemy near you and also rolls on attacks from behind.
+  value: drain 3% for 270 damage, fire 2% for 90 to 140, as the tooltip says
+  source: Warcraft Logs Forever
+  confidence: B
+  evidence: 21 wearers chosen by their gear, 701 drains, read on 25 December 2026. The rules were written down from 7
+    wearers and tested once on 10 others kept aside. All 381 drains with three or more attackers hit one enemy. From the
+    front the drain came on 2.82% (2.61 to 3.04) of 22,905 damaging melee attacks, from behind on 2 of 3,161. The attacker
+    need not be your target. Spell power from 24 to 404 changes nothing. Fire came on 1.78% (1.56 to 2.02) of attacks from
+    the front and 1.61% from behind. The prediction that no spell sets off the drain failed on one event, an enemy's Holy
+    Strike, which is a weapon attack.
+  feeds: [config/candidates/levels_48_60.yaml]
+  refit_if: A tooltip change, or a drain that hits two enemies.
+  notes: In a dungeon the heal is the damage times the health ratio described under grave.heal, 0.89 on average on Chris's
+    pulls. The simulator does not play the shield exactly this way. It also rolls the drain on attacks from behind, rolls
+    its damage and its heal apart, heals the whole 270, and limits the fire to 4 enemies.
 
 - id: item.proc_rates
   fact: Item proc rates, about 270 items, follow wowsims/forever's evidence files or client data.

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved
+  Seals on Seal of Command, Conviction on Judgement, Improved Hammer of Justice, and Purifying Power on Holy Wrath. The
+  talents you have now and the points up to level 60 in the addon don't change.
+- Three set bonuses count at rates from public logs or the game files instead of a guess, and each is worth less than half of
+  what it was: the spell damage of Lightforge Armor (5 pieces) and Soulforge Armor (4), the heal of Battlegear of Valor (5)
+  and Heroism (4), and the spell damage of Deathbone Guardian (3), which can happen only once a minute.
+- The simulated healer spends 11 to 15% less mana on you in pulls of two or more enemies, closer to her logs. The PC had
+  counted Holy Nova, Prayer of Healing and Vampiric Embrace as full heals aimed at you, and her heals at a price before her
+  15% discount. Item scores move by about 2 points of Stamina. No verdict, ability order or aura that was compared changes.
 - A new weapon has to make up for the enchant you leave on the old one. The list of gear to wear, keep or sell and the best
   sets compared weapons without enchants, so an unenchanted Fist of the Damned read "Wear" over Inventor's Focal Sword with
   Fiery Weapon. It now reads "Keep: replaces Inventor's Focal Sword once it has Fiery Weapon too".

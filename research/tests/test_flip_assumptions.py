@@ -352,8 +352,9 @@ class Values(unittest.TestCase):
         self.assertAlmostEqual(value["swings"], (10 + 2 * (10 + 6)) / (5 + 2 * 10))
         self.assertAlmostEqual(value["damage"], 1010 / 5)
         self.assertAlmostEqual(value["seconds"], SECONDS)
-        self.assertAlmostEqual(value["heal start"], 37.41)
-        self.assertAlmostEqual(value["heal size"], 28.4)
+        healer = healer_observations.GROUP_HEALER       # read, not copied: a refit moves both medians
+        self.assertAlmostEqual(value["heal start"], 100 * healer.start_deficit[10])
+        self.assertAlmostEqual(value["heal size"], 100 * healer.size[10])
         for key in ("damage", "seconds", "heal start", "heal size"):
             x = max(BY_KEY[key].steps)
             changed = BY_KEY[key].apply(rows, x)
