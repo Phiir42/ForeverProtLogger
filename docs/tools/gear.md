@@ -171,7 +171,7 @@ place totals and the upgrade order.
 
 Read the plan with these limits in mind. Every score is for your current level and gear, so an item you can't equip for several levels is scored as if you wore it today. Procs, use effects and the set bonuses of a candidate's own set are not counted and are named in the last column. An item marked † replaces a piece of a set you wear: its score is for the first piece replaced, and a second swap loses further set bonuses that no row shows. Rerun the plan after a new recording or a few levels.
 
-`config\candidates\levels_48_60.yaml` holds 402 items for levels 48 to 60 from eleven dungeons, crafting, vendors, quests and the auction house, read from Wowhead on 2026-12-11 and 2026-12-15 and from the client data on 2026-12-24. Its header comment says what was left out.
+`config\candidates\levels_48_60.yaml` holds 421 items for levels 48 to 60 from eleven dungeons, crafting, vendors, quests and the auction house, read from Wowhead on 2026-12-11 and 2026-12-15 and from the client data on 2026-12-24 and 2026-12-25. Its header comment says what was left out.
 
 ## Complete inventory sets
 

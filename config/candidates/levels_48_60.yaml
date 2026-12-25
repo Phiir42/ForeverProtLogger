@@ -14,6 +14,9 @@
 # Every entry's stats were checked against its Forever tooltip on 2026-12-15.
 # On 2026-12-24 five shields, a helm and a pair of boots that can be bought or earned outside a dungeon were added
 # from the client data in config/items/forever_items.json.gz.
+# On 2026-12-25 nineteen more items were added from the same client data: librams, a quest mace, crafted plate, vendor
+# and Alterac Valley rewards, and Defiler's Talisman. A search of every item up to level 60 found them missing from the
+# best sets or popular with level 60 Protection Paladins. Where each comes from was read on guide pages that day.
 #
 # armor_type is the tooltip's armor type for armor that is not plate (gear_plan.py marks it as loot meant for other
 # classes).
@@ -2892,6 +2895,158 @@ items:
     equip_loc: INVTYPE_FEET
     req_level: 53
     stats: {Armor: 417, Strength: 14, Agility: 9, Stamina: 14}
+  - name: "Libram of Divinity"
+    id: 23201
+    place: Scholomance
+    from: "Six bosses of Scholomance"
+    equip_loc: INVTYPE_RELIC
+    req_level: 60
+    stats: {}
+    unscored:
+      - "Causes Judgement to heal all nearby party members for 23 to 28."
+  - name: "Steadfast Libram"
+    id: 279247
+    place: Other sources
+    from: "Enchanting (bind on equip), about 185 gold"
+    equip_loc: INVTYPE_RELIC
+    req_level: 60
+    stats: {}
+    unscored:
+      - "Increases the Block Value of your shield by 30% while Holy Shield is active."
+  - name: "Libram of Law"
+    id: 272435
+    place: Other sources
+    from: "50 Tarnished Undermine Real"
+    equip_loc: INVTYPE_RELIC
+    req_level: 60
+    stats: {}
+    unscored:
+      - "Increases the damage of your Judgement ability by 4%."
+  - name: "Sentinel's Libram"
+    id: 272434
+    place: Other sources
+    from: "50 Tarnished Undermine Real"
+    equip_loc: INVTYPE_RELIC
+    req_level: 60
+    stats: {}
+    unscored:
+      - "Reduces the cooldown of your Swift Judgement talent by 10 sec."
+  - name: "Hammer of the Fallen Thane"
+    id: 227935
+    place: Other sources
+    from: "Quest: A Thane's Gratitude (starts with Oi!)"
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 54
+    stats: {Stamina: 5, Intellect: 10, Spell power: 68, MP5: 2}
+    weapon: {min: 39, max: 74, speed: 2.2}
+  - name: "Justice Pauldrons"
+    id: 273918
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 60
+    stats: {Armor: 513, Stamina: 19, Intellect: 13, Defense: 5, Block value: 11, Spell power: 11, Nature resistance: 7}
+    unscored:
+      - "Set bonuses of Justice Battleplate"
+  - name: "Justice Sabatons"
+    id: 273919
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_FEET
+    req_level: 60
+    stats: {Armor: 470, Stamina: 19, Intellect: 13, Defense: 5, "Expertise (1%)": 0.7, Spell power: 11, Nature resistance: 7}
+    unscored:
+      - "Set bonuses of Justice Battleplate"
+  - name: "Justice Handguards"
+    id: 273917
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_HAND
+    req_level: 60
+    stats: {Armor: 427, Stamina: 18, Intellect: 13, Defense: 5, Spell power: 18, Nature resistance: 7}
+    unscored:
+      - "Set bonuses of Justice Battleplate"
+  - name: "Heavy Thorium Gauntlets"
+    id: 279264
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_HAND
+    req_level: 60
+    stats: {Armor: 461, Strength: 21, Stamina: 14, Defense: 12}
+  - name: "Depleted Thorium Sabatons"
+    id: 279263
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_FEET
+    req_level: 60
+    stats: {Armor: 507, Strength: 14, Stamina: 21, Spell power: 21}
+  - name: "Azerothium Legplates"
+    id: 279265
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_LEGS
+    req_level: 60
+    stats: {Armor: 646, Strength: 24, Agility: 18, Stamina: 27}
+  - name: "Dark Iron Leggings"
+    id: 17013
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_LEGS
+    req_level: 55
+    stats: {Armor: 778, Stamina: 14, Fire resistance: 30}
+  - name: "Ornate Adamantium Breastplate"
+    id: 15413
+    place: Other sources
+    from: "Quest: In Dreams"
+    equip_loc: INVTYPE_CHEST
+    req_level: 56
+    stats: {Armor: 807, Strength: 9, Stamina: 22, Defense: 10}
+  - name: "Vindicator's Belt"
+    id: 272404
+    place: Other sources
+    from: "100 Tarnished Undermine Real"
+    equip_loc: INVTYPE_WAIST
+    req_level: 60
+    stats: {Armor: 385, Strength: 24, Stamina: 11, Spell power: 16}
+  - name: "Stalwart Cloak"
+    id: 272415
+    place: Other sources
+    from: "75 Tarnished Undermine Real"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 60
+    stats: {Armor: 126, Stamina: 14, "Hit (1%)": 1}
+  - name: "Orb of the Darkmoon"
+    id: 19426
+    place: Other sources
+    from: "Darkmoon Faire vendor"
+    equip_loc: INVTYPE_NECK
+    req_level: 60
+    stats: {Stamina: 11, Spirit: 8, Spell power: 22}
+  - name: "Don Julio's Band"
+    id: 19325
+    place: Other sources
+    from: "Frostwolf Clan Exalted (Alterac Valley), about 75 gold"
+    equip_loc: INVTYPE_FINGER
+    req_level: 55
+    stats: {Stamina: 10, Attack power: 14, "Crit (1%)": 1, "Hit (1%)": 1}
+  - name: "Defiler's Talisman (level 48)"
+    id: 21115
+    place: Other sources
+    from: "The Defilers Friendly (Arathi Basin), level 48 version"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 48
+    stats: {Stamina: 10}
+    unscored:
+      - "Use: Absorbs 568 to 692 physical damage. Lasts 15 sec. (3 Min Cooldown)"
+  - name: "Defiler's Talisman"
+    id: 20072
+    place: Other sources
+    from: "The Defilers Friendly (Arathi Basin), level 58 version"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 58
+    stats: {Stamina: 12}
+    unscored:
+      - "Use: Absorbs 693 to 847 physical damage. Lasts 15 sec. (3 Min Cooldown)"
   - name: Stockade Pauldrons
     id: 14552
     place: Other sources
