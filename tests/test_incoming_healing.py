@@ -240,13 +240,14 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual([round(x, 3) for x in s["start_deficit"]], [0.3, 0.5])
         self.assertEqual([round(x, 3) for x in s["land_deficit"]], [0.3, 0.5])
         self.assertEqual(s["size"], [0.3, 0.3])
-        self.assertEqual(s["heal_mana"], [0.1, 0.1])
+        for paid in s["heal_mana"]:
+            self.assertAlmostEqual(paid, 0.1 * ih.DIRECT_PAID)   # the log's cost is before the healer's discount
 
     def test_log_values_and_replay(self):
         r = self.sample()
         log = ih.logged(r)
         self.assertEqual((log["raw"], log["healed"], log["heals"], log["hots"]), (600, 600, 2, 0))
-        self.assertAlmostEqual(log["mana"], 0.2)
+        self.assertAlmostEqual(log["mana"], 0.2 * ih.DIRECT_PAID)
         self.assertAlmostEqual(log["low"], 0.7)               # the swings at 8.5 and 8.8 s carry no reading
         self.assertAlmostEqual(log["true_low"], 0.5)
         runs = ih.replay(r, FIXED, runs=5)
@@ -304,6 +305,28 @@ class FitAndReplay(unittest.TestCase):
         healer, sizes = ih.fit([before, after] * 2, lookback=0.0, threshold="land", healer_guid=HEALER)
         self.assertEqual((healer.mend, sizes["mend"]), (0.06, 4))
         self.assertGreaterEqual(healer.mend_gap[0], 0.27)
+
+    def test_group_heals_shields_and_shadow_healing_are_not_heals_aimed_at_you(self):
+        """Until 25 December 2026 Holy Nova, Prayer of Healing and Vampiric Embrace counted as direct heals, 18% of the
+        fit's sample, and a shield or a dispel on you counted as the price of one."""
+        plain, mixed = self.sample(), self.sample()
+        mixed["heals"] = mixed["heals"] + [heal(4.0, 40, 1000, spell="Holy Nova"), heal(5.0, 90, 1000, spell="Prayer of Healing"),
+                                           heal(6.0, 4, 1000, spell="Vampiric Embrace")]
+        mixed["casts"] = mixed["casts"] + [(4.0, HEALER, "Holy Nova", 600, 2000, 3000, False),
+                                           (5.5, HEALER, "Power Word: Shield", 900, 1500, 3000, True),
+                                           (6.5, HEALER, "Dispel Magic", 60, 1400, 3000, True)]
+        a, b = (ih.healer_samples([r], cast=2.5) for r in (plain, mixed))
+        for key in ("size", "heal_mana", "land_deficit", "start_deficit"):
+            self.assertEqual(a[key], b[key], key)
+        x, y = ih.logged(plain), ih.logged(mixed)
+        self.assertEqual({k: x[k] for k in ("raw", "heals", "hots", "mana")},
+                         {k: y[k] for k in ("raw", "heals", "hots", "mana")})
+
+    def test_a_group_heal_of_the_healer_stays_as_logged_in_the_replay(self):
+        never = replace(FIXED, start_deficit=(2.0,))
+        r = row([(0.5, 300, 700), (8.0, 300, None)], [heal(4.0, 200, 900, spell="Holy Nova")])
+        self.assertAlmostEqual(ih.replay(r, never, runs=1)[0]["true_low"], 0.6)
+        self.assertEqual(ih.replay(r, never, runs=1)[0]["raw"], 0)
 
     def test_the_healer_learns_prayer_of_mending_in_maraudon(self):
         self.assertEqual(ih.healer_on("2026-12-14T23:00:00").mend, 0.0)

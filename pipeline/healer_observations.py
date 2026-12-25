@@ -49,6 +49,13 @@ MAIN_HEALER = "Player-6925-004D7177"
 # Heals that land on the next hit you take instead of after a cast the healer decides on (Healer.mend). They are
 # left out of the direct heals' sizes and thresholds and fitted on their own (mending_samples).
 MENDING = frozenset({"Prayer of Mending"})
+# Healing that reaches you while the healer casts something else: group heals centered on the caster or the party, and
+# Shadow damage that heals the party. None is a heal the healer started because your health was low, and none is a cast
+# aimed at you. Until 25 December 2026 the fit took them for direct heals: 492 of the main healer's 2,724 (Holy Nova 228
+# at 4% of your health, Prayer of Healing 141 at 9%, Vampiric Embrace 123 at 0.4%), each charged a full direct heal.
+UNAIMED = frozenset({"Holy Nova", "Prayer of Healing", "Vampiric Embrace"})
+# What a direct heal really takes from the healer's mana bar, as a share of the cost in the log.
+DIRECT_PAID = 0.85
 
 # While enemies attack the healer it starts a heal on you within a second of your missing health reaching 40%
 # about half as often as otherwise: 0.092 of 642 half-second samples on the 12 attacked pulls healed by one healer
@@ -340,7 +347,7 @@ def healer_samples(rows, lookback=0.0, cast=2.5):
         def missing(t):
             # Just before t: a decision at t does not see an event logged at the same moment.
             return 1 - health(t - 1e-6) / hp_max
-        mine = [h for h in row["heals"] if h["src"] == healer and h["spell"] not in MENDING]
+        mine = [h for h in row["heals"] if h["src"] == healer and h["spell"] not in MENDING | UNAIMED]
         _direct_heal_samples(out, row, healer, mine, missing, lookback, cast)
         _healer_cast_samples(out, row, healer, mine, missing)
     return out
@@ -372,6 +379,7 @@ def _healer_cast_samples(out, row, healer, mine, missing):
     mana share of each cast."""
     hp_max = row["hp_max"]
     periodic = {h["spell"] for h in mine if h["periodic"]}
+    direct = {h["spell"] for h in mine if not h["periodic"]}
     ticks = [h for h in mine if h["periodic"]]
     for c in row["casts"]:
         if c[1] != healer or not c[6] or not c[5]:
@@ -382,8 +390,8 @@ def _healer_cast_samples(out, row, healer, mine, missing):
                         and c[0] < h["t"] <= c[0] + ps.HOT_TICKS * ps.HOT_EVERY + 0.5)
             out["hot"].append(total / hp_max)
             out["hot_mana"].append(c[3] / c[5])
-        else:
-            out["heal_mana"].append(c[3] / c[5])
+        elif c[2] in direct:
+            out["heal_mana"].append(DIRECT_PAID * c[3] / c[5])
 
 
 def mending_rows(rows):
@@ -500,28 +508,32 @@ def _logged_minima(row):
 
 
 def logged(row):
-    """The log's values for one pull with a healer: healing on you from the healer (overheal included and
-    left out), lowest health share, and the healer's mana on casts at you as a share of its pool."""
+    """The log's values for one pull with a healer: healing on you from the healer's aimed heals and Prayer of Mending
+    (overheal included and left out), lowest health share, and what the healer's mana bar paid for the heals aimed at
+    you, as a share of its pool. Shields, dispels and buffs on you and UNAIMED heals are left out, as in the model."""
     healer = healer_of(row)
     hp_max = row["hp_max"]
-    mine = [h for h in row["heals"] if h["src"] == healer]
+    mine = [h for h in row["heals"] if h["src"] == healer and h["spell"] not in UNAIMED]
     low, true_low = _logged_minima(row)
-    at_me = [c for c in row["casts"] if c[1] == healer and c[6] and c[5] and c[2] not in MENDING]
+    healing = {h["spell"] for h in mine} - MENDING
+    at_me = [c for c in row["casts"] if c[1] == healer and c[6] and c[5] and c[2] in healing]
     periodic = {h["spell"] for h in mine if h["periodic"]}
     return dict(mends=sum(1 for h in mine if h["spell"] in MENDING), raw=sum(h["amount"] for h in mine),
                 healed=sum(h["amount"] - h["over"] for h in mine),
-                low=low / hp_max, true_low=true_low / hp_max, mana=sum(c[3] / c[5] for c in at_me),
+                low=low / hp_max, true_low=true_low / hp_max,
+                mana=sum((1 if c[2] in periodic else DIRECT_PAID) * c[3] / c[5] for c in at_me),
                 heals=sum(1 for c in at_me if c[2] not in periodic), hots=sum(1 for c in at_me if c[2] in periodic))
 
 
 def replay(row, healer, runs=RUNS, seed=0):
-    """The recorded damage and the heals from anyone but the healer, with the healer modeled (attacked when the
-    recorded enemy damage on it reached HEALER_ATTACKED of your maximum health): per run the
+    """The recorded damage, the heals from anyone but the healer and its UNAIMED heals, with the healer modeled
+    (attacked when the recorded enemy damage on it reached HEALER_ATTACKED of your maximum health): per run the
     healing on you from the healer (overheal included and left out), lowest health share, the healer's mana share
     and whether health reached 0."""
     hp_max = row["hp_max"]
     who = healer_of(row)
-    outside = [(h["t"], h["amount"], h["hp"] is not None) for h in row["heals"] if h["src"] != who]
+    outside = [(h["t"], h["amount"], h["hp"] is not None and h["src"] != who) for h in row["heals"]
+               if h["src"] != who or h["spell"] in UNAIMED]
     timeline = sorted([(t, 0, -a, h is not None) for t, a, h in row["hits"] if a > 0]
                       + [(t, 1, a, read) for t, a, read in outside])
     out = []
