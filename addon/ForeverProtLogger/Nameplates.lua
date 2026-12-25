@@ -100,6 +100,7 @@ local function threatMark(kind)
     local f = P.frame(P.SIZE + 5 + P.ARROW, P.SIZE)
     f.icon = P.icon(f, UI.GLOW[kind])
     f.icon:SetPoint("LEFT", f, "LEFT")
+    f.icon:Hide()                                -- until showSpell has a spell for it
     arrow(f, UI.GLOW[kind])
     return f
 end

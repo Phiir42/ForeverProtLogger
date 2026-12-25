@@ -275,6 +275,12 @@ class PartyMarks(Plates):
         self.assertEqual(self.drawn(), {"nameplate2": "none"})
         self.assertEqual(self.drawn("others"), {})                  # gold only while a Judgement is ready
 
+    def test_a_first_mark_without_a_ready_judgement_has_no_empty_icon(self):
+        self.fight("Ready = {}")
+        self.hold("player", "party2", "player")
+        self.assertEqual(self.drawn(), {"nameplate2": "none"})
+        self.assertFalse(self.g.lua.eval("Mock.addon.rotation.R.partyMark.healer.nameplate2.icon:IsShown()"))
+
     def test_the_only_priest_heals_when_nobody_has_the_role(self):
         self.fight("TestRoles = {}")
         self.hold("party1", "party2", "player")
