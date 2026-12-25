@@ -83,9 +83,10 @@ def insert_after(order, name, anchors):
     return (name,) + order
 
 
-def shifted(table, melee, spell):
+def shifted(table, melee, spell, crit=0.0):
     """A hit table function with your misses lowered: melee off every miss (sheet hit), spell off the Holy
-    spells' (Judgement, Consecration, Holy Shield, Retribution Aura)."""
+    spells' (Judgement, Consecration, Holy Shield, Retribution Aura). crit is added to Judgement's chance, which the
+    table holds. The others read the sheet's crit."""
     rows: dict[float, dict[str, float]] = {}
 
     def out(level):
@@ -95,6 +96,8 @@ def shifted(table, melee, spell):
             row["own_miss"] = max(0.0, row["own_miss"] - melee)
             for key in ("judge_miss", "cons_miss", "hsh_miss", "ret_miss"):
                 row[key] = max(0.0, row[key] - melee - spell)
+            if crit:
+                row["judge_crit"] = max(0.0, row["judge_crit"] + crit)
             rows[level] = row
         return row
     return out
@@ -247,8 +250,9 @@ class TalentEffects:
             char["HIT"] = char["HIT"] + melee
         if tree.rank("Divine Precision"):
             spell = self.rank_value("Divine Precision", r"Holy spells by (\d+)%", 2.0) * tree.rank("Divine Precision")
-        if melee or spell:
-            fields["table"] = shifted(sheet.table, melee / 100, spell / 100)
+        crit = char["CRIT"] - sheet.char["CRIT"]
+        if melee or spell or crit:
+            fields["table"] = shifted(sheet.table, melee / 100, spell / 100, crit / 100)
         if tree.rank("Vindication"):
             fields["vindication"] = (VINDICATION_CHANCE, self.rank_value("Vindication", r"Power by (\d+)", 58.0)
                                      * tree.rank("Vindication"), VINDICATION_SECONDS, self.spread)
