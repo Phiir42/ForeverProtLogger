@@ -107,6 +107,10 @@ LOGGED_ORDINARY = {"Blackrock Depths": 0.72, "Blackrock Spire": 0.36, "Dire Maul
 # 25 December 2026, 500 to 2,420 swings each. Gordok Brute swings irregularly, every 1.2 to 1.5 seconds, so 1,600 is
 # good to about 20%. Blizzard's increase of 1 December is in them.
 LOGGED_HIT = {11441: 1600.0, 10480: 76.0, 10678: 593.0, 9416: 471.0}
+# The same for the trash of Blackmaw Hold, which has no classic damage: {dungeon: {elite: mean of its catalog
+# creatures}}, 3,810 swings of elites and 3,414 of ordinary creatures in 10 runs. Single elites are 24% below to 41%
+# above it. The recorded enemies' hits, moved up in level, were 1.4 and 2 times too high.
+LOGGED_TRASH_HIT = {"Blackmaw Hold": {True: 424.0, False: 130.0}}
 # A boss of Forever's own (no classic data) hits this many times its dungeon's median elite trash hit: median of the
 # 13 recorded ones, 1.45 to 3.08, in Krol'dok Stronghold (3), The Drowned City (4), Atal'Byzal (1) and Alcaz Prison
 # (5), 17 December 2026; 2.10 over the 8 recorded before Alcaz Prison. The classic bosses run 1.0 to 1.7
@@ -189,7 +193,8 @@ def classic_classes(path=SPAWNS):
 def load_catalog(path=CATALOG, *, before=None):
     """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range. Each
     creature carries its placements in the dungeon (`spawns`) when the dungeon has classic placements, and its classic
-    melee damage per 2.0 second swing (`classic_hit`) and health multiplier when the classic data has them."""
+    melee damage per 2.0 second swing (`classic_hit`) and health multiplier when the classic data has them.
+    `logged_hit` is a hit read from public logs."""
     observed = measurements(Path(path).with_name("dungeon_observations.txt"), before)
     spawns, _ = load_spawns(Path(path).with_name(SPAWNS.name))
     classic = load_classic("melee", Path(path).with_name(SPAWNS.name))
@@ -213,6 +218,11 @@ def load_catalog(path=CATALOG, *, before=None):
             out[dungeon][-1]["classic_hit"] = classic[dungeon][int(npc)]
         if multipliers.get(dungeon, {}).get(int(npc)):
             out[dungeon][-1]["health_multiplier"] = multipliers[dungeon][int(npc)]
+        logged = LOGGED_HIT.get(int(npc))
+        if not logged and not out[dungeon][-1]["boss"]:
+            logged = LOGGED_TRASH_HIT.get(dungeon, {}).get(out[dungeon][-1]["elite"])
+        if logged:
+            out[dungeon][-1]["logged_hit"] = logged
         pairs = observed.get((int(zone), int(npc)))
         if pairs:
             creature = out[dungeon][-1]
@@ -395,11 +405,11 @@ def _kind_record(kinds, profile, hit):
 
 
 def _projected_hit(enemy, creature, kinds, profile, scale):
-    """The creature's melee hit before armor: from its measured profile, else its classic melee damage times
-    CLASSIC_HIT, else the recorded enemy's hit times scale (growth by level and the elite change), else the pooled
-    curve."""
-    if not profile and creature["id"] in LOGGED_HIT:
-        return LOGGED_HIT[creature["id"]]
+    """The creature's melee hit before armor: from its measured profile, else its hit in public logs, else its classic
+    melee damage times CLASSIC_HIT, else the recorded enemy's hit times scale (growth by level and the elite change),
+    else the pooled curve."""
+    if not profile and creature.get("logged_hit"):
+        return creature["logged_hit"]
     if not profile and creature.get("classic_hit"):
         return creature["classic_hit"] * CLASSIC_HIT * creature.get("tuning", 1.0)
     # An unseen creature without classic data keeps the recorded enemy's hit grown by level. The pooled curve would

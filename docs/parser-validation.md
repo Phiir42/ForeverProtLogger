@@ -35,7 +35,7 @@ The logs' values are in parentheses. Their hits are those at the creature's full
 **Limits.**
 
 - The ordinary share is set to the logged one, so its agreement is no test. Health and hits are not fitted to the dungeon, except the hits of four
-  creatures (`LOGGED_HIT`).
+  creatures (`LOGGED_HIT`) and Blackmaw Hold's (`LOGGED_TRASH_HIT`), which has no classic damage.
 - Melee a second for each living enemy stays 48% too high in Scholomance and 18% in Stratholme and Blackrock Depths. Casters there land 0.23 swings
   a second and the projected ones 0.29, because they keep the swing times of the recorded enemy.
 - Hits are given per 2.0 seconds. A creature that swings faster hits smaller, so block takes more from it than the projection says: a Gordok Brute

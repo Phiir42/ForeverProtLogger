@@ -205,8 +205,14 @@ class Projection(unittest.TestCase):
         self.assertIsNone(up.standard_health(dict(catalog["Blackmaw Thrall"], boss=True)))
 
     def test_a_logged_hit_replaces_a_wrong_classic_one(self):
-        brute = dict(id=11441, name="Gordok Brute", level=58, elite=True, boss=False, hp=16000, classic_hit=484.0)
+        catalog = up.load_catalog()
+        brute = next(c for c in catalog["Dire Maul"] if c["id"] == 11441)
+        self.assertGreater(brute["classic_hit"], 0)
         self.assertEqual(up.project_enemy(enemy(), brute, KINDS, self.fit)["raw"], up.LOGGED_HIT[11441])
+        for creature in catalog["Blackmaw Hold"]:
+            if not creature["boss"]:
+                self.assertEqual(up.project_enemy(enemy(), creature, KINDS, self.fit)["raw"],
+                                 up.LOGGED_TRASH_HIT["Blackmaw Hold"][creature["elite"]])
 
     def test_ordinary_enemies_stay_ordinary(self):
         fit = dict(self.fit, elite=(45, 7000), classes={7: False})
