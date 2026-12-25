@@ -549,7 +549,8 @@ def _swap_lines(plan, worn, data, a):
                      f"{new['name']} ({source})")
         if new.get("equip_loc") in mm.WEAPON_LOCS:
             note = enchants.lost_note(old.get("name"), (old.get("enchant_part") or {}).get("name"),
-                                      new["name"], (new.get("enchant_part") or {}).get("name"))
+                                      new["name"], (new.get("enchant_part") or {}).get("name"),
+                                      o.get("enchants_counted", False))
             if note:
                 notes.append(note[0].upper() + note[1:])
         notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))

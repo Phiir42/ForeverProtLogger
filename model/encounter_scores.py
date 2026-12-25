@@ -160,7 +160,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     evaluated = model_modes.evaluate_gear(model_module, {**data, "items": candidates}, inputs, pulls,
                                           general=False, inventory=inventory, options_only=sets_only,
                                           score_swaps=model_modes.item_values)
-    gear_args = model_module, data, without_missing_spike(data, inputs), pulls, inventory
+    gear_args = (model_module, data, without_missing_spike(data, inputs), pulls,
+                 enchant_values.with_weapon_enchants(inventory, inputs))
     plan = gear_sets.best_plan(*gear_args)
     if data.get("_run_trinkets"):
         # pipeline/score_tables.py takes this out again, once it has the values of every pull size.

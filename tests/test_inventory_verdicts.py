@@ -94,6 +94,22 @@ class VerdictTest(unittest.TestCase):
                          ("Wear", "replaces Sword; not counted: you lose Fiery Weapon on Sword"))
         self.assertEqual(self.run_one(dict(fist, enchant_name="Fiery Weapon"), table), ("Wear", "replaces Sword"))
 
+    def test_a_lost_weapon_enchant_counts_against_wearing_the_new_weapon(self):
+        # Level 55, 25 December 2026: Fist of the Damned against Inventor's Focal Sword with Fiery Weapon.
+        table = cache({"a": {"scores": scores(9.1, 17.7, 7.5, 4, slot=16)}})
+        table.update(equipped={16: {"name": "Sword", "enchant": "803"}}, enchants={"803": {"name": "Fiery Weapon"}},
+                     profiles=[dict(p, enchants={"803": {"value": v}, "1900": {"value": v + 12}})
+                               for p, v in zip(PROFILES, (20.7, 15.4, 14.2, 14))])
+        fist = item("a", cls="Weapon", subclass="One-Handed Maces", equip_loc="INVTYPE_WEAPON", name="Fist")
+        self.assertEqual(self.run_one(fist, table), ("Keep", "replaces Sword once it has Fiery Weapon too"))
+        self.assertEqual(self.run_one(dict(fist, enchant_name="Fiery Weapon"), table), ("Wear", "replaces Sword"))
+        crusader = dict(fist, enchant_name="Crusader", link="item:10804:1900:::")
+        table["items"][crusader["link"]] = table["items"]["a"]
+        self.assertEqual(self.run_one(crusader, table),
+                         ("Wear", "replaces Sword; counts losing Fiery Weapon on Sword and gaining Crusader on Fist"))
+        table["items"]["a"]["scores"] = scores(30, 30, 30, 30, slot=16)
+        self.assertEqual(self.run_one(fist, table), ("Wear", "replaces Sword; counts losing Fiery Weapon on Sword"))
+
     def test_wins_some_fights_is_keep_for_those(self):
         table = cache({"a": {"scores": scores(-2, -1, 4, 5)}})
         self.assertEqual(self.run_one(item("a"), table), ("Keep", "5+ mobs, Boss X"))

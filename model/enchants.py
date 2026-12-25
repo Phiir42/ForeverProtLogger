@@ -116,12 +116,14 @@ def enchant_part(r):
                 partial=list(r.get("enchant_partial") or []))
 
 
-def lost_note(worn, lost, new, own):
-    """What a weapon swap leaves out of its score: the enchant name lost with the worn item, and own, the new item's
-    enchant name or None. None when nothing is lost."""
+def lost_note(worn, lost, new, own, counted=False):
+    """What a weapon swap does to your enchants: the enchant name lost with the worn item, and own, the new item's
+    enchant name or None. counted says that the swap's value includes it. None when nothing is lost."""
     if not lost or lost == own:
         return None
-    return f"not counted: you lose {lost} on {worn}" + (f" and gain {own} on {new}" if own else "")
+    start = "counts" if counted else "not counted:"
+    lose, gain = ("losing", "gaining") if counted else ("you lose", "gain")
+    return f"{start} {lose} {lost} on {worn}" + (f" and {gain} {own} on {new}" if own else "")
 
 
 def load_catalog(path=CATALOGUE):

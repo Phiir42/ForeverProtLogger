@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A new weapon has to make up for the enchant you leave on the old one. The list of gear to wear, keep or sell and the best
+  sets compared weapons without enchants, so an unenchanted Fist of the Damned read "Wear" over Inventor's Focal Sword with
+  Fiery Weapon. It now reads "Keep: replaces Inventor's Focal Sword once it has Fiery Weapon too".
 - A hunter's Trueshot Aura on you no longer stops the PC from building new tables. It raises ranged attack power only, so
   no advice or score changes because of it.
 - Neither does Mark of the Chosen's proc, Shieldsworn, the cloud of Chained Essence of Eranikus, Thorns, Healing Stream,
