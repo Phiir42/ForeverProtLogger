@@ -90,6 +90,9 @@
   border now fits buttons of any size.
 - Blue highlights use the game's own blue version of the animated border, and red ones a brighter red, both with the moving
   sparks of the gold border. They looked flat and dark before. The gold border is unchanged.
+- The rotation reference lists Exorcism at the place where the live highlight uses it. It stood last, whatever its place.
+  The pull sizes that leave it out on purpose say so, and so do the dungeon notes on the preparation page: at present the
+  highlight uses it only for a single Undead or Demon. When it lights up does not change.
 
 ## 0.5.162 (2026-12-25)
 

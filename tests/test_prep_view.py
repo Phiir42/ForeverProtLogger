@@ -202,6 +202,16 @@ class Preparation(Pages):
         self.lua("P.menu.set('')")
         self.assertEqual(self.lua("return P.menu.text:GetText()"), "Any dungeon")
 
+    def test_the_notes_say_for_which_pull_sizes_the_highlight_uses_exorcism(self):
+        self.lua(TIPS + "R.d.spells.Exorcism = { spell_id = 10313, cooldown = 15, gcd = true }")
+        text = "return P.notes('Sunken Hall')[2].text"
+        self.assertEqual(self.lua(text), "Exorcism hits Ghost, Imp and Shade.")
+        self.lua("for _, p in ipairs(R.d.profiles) do if p.label == '1 attacker' then p.exorcism = 'early' end end")
+        self.assertEqual(self.lua(text),
+                         "Exorcism hits Ghost, Imp and Shade. The highlight uses it only for a single enemy.")
+        self.lua("for _, p in ipairs(R.d.profiles) do p.exorcism = 'early' end")
+        self.assertEqual(self.lua(text), "Exorcism hits Ghost, Imp and Shade.")
+
     def test_opening_tabs_say_when_the_tables_have_no_order(self):
         self.lua("""local list = { { key = "1", label = "Single", available = true },
                 { key = "2-4", label = "2-4 enemies", available = true }, { key = "adds", label = "Boss with adds", available = false } }

@@ -46,7 +46,8 @@ for _, id in ipairs({
 -- 30 out-of-combat target reads matched to the combat log): plain on 3 of 3 Voidwalker Minion reads (Demon), nil on
 -- the other 27 (Searing Blade cultists and enforcers, troggs, shamans, Taragaman). On 3 of those 27 Hammer of Wrath's
 -- range answer, same 30 yards, was plain, so the nil comes from the target's type, not its distance. Holy Strike's
--- range answer flips plainly in combat in the same save (events_instance.reach), so the read works in a pull.
+-- range answer flips plainly in combat in the same save (events_instance.reach), so the read works in a pull. On Undead
+-- too: true in combat on an Unliving Atal'ai (Sunken Temple, 19 December 2026).
 local function exorcismReach(d)
     -- Without an Exorcism place the rebuilt spells lack it; the learned rank still answers for Holy Wrath.
     local rule = d and d.spells[EXORCISM] or (R.book and R.book[EXORCISM])
@@ -90,12 +91,11 @@ local function insert(order, name, place, after)
     return out
 end
 
-local function undeadOrder(profile, d)
-    local order = profile.priority
+-- `order` as it is against an Undead or Demon target. The rotation reference (RotationView.lua) lists the same one.
+function L.undeadOrder(profile, d, order)
     local exorcism = profile.exorcism and d.spells[EXORCISM] and profile.exorcism
     local wrath = profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
     if not exorcism and not wrath then return order end
-    if not exorcismTarget(d) then return order end
     local cached = withUndead[order]
     if cached then return cached end
     cached = order
@@ -103,6 +103,28 @@ local function undeadOrder(profile, d)
     if wrath then cached = insert(cached, HOLY_WRATH, wrath, AFTER_WRATH) end
     withUndead[order] = cached
     return cached
+end
+
+-- The pull sizes whose order has Exorcism, in words, or nil when all or none do. The build compares each size with and
+-- without it (live_encounters.exorcism_check); 2-4 enemies were compared over whole runs (research/README.md).
+local SIZE_WORDS = { ["1 attacker"] = "a single enemy", ["2-4 attackers"] = "2-4 enemies", ["5+ attackers"] = "5 or more" }
+function L.exorcismSizes(d)
+    if not d.spells[EXORCISM] then return end
+    local with, without = {}, false
+    for _, p in ipairs(d.profiles) do
+        local words = p.kind == "boss" and p.generic and "bosses" or p.kind == "pack" and SIZE_WORDS[p.label]
+        if words then
+            if p.exorcism then with[#with + 1] = words else without = true end
+        end
+    end
+    return without and with[1] and table.concat(with, ", ") or nil
+end
+
+local function targetOrder(profile, d)
+    local order = profile.priority
+    local with = L.undeadOrder(profile, d, order)
+    if with == order or not exorcismTarget(d) then return order end
+    return with
 end
 
 -- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count); each plain read is kept in
@@ -874,7 +896,7 @@ end
 local function nextCasts(profile, d, now, c, forced)
     pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
     pkFree = math.max(now, c.free or 0)
-    pkPriority = pkTarget and undeadOrder(profile, d) or profile.priority
+    pkPriority = pkTarget and targetOrder(profile, d) or profile.priority
     for name in pairs(pkUsed) do pkUsed[name] = nil end
     local pick, rule
     if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end
