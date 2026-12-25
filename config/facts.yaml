@@ -1105,8 +1105,25 @@ facts:
   feeds: [pipeline/upcoming_dungeons.py, pipeline/dungeon_spawn_build.py]
   checks:
     - {at: pipeline/upcoming_dungeons.py, expr: CLASSIC_HIT, equals: 1.18}
-  refit_if: A median outside 1.10 to 1.26 over 50 or more creatures of a newly run classic dungeon.
+  refit_if: A median outside 1.10 to 1.26 over 50 or more creatures of a newly run classic dungeon, after dividing by
+    dungeon.high_level_damage.
   recipe: pipeline/dungeon_spawn_build.py
+
+- id: dungeon.high_level_damage
+  fact: Since 1 December 2026 every enemy of the level 50 and higher dungeons deals 10% more damage, spells included. Lower
+    dungeons and all health are unchanged.
+  value: 1.10 in Sunken Temple, Alcaz Prison, Blackmaw Hold, Blackrock Depths, Blackrock Spire, Scholomance, Stratholme
+    and Dire Maul
+  source: Warcraft Logs Forever
+  confidence: A
+  evidence: Blizzard's note of 1 December. Warcraft Logs, 67 public runs of 17 November to 22 December, the same creatures
+    at equal level and undebuffed attack power, after over before, 95% ranges - Blackrock Depths 1.093 (1.085 to
+    1.104), Sunken Temple 1.097 (1.091 to 1.103), Maraudon 1.001 (0.997 to 1.007), Zul'Farrak 0.997 (0.989 to 1.003).
+    The note names no dungeon, so the other six are a judgement from their level.
+  feeds: [pipeline/boss_spells.py, pipeline/upcoming_dungeons.py]
+  checks:
+    - {at: pipeline/boss_spells.py, expr: HIGH_LEVEL_DAMAGE, equals: 1.10}
+  refit_if: A hotfix to dungeon damage, or a median hit over classic outside 1.21 to 1.39 in a newly run level 50+ dungeon.
 
 - id: dungeon.forever_boss_ratio
   fact: A boss of a Forever-only dungeon (no classic data) hits this many times its dungeon's median elite trash hit.

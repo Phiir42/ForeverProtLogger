@@ -8,6 +8,29 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Enemy damage in level 50 and higher dungeons, 24 December 2026
+
+Blizzard's hotfix of 1 December 2026 raised enemy damage in "high-level (50+) dungeons" by 10%. The projection of a
+dungeon not yet recorded gave an unmeasured creature its classic melee hit times 1.18, fitted on creatures of level 15 to 48.
+
+| Same creatures in public Warcraft Logs runs, after over before 1 December | Melee hit before armor (95%) |
+|---|---:|
+| Blackrock Depths | 1.093 (1.085 to 1.104) |
+| Sunken Temple | 1.097 (1.091 to 1.103) |
+| Maraudon (control) | 1.001 (0.997 to 1.007) |
+| Zul'Farrak (control, 3 runs after) | 0.997 (0.989 to 1.003) |
+
+67 runs of 17 November to 22 December, equal creature level, attack power without a debuff. Creature spells rose by 1.087
+(1.067 to 1.111) in Blackrock Depths and 1.099 (1.059 to 1.167) in Sunken Temple. Maximum health did not change.
+
+**Classic hits at level 50 and up.** Elite creatures of Blackrock Depths with 20 or more hits (21) hit 1.154 (1.141 to 1.166)
+times their classic value before 1 December and 1.227 (1.209 to 1.252) after it. These medians include hits under other
+groups' attack power debuffs, so they are a few percent low. 1.18 holds above level 48, and the change goes on top of it.
+
+`boss_spells.damage_tuning` now multiplies by 1.10 the classic hit, a boss's unmeasured spells and what a recorded enemy of a
+lower dungeon lends to a creature of these dungeons. A creature measured in Chris's own logs keeps its measured hit, because
+all his runs of such dungeons came after the change.
+
 ## Forecasts and replays against the logged pulls, 24 December 2026
 
 Does the simulator predict fights from what was known before them, and would the measured errors change advice? Code

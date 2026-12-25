@@ -67,6 +67,15 @@ class TimingTest(unittest.TestCase):
         expected = bs.expected_dps(900, 45, 300, seconds, DATA) * seconds
         self.assertAlmostEqual(total / runs / expected, 1.0, delta=0.08)
 
+    def test_unmeasured_spells_of_a_high_level_dungeon_deal_ten_percent_more(self):
+        bolt, weapon = DATA["bosses"]["900"]["spells"][:2]
+        logged = dict(bolt, id=5, measured=dict(amount=200.0, level=45))
+        for spell, factor in ((bolt, 1.1), (weapon, 1.0), (logged, 1.0)):
+            boss = dict(DATA["bosses"]["900"], spells=[spell])
+            low, high = (bs.expected_dps(902, 45, 300, 40.0, dict(DATA, bosses={"902": dict(boss, dungeon=d)}))
+                         for d in ("Uldaman", "Scholomance"))
+            self.assertAlmostEqual(high / low, factor)
+
     def test_spells_with_a_cast_time_do_not_overlap(self):
         bolt = dict(DATA["bosses"]["900"]["spells"][0], cast=True, repeat=[1.0, 1.0], rate=1.0)
         data = dict(DATA, bosses={"901": dict(DATA["bosses"]["900"], spells=[bolt, dict(bolt, id=4)])})
