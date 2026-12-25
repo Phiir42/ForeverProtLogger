@@ -142,7 +142,8 @@ CRUSADER_MODS = ("crusader_power", "crusader_ap", "judge_duration_pct")
 class ModifierEvents(te.Events):
     """talent_events.Events that also applies one ability modifier to every pull. A Seal of the Crusader modifier
     also plays each order with Seal of the Crusader first, since the installed orders may leave it out; the scorer
-    takes the band's best order, so the modifier is worth what it adds over the base build's best order."""
+    takes the band's best order, and value_all lets the base build choose from the same orders, so the modifier is worth
+    what it adds and not what opening with Seal of the Crusader does without it."""
     modifier: tuple[str, float] | None = None
 
     def orders_for(self, b, spells):
@@ -192,11 +193,14 @@ def value_all(inputs, sv, history, rotation, runs=RUNS, mods=None):
         raise ValueError("Stamina saves no measurable survival cost in any band")
     base = events.run(saved)
     scorer = te.Scorer(events, None, ctx.lam, {b: unit for b, (unit, _) in units.items()})
+    if any(mod in CRUSADER_MODS for mod, _ in mods):
+        events.modifier = ("crusader_power", 0.0)     # the saved build, with the orders these modifiers are played on
+        crusader_base = events.run(saved)
     bands: dict[str, dict[str, float]] = {b: {} for b in events.bands}
     errors: dict[str, dict[str, float]] = {b: {} for b in events.bands}
     for mod, a in mods:
         events.modifier = (mod, a)
-        per = scorer.bands(events.run(saved), base)
+        per = scorer.bands(events.run(saved), crusader_base if mod in CRUSADER_MODS else base)
         k = paladin_mods.key(dict(mod=mod, amount=a))
         for b, row in per.items():
             bands[b][k] = round(row["value"], 3)
