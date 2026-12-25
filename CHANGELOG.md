@@ -6,6 +6,9 @@
   fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
   others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
   close comparison uncertain.
+- The upgrade plan and the item tooltips have the PC's score for seven more items that you can buy or earn outside a
+  dungeon: The Immovable Object, Avalanchion's Stony Hide, Skullflame Shield, Sacred Protector, Antique Bulwark,
+  Enchanted Thorium Helm and Sapphiron's Scale Boots. The plan also says that Lightforge Gauntlets bind on equip.
 - Golden Banana (Use: +16 to all stats for 15 seconds) counts its longer duration in Forest and Grassland areas as well as
   its doubled strength. It was worth half as much there as it should be.
 - Trinkets below your level by more than ten levels keep a value in the tooltip. Uses that raise your shield's block value
