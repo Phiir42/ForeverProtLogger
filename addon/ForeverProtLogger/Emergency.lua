@@ -94,22 +94,45 @@ function E.onPanel(cue)
     return cue.offered == true and panel ~= nil and panel:IsShown()
 end
 
--- A spell is ready when the client's cooldown says it is not running (isActive is plain in combat on Forever,
--- 13 December 2026) or runs only the global cooldown. Without a plain answer, your own last cast and the
--- spellbook's base cooldown decide.
+-- What the client says of a spell's cooldown, both plain in combat on Forever (13 December 2026): isActive, whether one
+-- is running, and isOnGCD, whether that is only the global cooldown. Nil where it says nothing or hides it.
+local function flags(name)
+    local entry = R.book and R.book[name]
+    local ok, info = pcall(C_Spell and C_Spell.GetSpellCooldown, entry and entry.spell_id)
+    if not entry or not ok or type(info) ~= "table" then return end
+    local active, gcd = info.isActive, info.isOnGCD
+    if secret(active) then active = nil end
+    if secret(gcd) then gcd = nil end
+    return active, gcd, info.duration
+end
+
+-- Blizzard's documentation of isOnGCD: "do not trust this field unless responding to a SPELL_UPDATE_COOLDOWN event". So
+-- it is read then, for each spell that a cue here or in StunCue.lua asks about, and kept for the questions in between.
+E.WATCHED = { BULWARK, LOH, SHIELD, LIGHT, "Hammer of Justice" }
+E.cooling = {}           -- name -> whether its own cooldown was running at the last event, or since your cast
+local cooling = E.cooling
+local function learn()
+    for _, name in ipairs(E.WATCHED) do
+        local active, gcd = flags(name)
+        if active == false then cooling[name] = false
+        elseif active and gcd ~= nil then cooling[name] = not gcd
+        else cooling[name] = nil end
+    end
+end
+
+-- A spell is ready when no cooldown is running or only the global one. Without a plain answer, your own last cast and
+-- the spellbook's base cooldown decide.
 E.lastCast = {}
 local function ready(name, now)
     local entry = R.book and R.book[name]
     if not entry then return false end
-    local getter = C_Spell and C_Spell.GetSpellCooldown
-    local ok, info = pcall(getter, entry.spell_id)
-    if ok and type(info) == "table" then
-        local active = info.isActive
-        if active ~= nil and not secret(active) then
-            return active == false or info.isOnGCD == true
-        end
-        local length = info.duration
-        if plainNumber(length) then return length <= 1.5 end
+    local active, gcd, length = flags(name)
+    if active == false then return true end
+    if plainNumber(length) then return length <= 1.5 end
+    if active and cooling[name] ~= nil then
+        -- The saved pull then says that the client gave another answer between events than at the event.
+        if not cooling[name] and not gcd then ns.rotation.note("gcd_between_events", gcd == nil and "nothing" or "false") end
+        return not cooling[name]
     end
     local cast = E.lastCast[name]
     if not cast then return true end
@@ -224,6 +247,18 @@ function E.color()
     E.shown = shown
 end
 
+-- From R.sample, twice a second in a pull: the end of a cooldown may send no event, and then its cue would wait for your
+-- next cast.
+function E.tick(now)
+    if not E.fighting then return end
+    for _, rung in ipairs(E.RUNGS) do
+        if cooling[rung.name] and flags(rung.name) == false then
+            cooling[rung.name] = false
+            E.refresh(now)
+        end
+    end
+end
+
 -- Reads the Bulwark tooltip's Forbearance length out of combat.
 local function readForbearance()
     local entry = R.book and R.book[BULWARK]
@@ -249,6 +284,7 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
         for name, entry in pairs(R.book or {}) do
             if entry.spell_id == spellID then
                 E.lastCast[name] = now
+                if cooling[name] == false then cooling[name] = true end
                 if E.FORBEARANCE[name] then
                     E.forbearanceUntil = now + E.forbearanceSeconds
                     -- The cue of a spell Forbearance blocks clears now and the next one shows when it ends.
@@ -262,6 +298,8 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
         local view = R.view
         if view and view.paintCover then pcall(view.paintCover) end
         return
+    elseif event == "SPELL_UPDATE_COOLDOWN" then
+        learn()
     elseif event == "PLAYER_REGEN_DISABLED" then
         E.fighting = true
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then

@@ -178,6 +178,64 @@ class EmergencyCues(unittest.TestCase):
         self.e.refresh()
         self.assertFalse(self.g.G.armed["armed Lay on Hands"])
 
+    def pull_as_in_a_dungeon(self):
+        """Cooldown times hidden, and isOnGCD right only while the client answers SPELL_UPDATE_COOLDOWN, as Blizzard's
+        documentation of the field says. ENDS holds the end of each spell's own cooldown, GCD that of the global one."""
+        self.g.lua.execute("""
+            ENDS, GCD, answering = {}, 0, false
+            C_Spell.GetSpellCooldown = function(id)
+                local own = (ENDS[id] or 0) > GetTime()
+                return { startTime = Mock.secret("number", "start"), duration = Mock.secret("number", "duration"),
+                         isActive = own or GCD > GetTime(), isOnGCD = answering and not own and GCD > GetTime() or false }
+            end
+        """)
+        self.cooldown_event()
+        self.health(0.15)
+
+    def cooldown_event(self):
+        self.g.lua.execute("answering = true")
+        self.g.fire("SPELL_UPDATE_COOLDOWN")
+        self.g.lua.execute("answering = false")
+
+    def test_your_own_casts_do_not_hide_a_due_cue(self):
+        self.pull_as_in_a_dungeon()
+        self.assertEqual(self.alpha("Lay on Hands"), 1)
+        strike = self.g.ns.rotation.R.book["Holy Strike"].spell_id
+        for first in ("event", "cast"):                             # the client may send either first
+            with self.subTest(first=first):
+                self.g.lua.execute("GCD = GetTime() + 1.5")
+                if first == "event":
+                    self.cooldown_event()
+                self.g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-a", strike)
+                self.assertEqual(self.alpha("Lay on Hands"), 1)
+                self.assertEqual(self.alpha("Templar's Bulwark"), 1)
+                self.g.fire("GROUP_ROSTER_UPDATE")
+                self.assertEqual(self.alpha("Lay on Hands"), 1)
+                self.g.advance(2)
+        self.assertEqual(self.g.ns.rotation.R.pull.reads.gcd_between_events, "false")
+        # Your own Lay on Hands does take the cue away, before the client reports its cooldown and after.
+        hands = self.g.ns.rotation.R.book["Lay on Hands"].spell_id
+        self.g.lua.execute("GCD = GetTime() + 1.5; ENDS[%d] = GetTime() + 1200" % hands)
+        self.g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-b", hands)
+        self.assertEqual(self.alpha("Lay on Hands"), 0)
+        self.cooldown_event()
+        self.assertEqual(self.alpha("Lay on Hands"), 0)
+        self.g.fire("GROUP_ROSTER_UPDATE")
+        self.assertEqual(self.alpha("Lay on Hands"), 0)
+
+    def test_a_cooldown_that_ends_without_an_event_brings_the_cue_back(self):
+        self.pull_as_in_a_dungeon()
+        hands = self.g.ns.rotation.R.book["Lay on Hands"].spell_id
+        self.g.lua.execute("ENDS[%d] = GetTime() + 5" % hands)
+        self.cooldown_event()
+        self.assertEqual(self.alpha("Lay on Hands"), 0)
+        self.g.advance(4)
+        self.g.ns.rotation.R.sample()
+        self.assertEqual(self.alpha("Lay on Hands"), 0)
+        self.g.advance(1.5)
+        self.g.ns.rotation.R.sample()
+        self.assertEqual(self.alpha("Lay on Hands"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
