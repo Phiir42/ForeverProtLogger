@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-- The upgrade plan and the item tooltips have the PC's score for seventeen more items you can earn, buy or have made by
-  level 60: four librams (Divinity, Law, Steadfast, Sentinel's), the Hammer of the Fallen Thane from the quests that
-  start with Oi!, crafted Justice and thorium plate, Dark Iron Leggings, Ornate Adamantium Breastplate, Vindicator's
-  Belt, Stalwart Cloak, Orb of the Darkmoon and Don Julio's Band.
+- Studies of other talent builds count five talents fully: Benediction on Holy Shock, Seal of Command and Repentance, Improved
+  Seals on Seal of Command, Conviction on Judgement, Improved Hammer of Justice, and Purifying Power on Holy Wrath. The
+  talents you have now and the points up to level 60 in the addon don't change.
 - Three set bonuses count at rates from public logs or the game files instead of a guess, and each is worth less than half of
   what it was: the spell damage of Lightforge Armor (5 pieces) and Soulforge Armor (4), the heal of Battlegear of Valor (5)
   and Heroism (4), and the spell damage of Deathbone Guardian (3), which can happen only once a minute.
@@ -27,6 +26,10 @@
   fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
   others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
   close comparison uncertain.
+- The upgrade plan and the item tooltips have the PC's score for seventeen more items you can earn, buy or have made by
+  level 60: four librams (Divinity, Law, Steadfast, Sentinel's), the Hammer of the Fallen Thane from the quests that
+  start with Oi!, crafted Justice and thorium plate, Dark Iron Leggings, Ornate Adamantium Breastplate, Vindicator's
+  Belt, Stalwart Cloak, Orb of the Darkmoon and Don Julio's Band.
 - The upgrade plan and the item tooltips have the PC's score for seven more items that you can buy or earn outside a
   dungeon: The Immovable Object, Avalanchion's Stony Hide, Skullflame Shield, Sacred Protector, Antique Bulwark,
   Enchanted Thorium Helm and Sapphiron's Scale Boots. The plan also says that Lightforge Gauntlets bind on equip.
