@@ -75,6 +75,9 @@
 
 ## 0.5.163 (2026-12-25)
 
+- Your Blessing of Protection on another player no longer hides your own emergency cues for 50 seconds. The addon counted the
+  other player's Forbearance as yours and took away the cues for Templar's Bulwark and Divine Shield. In your Sunken Temple run
+  of 24 December this happened once, while your health was high enough that no cue was due.
 - The marks on nameplates are much larger: a spell's icon of about 50 pixels on a 1440p screen, where it was 18. They lie in
   front of EllesmereUI's plate instead of behind it. Threat stands at the left with a thick arrow, red for an enemy on your
   healer and gold for one on another member. Hammer of Justice stands at the right in the moving blue border of the action

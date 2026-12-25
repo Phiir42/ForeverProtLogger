@@ -35,7 +35,8 @@ E.RUNGS = {
     { name = LIGHT, share = 0.50, solo = true, unless = { BULWARK, LOH } },
 }
 -- Spells that apply Forbearance to you (tooltips): none of these can be cast while it lasts.
-E.FORBEARANCE = { [BULWARK] = true, [SHIELD] = true, ["Divine Protection"] = true, ["Blessing of Protection"] = true }
+local PROTECTION = "Blessing of Protection"
+E.FORBEARANCE = { [BULWARK] = true, [SHIELD] = true, ["Divine Protection"] = true, [PROTECTION] = true }
 -- Forbearance's length: 50 s on all 126 applications in the logs and in the Bulwark tooltip; the tooltip's own
 -- number replaces it when readable.
 E.forbearanceSeconds = 50
@@ -224,6 +225,14 @@ function E.color()
     E.shown = shown
 end
 
+-- Blessing of Protection puts Forbearance on whoever receives it. UNIT_SPELLCAST_SENT names the receiver, and the end of
+-- the cast doesn't. With a hidden or missing name it counts as another player: on yourself it stops you from tanking.
+local receiver
+local function onYourself(name)
+    if name ~= PROTECTION then return true end
+    return receiver ~= nil and receiver == UnitName("player")
+end
+
 -- Reads the Bulwark tooltip's Forbearance length out of combat.
 local function readForbearance()
     local entry = R.book and R.book[BULWARK]
@@ -238,18 +247,22 @@ local events = CreateFrame("Frame")
 E.events = events
 pcall(events.RegisterUnitEvent, events, "UNIT_HEALTH", "player")
 pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SUCCEEDED", "player")
+pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SENT", "player")
 for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "GROUP_ROSTER_UPDATE", "ACTIONBAR_SLOT_CHANGED",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
     pcall(events.RegisterEvent, events, event)
 end
-events:SetScript("OnEvent", function(_, event, unit, _, spellID)
+events:SetScript("OnEvent", function(_, event, unit, target, spellID)
     local now = GetTime()
-    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+    if event == "UNIT_SPELLCAST_SENT" then
+        receiver = not secret(target) and target or nil
+        return
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if unit ~= "player" or not plainNumber(spellID) then return end
         for name, entry in pairs(R.book or {}) do
             if entry.spell_id == spellID then
                 E.lastCast[name] = now
-                if E.FORBEARANCE[name] then
+                if E.FORBEARANCE[name] and onYourself(name) then
                     E.forbearanceUntil = now + E.forbearanceSeconds
                     -- The cue of a spell Forbearance blocks clears now and the next one shows when it ends.
                     if C_Timer and C_Timer.After then C_Timer.After(E.forbearanceSeconds + 0.1, function() E.refresh() end) end
