@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- The upgrade plan and the item tooltips have the PC's score for nineteen more items you can earn, buy or have made by
+- The upgrade plan and the item tooltips have the PC's score for seventeen more items you can earn, buy or have made by
   level 60: four librams (Divinity, Law, Steadfast, Sentinel's), the Hammer of the Fallen Thane from the quests that
   start with Oi!, crafted Justice and thorium plate, Dark Iron Leggings, Ornate Adamantium Breastplate, Vindicator's
-  Belt, Stalwart Cloak, Orb of the Darkmoon, Don Julio's Band and two versions of Defiler's Talisman.
+  Belt, Stalwart Cloak, Orb of the Darkmoon and Don Julio's Band.
 - The simulated healer spends 11 to 15% less mana on you in pulls of two or more enemies, closer to her logs. The PC had
   counted Holy Nova, Prayer of Healing and Vampiric Embrace as full heals aimed at you, and her heals at a price before her
   15% discount. Item scores move by about 2 points of Stamina. No verdict, ability order or aura that was compared changes.

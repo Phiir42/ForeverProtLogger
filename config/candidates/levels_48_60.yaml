@@ -14,8 +14,8 @@
 # Every entry's stats were checked against its Forever tooltip on 2026-12-15.
 # On 2026-12-24 five shields, a helm and a pair of boots that can be bought or earned outside a dungeon were added
 # from the client data in config/items/forever_items.json.gz.
-# On 2026-12-25 nineteen more items were added from the same client data: librams, a quest mace, crafted plate, vendor
-# and Alterac Valley rewards, and Defiler's Talisman. A search of every item up to level 60 found them missing from the
+# On 2026-12-25 seventeen more items were added from the same client data: librams, a quest mace, crafted plate, vendor
+# and Alterac Valley rewards. A search of every item up to level 60 found them missing from the
 # best sets or popular with level 60 Protection Paladins. Where each comes from was read on guide pages that day.
 #
 # armor_type is the tooltip's armor type for armor that is not plate (gear_plan.py marks it as loot meant for other
@@ -3029,24 +3029,6 @@ items:
     equip_loc: INVTYPE_FINGER
     req_level: 55
     stats: {Stamina: 10, Attack power: 14, "Crit (1%)": 1, "Hit (1%)": 1}
-  - name: "Defiler's Talisman (level 48)"
-    id: 21115
-    place: Other sources
-    from: "The Defilers Friendly (Arathi Basin), level 48 version"
-    equip_loc: INVTYPE_TRINKET
-    req_level: 48
-    stats: {Stamina: 10}
-    unscored:
-      - "Use: Absorbs 568 to 692 physical damage. Lasts 15 sec. (3 Min Cooldown)"
-  - name: "Defiler's Talisman"
-    id: 20072
-    place: Other sources
-    from: "The Defilers Friendly (Arathi Basin), level 58 version"
-    equip_loc: INVTYPE_TRINKET
-    req_level: 58
-    stats: {Stamina: 12}
-    unscored:
-      - "Use: Absorbs 693 to 847 physical damage. Lasts 15 sec. (3 Min Cooldown)"
   - name: Stockade Pauldrons
     id: 14552
     place: Other sources
