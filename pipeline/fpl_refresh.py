@@ -50,6 +50,10 @@ RETRIES = 2               # refresh attempts after a failure before waiting for 
 # and report except its own performance report, while fewer than FAR_RUNS runs have been passed over.
 LEVEL_GAP = 5
 FAR_RUNS = 6
+# Without a dungeon run that near, one whose enemies are up to this far below still comes before an outdoor run. Outdoor
+# enemies hit for 0.42 of what dungeon enemies of their level do (105 against 250). At PLAN_HARDER's 1.5 times per 5
+# levels, dungeon enemies hit that little about 10 levels lower. Outdoor pulls also have no bosses.
+LOWER_GAP = 10
 # Tables measured over fewer pulls than this, after pooling, wait until no near run has more: one 15 s pull
 # against one enemy gave dodge a twentieth of the value that 17 dungeon pulls did.
 MIN_TABLE_PULLS = 15
@@ -129,9 +133,10 @@ def mark_outdoor(export: PathLike) -> None:
         pass
 
 
-def saved_near_exports(level: int, work: Path | None = None, outdoor: bool = False) -> list[tuple[Path, dict]]:
+def saved_near_exports(level: int, work: Path | None = None, outdoor: bool = False,
+                       gap: int = LEVEL_GAP) -> list[tuple[Path, dict]]:
     """(path, export) for the snapshot exports kept from earlier refreshes of dungeon runs (or of outdoor runs) whose
-    median attacker is within LEVEL_GAP levels of a character at this level, newest run first. The addon keeps a
+    median attacker is within gap levels of a character at this level, newest run first. The addon keeps a
     fixed number of pulls, so later pulls
     remove a run from the save file while its export and its combat log stay on disk."""
     found = []
@@ -142,7 +147,7 @@ def saved_near_exports(level: int, work: Path | None = None, outdoor: bool = Fal
             data = json.loads(path.read_text(encoding="utf-8"))
             mob: Any = data["FIGHT"]["MOB_LVL"]
             mob = mob.get("value") if isinstance(mob, dict) else mob
-            if data["snapshot"]["level"] > level or level - mob > LEVEL_GAP or not data["per_pull"]:
+            if data["snapshot"]["level"] > level or level - mob > gap or not data["per_pull"]:
                 continue
             if bool(data["selection"].get("outdoor")) != outdoor:
                 continue
@@ -176,9 +181,9 @@ def kept_runs(db: dict, snaps: list[Snapshot], level: int, log: Log) -> list[Run
 
 
 def pool(exports: list[Path], run_level: int | None, level: int, work: Path | None = None,
-         outdoor: bool = False) -> tuple[list[Path], str | None]:
-    """Add to each of these exports of one run the pulls of every other kept near-level run of its kind (dungeon or
-    outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them.
+         outdoor: bool = False, gap: int = LEVEL_GAP) -> tuple[list[Path], str | None]:
+    """Add to each of these exports of one run the pulls of every other kept run of its kind (dungeon or outdoor) within
+    gap levels and fought at the same character level, so a profile such as "1 attacker" is measured over all of them.
     exports are the run's export
     and, when the run's level is below the character's, its reference; both must list the same pulls. Returns the
     pooled copies' paths and a log line, or the given paths and None when there is nothing to add.
@@ -190,7 +195,7 @@ def pool(exports: list[Path], run_level: int | None, level: int, work: Path | No
         have = {(p.get("log"), p.get("index")) for p in loaded[0]["per_pull"]}
         zones = collections.Counter(p.get("zone") for p in loaded[0]["per_pull"] if p.get("zone"))
         added, names = [], []
-        for path, other in saved_near_exports(level, work, outdoor):
+        for path, other in saved_near_exports(level, work, outdoor, gap):
             if (path in exports or other["selection"].get("pull_levels") != [run_level]
                     or other["selection"].get("pull_rules") != rules):
                 continue
@@ -716,9 +721,9 @@ def build_tables(sv: str, deploy: bool, refine: bool, build: Path, verify: Calla
 # enemies of the same level hit for less than half as much (105 against 250 at level 46, 12 December), which leaves
 # block value worth nothing and the survival model without a time to death. The stages, in order: the newest dungeon
 # run whose median attacker is within LEVEL_GAP levels (up to FAR_RUNS runs further below are passed over); a near
-# dungeon run's export kept on disk; the newest near outdoor run; a near run that had fewer than MIN_TABLE_PULLS
-# pulls; the newest run passed over.
-STAGES = ("near", "saved", "outdoor", "thin", "far")
+# dungeon run's export kept on disk; the newest dungeon run passed over that is within LOWER_GAP levels; the newest near
+# outdoor run; a run that had fewer than MIN_TABLE_PULLS pulls; the newest run passed over.
+STAGES = ("near", "saved", "lower", "outdoor", "thin", "far")
 
 
 class _RunSearch:
@@ -729,6 +734,7 @@ class _RunSearch:
         self.current, self.snaps, self.candidates, self.target = current, snaps, candidates, target
         self.sv, self.generate, self.log = target.sv, target.generate, target.log
         self.far: list[Run] = []
+        self.lower: list[Run] = []               # those in far that are dungeon runs within LOWER_GAP
         self.thin: list[Run] = []
         self.report: Background | None = None
 
@@ -740,6 +746,8 @@ class _RunSearch:
             return kept_runs(db, self.snaps, fpl_sv.level_of(self.current), self.log)
         if stage in ("near", "outdoor"):
             return [r for r in self.candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
+        if stage == "lower":
+            return list(self.lower)
         return self.far if stage == "far" else self.thin
 
     def attempt(self, run: Run, stage: str) -> Built | None:
@@ -755,15 +763,16 @@ class _RunSearch:
         if self._passed_over_far(run, stage, export, reference) or reference is None:
             return None
         single = export, reference
-        if stage in ("near", "outdoor", "thin"):
+        if stage in ("near", "lower", "outdoor", "thin"):
             export_neighbors(run, self.candidates, self.current, self.generate, self.sv)
         if stage != "far":
             pooled, note = pool([export] if reference == export else [export, reference], run["level"],
-                                fpl_sv.level_of(self.current), outdoor=bool(run.get("outdoor")))
+                                fpl_sv.level_of(self.current), outdoor=bool(run.get("outdoor")),
+                                gap=LOWER_GAP if run in self.lower else LEVEL_GAP)
             export, reference = pooled[0], pooled[-1]
             if note:
                 log.append(note)
-        if stage in ("near", "outdoor") and self._too_few_pulls(run, export):
+        if stage in ("near", "lower", "outdoor") and self._too_few_pulls(run, export):
             return None
         return build_and_install(export, reference, single, stage, self.target)
 
@@ -772,15 +781,18 @@ class _RunSearch:
         than LEVEL_GAP levels below you (keeping it for the far stage). True when passed over."""
         gap = enemy_gap(export) if stage in ("near", "outdoor") else None
         far = gap is not None and gap > LEVEL_GAP and len(self.far) < FAR_RUNS
-        if far:
+        if far and gap is not None:
             self.far.append(run)
+            if stage == "near" and gap <= LOWER_GAP:
+                self.lower.append(run)
         if self.report is None and stage != "saved":
             self.report = performance_report(self.generate, slug(run), export, reference, self.sv)
         if far:
             self.log.append(f"Passed over {run['instance']} from {local(run['since'])}: its "
                             f"enemies are {gap:g} levels below you.")
-        elif stage == "far":
-            self.log.append(f"No recent run has enemies within {LEVEL_GAP} levels of you. Using {run['instance']}.")
+        elif stage in ("lower", "far"):
+            self.log.append(f"No recent dungeon run has enemies within {LEVEL_GAP} levels of you. "
+                            f"Using {run['instance']}.")
         return far
 
     def _too_few_pulls(self, run: Run, export: Path) -> bool:
