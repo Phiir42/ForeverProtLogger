@@ -51,7 +51,7 @@ ALL_STATS = ("Strength", "Agility", "Stamina", "Intellect", "Spirit")
 # more (cloud_hits.py: 39.1 hits in 10 ticks), so a cap of four would leave out the larger packs.
 REACH = 8
 CROWD, HOLD, BOSS_WAIT, LOW_MANA = 5, 2.0, 5.0, 0.5      # ItemCues.lua
-WAYS_TO_USE = ("crowd", "few", "fight", "ready", "mana", "hurt", "never")
+WAYS_TO_USE = ("crowd", "few", "fight", "boss", "ready", "mana", "hurt", "never")
 HURT = 0.6      # "hurt": under this share of health, which Emergency.lua could show as a cue. A judgement
 TROUBLES = tuple(t for t in ev.TROUBLES if t.key in ("hard", "together", "swarm"))
 
@@ -109,6 +109,9 @@ TRINKETS = _named(
             buff=(("Armor", 725.),), doubled=CITY),
     Trinket("Force of Will", (("Defense", 4.),), item=11810, lines=("Equip: When struck in combat has a chance to reduce all "
             "damage taken by 51 for 10 sec. (30s cooldown)",)),
+    # The same if the 51 come off before your armor, as Classic emulators count a flat reduction: about half is left.
+    Trinket("Force of Will, before armor", (("Defense", 4.),), item=11810, lines=("Equip: When struck in combat has a chance "
+            "to reduce all damage taken by 25 for 10 sec. (30s cooldown)",)),
     Trinket("Darkspear Voodoo Seal (48)", (("Stamina", 10.), ("MP5", 5.)), local=((FOREST, (("MP5", 10.),)),)),
     Trinket("Frostwolf Insignia Rank 6", (("Dodge (1%)", 2.),)),
     Trinket("Seed of Eternity", (("Stamina", 10.), ("Defense", 10.))),      # its use is left out: more healing received
@@ -154,6 +157,8 @@ def plans():
             out[f"Mark + {name}"] = Plan((M, name))
             out[f"Essence and Mark, {name} while it cools"] = Plan((E, M, name), (E,))
             out[f"Essence and {name}, Mark while it cools"] = Plan((E, name, M), (E,))
+    for way in ("few", "fight", "boss", "ready", "never"):
+        out[f"today, Essence used {way}"] = replace(TODAY, use=((E, way),))
     for t in (T, T58):
         out[f"carousel: Essence, {t}, Mark, Jewel"] = Plan((E, t, M, J), (E, t))
         for way in ("few", "hurt", "ready"):
@@ -345,7 +350,7 @@ class Presser(ev.Cues):
             return self._since(sim, "mana", sim.mana < LOW_MANA * sim.max_mana, 0.0)
         if way == "hurt":
             return self._since(sim, "hurt", sim.health is not None and sim.health < HURT * sim.max_hp, 0.0)
-        least = dict(crowd=CROWD, few=3, fight=2)[way]
+        least = dict(crowd=CROWD, few=3, fight=2, boss=math.inf)[way]
         crowd = self._since(sim, least, sim.engaged >= least, HOLD)
         boss = self._since(sim, "boss", bool(self.boss), BOSS_WAIT if way != "fight" else 0.0)
         return crowd or boss
@@ -752,7 +757,7 @@ def main(argv=None):
     p.add_argument("--trials", type=int, default=24)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--workers", type=int, default=2)
-    p.add_argument("--only", nargs="+", help="play the base and the plans whose titles contain one of these")
+    p.add_argument("--only", nargs="+", help="play the base and the plans whose titles contain one of these, beside --pairs")
     p.add_argument("--calm", action="store_true", help="leave out the pulls in which something goes wrong")
     p.add_argument("--raised", type=float, nargs="?", const=round(cv.A_LEVEL ** 6, 2),
                    help="you and the enemies six levels higher, with hits this many times as large")
@@ -772,7 +777,8 @@ def main(argv=None):
     chosen = pairs(a.pairs) if a.pairs else plans()
     base = next(iter(chosen))
     if a.only:
-        chosen = {n: q for n, q in chosen.items() if n == base or any(x in n for x in a.only)}
+        chosen = {**(chosen if a.pairs else {}),
+                  **{n: q for n, q in plans().items() if n == base or any(x in n for x in a.only)}}
     study = Study(visits, orders, spends, a.trials, a.seed, zone, trouble=not a.calm)
     found = run(study, chosen, a.workers, say)
     doc = dict(title=f"raised to level 60, hits times {a.raised:g}" if a.raised else "recorded visits", base=base,
