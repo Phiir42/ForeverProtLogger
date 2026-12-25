@@ -986,7 +986,7 @@ local function fillRows(st)
         for name in pairs(timers) do timers[name] = nil end
         for name, seconds in (st.timers or ""):gmatch("([^|=]+)=(%d+)") do timers[name] = seconds .. "s" end
         for n, name in ipairs(profile.priority or EMPTY) do
-            if n > (st.rows or 8) then break end
+            if n > (detail and V.rowCount or 8) then break end       -- no more than the panel keeps room for
             local cell = CELLS[n]
             if not cell then cell = {}; CELLS[n] = cell end
             cell.n, cell.name, cell.icon = n, name, iconOf(idOf(spells, name))

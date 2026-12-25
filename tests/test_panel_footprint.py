@@ -128,6 +128,14 @@ class Footprint(frame.PanelBase):
             if p["group"] not in ("armed", "picture"):      # an armed row lies over its slot, a picture beside the text
                 top, bottom = bands.get(p["group"], (p["t"], p["b"]))
                 bands[p["group"]] = (min(top, p["t"]), max(bottom, p["b"]))
+        if self.PX <= 6:        # the longest count takes 5 px a letter in Arial at this size
+            header, badge = (list(self.g.G.rect(part)) for part in (self.g.ns.rotationView.ui.header,
+                                                                    self.g.ns.rotationView.ui.badgeText))
+            self.assertLessEqual(38, header[0], (what, header))             # right of the shield symbol
+            self.assertLessEqual(header[0], header[2], (what, header))
+            self.assertLessEqual(header[2], badge[0], (what, header, badge))
+            self.assertLessEqual(badge[2], width - 26, (what, badge))       # left of the cross
+            self.assertLessEqual(header[3], 29, (what, header))
         pair = [p["l"] for p in parts if p["group"] == "picture" and p["l"] > 100]
         for p in parts:
             if pair and p["group"] in ("name", "sub", "extra"):
@@ -140,11 +148,18 @@ class Footprint(frame.PanelBase):
                      auraSizes="Retribution 1;  Devotion 2-4, 5+", seals="Crusader 1-4 and bosses, Fury 5+",
                      prep=[dict(kind="elixir", name="Elixir of Something Long %d" % i, count=i) for i in range(1, 9)])
 
+    # Nine abilities, more than any order of the installed table has.
+    OTHER = dict(kind="pack", label="5+ attackers", min=5, max=99, reserve_shield=True, lower_ranks=["Consecration (Rank 2)"],
+                 priority=["Holy Shield", "Judgement", "Swift Judgement", "Consecration", "Holy Strike", "Seal of Fury",
+                           "Exorcism", "Holy Wrath", "Hammer of Wrath"])
+
     def scenes(self):
         """(name, the state's fields) for the pull and for the time around it."""
         lost = dict(lost=True, pick=None, pair=None, preview=None, preview2=None, rebuff="Blessing of Sanctuary")
         taunt = dict(taunt="On your healer: Atal'ai Warrior of the Deep   Target it, Seal of Fury, Judgement")
         return [
+            ("named boss", dict(profile=dict(self.OTHER, kind="boss", label=BOSS), why="boss", count=1, uncertain=True)),
+            ("an order that the table doesn't hold", dict(profile=self.OTHER)),
             ("solo", dict(count=1)), ("2-4", dict(count=3)), ("5+", dict(count=9)),
             ("uncertain", dict(count=1, uncertain=True)),
             ("long spell and Judgement", dict(pick=LONG, pair="Swift Judgement", pairSeal="Seal of the Crusader")),
@@ -202,7 +217,12 @@ class Footprint(frame.PanelBase):
         g = self.panel()
         compact = self.size()[1]
         g.G.FPLRotationDB.settings.compact = False
+        # Every order of the table has five abilities, so the panel keeps room for five.
+        g.lua.execute("""order({ "Holy Shield", "Judgement", "Consecration", "Seal of Fury", "Holy Strike" })
+            local R = Mock.addon.rotation.R
+            R.d = setmetatable({}, { __index = R.d })""")
         self.state()
+        self.assertEqual(g.ns.rotationView.rowCount, 5)
         g.lua.execute("BASE = nil")
         want = self.size()
         self.assertGreater(want[1], compact)
