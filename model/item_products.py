@@ -14,6 +14,8 @@ as "summoned or created item not in item_products" so the coverage report lists 
 
 from typing import NotRequired, TypedDict
 
+from model.item_judgements import HELPER_DPS
+
 
 class Product(TypedDict):
     lasts_s: float
@@ -42,5 +44,15 @@ PRODUCTS: dict[str, Product] = {
     "Scarlet Cannon": dict(
         lasts_s=10.0,
         effects=(dict(kind="damage", amount=112.0 * 10, school="Holy", targets=4, over_s=10.0),),
+    ),
+    # Gnomish Battle Chicken (10725, level 41) and Vanquished Tentacle of C'Thun (21579, level 60). Neither creature's
+    # damage is known. Assumed: the measured level 57 creature's (item_judgements.HELPER_DPS), 0.7 of it for the chicken.
+    "Battle Chicken": dict(
+        lasts_s=90.0,
+        effects=(dict(kind="helper", dps=0.7 * HELPER_DPS, seconds=90.0, judged_sd=0.7),),
+    ),
+    "Vanquished Tentacle": dict(
+        lasts_s=30.0,
+        effects=(dict(kind="helper", dps=HELPER_DPS, seconds=30.0, judged_sd=0.7),),
     ),
 }

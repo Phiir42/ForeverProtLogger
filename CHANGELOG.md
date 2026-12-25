@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- About 25 unusual item effects whose tooltip leaves out a number have a value: Force Reactive Disk's shock, summoned
+  fighters such as Barov Peasant Caller's, Libram of Divinity, Seed of Eternity, the Obsidian armor, the insignias and
+  others. Each rests on an assumption written in `model/item_judgements.py`, so its margin is wide and the tooltip calls a
+  close comparison uncertain.
 - The upgrade plan and the item tooltips have the PC's score for seven more items that you can buy or earn outside a
   dungeon: The Immovable Object, Avalanchion's Stony Hide, Skullflame Shield, Sacred Protector, Antique Bulwark,
   Enchanted Thorium Helm and Sapphiron's Scale Boots. The plan also says that Lightforge Gauntlets bind on equip.
