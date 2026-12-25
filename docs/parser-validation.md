@@ -26,9 +26,10 @@ health times 1.30 was too low because classic casters have less health than figh
 |---|---:|---:|---:|
 | Blackrock Depths | 0.56, 0.72 (0.72) | 6,024, 4,866 (4,523) | 367, 294 (320) |
 | Lower Blackrock Spire | 0.13, 0.36 (0.36) | 9,534, 9,128 (9,754) | 485, 454 (401) |
-| Dire Maul | 0.42, 0.39 (0.40) | 8,689, 10,388 (11,627) | 516, 577 (594) |
+| Dire Maul | 0.42, 0.39 (0.40) | 8,689, 10,388 (11,627) | 516, 582 (594) |
 | Scholomance | 0.32, 0.36 (0.37) | 8,081, 9,566 (9,211) | 519, 530 (453) |
 | Stratholme | 0.25, 0.39 (0.39) | 9,035, 9,302 (9,352) | 558, 529 (488) |
+| Blackmaw Hold | 0.19, 0.48 (0.49) | 8,927, 7,228 (7,418) | 466, 328 (302) |
 
 The logs' values are in parentheses. Their hits are those at the creature's full attack power, because a lowered attack power is the group's doing.
 
@@ -36,8 +37,13 @@ The logs' values are in parentheses. Their hits are those at the creature's full
 
 - The ordinary share is set to the logged one, so its agreement is no test. Health and hits are not fitted to the dungeon, except the hits of four
   creatures (`LOGGED_HIT`) and Blackmaw Hold's (`LOGGED_TRASH_HIT`), which has no classic damage.
-- Melee a second for each living enemy stays 48% too high in Scholomance and 18% in Stratholme and Blackrock Depths. Casters there land 0.23 swings
-  a second and the projected ones 0.29, because they keep the swing times of the recorded enemy.
+- Melee a second for each living enemy stays 48% too high in Scholomance, 27% in Blackmaw Hold and 18% in Stratholme and Blackrock Depths. The
+  logged enemies land 0.23 swings a second in Scholomance and 0.25 in Blackmaw Hold, the projected ones 0.29, because those keep the swing times
+  of the recorded enemy and casters stand and cast.
+- Dire Maul's health stays 11% low because groups meet more of the North wing's stronger elites than the placements hold. Creature by creature
+  it fits.
+- The catalog lists no boss for Blackmaw Hold, so its boss pulls hold elites. The logs mark seven bosses there, which hit a median 1.33 times as
+  hard as its elite trash.
 - Hits are given per 2.0 seconds. A creature that swings faster hits smaller, so block takes more from it than the projection says: a Gordok Brute
   hits for about 1,150 and is projected at 1,600.
 - Direct magic from trash is 1.6 to 3.4 times the projection's in these dungeons. This change does not touch it.
