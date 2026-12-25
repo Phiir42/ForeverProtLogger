@@ -38,6 +38,16 @@ slope, and 0.83 without the unaimed heals. The dice give 0.57 (0.30 to 0.84) and
 left out, because none closed a third of the gap: a price that follows the size of the heal, a size that follows the
 missing health, heals over time by the clock, each session's own prices, and heals broken off when they are no longer needed.
 
+**No advice we tested changes** (level 54 character, snapshot 321, and a projected level 60 character; heals over time at a chance of
+0.811, a little above the 0.744 that ships). The healer's mana for a pull falls by 11 to 15% with 2 or more enemies. On two
+sets of dice the orders, the reserve, the opening seals and Devotion stay in all four pull sizes. No owned item's verdict and none of 3,340
+comparisons turns from upgrade to downgrade or back; scores move by a median 1.9 points of Stamina.
+At 60 a safe and a threat set keep their distance (-0.9% against -0.7% survival cost, standard error 1.2).
+
+The survival cost's two rates were measured with an older healer. On snapshot 321 `seal_comparison.py --rates` gives 1.40 and 0.284
+with the old fit and 1.038 and 0.240 with this one, against 1.198 and 0.327 in `survival_cost.py`. They weigh parts of the
+objective and changed no choice either, so they stay as they are until Chris decides otherwise.
+
 ## How much can be pulled safely, 24 December 2026
 
 Can the risk of a pull be known before it starts, well enough to say how much more to add? No simulator unless a row says so.
