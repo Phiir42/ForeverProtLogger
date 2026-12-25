@@ -8,7 +8,8 @@ from model.guardians import GUARDIANS, Guardian
 @dataclass(frozen=True)
 class ItemProc:
     """An item proc the simulator rolls: on `triggers` ("hit": a landed white swing or Holy Strike, "spell": a landed
-    Judgement, Exorcism or Hammer of Wrath, "struck": an enemy swing that reaches you, "block": a block), with
+    Judgement, Exorcism or Hammer of Wrath, "struck": an enemy swing that reaches you, "hurt": one that does damage, "block": a
+    block), with
     `chance` per event and `cooldown` seconds after a proc. It deals `damage` to `targets` enemies (Holy damage
     takes the Holy threat multiplier, other schools the physical one; vs: (creature type, multiplier) pairs), heals
     `heal`, returns `mana`, adds `extra_attacks` to your next swing (as Reckoning's are) or summons `guardian`
@@ -88,6 +89,8 @@ def item_procs(effects, weapon_speed, defaults=None):
             chance = e["ppm"] * weapon_speed / 60
         if chance is None:
             chance = fallback[e["trigger"]]
+        if triggers == ("struck",) and chance < 1:
+            triggers = ("hurt",)     # a full block or a full absorb rolls no proc (item_effects.DEFAULTS, struck_hurts)
         kw = _proc_values(e)
         if kw is None:
             continue

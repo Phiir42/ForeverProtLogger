@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A "when struck" proc, such as Mark of the Chosen's, now counts only on swings that hurt you. In your logs it never came
+  from a swing that a block or an absorb stopped whole, about one in five of those that reach you. Items with such a proc
+  score a little lower.
 - For an item that is not in the score table, the tooltip now counts "Restores 12 Health per 5 sec" (about 7 Stamina's
   worth) and the mana that armor such as the Zealot Plate restores when you are struck. Both counted as nothing.
 - For such an item, the tooltip also counts how unsure the value of a proc, use or other effect line is. Its margin was

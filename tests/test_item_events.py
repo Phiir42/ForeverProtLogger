@@ -55,16 +55,16 @@ class Reductions(unittest.TestCase):
         sim = ps.Pull(sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0))
         sim.state[0] = 1  # Enemy in contact.
         self.assertEqual(sim._absorb(100, 0), 100)
-        sim._items(0, "struck")
+        sim._items(0, "hurt")
         self.assertEqual(sim._absorb(100, 1), 49)
         self.assertEqual(sim._absorb(40, 2), 0)
         self.assertEqual(sim._absorb(100, 3, discrete=False), 100)
         self.assertEqual(sim._absorb(100, 10), 100)
         sim.now = 29.99
-        sim._items(0, "struck")
+        sim._items(0, "hurt")
         self.assertEqual(sim._absorb(100, 29.99), 100)
         sim.now = 30
-        sim._items(0, "struck")
+        sim._items(0, "hurt")
         sim._other_damage((0, 100), 31)
         self.assertEqual(sim.taken["other"], 49)
         self.assertEqual(sim.taken["item"], 142)

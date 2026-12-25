@@ -210,6 +210,24 @@ after. The installed orders' survival cost moves by at most 0.2 healer pools of 
 0.2%. The nearest rival, Holy Shield second on bosses, has 0.14 ± 0.06% more threat (0.11 ± 0.06% before) and still fails
 on the later half of the runs. Other random draws could turn that tie either way.
 
+## Swings that roll "when struck" procs, 24 December 2026
+
+The simulator and the gear score rolled such a proc on every enemy swing that was not missed, dodged or parried. Mark of
+the Chosen's 69 procs of 15 to 19 December, each matched to the event at the same moment while the trinket was ready:
+
+| Event | Ready | Procs | At an equal rate |
+|---|---:|---:|---:|
+| Swing that did damage (partly blocked and critical ones included) | 2,927 | 60.7 | 2.07% (1.60 to 2.67) |
+| Swing blocked in full | 568 | none alone, 1 shared | 11.8 |
+| Swing absorbed in full | 562 | none alone, 1 shared | 11.7 |
+| Missed, parried or dodged | 1,065 | none alone, 1 shared | 22.1 |
+
+Seven procs had two events equally near and are split between them. An equal rate for full blocks, or for full absorbs, has
+a chance under 0.001. The test and its mark were written before the count. In 202 pulls of level 45 and up, 78% of the
+swings that reach you do damage: 76% with 5 or more enemies, 81% with one, 84% with 2 to 4 and 83% on bosses. Procs now
+roll on those only (`item.struck_procs`). Ogre Dominance answers full blocks too (567 of 593) and keeps its own rule.
+Spells gave 3.3 procs where 6.3 were expected, which settles nothing; no rate is given for them.
+
 ## Hits that roll weapon procs, 24 December 2026
 
 The averaged gear model counted your white swings, their Seal of Fury hits and Holy Strike, and left out the attacks that

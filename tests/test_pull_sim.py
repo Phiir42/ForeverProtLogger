@@ -205,7 +205,7 @@ class Rules(unittest.TestCase):
                    + item_effects.parse("Equip: When struck in combat has a 5% chance of restoring 30 mana.")
                    + item_effects.parse("Equip: Chance on block to heal yourself for 40."))
         procs = ps.item_procs(effects, 2.0)
-        self.assertEqual([p.triggers for p in procs], [("hit",), ("struck",), ("block",)])
+        self.assertEqual([p.triggers for p in procs], [("hit",), ("hurt",), ("block",)])
         self.assertAlmostEqual(procs[0].chance, item_effects.DEFAULTS["hit_ppm"] * 2.0 / 60)   # the default rate
         enc = ps.Encounter(mobs=mobs(creature_type="Undead"), max_seconds=600)
         base = one(setup(), enc, ps.Start(mana=100), seed=3)
@@ -218,6 +218,17 @@ class Rules(unittest.TestCase):
         self.assertGreater(got.healing["item"], 0)
         self.assertGreater(got.mana_gained["item"], 0)
         self.assertGreater(got.threat, base.threat)
+
+    def test_a_struck_proc_rolls_only_on_a_swing_that_does_damage(self):
+        # Mark of the Chosen, 15 to 19 December 2026: none alone on 568 full blocks and 562 full absorbs.
+        from model import item_effects
+        effects = item_effects.parse("Equip: When struck in combat has a 5% chance of restoring 30 mana.")
+        proc, = ps.item_procs(effects, 2.0)
+        for outcome, block_value, wanted in (("hit", 5, 1), ("block", 5, 1), ("block", 9999, 0)):
+            sheet = setup(item_procs=(replace(proc, chance=1.0),), recorded_block_value=block_value)
+            enc = ps.Encounter(mobs=mobs(leave=2, swing_times=(1,), swing_outcomes=(outcome,)), max_seconds=2)
+            got = one(sheet, enc, ps.Start(mana=100))
+            self.assertEqual(got.counts["item_procs"], wanted, (outcome, block_value))
 
     def test_enemies_do_not_crit_below_level_40(self):
         self.assertAlmostEqual(m.enemy_crit(150, 30, 30), m.LOW_LEVEL_ENEMY_CRIT)

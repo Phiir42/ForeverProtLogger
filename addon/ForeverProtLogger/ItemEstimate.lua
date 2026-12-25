@@ -410,6 +410,8 @@ local function effectRate(e, r, d)
         if e.trigger == "hit" then chance = (tonumber(d.hit_ppm) or 1.95) * (tonumber(r.weapon_speed) or 2) / 60
         else chance = tonumber(d[FALLBACK[e.trigger]]) or 0 end
     end
+    -- A proc does not roll on a swing that a block or an absorb took whole (item_effects.DEFAULTS).
+    if e.trigger == "struck" and chance ~= 1 then opportunity = opportunity * (tonumber(d.struck_hurts) or 1) end
     local raw = opportunity * chance
     return raw / (1 + raw * e.cooldown)
 end

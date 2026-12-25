@@ -908,6 +908,21 @@ facts:
     - {at: config/constants.yaml, expr: "c['struck_cooldowns'][17774]", equals: 120}
   refit_if: A shorter gap than 119 s.
 
+- id: item.struck_procs
+  fact: A "when struck" proc with a chance rolls only on swings that do damage, not on a full block or a full absorb.
+  value: 0.78 of the swings that reach you
+  source: logs
+  confidence: B
+  evidence: Mark of the Chosen, ready, 15 to 19 December. 2,927 swings that did damage gave 2.07% (1.60 to 2.67). 568 full
+    blocks and 562 full absorbs had no proc of their own (one shared each) where an equal rate gives 11.8 and 11.7. One
+    wearer's log of a Skullflame Shield (wowsims/forever pull request 1280) has no proc on a full block either. Taken for
+    every such item. The share is from 202 pulls of level 45 and up of 13 to 19 December. Effects that answer every contact
+    differ, as Ogre Dominance does (567 of 593 full blocks).
+  feeds: [model/item_effects.py]
+  checks:
+    - {at: model/item_effects.py, expr: "DEFAULTS['struck_hurts']", equals: 0.78}
+  refit_if: 20 or more procs of another such item, or dungeons at level 55 and up.
+
 - id: item.proc_rates
   fact: Item proc rates, about 270 items, follow wowsims/forever's evidence files or client data.
   value: per item
