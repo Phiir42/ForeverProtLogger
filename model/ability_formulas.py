@@ -280,17 +280,17 @@ def physical_share(armor, attacker_level):
     return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))
 
 
-# Enemies did not crit while the character was below level 40: 26 crits in 36,460 swings (0.07%) in the logs of
-# 7 to 29 November at character levels 19 to 39, 4 of them in 637 swings from enemies of level 40 and up. At level
-# 41 on 1 December, before the class tuning of 4 December, they crit 3.3% of 5,253 swings, so the change came with
-# the character's level. Level 40 itself has no swings in the logs; it is put with the levels above by judgement.
+# Enemies almost never crit a player of any level before the maintenance of 1 December 2026 (config/facts.yaml,
+# crit.enemy_below_40): 26 crits in 36,460 swings (0.07%) in Chris's logs of 7 to 29 November. He was below level 40
+# in every pull before that day and above it in every later one, so his level stands in for the date here.
 ENEMY_CRIT_LEVEL = 40
 LOW_LEVEL_ENEMY_CRIT = 26 / 36460 * 100     # percent
 
 
 def enemy_crit(defense, enemy_level, level):
     """Percent chance that an enemy's swing crits you: Classic's 5 less 0.04 per point of your defense above the
-    enemy's weapon skill (5 x its level), and LOW_LEVEL_ENEMY_CRIT while you are below ENEMY_CRIT_LEVEL."""
+    enemy's weapon skill (5 x its level), and LOW_LEVEL_ENEMY_CRIT below
+    ENEMY_CRIT_LEVEL, which means a pull before 1 December."""
     if level < ENEMY_CRIT_LEVEL:
         return LOW_LEVEL_ENEMY_CRIT
     return max(0.0, 5 - 0.04 * (defense - 5 * enemy_level))
