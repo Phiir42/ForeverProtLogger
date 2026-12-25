@@ -1200,6 +1200,35 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.paidPair(288), single)
         self.assertEqual(g.errors, [])
 
+    def test_a_level_up_does_not_take_judgement_out_of_the_pairs(self):
+        """Judgement costs more at each level, and the table keeps the old price until the PC's next one is loaded."""
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
+            local full, judge, shield = d.spells.Consecration, d.spells.Judgement, d.spells["Holy Shield"]
+            full.cost, judge.cost, shield.cost = 288, 65, 135
+            r.casts.seal_name, r.casts.seal = "Seal of Fury", 40
+            UnitPower = function() return Mock.secret("number","mana") end
+            C_Spell.IsSpellUsable = function() return true, false end
+            C_Spell.GetSpellPowerCost = function(id)
+                local cost = id == full.spell_id and fullNow or id == judge.spell_id and judgeNow or 135
+                return {{type=0, cost=cost, minCost=cost, costPerSec=0, requiredAuraID=0}}
+            end
+            function pairAt(judgePrice, fullPrice, a, b)
+                judgeNow, fullNow = judgePrice, fullPrice
+                return r.pick({priority={a, b}}, d, 5), r.pair
+            end
+        """)
+        for a, b in (("Judgement", "Holy Shield"), ("Holy Shield", "Judgement")):
+            self.assertEqual(g.G.pairAt(65, 288, a, b), (a, b))
+            self.assertEqual(g.G.pairAt(67, 288, a, b), (a, b))
+            # The prices of now decide what Consecration covers: 67 + 135 = 202.
+            self.assertEqual(g.G.pairAt(67, 202, a, b), (a, b))
+            self.assertEqual(g.G.pairAt(67, 201, a, b), (a, None))
+        self.assertEqual(g.errors, [])
+
     def test_hidden_mana_paid_pair_keeps_shield_reserve_in_either_order(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
