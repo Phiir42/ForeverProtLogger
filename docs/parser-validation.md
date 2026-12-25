@@ -46,8 +46,8 @@ verdict changes. The old ability orders were then scored on the new enemies with
 | Boss, 55 | -0.2% (0.4) | 0.0% |
 | Boss, 60 | +0.9% (0.2) | -1.8% |
 
-At 60 with 5 or more enemies the search missed the better old order, because it compares only close neighbours of its first result. A refresh with
-installed tables starts from the installed orders.
+At 60 with 5 or more enemies the search missed the better old order, because it compares only close neighbours of its first result. A refresh keeps
+the installed order unless another wins both batches and the confirmation (`live_encounters.incumbent`), so that loss should not reach him.
 
 **Limits.**
 
