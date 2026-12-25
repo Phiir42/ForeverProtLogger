@@ -64,6 +64,19 @@ class Biomes(unittest.TestCase):
             self.assertEqual(ie.equivalents(e, rates("Dire Maul")), {stat: 3 * n})
             self.assertEqual(ie.equivalents(e, rates()), {stat: n})     # unknown zone: the base value
 
+    def test_golden_banana_is_stronger_and_longer_in_forest_and_grassland(self):
+        """Item 270226: 16 to all stats for 15 s, 32 for 30 s in Forest and Grassland. Only the amount was doubled."""
+        (e,) = ie.parse("Use: Increases all attributes by 16 for 15 sec. Effect and duration are doubled in Forest and "
+                        "Grassland areas. (5 Min Cooldown)")
+        self.assertEqual((e["seconds"], e["cooldown_s"]), (15.0, 300.0))
+        there, elsewhere = (ie.equivalents(e, rates(zone, t_pull=40.0)) for zone in ("Dire Maul", "Maraudon"))
+        self.assertEqual(sorted(elsewhere), ["Agility", "Intellect", "Spirit", "Stamina", "Strength"])
+        self.assertAlmostEqual(elsewhere["Stamina"], 16 * ie.USE_POLICY["defensive"][0][1][0] * 15 / 40)
+        self.assertAlmostEqual(there["Stamina"], 4 * elsewhere["Stamina"])
+        # A pull shorter than the longer buff cuts it.
+        self.assertAlmostEqual(ie.equivalents(e, rates("Dire Maul", t_pull=20.0))["Stamina"],
+                               32 * ie.USE_POLICY["defensive"][0][1][0])
+
     def test_an_effect_only_in_a_biome_counts_only_there(self):
         (e,) = ie.parse("Equip: Restores 4 Mana per 5 sec in Forest and Grassland areas.")
         self.assertEqual(ie.equivalents(e, rates("Maraudon")), {})
@@ -114,6 +127,14 @@ class EveryLineCounted(unittest.TestCase):
         self.assertEqual(reasons["Equip: Reduces the hit chance of Charm effects against you by 10%."],
                          "charm resistance (charms on you are not modeled)")
 
+    def test_a_use_that_raises_block_value_is_read(self):
+        (e,) = ie.parse("Use: Increases the block value of your shield by 235 for 20 sec. (2 Min Cooldown)")
+        self.assertEqual((e["stats"], e["seconds"], e["cooldown_s"]), ({"Block value": 235.0}, 20.0, 120.0))
+
+    def test_a_trinket_keeps_its_value_when_you_outlevel_it(self):
+        lines = [key for key, _ in line_values.known_lines(60)]
+        self.assertTrue(any(key.startswith("Use: Increases all attributes by 16 for 15 sec.") for key in lines))
+
     def test_the_addon_finds_lines_as_the_game_prints_them(self):
         """A candidate list writes "(15s cooldown)" behind a line for the model. The game doesn't, so the addon, which
         looks for the whole line, counted nothing for it."""
@@ -139,7 +160,7 @@ class EveryLineCounted(unittest.TestCase):
         self.assertAlmostEqual(got[place[beasts] - 1], values[beasts] / 2 * 0.5, places=1)
         # A proc whose rate is assumed carries the error of that rate, also where no weight has an error.
         effects = dict(line_values.known_lines(54))
-        assumed = [k for k, e in effects.items() if len(e) == 1 and ie.rate_sd(e[0]) and values.get(k, 0) > 1]
+        assumed = [k for k, e in effects.items() if len(e) == 1 and ie.rate_sd(e[0]) * values.get(k, 0) > 0.1]
         self.assertTrue(assumed)
         for key in assumed:
             self.assertGreater(got[place[key] - 1], 0, key)

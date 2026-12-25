@@ -1030,7 +1030,8 @@ class ItemLines(unittest.TestCase):
         r = self.rec(dict(l="Use: Increases the block value of your shield by 200 for 20 sec."),
                      dict(l="Equip: Increased Defense +3."))
         self.assertEqual(r["stats"], {"Defense": 3.0})
-        self.assertIn("Use: Increases the block value of your shield by 200 for 20 sec.", r["unscored"])
+        self.assertEqual([(e["trigger"], e["stats"], e["seconds"]) for e in r["effects"]],
+                         [("use", {"Block value": 200.0}, 20.0)])
 
     def test_set_lines_carry_pieces_and_stats(self):
         r = self.rec(dict(l="Set: +100 Armor.", c="00ff00"), dict(l="(3) Set: Increased Defense +5.", c="808080"))
