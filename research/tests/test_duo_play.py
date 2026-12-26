@@ -66,6 +66,19 @@ class Played(unittest.TestCase):
         self.assertEqual(*(r["paused"] for r in found))
         self.assertEqual(*(len(r["one"]) for r in found))
 
+    def test_an_item_and_the_priest_share_the_kill(self):
+        kit = self.kits["duo quest"]
+        mobs = solo.meet(random.Random(1), [base.ENEMY], 51, 2)
+        plain = solo.fight(kit, self.plan.pack, mobs, 2000., 4000., {}, 1)[1]
+        cloud = solo._with_use(mobs, solo.Use("Cloud", 600., 1400., 20., 4))
+        used = solo.fight(kit, self.plan.pack, cloud, 2000., 4000., {}, 1)[1]
+        self.assertEqual(len(used.deaths), 2)
+        self.assertLess(used.seconds, plain.seconds)
+
+    def test_enemies_fought_in_turn_pause_once(self):
+        kit = replace(self.kits["duo quest"], pauses=(), pause=60., size=1, apart=3, gather=5.)
+        self.assertAlmostEqual(solo.route(kit, self.plan, 3)["paused"], (5. + 5. + 60.) / 3)
+
     def test_wisdom_on_the_priest_saves_mana(self):
         kit = replace(self.kits["duo quest"], pauses=(0.,))
         less, more = (sum(solo.route(kit, replace(self.plan, gift=g), 3)["partners"]) for g in (solo.KINGS, solo.WISDOM))

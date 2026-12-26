@@ -364,9 +364,32 @@ def helped(partner, pull, result, mana, gift=0.):
     return min(partner.mana, max(0., mana - spent + returned + (partner.active + gift) * result.seconds)), healing
 
 
+NEVER = 1e9             # seconds, later than any fight ends
+
+
+def _beside(kit, play, mobs, *rest):
+    """fight() when an item's damage and a partner's run together. The simulator plays one or the other, so each enemy
+    starts without the health that the item takes before it dies: the time of its death stays right, and its health
+    before that is a little low."""
+    def taken(ends):
+        return [m.party.delivered(end) if m.party else 0. for m, end in zip(mobs, ends)]
+    ends = [NEVER] * len(mobs)
+    for _ in range(6):
+        pull, result = fight(kit, play, tuple(replace(m, hp=max(1., m.hp - x), party=None)
+                                              for m, x in zip(mobs, taken(ends))), *rest)
+        died = {i: at for at, i, *_ in result.deaths}
+        seen = [died.get(i, NEVER) for i in range(len(mobs))]
+        if taken(seen) == taken(ends):
+            break
+        ends = seen
+    return pull, result
+
+
 def fight(kit, play, mobs, mana, health, cooldowns, seed, partner_mana=None):
     """(Pull, Result) of one fight. The opening seal is cast before it when the mana allows. A partner opens with
     partner_mana, all of it by default."""
+    if kit.partner and any(m.party for m in mobs):
+        return _beside(kit, play, mobs, mana, health, cooldowns, seed, partner_mana)
     # The simulator plays Righteousness as Fury with other damage and no absorb. Both cost the same.
     righteous = RIGHTEOUS in play.order
     if righteous:
@@ -458,7 +481,7 @@ def route(kit, plan, seed):
         ate = (corpse and cooldowns.get(CANNIBALIZE, 0.) <= pull.now
                and (result.mana_end < plan.feed * top["MANA"] or pull.health < plan.feed * top["HP"]))
         rest = (kit.gather if kit.apart and (n + 1) % kit.apart else pause) + ate * FEED_SECONDS
-        paused += pause
+        paused += rest - ate * FEED_SECONDS
         if partner:
             theirs, busy = helped(partner, pull, result, theirs, gift)
             partners.append(theirs / partner.mana)
