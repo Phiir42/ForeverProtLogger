@@ -43,3 +43,12 @@ def in_biome(name, biomes):
     if n in known:
         return False
     return any(ALIASES.get(p, p) in biomes for p in re.split(r" and | or ", n))
+
+
+def kroldok_heal(zone):
+    """Which size of Krol'dok Battlegear's block heal a zone has ("Healing is doubled in Strongholds and Cities"):
+    "doubled", "plain", or None for a zone that config/biomes.yaml doesn't list."""
+    found = biomes_of(zone)
+    if not found:
+        return None
+    return "doubled" if in_biome("Strongholds and Cities", found) else "plain"

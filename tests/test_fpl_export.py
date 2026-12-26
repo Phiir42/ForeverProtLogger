@@ -889,6 +889,21 @@ class KroldokResolve(unittest.TestCase):
         self.assertIsNone(fpl_logs.resolve_check([pull, dict(other, _snapshot=None)], snaps,
                                                  worn, config)["healing_per_block"])
 
+    def test_a_run_with_few_blocks_still_prices_the_block_heal(self):
+        """The first pulls in a new dungeon used to leave no price, and a set search counted losing the bonus as nothing."""
+        from pipeline import fpl_build
+        config = CONSTS["kroldok_resolve"]
+        snaps = [dict(id=1, complete=True, equipped=[dict(set_id=config["set_id"])] * 4)]
+        items = dict(sets=[dict(set_id=config["set_id"], pieces=4)])
+        stats = dict(heals=9, melee_heals=9, melee_effective=396)
+        for zone, blocks, expected in (("Blackrock Depths", 9, 28), ("Maraudon", 9, 12), ("Maraudon", 0, 12),
+                                       ("Nowhere", 9, None)):
+            pull = dict(_snapshot=1, zone=zone, incoming_melee={"none": {"block_partial": blocks}}, _resolve=stats)
+            asm = {}
+            check = fpl_build._resolve(asm, [pull], snaps, items, CONSTS)
+            self.assertEqual((check["healing_per_block"], check["measured"]), (expected, False))
+            self.assertEqual(asm.get("KROLDOK_HEAL_PER_BLOCK", {}).get("value"), expected)
+
 
 class ApOffsets(unittest.TestCase):
     def test_unreadable_attack_power_is_not_zero(self):

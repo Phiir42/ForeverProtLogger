@@ -500,6 +500,14 @@ kroldok_resolve:
   pieces: 4
   match_s: 0.05              # observed block to heal delay is usually 8–25 ms
   min_blocks: 30
+  # Health of one normal heal, by whether config/biomes.yaml calls the zone a Stronghold or City. The logs of 6 to 25
+  # December 2026 (1,045 pulls with the set) agree in every zone: 44 in Krol'dok Stronghold, Zul'Farrak, Alcaz Prison,
+  # Blackfathom Deeps and the Temple of Atal'Hakkar, 14 to 22 in Maraudon, Wailing Caverns, Ragefire Chasm and outdoors.
+  heal: {doubled: [44, 44], plain: [14, 22]}
+  # Effective healing per melee block for a run too short to measure its own (fewer than min_blocks). Middle of the
+  # exports up to 19 December 2026: 21 to 33 in Zul'Farrak, Alcaz Prison and the Temple, 10 to 17 in Maraudon and at
+  # levels 46 to 55 outdoors.
+  typical_per_block: {doubled: 28, plain: 12}
 set_thresholds:
   2135:                     # the client strips the count from active bonuses
     "Set: +100 Armor.": 2
