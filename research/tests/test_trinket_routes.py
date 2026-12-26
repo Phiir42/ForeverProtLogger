@@ -81,7 +81,7 @@ class Routes(unittest.TestCase):
                 mock.patch.object(tr.fpl_common, "load_constants", return_value=self.fixture.consts):
             tr.main(["--export", str(self.fixture.export), "--sv", str(self.fixture.save), "--setups", str(setups),
                      "--rotation", str(rotation), "--only", f"{B} + {S}", "--chains", "2", "--stress", "2", "--workers", "1",
-                     "--fights", "3", "--mark", "0.5", "--resolve", "14", "22", "--keep", "0.2", "0.4",
+                     "--fights", "3", "--mark", "0.5", "--resolve", "14", "22", "--pause", "0.5", "--keep", "0.2", "0.4",
                      "--out", str(out)])
         found = json.loads(out.read_text(encoding="utf-8"))["summary"]
         self.addCleanup(tk.scale_mark, 1.)

@@ -2,7 +2,7 @@ r"""Which trinkets to wear outdoors, alone or with a priest: whole routes with u
 
     python -m research.trinket_routes --export EXPORT --sv SAVE --setups SETUPS.json --rotation RotationData.lua --out FILE.json
         [--scenes TEXT ...] [--only TEXT ...] [--ways TEXT ...] [--chains 120] [--rolls 0] [--stress 200] [--workers 3]
-        [--fights 12] [--keep SHARE ...] [--mark FACTOR] [--resolve LOW HIGH]
+        [--fights 12] [--keep SHARE ...] [--mark FACTOR] [--resolve LOW HIGH] [--pause FACTOR]
     python -m research.trinket_routes --report FILE.json
 
 Plays the activities of duo_play.situations() with the trinkets of trinket_kits.py. You start rested and fight
@@ -420,6 +420,7 @@ def main(argv=None):
     p.add_argument("--fights", type=int, default=solo.FIGHTS, help="fights of a route")
     p.add_argument("--keep", type=float, nargs="+", help="shares of mana that Consecration and Hammer of Wrath must leave")
     p.add_argument("--mark", type=float, default=1., help="how often Mark of the Chosen starts, times its tooltip")
+    p.add_argument("--pause", type=float, default=1., help="the logged pauses between fights, times this")
     p.add_argument("--resolve", type=int, nargs=2, metavar=("LOW", "HIGH"),
                    help="health that a block heals, at most once a second: 14 22 outdoors with four Krol'dok pieces")
     p.add_argument("--stress", type=int, default=0, help="fights with unexpected enemies for each plan")
@@ -441,6 +442,7 @@ def main(argv=None):
                                    json.loads(a.setups.read_text(encoding="utf-8")))
     off = {k: -v for k, v in stats.items()}
     kits = {n: replace(k, setup=tk.with_stats(k.setup, off, _steps(ch.model)), blessings={}) for n, k in kits.items()}
+    kits = {n: replace(k, pause=k.pause * a.pause, pauses=tuple(x * a.pause for x in k.pauses)) for n, k in kits.items()}
     if a.resolve:
         kits = {n: replace(k, setup=replace(k.setup, resolve=ps.Resolve(*a.resolve, 1.))) for n, k in kits.items()}
     print(f"taken off: {names}", file=sys.stderr, flush=True)
@@ -465,7 +467,7 @@ def main(argv=None):
             found[scene][name][1].extend(lows)
             if k % 500 == 0:
                 print(f"{k} of {len(jobs)}", file=sys.stderr, flush=True)
-    doc = dict(level=ch.char["LEVEL"], snapshot=ch.snap["id"], chains=a.chains, fights=a.fights, stress=a.stress, rolls=a.rolls, mark=a.mark, resolve=a.resolve,
+    doc = dict(level=ch.char["LEVEL"], snapshot=ch.snap["id"], chains=a.chains, fights=a.fights, stress=a.stress, rolls=a.rolls, mark=a.mark, resolve=a.resolve, pause=a.pause,
                base=base, summary=summary(found, base), found=found)
     if a.out:
         write_atomic(a.out, json.dumps(doc))
