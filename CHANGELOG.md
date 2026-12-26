@@ -8,8 +8,8 @@
 - Buffs that an item or enchant gives by chance count only for the time you fight with them. The scores took combat for one fight
   that never ends, but a buff and its cooldown keep running on the way to the next pull. In your dungeon logs Mark of the Chosen's
   buff was up for 30% of combat, where the scores counted 33%. Its score falls by 2 to 4 points and that of the Crusader enchant by 2
-  to 4. No Wear, Keep or Sell or enchant pick changed on the PC's test tables. With the gear saved on 26 December, the survival set wears
-  Guardian Talisman in place of the Mark, beside Chained Essence. The simulator calls the two pairs equal.
+  to 4. In your first tables with it no Wear, Keep or Sell, ability order, seal or aura changed. Only the damage set did: Jewel of the
+  Guard Captain replaces the Mark beside Chained Essence.
 - Sell now means that you lose nothing by selling. The PC compares your best set without the item with the best one with it, for
   a whole dungeon run, bosses, pulls of 5 or more and questing, and counts the error of that difference. Before, Sell only
   meant that the item won no fight. An item whose loss isn't certain reads Keep and says where it may be better. Of 120
