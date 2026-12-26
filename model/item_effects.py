@@ -803,7 +803,7 @@ def proc_rate(effect, r):
     if trig == "equip":
         return 0.0
     if effect.get("swing_ppm"):
-        return set_procs.swing_and_cast_rate(effect, r)
+        return set_procs.swing_and_cast_rate(effect, r, combat_seconds(effect.get("cooldown_s") or 0.0, r))
     opportunity = {"hit": r["hits"], "attack": r["attacks"], "spell": r["spells"], "struck": r["struck"],
                    "block": r["blocks"]}[trig]
     if effect.get("every") or (effect.get("chance") is None and effect.get("ppm") is None and effect.get("kind") ==
@@ -819,8 +819,20 @@ def proc_rate(effect, r):
             chance = d[{"attack": "attack_chance", "spell": "spell_chance", "struck": "struck_chance",
                         "block": "block_chance"}[trig]]
     proc = Proc(frozenset([trig]), chance=chance if ppm is None else None, ppm=ppm,
-                cooldown=effect.get("cooldown_s") or 0)
+                cooldown=combat_seconds(effect.get("cooldown_s") or 0, r))
     return proc.rate({trig: opportunity}, r["weapon_speed"])
+
+
+def combat_seconds(seconds, r):
+    """How many of the `seconds` after a moment in combat are combat too, on average. A proc's buff and its cooldown keep
+    running while you walk to the next pull. Pulls of t_pull s and the pauses between them (interval less t_pull) count as
+    varying in length by chance (exponentially), as recorded ones roughly do."""
+    pull, pause = r.get("t_pull") or 0.0, (r.get("interval") or 0.0) - (r.get("t_pull") or 0.0)
+    if pull <= 0 or pause <= 0:
+        return seconds
+    share = pull / (pull + pause)
+    memory = share * pause              # seconds for which the present pull still counts
+    return share * seconds + (1 - share) * memory * (1 - math.exp(-seconds / memory))
 
 
 def uptime(effect, r):
@@ -837,12 +849,13 @@ def uptime(effect, r):
     if p <= 0:
         return 0.0
     cd = effect.get("cooldown_s") or 0
+    fought = combat_seconds(secs, r)
     if cd >= secs:
-        return min(1.0, p * secs)
+        return min(1.0, p * fought)
     # without a lockout at least the buff's length a new proc refreshes the buff: the share of time with a proc in
     # the last `secs` seconds, at the raw rate
-    raw = p / max(1e-9, 1 - p * cd)
-    return 1 - math.exp(-raw * secs)
+    raw = p / max(1e-9, 1 - p * combat_seconds(cd, r))
+    return 1 - math.exp(-raw * fought)
 
 
 def equivalents(effect, r):
