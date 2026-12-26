@@ -192,6 +192,51 @@ class ItemCues(unittest.TestCase):
         self.wait(1.5)
         self.assertEqual(self.alpha(ESSENCE), 1)
 
+    def questing(self, n, **state):
+        """What the panel says about the Essence with `n` enemies on you for long enough, or None."""
+        self.run_lua("""
+            grouped, members, target = %s, %d, { class = "%s", level = %d }
+            IsInGroup = function() return grouped end
+            IsInRaid = function() return false end
+            GetNumSubgroupMembers = function() return members end
+            local own = UnitClass
+            UnitClass = function(unit) if unit == "party1" then return "", "ROGUE" end return own(unit) end
+            UnitClassification = function() return target.class end
+            UnitLevel = function(unit) if unit == "target" then return target.level end return 55 end
+            UnitAffectingCombat = function() return true end
+            R.pull = nil
+            worn[13] = %d
+            pull(%d)
+        """ % ("true" if state.get("members") else "false", state.get("members", 0), state.get("elite", "normal"),
+               state.get("level", 54), ESSENCE, n))
+        self.g.fire("GROUP_ROSTER_UPDATE")
+        self.reload()
+        self.wait(self.cues.HOLD + 1)
+        return self.lua.eval("offered['item %d'].sub" % ESSENCE) if self.alpha(ESSENCE) else None
+
+    def test_essence_outdoors_from_two_enemies_alone_or_as_two(self):
+        self.assertEqual([self.questing(n) for n in (1, 2)], [None, "Enemies grouped"])
+        self.assertEqual([self.questing(n, members=1) for n in (1, 2)], [None, "Enemies grouped"])
+        self.assertEqual([self.questing(n, members=2) for n in (4, 5)], [None, "Enemies grouped"])
+
+    def test_essence_outdoors_on_one_elite_near_your_level(self):
+        self.assertEqual(self.questing(1, elite="elite"), "Elite enemy")
+        self.assertEqual(self.questing(1, elite="rareelite", members=1), "Elite enemy")
+        self.assertIsNone(self.questing(1, elite="elite", level=40))
+        self.assertIsNone(self.questing(1, elite="elite", members=3))
+        self.assertIsNone(self.questing(0, elite="elite"))
+
+    def test_essence_in_a_dungeon_still_waits_for_five_enemies(self):
+        self.run_lua("""Mock.setInstance({ name = "Zul'Farrak", type = "party" })""")
+        for members in (0, 1, 4):
+            self.assertIsNone(self.questing(4, elite="elite", members=members), members)
+            self.assertEqual(self.questing(5, members=members), "Enemies grouped", members)
+
+    def test_other_worn_items_still_wait_for_five_enemies_outdoors(self):
+        self.run_lua("worn[14] = 13382")                             # Cannonball Runner
+        self.questing(4)
+        self.assertEqual((self.alpha(ESSENCE), self.alpha(13382)), (1, 0))
+
     def test_the_wait_starts_again_in_the_next_pull(self):
         crowd = int(self.cues.CROWD)
         self.run_lua("worn[13] = %d; pull(%d)" % (ESSENCE, crowd))

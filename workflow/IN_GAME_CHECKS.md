@@ -35,9 +35,10 @@ what the saves showed for them, are in the archive's
   Shield covers the action with its text, and clears above 50%.
 - [ ] **Solo order.** Without a group, target a normal enemy: the header reads SOLO and the first cast is the opening Seal. In
   the fight, once the other abilities are used, Consecration covers "Wait" with "Mana above NN%" and its button turns gold.
-  Both clear when your mana falls below that share. Invite someone: the header reads PROTECTION again.
-- [ ] **Worn item cue.** With Chained Essence of Eranikus worn and ready, five enemies on you for 2 seconds: a row on the
-  panel, and gold or blue on its button. It clears after the use.
+  Both clear when your mana falls below that share. With one Priest in the party outdoors the header
+  still reads SOLO; with anyone else, or in a dungeon together, it reads PROTECTION.
+- [ ] **Worn item cue.** With Chained Essence of Eranikus worn and ready, five enemies on you for 2 seconds (two are enough
+  outdoors, alone or with one other player): a row on the panel, and gold or blue on its button. It clears after the use.
 - [ ] **Trinket change.** In a dungeon, use Chained Essence of Eranikus and end the pull: the panel shows "Put on:" with the
   third trinket's name. Put it on: the line goes. When a minute of the cooldown is left, "Put back:" names the Essence.
 - [ ] **Nameplate mark.** Outdoors in a group, a Judgement's icon in gold with an arrow stands at the left of the enemy that

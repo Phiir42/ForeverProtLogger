@@ -129,6 +129,12 @@
 
 ## 0.5.165 (2026-12-26)
 
+- When you quest outdoors with one other player and they are a Priest, the rotation panel shows the solo order and
+  Retribution Aura. In the simulator a fight and the sitting after it take 26 seconds instead of 30, and you keep as much
+  health. Threat warnings still come first. With another class, in a larger group, and in dungeons nothing changes, and
+  neither does it for bosses, 5 or more enemies, and elites near your level.
+- The cue for Chained Essence of Eranikus comes with two enemies on you for 2 seconds, or on an elite near your level, when
+  you are outdoors alone or with one other player. Elsewhere it still waits for five enemies or a boss.
 - The rotation panel shows the boss order when you target one of Blackmaw Hold's seven bosses. The addon didn't know them
   as bosses before the pull and showed the order for the number of enemies.
 
