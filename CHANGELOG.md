@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Boss pulls projected for Blackmaw Hold hold its seven bosses, with the health and hits of public logs. They held ordinary
+  elites, which have less than half the health and hit two thirds as hard.
 - Argent Defender's block effect counts about a third as often as before, and at most every 20 seconds, as public logs and the
   game files show. The PC had guessed its rate. The Lion Horn of Stormwind and Maw of Min'loth get their pauses of 60 and
   3 seconds, and the tooltip's own estimates respect such pauses for every item the PC knows one for.
