@@ -49,6 +49,8 @@ what the saves showed for them, are in the archive's
 - [ ] **Stun cue.** With Hammer of Justice ready and casters in reach, a blue row shows, and the Hammer's icon in a moving
   blue border stands at the right of each caster's nameplate during its cast. The button turns blue once you target one of
   them. In a dungeon too.
+- [ ] **Shape of the nameplate arrow.** It is one chevron with a sharp point and a dark outline all round, without a line across
+  its middle or steps along its edges.
 - [ ] **Size of the nameplate marks.** The icons are about as large as EllesmereUI's debuffs and lie in front of the plate. Say so
   if they are too large in a big pull, or if one stands away from its nameplate.
 - [ ] **Service health.** After a /reload, the minimap button's icon has its normal colour and its tooltip shows no

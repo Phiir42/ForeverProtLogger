@@ -3,6 +3,7 @@
 The mock has no nameplate frames, so the tests make them. Whether Forever hands out a nameplate that our frame can be
 anchored to, and what the mark looks like there, is an in-game check (workflow/IN_GAME_CHECKS.md).
 """
+import math
 import os
 import unittest
 
@@ -96,6 +97,39 @@ class NameplateMark(Plates):
         g.lua.execute("EllesmereNameplates_NS.plates.nameplate2.nameplate = Plates.nameplate3")
         self.loose(2)
         self.assertEqual(place()[-1], "plate")
+
+    def arrow(self):
+        """The arrow's textures in the order they are made: (layer, the four corners clockwise from the upper left)."""
+        found = self.g.lua.eval("""(function()
+            local out, arrow = {}, Mock.addon.rotation.R.targetMark.frame.arrow
+            local half = arrow:GetWidth() / 2
+            for i, t in ipairs({ arrow:GetRegions() }) do
+                local moved, corners = Mock.F.state[t].corners, {}
+                for k, v in ipairs({ { 1, -1, 1 }, { 3, 1, 1 }, { 4, 1, -1 }, { 2, -1, -1 } }) do
+                    corners[k] = { v[2] * half + moved[v[1]][1], v[3] * half + moved[v[1]][2] }
+                end
+                out[i] = { Mock.F.state[t].layer, corners }
+            end
+            return out
+        end)()""")
+        return [(t[1], [(c[1], c[2]) for c in t[2].values()]) for t in found.values()]
+
+    def test_the_arrow_is_one_pointed_shape_in_a_closed_outline(self):
+        """Lines with square ends left a notch at the point and an outline that was open there and at the arms' ends."""
+        self.fight()
+        self.loose(2)
+        parts = self.arrow()
+        self.assertEqual([layer for layer, _ in parts], ["BORDER", "BORDER", "ARTWORK", "ARTWORK"] * 3)
+        widest = {}
+        for (layer, upper), (_, lower) in zip(parts[::2], parts[1::2], strict=True):
+            self.assertEqual(upper[2:], [lower[1], lower[0]])       # the halves share the point and the inner corner
+            self.assertEqual([y for _, y in upper[2:]], [0, 0])
+            self.assertEqual([(x, -y) for x, y in upper[:2]], [lower[3], lower[2]])
+            self.assertTrue(all(abs(v) <= 11 for corner in upper + lower for v in corner), "outside the arrow's box")
+            widest.setdefault(layer, upper)
+        # Each corner of the outline lies the same distance outside the colour's corner.
+        for dark, bright in zip(widest["BORDER"], widest["ARTWORK"], strict=True):
+            self.assertAlmostEqual(math.dist(dark, bright), 1.6 * math.sqrt(2))
 
     def test_no_mark_when_the_advice_does_not_say_which(self):
         self.fight()
