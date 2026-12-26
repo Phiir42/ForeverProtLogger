@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Agility's critical chance follows your level. At 55 the PC used the level 60 value because your saves had not shown it yet,
+  so the critical chance from Agility counted a tenth too little. Swapping a trinket with critical chance no longer
+  distorts it either.
 - Attack power against one creature type counts only against that type. Shard of the Splithooves had its 21 attack power
   against Demons counted against every enemy, while its tooltip said "Not counted". In dungeons, the share of Undead and
   Demons now comes from the enemies you fought there, not from the last ones you met outdoors. The tooltip no longer calls

@@ -755,21 +755,25 @@ facts:
   refit_if: A snapshot pair that disagrees.
 
 - id: conversion.crit_per_stat
-  fact: The model's fallback Agility per 1% melee crit and Intellect per 1% spell crit are classic level 60 values.
-  value: 20 Agility, 54 Intellect
-  source: classic data
-  confidence: D
-  evidence: 272 saved snapshots give Intellect per 1% as 48.1, 48.8, 50.0, 50.8, 51.3, 52.6 and 53.2 at levels 48 to 54, and
-    Agility per 1% as 15.8, 16.1, 16.5, 16.8, 17.0, 17.5 and 17.7, without error. The 54 came from Icy Veins and Warcraft
-    Tavern, which are not Forever sources. The export fits both from snapshot changes (pipeline/fpl_fits.py) and
-    uses these constants only when it has no fit.
-  feeds: [config/constants.yaml, model/forever_prot_weights_model.py]
+  fact: Agility per 1% melee crit and Intellect per 1% spell crit rise with your level along straight lines.
+  value: 17.69 Agility and 53.28 Intellect at level 54, and 0.315 and 0.869 more a level
+  source: logs
+  confidence: B
+  evidence: Saved snapshots give Intellect per 1% as 48.1, 48.8, 50.0, 50.8, 51.3, 52.6 and 53.2 at levels 48 to 54, and
+    Agility per 1% as 15.8, 16.1, 16.5, 16.8, 17.0, 17.5 and 17.7, the same in most single changes of a level; the lines
+    fit them within 0.27 and 0.09. Levels 55 to 60 are extrapolated (19.6 Agility at 60 against Classic's 20). At level
+    55 one trinket swap gives 54.7 Intellect after its 0.5% crit is taken off, against the line's 54.2. The export uses
+    a level's own snapshots where they measure the value within 4% of the line (pipeline/fpl_fits.py). An export without
+    a level uses Classic's 20 and 54.
+  feeds: [config/constants.yaml, pipeline/fpl_fits.py, model/forever_prot_weights_model.py]
   checks:
+    - {at: config/constants.yaml, expr: "[tuple(v.values()) for v in c['crit_per_stat_by_level']['lines'].values()]",
+       equals: [[17.69, 0.315], [53.28, 0.869]]}
     - {at: config/constants.yaml, expr: "(c['conversions']['AGI_PER_CRIT'], c['conversions']['INT_PER_SPELL_CRIT'])",
        equals: [20, 54]}
     - {at: model/forever_prot_weights_model.py, expr: "(ASSUMPTIONS['AGI_PER_CRIT'], ASSUMPTIONS['INT_PER_SPELL_CRIT'])",
        equals: [20, 54]}
-  refit_if: Snapshots at level 60. The line through 48 to 54 gives about 58 Intellect and 19.6 Agility there.
+  refit_if: Clean snapshot pairs at two levels from 56 up that disagree with the lines by more than 2%.
 
 - id: conversion.ratings
   fact: 10 hit rating is 1% hit, 15 parry rating 1% parry, and 1 defense rating 1 defense.

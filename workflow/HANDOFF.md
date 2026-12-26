@@ -23,14 +23,8 @@ feedback.
   ([limits](../docs/parser-validation.md#who-the-projected-enemies-are-25-december-2026)). Next: add the seven with their
   logged health and hits. The terms of Warcraft Logs don't settle whether a table of single creatures may be published,
   so ask Chris before committing one. The dungeon's trash magic isn't corrected either (`pipeline/trash_magic.py`).
-- **Libram of Fervor and the Lamellar gauntlets.** [PR 638](https://github.com/Phiir42/ForeverProtLogger/pull/638) is
-  released, but the first tables after it still showed the old boss scores of +65 and +35. After the next PC build and
-  `/reload` they should read about +22 and +13. If they don't, check that `pipeline/modifier_events.py` replaced the
-  value table of the older method.
 - **Argent Defender.** Its block effect is scored without the 20-second pause between activations, so its score is too
   high in large pulls. Next: add the pause to the item's effect and compare the scores with 5 or more enemies.
-- **Agility at level 55.** The model takes 20 Agility for 1% critical chance (`AGI_PER_CRIT`), a level 60 value, until a
-  save shows two Agility values at the new level. Until then Agility's critical chance counts about 9% too little.
 - **Opening against 2 to 4 enemies at level 60.** The planner settles the order before the opening seal and picks Seal
   of Fury. In the simulator its survival cost is 0.9% higher and its threat 3% lower than with Seal of the Crusader and
   the earlier order. Next: compare order and opening together. It is worth doing before level 60.
