@@ -119,6 +119,11 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.165 (2026-12-26)
+
+- The rotation panel shows the boss order when you target one of Blackmaw Hold's seven bosses. The addon didn't know them
+  as bosses before the pull and showed the order for the number of enemies.
+
 ## 0.5.164 (2026-12-25)
 
 - The rotation panel's bottom-right corner changes the height as well as the width. It changed only the width of the compact
