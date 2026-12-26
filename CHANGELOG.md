@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Argent Defender's block effect counts about a third as often as before, and at most every 20 seconds, as public logs and the
+  game files show. The PC had guessed its rate. The Lion Horn of Stormwind and Maw of Min'loth get their pauses of 60 and
+  3 seconds, and the tooltip's own estimates respect such pauses for every item the PC knows one for.
 - Agility's critical chance follows your level. At 55 the PC used the level 60 value because your saves had not shown it yet,
   so the critical chance from Agility counted a tenth too little. Swapping a trinket with critical chance no longer
   distorts it either.
