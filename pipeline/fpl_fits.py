@@ -115,7 +115,8 @@ def measure_conversions(snaps, snap, consts, buff_info):
     skill-up, doesn't enter it. The Spirit regeneration fit, which needs its intercept, takes one point per state.
     A conversion whose changes are all in or next to steps gets the constants.yaml value, with a note naming them.
     A snapshot with an unknown buff can't be cleared of it and is left out; so is one that lists no aura while its
-    stats show buffs (unread_aura_evidence). The notes name both."""
+    stats show buffs (unread_aura_evidence). The notes name both. Agility and Intellect per 1% crit are checked against
+    the level's own value (_level_crit)."""
     lvl, pts, unread, unknown = _conversion_series(snaps, snap, consts, buff_info)
     out: dict[str, dict] = {}
     for key in list(pts) + [k for k in unread if k not in pts]:
@@ -124,7 +125,27 @@ def measure_conversions(snaps, snap, consts, buff_info):
             _spirit_fit(out, p, lvl, lo, consts)
         else:
             _change_conversion(out, key, p, lvl, lo, consts)
+    _level_crit(out, lvl, consts)
     return out
+
+
+def _level_crit(out, lvl, consts):
+    """Give Agility and Intellect per 1% crit the level's value (constants.yaml crit_per_stat_by_level) where the
+    snapshots don't measure them, or measure something else too. The game sets both by level alone, so a fit further
+    from the level's value than the tolerance holds crit from another source, such as a trinket's or a weapon skill
+    point's, that came with the change in the stat."""
+    rule = consts.get("crit_per_stat_by_level")
+    if not rule or lvl is None:
+        return
+    for key, line in rule["lines"].items():
+        expected = line["at_54"] + line["per_level"] * (lvl - 54)
+        found = out.get(key)
+        measured = found and str(found.get("source")).startswith("snapshots")
+        if measured and abs(found["value"] / expected - 1) <= rule["tolerance"]:
+            continue
+        why = (f"the snapshots gave {found['value']}, too far from it to be the stat alone" if measured
+               else (found or {}).get("note") or f"not measured from the snapshots at level {lvl}")
+        out[key] = V(rnd(expected, 3), "constants.yaml", note=f"the value for level {lvl}; {why}")
 
 
 def _conversion_series(snaps, snap, consts, buff_info):
