@@ -8,7 +8,8 @@
 - Buffs that an item or enchant gives by chance count only for the time you fight with them. The scores took combat for one fight
   that never ends, but a buff and its cooldown keep running on the way to the next pull. In your dungeon logs Mark of the Chosen's
   buff was up for 30% of combat, where the scores counted 33%. Its score falls by 2 to 4 points and that of the Crusader enchant by 2
-  to 4. No Wear, Keep or Sell, best set, trinket pair, enchant pick or ability order changed on the PC's test tables.
+  to 4. No Wear, Keep or Sell or enchant pick changed on the PC's test tables. With the gear saved on 26 December, the survival set wears
+  Guardian Talisman in place of the Mark, beside Chained Essence. The simulator calls the two pairs equal.
 - Sell now means that you lose nothing by selling. The PC compares your best set without the item with the best one with it, for
   a whole dungeon run, bosses, pulls of 5 or more and questing, and counts the error of that difference. Before, Sell only
   meant that the item won no fight. An item whose loss isn't certain reads Keep and says where it may be better. Of 120
@@ -133,6 +134,10 @@
 - The Holy Shield hit that Shieldsworn adds to Holy Strike now counts its critical hits: 0.3 to 0.9% more threat in the plan.
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
+
+## 0.5.166 (2026-12-26)
+
+- The tooltip's own estimate counts a chance buff only for the time you fight with it, as the PC's scores do now.
 
 ## 0.5.165 (2026-12-26)
 
