@@ -40,8 +40,8 @@ def fill(line, record):
     return {**record, **row} if row else record
 
 
-def swing_and_cast_rate(effect, r):
-    """Procs a second of an effect with swing_ppm, at item_effects.rates()' event rates."""
+def swing_and_cast_rate(effect, r, cooldown):
+    """Procs a second of an effect with swing_ppm, at item_effects.rates()' event rates. cooldown: its seconds of combat."""
     raw = r["swings"] * min(1.0, effect["swing_ppm"] * r["weapon_speed"] / 60)
     raw += r["spell_casts"] * effect.get("cast_chance", 0.0)
-    return raw / (1 + raw * (effect.get("cooldown_s") or 0.0))
+    return raw / (1 + raw * cooldown)

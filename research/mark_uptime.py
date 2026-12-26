@@ -1,5 +1,6 @@
 r"""How long is Mark of the Chosen's buff up in combat: in the logs, in a replay of the same swings, and in the scores?
 
+    python -m research.mark_uptime routes|kits ARGUMENTS     the buff's share of combat in a run of trinket_routes or trinket_kits
     python -m research.mark_uptime --sv SAVE-COPY --before 2026-12-22T12:00 --outdoor 2026-12-25 --rates ItemScoreData.lua --out DIR
 
 The buff gives 60 s of stats, at most every 120 s, on 2% of the swings that do damage. The clock runs between fights too, so
@@ -21,6 +22,7 @@ from pathlib import Path
 import random
 import re
 from statistics import fmean
+import sys
 
 from model import item_effects
 from pipeline import combatlog_lines as cl, combatlog_pulls, cooldown_runs, fpl_common, fpl_logs, fpl_sv, lua_data
@@ -240,25 +242,67 @@ def measure(found, key, draws, seed=0):
     return rows
 
 
-def in_combat(x, length, interval):
-    """Seconds of combat in the x seconds after a moment in combat, for pulls of `length` s that begin `interval` s apart."""
-    length = min(length, interval)
-    steps = 400
-
-    def before(t):
-        whole, rest = divmod(t, interval)
-        return whole * length + min(rest, length)
-    return fmean(before(u + x) - before(u) for u in ((i + .5) * length / steps for i in range(steps)))
-
-
 def steady(rate, seconds=SECONDS, cooldown=COOLDOWN):
     """The share of combat with the buff as the scores count it: as if one fight never ended. rate: procs/s while ready."""
     return rate * seconds / (1 + rate * cooldown)
 
 
 def paced(rate, length, interval, seconds=SECONDS, cooldown=COOLDOWN):
-    """The same with the time between pulls counted."""
-    return rate * in_combat(seconds, length, interval) / (1 + rate * in_combat(cooldown, length, interval))
+    """The same with the time between pulls counted, as the scores do since this study."""
+    pace = dict(t_pull=length, interval=interval)
+    return rate * item_effects.combat_seconds(seconds, pace) / (1 + rate * item_effects.combat_seconds(cooldown, pace))
+
+
+def pace(found, spans=(10, 15, 30, 60, 120)):
+    """{group: {x: (logged, counted)}}: seconds of combat in the x seconds before a moment in combat, over the moments one second
+    apart, and what the scores count from the group's mean pull and pause."""
+    moments, sums, fights = Counter(), defaultdict(float), defaultdict(list)
+    for _, lo, _, own in found:
+        clock = Clock(own)
+        order = sorted(own, key=lambda f: f.start)
+        for f, nxt in zip(order, (*order[1:], None)):
+            fights[f.group].append((f.end - f.start, min(nxt.start - f.end, 600.) if nxt else None))
+            for k in range(int(f.end - f.start)):
+                t = f.start + k + .5
+                if t - max(spans) < lo:
+                    continue
+                moments[f.group] += 1
+                for x in spans:
+                    sums[f.group, x] += clock.between(t - x, t)
+    out = {}
+    for g, n in sorted(moments.items()):
+        pull, pause = fmean(a for a, _ in fights[g]), fmean(b for _, b in fights[g] if b is not None)
+        r = dict(t_pull=pull, interval=pull + pause)
+        out[g] = {x: (sums[g, x] / n, item_effects.combat_seconds(x, r)) for x in spans}
+    return out
+
+
+def simulated(run, name=lambda sim: "all"):
+    """Run a study of research.trinket_kits or trinket_routes in this process and return {name(sim): row} of its pulls with the
+    Mark on: the buff's share of combat, damaging procs and pulls. run: a function that starts the study."""
+    from research import trinket_kits as tk
+    rows: dict = defaultdict(Counter)
+    real = tk.KitPull.run
+
+    def noted(sim):
+        left, before = sim.buffs.get(tk.MARK, 0.), sim.trinket_uses[tk.MARK]
+        result = real(sim)
+        if any(t.name == tk.MARK for t in sim.trinkets):
+            row = rows[name(sim)]
+            up = min(left, result.seconds)
+            if sim.trinket_uses[tk.MARK] > before:
+                began = sim.proc_ready[tk.MARK] - COOLDOWN
+                up += max(0., min(result.seconds, began + SECONDS) - began)
+            swings = result.counts["swings_in"] - sum(result.counts[k] for k in ("miss", "dodge", "parry"))
+            row.update(pulls=1, combat=result.seconds, up=up, procs=sim.trinket_uses[tk.MARK] - before, swings=swings)
+        return result
+    tk.KitPull.run = noted
+    try:
+        run()
+    finally:
+        tk.KitPull.run = real
+    return {k: dict(r, uptime=r["up"] / r["combat"], length=r["combat"] / r["pulls"], reach_per_min=60 * r["swings"] / r["combat"])
+            for k, r in rows.items()}
 
 
 def quantile(xs, q):
@@ -283,12 +327,12 @@ def finish(rows):
 def table(rows, title):
     yield f"## {title}"
     yield ""
-    yield ("| | Logs | Pulls | Combat, min | Mean pull, s | Mean pause, s (median) | Damaging swings a min | Procs logged (rule) | Uptime logged | "
+    yield ("| | Logs | Pulls | Combat, min | Mean pull, s | Mean pause, s (median) | Damaging swings a min | Procs logged (rule) of ready swings | Uptime logged | "
            "Rule on the same swings (95%) | Scores' formula | Formula with pauses |")
     yield "|---|" + "---:|" * 11
     for g, r in rows.items():
         yield (f"| {g} | {r['logs']} | {r['pulls']} | {r['combat_min']:.1f} | {r['length']:.0f} | {r['gap']:.0f} ({r['gap_median']:.0f}) | "
-               f"{r['hits_per_min']:.1f} | {r['procs']} ({r['rule_procs']:.1f}) | {r['logged']:.1%} | {r['rule']:.1%} ({r['rule_low']:.1%} to "
+               f"{r['hits_per_min']:.1f} | {r['procs']} ({r['rule_procs']:.1f}) of {r['hits_ready']} | {r['logged']:.1%} | {r['rule']:.1%} ({r['rule_low']:.1%} to "
                f"{r['rule_high']:.1%}) | {r['steady']:.1%} | {r['paced']:.1%} |")
     yield ""
 
@@ -304,12 +348,28 @@ def scored(path):
             continue
         r["defaults"] = item_effects.DEFAULTS
         hurt = r["struck"] * item_effects.DEFAULTS["struck_hurts"]
-        out[p.get("label")] = dict(struck=60 * hurt, length=r["t_pull"], interval=r["interval"], steady=item_effects.uptime(effect, r),
-                                   paced=paced(CHANCE * hurt, r["t_pull"], r["interval"]))
+        out[p.get("label")] = dict(struck=60 * hurt, length=r["t_pull"], interval=r["interval"], steady=steady(CHANCE * hurt),
+                                   paced=item_effects.uptime(effect, r))
     return out
 
 
+def uptime_of(rows):
+    return sum(r["up"] for r in rows.values()) / max(1e-9, sum(r["combat"] for r in rows.values()))
+
+
+def band_of(sim):
+    n = len(sim.mobs)
+    return "1" if n < 2 else "2-4" if n < 5 else "5+"
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] in (["routes"], ["kits"]):          # the rest are that study's own arguments
+        from research import trinket_kits, trinket_routes
+        study = trinket_routes if argv[0] == "routes" else trinket_kits
+        rows = simulated(lambda: study.main([*argv[1:], "--workers", "1"]), band_of)
+        print(json.dumps({"uptime": rows, "all": uptime_of(rows)}, indent=1))
+        return
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--sv", type=Path, required=True)
     p.add_argument("--before", type=dt.datetime.fromisoformat, required=True, help="local time; later logs are not opened")
@@ -341,6 +401,8 @@ def main(argv=None):
     every = [y - x for s in sessions for x, y in zip(sorted(s.gains), sorted(s.gains)[1:])]
     long = [y - x for s in sessions for x, y in s.buffs]
     kinds, last = Counter(), Counter()
+    bare = [(x, y) for (_, x), (y, _) in zip([(0, 0.), *spans], [*spans, (float("inf"), 0)]) if y > x]
+    without = list(parts(sessions, bare))
     for s, lo, hi, _ in found:
         ready = -float("inf")
         gains = sorted(s.gains)
@@ -349,14 +411,16 @@ def main(argv=None):
                 j = bisect_right(gains, t - .2) - 1
                 ready = gains[j] + COOLDOWN if j >= 0 else ready
                 kinds[k] += t >= ready
-        for g in gains:
+        for g in (g for g in gains if lo <= g <= hi):
             near = [k for t, k in s.hits if abs(t - g) <= .1]
             last[near[0] if len(set(near)) == 1 else "several" if near else "none"] += 1
     by_group = finish(measure(found, lambda f: f.group, a.draws))
     by_band = finish(measure(found, lambda f: f"{f.where} {f.band}", a.draws))
+    others = finish(measure(without, lambda f: f.group, max(1, a.draws // 10)))
+    paces = {"with the Mark": pace(found), "other logs": pace(without)}
     rates = scored(a.rates)
     changes = [(dt.datetime.fromtimestamp(t).isoformat(timespec="minutes"), what, n) for t, what, n in changes]
-    doc = dict(groups=by_group, bands=by_band, scores=rates, changes=changes, sessions=len(sessions), worn_stretches=len(found),
+    doc = dict(groups=by_group, bands=by_band, without_mark=others, pace=paces, scores=rates, changes=changes, sessions=len(sessions), worn_stretches=len(found),
                gains=sum(len(s.gains) for s in sessions), gains_unworn=lost, shortest_gap=min(every, default=None),
                buff_seconds=sorted(round(x, 1) for x in long), ready_hits=kinds, proc_hit=last)
     (a.out / "uptime.json").write_text(json.dumps(doc, indent=1, default=str), encoding="utf-8")
@@ -365,7 +429,12 @@ def main(argv=None):
              f"snapshots show it off. Shortest time between two: {doc['shortest_gap']}. Hits taken while ready: {dict(kinds)}. "
              f"Hit at the proc: {dict(last)}.", "",
              "Mark put on and taken off: " + "; ".join(f"{t} {w}" for t, w, _ in changes), "",
-             *table(by_group, "By company"), *table(by_band, "By enemies"), "## What the scores take", "",
+             *table(by_group, "By company"), *table(by_band, "By enemies"),
+             *table(others, "Logs without the Mark: the rule on their swings (no procs or uptime to log)"),
+             "## Seconds of combat in the x seconds before a moment in combat: logged / counted from the mean pull and pause", "",
+             "| Logs | Company | " + " | ".join(f"{x} s" for x in (10, 15, 30, 60, 120)) + " |", "|---|---|" + "---:|" * 5,
+             *(f"| {n} | {g} | " + " | ".join(f"{u:.1f} / {v:.1f}" for u, v in r.values()) + " |" for n, x in paces.items() for g, r in x.items()),
+             "", "## What the scores take", "",
              "| Profile | Damaging swings a min | Pull, s | Start to start, s | Formula | With pauses |", "|---|" + "---:|" * 5,
              *(f"| {n} | {r['struck']:.1f} | {r['length']:.0f} | {r['interval']:.0f} | {r['steady']:.1%} | {r['paced']:.1%} |" for n, r in rates.items())]
     (a.out / "uptime.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

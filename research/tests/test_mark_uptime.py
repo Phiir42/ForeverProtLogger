@@ -1,11 +1,15 @@
 """research.mark_uptime: the outdoor filter, the equipment history, the rule on given swings and the two formulas."""
+from dataclasses import replace
 import datetime as dt
 from pathlib import Path
 import random
 import tempfile
+from unittest import mock
 import unittest
 
-from research import mark_uptime as mu
+import checkout_paths  # noqa: F401
+import test_solo_play
+from research import mark_uptime as mu, solo_play as solo, trinket_kits as tk, trinket_routes as tr
 
 
 def fight(a, b, where="outdoors", others=0):
@@ -42,16 +46,39 @@ class MarkUptime(unittest.TestCase):
         row = mu.finish(mu.measure(list(mu.parts([s], [(0, float("inf"))])), lambda f: f.group, 50))["outdoors alone"]
         self.assertAlmostEqual(row["logged"], 40 / 80)
 
-    def test_the_formula_with_pauses_matches_the_rule_on_even_pulls(self):
-        swings, fights = [], []
-        for k in range(400):
-            fights.append(fight(90. * k, 90. * k + 30))
-            swings += [(90. * k + 1.5 * i, "swing") for i in range(20)]
-        s = mu.Session("log", 0., 36000., fights, swings)
-        row = mu.finish(mu.measure(list(mu.parts([s], [(0, float("inf"))])), lambda f: f.group, 200))["outdoors alone"]
+    def test_the_formula_with_pauses_matches_the_rule_on_pulls_of_uneven_length(self):
+        swings, fights, t, rng = [], [], 0., random.Random(3)
+        for _ in range(400):
+            length = rng.expovariate(1 / 31) + 1
+            fights.append(fight(t, t + length))
+            swings += [(t + i, "swing") for i in range(int(length))]
+            t += length + rng.expovariate(1 / 35)
+        s = mu.Session("log", 0., t, fights, swings)
+        found = list(mu.parts([s], [(0, float("inf"))]))
+        row = mu.finish(mu.measure(found, lambda f: f.group, 100))["outdoors alone"]
         self.assertAlmostEqual(row["rule"], row["paced"], delta=.02)
-        self.assertGreater(row["steady"], 1.4 * row["rule"])
+        self.assertGreater(row["steady"], row["rule"] + .02)
+        for logged, counted in mu.pace(found)["outdoors alone"].values():
+            self.assertAlmostEqual(logged / counted, 1, delta=.07)
         self.assertAlmostEqual(mu.paced(.01, 90., 90.), mu.steady(.01), delta=1e-9)
+
+    def test_a_simulated_route_reports_the_buffs_share_of_its_fights(self):
+        class Fixture(test_solo_play.Played):
+            pass
+        Fixture.setUpClass()
+        self.addCleanup(Fixture.doClassCleanups)
+        kit = replace(Fixture.kit, uses=(), size=1)
+        play = solo.Play(test_solo_play.BASE, solo.RETRIBUTION)
+        scene, dress = tr.Scene("one", kit, solo.Plan(play, play)), tr.Dresser(kit, tr._steps(Fixture.ch.model))
+        sure = replace(tk.TRINKETS[tk.MARK], chance=1.)
+        with mock.patch.dict(tk.TRINKETS, {tk.MARK: sure}):
+            rows = mu.simulated(lambda: tr.route(dress, scene, tk.Plan((tk.M, tk.J)), 3), mu.band_of)
+        self.assertGreater(rows["1"]["procs"], 1)
+        self.assertGreater(rows["1"]["uptime"], .2)         # a proc on the first hit, then 60 s of every 120 s
+        self.assertLess(rows["1"]["uptime"], .8)
+        with mock.patch.dict(tk.TRINKETS, {tk.MARK: replace(sure, chance=1e-12)}):
+            rows = mu.simulated(lambda: tr.route(dress, scene, tk.Plan((tk.M, tk.J)), 3), mu.band_of)
+        self.assertEqual(rows["1"]["uptime"], 0)
 
 
 if __name__ == "__main__":

@@ -767,7 +767,7 @@ class ItemRecord(unittest.TestCase):
         got = model_modes.use_effect_stats(r, dict(a, ITEM_RATES=rates))
         per_s = 1.0 * item_effects.DEFAULTS["hit_ppm"] * 2.4 / 60   # the default rate a minute of hits at 2.4 s
         self.assertAlmostEqual(got["MP5"], 32 * per_s * 5)
-        self.assertAlmostEqual(got["Attack power"], 84 * (1 - math.exp(-per_s * 10)))
+        self.assertAlmostEqual(got["Attack power"], 84 * (1 - math.exp(-per_s * item_effects.combat_seconds(10, rates))))
         self.assertGreater(got["Item physical damage per s"], 0)
 
     def test_struck_stat_buff_counts_at_its_uptime(self):
@@ -782,11 +782,19 @@ class ItemRecord(unittest.TestCase):
         self.assertEqual(effect["seconds"], 60)
         self.assertEqual(set(effect["stats"]), {"Strength", "Agility", "Stamina", "Intellect", "Spirit"})
         # 1 swing a second that reaches you, 0.78 of them doing damage: 0.0156 procs a second, up 0.0156 x 60 /
-        # (1 + 0.0156 x 120) of combat
-        rates = dict(item_effects.rates({}), struck=1.0)
+        # (1 + 0.0156 x 120) of combat, if one pull never ended
+        rates = dict(item_effects.rates({}), struck=1.0, t_pull=60.0, interval=60.0)
         got = model_modes.use_effect_stats(r, {"PULL_INTERVAL": 60, "ITEM_RATES": rates})
         self.assertAlmostEqual(got["Stamina"], 21 * 0.936 / 2.872)
         self.assertAlmostEqual(item_effects.uptime(dict(effect, cooldown_s=0), rates), 1 - math.exp(-0.0156 * 60))
+        # With pulls of 30 s and pauses of 30 s, 60 s from a moment in combat hold 30 + 0.5 x 15 x (1 - e^-4) s of combat and
+        # 120 s hold 60 + 7.5 s: the buff and its cooldown both run on between pulls.
+        paced = dict(rates, t_pull=30.0)
+        up, wait = 30 + 7.5 * (1 - math.exp(-4)), 60 + 7.5 * (1 - math.exp(-8))
+        self.assertAlmostEqual(item_effects.combat_seconds(60, paced), up)
+        self.assertAlmostEqual(item_effects.proc_rate(effect, paced), 0.0156 / (1 + 0.0156 * wait))
+        self.assertAlmostEqual(item_effects.uptime(effect, paced), 0.0156 * up / (1 + 0.0156 * wait))
+        self.assertAlmostEqual(item_effects.uptime(dict(effect, cooldown_s=0), paced), 1 - math.exp(-0.0156 * up))
         # 2 enemies at 2 s, defense 250 against level 50 (miss 5%), dodge 6%, parry 5%, a quarter from behind
         inputs = dict(CHAR=dict(DEF=250, DODGE=6, PARRY=5), FIGHT=dict(N_MOBS=2, MOB_SPEED=2.0, MOB_LVL=50, BEHIND=.25))
         self.assertAlmostEqual(item_effects.rates(inputs)["struck"], 1.0 * (.75 * .84 + .25 * .95))
