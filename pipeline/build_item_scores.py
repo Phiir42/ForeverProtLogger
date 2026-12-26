@@ -52,7 +52,7 @@ def main() -> None:
             pairs = match_recordings(data, consts, args.logs)
             traces = rotation_observations.extract_timelines(pairs, consts, args.logs)
             recordings = pairs, traces
-        with sampling_errors.recording() if args.sampling_errors else nullcontext() as recorder:
+        with sampling_errors.recording(weights=True) if args.sampling_errors else nullcontext() as recorder:
             inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
                                  write=args.write_measurements)
         if recorder:
@@ -64,7 +64,8 @@ def main() -> None:
         spec = yaml.safe_load(args.candidates.read_text(encoding="utf-8")) if args.candidates else {}
         cands = candidate_items.records(spec) if spec.get("items") else []
         cache = build(data, db, consts, args.logs, args.formulas, extra_bags=cands, overlaps=overlaps,
-                      recordings=recordings, inventory=inventory, **inputs)
+                      recordings=recordings, inventory=inventory,
+                      repeats=recorder.repeats() if recorder else None, **inputs)
         if cands:
             cache["catalog"] = candidate_items.catalog(cache, cands, spec)
         notes = inventory_review.contribution_text(cache, inventory, item_key)

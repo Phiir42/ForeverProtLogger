@@ -27,6 +27,11 @@ ALIASES = {"strongholds and cities": "stronghold or city", "underground": "caver
            "cavernous": "cavernous or underground"}
 
 
+def zone_in(name):
+    """A zone or dungeon that has a tooltip's biome, or None when config/biomes.yaml lists none."""
+    return next((zone for zone, found in sorted(_load().items()) if in_biome(name, found)), None)
+
+
 def in_biome(name, biomes):
     """True when a tooltip's biome is one of biomes (from biomes_of). A tooltip naming two biomes ("Wasteland and
     Haunted") counts in either."""

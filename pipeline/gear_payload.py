@@ -5,7 +5,7 @@ import json
 def _profile(profile):
     row = {k: v for k, v in profile.items()
            if k not in ("fight", "enemy_history", "stat_sample", "survival_floor", "fallback",
-                        "pulls", "median_seconds")}
+                        "pulls", "median_seconds", "regret")}
     if "add_auras" in row:
         row["add_auras"] = {n: {k: v for k, v in phase.items() if k not in ("swings", "seconds")}
                             for n, phase in row["add_auras"].items()}

@@ -2,6 +2,7 @@
 
 from functools import partial
 
+from model import biomes
 from model import enchant_values
 from model import enchants
 from model import event_weights
@@ -10,6 +11,7 @@ from model import line_values
 from model import model_modes
 from model import item_lines
 from model import paladin_mods
+from model import gear_regret
 from model import gear_sets
 
 
@@ -152,6 +154,52 @@ def _plain_replacements(items):
     return proxies
 
 
+def _regret(model, data, fight_overrides, pulls, items, bare):
+    """[(owned item, situation, what selling it could cost)] of gear_regret.gaps, or [] without repeats of the stat
+    values. The situation is None for the encounter as it is. An item whose effect counts more in some areas or against
+    some creatures has another row for each, with every pull in such an area or against such creatures only. It has None
+    for the cost where no known zone has the area. A weapon that would lose the worn one's enchant has a row for the case
+    that it gets the same one: its options without enchants (bare) compare the two weapons alone.
+    items are the character's items that made those options, so that an item has the same number everywhere."""
+    repeats = data.get("_weight_repeats")
+    if not repeats:
+        return []
+
+    def found(overrides, matched=None):
+        inputs, options = encounter_inputs(model, data, overrides), bare
+        if overrides is not fight_overrides:
+            options = []
+            model_modes.evaluate_gear(model, {**data, "items": items}, inputs, pulls, general=False, inventory=options,
+                                      options_only=True)
+        priced = enchant_values.with_weapon_enchants(options, inputs)
+        options = [plain if plain["i"] == matched else option for plain, option in zip(options, priced)]
+        return gear_regret.gaps(model, data, without_missing_spike(data, inputs), pulls, options, repeats)
+
+    owned = {option["i"]: option["item"] for option in bare if option["item"].get("link")}
+    rows: list[tuple[dict, tuple | None, dict | None]] = [
+        (owned[i], None, goals) for i, goals in found(fight_overrides).items() if i in owned]
+    lost = {option["i"]: worn["name"] for option in bare if option["i"] in owned
+            and option["item"].get("equip_loc") in model_modes.WEAPON_LOCS
+            and (worn := (option["old"] or {}).get("enchant_part"))
+            and worn["name"] != (option["item"].get("enchant_part") or {}).get("name")}
+    for i, name in lost.items():
+        if goals := found(fight_overrides, matched=i).get(i):
+            rows.append((owned[i], ("enchant", name), goals))
+    special: dict[tuple, list] = {}
+    for i, item in owned.items():
+        for situation in gear_regret.situations(item):
+            special.setdefault(situation, []).append(i)
+    for (kind, name), wanted in special.items():
+        zone = biomes.zone_in(name) if kind == "area" else None
+        if kind == "area" and zone is None:
+            rows += [(owned[i], (kind, name), None) for i in wanted]
+            continue
+        there = dict(ZONE=zone) if zone else dict(TYPE_SHARES={name: 1.0}, RACE_SHARES={name: 1.0})
+        costs = found({**fight_overrides, **there})
+        rows += [(owned[i], (kind, name), costs[i]) for i in wanted if i in costs]
+    return rows
+
+
 def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False, errors_table=None):
     """Score one profile using the buff-independent character and its recorded inventory.
 
@@ -198,7 +246,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             replacements[slot] = value
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
-    return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"),
+    return dict(gear=plan, regret=_regret(model_module, data, fight_overrides, pulls, candidates, inventory),
+                weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"),
                 rows=rows, replacements=replacements,
                 curves={name: [[x, s + inputs["ASSUMPTIONS"]["LAM"] * t, s] for x, s, t in points]
                         for name, points in inputs.get("event_weights", {}).get("curves", {}).items()},

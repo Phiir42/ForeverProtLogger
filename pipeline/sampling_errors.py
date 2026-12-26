@@ -280,8 +280,16 @@ class Recorder:
 
     # Output
 
+    def repeats(self) -> dict[str, dict[str, list]]:
+        """{band: {source: each repeat's whole stat_weights result}} of a recording that keeps them."""
+        return {band: {source: made[f"weights_{source}"] for source in ("rolls", "shapes")}
+                for band, made in self.stats.items() if "weights_rolls" in made}
+
     def result(self) -> dict[str, Any]:
-        return dict(version=VERSION, blocks=BLOCKS, stats=self.stats, comparisons=self.comparisons,
+        """What the file holds: everything but the whole results of repeats, which only this process uses."""
+        stats = {band: {k: v for k, v in made.items() if not k.startswith("weights_")}
+                 for band, made in self.stats.items()}
+        return dict(version=VERSION, blocks=BLOCKS, stats=stats, comparisons=self.comparisons,
                     problems=self.problems)
 
     def write(self, path: Path) -> None:

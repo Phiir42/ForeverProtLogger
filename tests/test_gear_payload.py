@@ -21,7 +21,7 @@ class GearPayload(unittest.TestCase):
                     objectives=dict(survival=dict(lines=["survival"], covered_pulls=1, slots=[7]),
                                     threat=dict(lines=["threat"], threat_pct=3.1)))
         p = dict(label="Pack", samples=3, enemy_history=dict(pulls=120), pulls=[3, 4, 5], fight=dict(armor=500),
-                 gear=gear, weights={"Stamina": 1}, survival_weights={"Stamina": 1.2},
+                 regret=dict(equal=8.0, items={"a": []}), gear=gear, weights={"Stamina": 1}, survival_weights={"Stamina": 1.2},
                  add_auras={3: dict(auras={"Armor per point": 0}, aura_effects={}, seconds=30, swings=15)})
         cache = dict(profiles=[p], extra_sets=[p], schema=1)
         before = deepcopy(cache)
@@ -35,6 +35,7 @@ class GearPayload(unittest.TestCase):
             self.assertEqual(row["survival_weights"], p["survival_weights"])
             self.assertEqual(row["add_auras"][3], dict(auras={"Armor per point": 0}, aura_effects={}))
             self.assertNotIn("fight", row)
+            self.assertNotIn("regret", row)
         self.assertEqual(cache, before)
 
     def test_dense_and_sparse_indices_keep_their_lua_meaning(self):

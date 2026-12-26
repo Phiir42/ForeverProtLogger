@@ -13,11 +13,6 @@ The study is finished; its assessment, guide and scripts are kept outside the re
 progress, and none of it is authorized until Chris assigns it. The addon's interface is frozen until his next gameplay
 feedback.
 
-- **When a small loss is a Sell.** An item that wins no fight and is in no best set reads "Sell" however small its loss.
-  [PR 635](https://github.com/Phiir42/ForeverProtLogger/pull/635) kept every item whose loss is inside its error. It
-  was closed without merging, because about 60% of the Sells on 402 listed items, and over 90% of the weapon Sells,
-  would have become Keep. Horns of Eranikus still read Sell with it, because mail has to win by its margin. Next: measure
-  the error of the difference between two items over a whole run, instead of one margin for each pull size.
 - **Blackmaw Hold's trash magic** isn't corrected (`pipeline/trash_magic.py`), because classic data don't know its
   creatures.
 - **Touch of the Grave's heal in dungeons.** On 565 logged heals, the standard elite health at the dungeon's level over that

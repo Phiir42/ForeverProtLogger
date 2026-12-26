@@ -61,6 +61,57 @@ class VerdictTest(unittest.TestCase):
             self.assertEqual(self.run_one(legs, owned)[0], "Sell")
             self.assertIn(16727, owned["trade_ups"])
 
+    @staticmethod
+    def judge(costs, situation=None):
+        """The verdict of an item that wins no fight. costs has a changed cost, {goal: (gap, se, rate)}, for some
+        profiles, in the situation; the item is a clear loss elsewhere."""
+        table = cache({"a": {"scores": scores(-9, -8, -7, -5, -5)}})
+        table["profiles"] = []
+        for label, share in (("1 attacker", .1), ("2-4 attackers", .3), ("5+ attackers", .4), ("Boss X", .1), ("Boss Y", .1)):
+            clear = {goal: dict(gap=-30.0, se=0.0, rate=0.0) for goal in ("balanced", "survival", "damage")}
+            changed = costs.get(label, {})
+            special = changed if changed is None else {
+                **clear, **{goal: dict(zip(("gap", "se", "rate"), made)) for goal, made in changed.items()}}
+            rows = [(None, special)] if situation is None else [(None, clear), (situation, special)]
+            table["profiles"].append(dict(label=label, share=share, regret=dict(equal=8.0, items={"a": rows})))
+        return iv.verdict(item("a"), table, "a")
+
+    def test_sell_needs_a_loss_that_is_certain(self):
+        self.assertEqual(self.judge({}), ("Sell", "69s 76c"))
+        # A loss of 5 with an error of 6 can be a gain of 7, less than the 8 that count as equal. With 7 it can be 9.
+        self.assertEqual(self.judge({"5+ attackers": {"balanced": (-5.0, 6.0, 0.0)}})[0], "Sell")
+        self.assertEqual(self.judge({"5+ attackers": {"balanced": (-5.0, 7.0, 0.0)}}),
+                         ("Keep", "may be better for 5+ mobs"))
+        self.assertEqual(self.judge({"5+ attackers": {"survival": (-5.0, 5.0, 5.0)}})[0], "Keep")
+
+    def test_one_set_is_judged_over_a_whole_run(self):
+        # An uncertain loss in small pulls, a tenth of the run, can't make up for a certain one in the others.
+        self.assertEqual(self.judge({"1 attacker": {"balanced": (-1.0, 9.6, 0.0)}})[0], "Sell")
+        # Bosses share one simulation: their errors don't average out, where those of other pulls do.
+        both = {boss: {"balanced": (0.0, 5.0, 0.0)} for boss in ("Boss X", "Boss Y")}
+        self.assertEqual(self.judge(both), ("Keep", "may be better for bosses"))
+        pulls = ("1 attacker", "2-4 attackers", "5+ attackers", "Boss X", "Boss Y")
+        self.assertEqual(self.judge({label: {"balanced": (3.0, 0.0, 2.4)} for label in pulls})[0], "Sell")
+        self.assertEqual(self.judge({label: {"balanced": (3.0, 0.0, 2.6)} for label in pulls}),
+                         ("Keep", "may be better for whole dungeon runs"))
+
+    def test_a_weapon_that_kills_faster_is_kept_for_questing(self):
+        def judged(one, few, **where):
+            return self.judge({"1 attacker": {"damage": (one, 0.1, 0.0)}, "2-4 attackers": {"damage": (few, 0.1, 0.0)}},
+                              **where)
+        self.assertEqual(judged(3.0, 1.5)[0], "Sell")
+        self.assertEqual(judged(3.0, 3.0), ("Keep", "may kill faster in small pulls"))
+        self.assertEqual(judged(9.0, 7.0, situation=("enchant", "Fiery Weapon")),
+                         ("Keep", "may kill faster in small pulls once it has Fiery Weapon too"))
+
+    def test_an_item_for_some_areas_or_enemies_is_judged_there(self):
+        best = {"5+ attackers": {"balanced": (12.0, 1.0, 0.0)}}
+        self.assertEqual(self.judge(best, ("area", "Forest")), ("Keep", "may be better for 5+ mobs in Forest areas"))
+        self.assertEqual(self.judge(best, ("creature", "Demon")), ("Keep", "may be better for 5+ mobs against Demon enemies"))
+        self.assertEqual(self.judge({}, ("creature", "Demon"))[0], "Sell")
+        self.assertEqual(self.judge({"5+ attackers": None}, ("area", "Night")), ("Keep", "not fully scored in Night areas"))
+        self.assertEqual(self.judge({"5+ attackers": None}), ("Keep", "not fully scored"))
+
     def test_wins_every_pull_size_is_wear(self):
         table = cache({"a": {"scores": scores(2, 3, 4, -1)}})
         self.assertEqual(self.run_one(item("a"), table), ("Wear", "replaces Worn Cloak"))
