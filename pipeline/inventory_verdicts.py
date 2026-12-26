@@ -26,7 +26,7 @@ QUEST_DAMAGE = 2.5
 # outdoors. Weapon damage and swing time are priced apart and added, and an extra attack counts for about half of its
 # simulated worth. So a weapon is sold only when its loss covers the worst miss in any replay (Ironfoe).
 DAMAGE_ERROR = 0.1
-WEAPON_DAMAGE_MISS = 4.5
+WEAPON_DAMAGE_MISS = 4.8
 # Profession tools the game requires in the bags: a Mining Pick to mine, a Blacksmith Hammer for blacksmithing
 # recipes, an Arclight Spanner for engineering recipes, a Skinning Knife to skin (item ids from the game data).
 TOOLS = {2901: "mining", 5956: "blacksmithing", 6219: "engineering", 7005: "skinning"}
@@ -324,6 +324,7 @@ def _unsure(item, cache, key):
         costs = (profile.get("regret") or {}).get("items")
         for situation, goals in costs.get(key) or ((None, None),) if costs else ():
             found.setdefault(situation, []).append((profile, goals))
+    doubts: list[str] = []
     for situation, rows in found.items():
         kind, name = situation or (None, None)
         where = {None: "", "area": f" in {name} areas", "creature": f" against {name} enemies",
@@ -331,8 +332,9 @@ def _unsure(item, cache, key):
         if any(goals is None for _, goals in rows):
             return f"not fully scored{where}"
         if doubt := _may_cost(rows, item.get("equip_loc") in WEAPON_LOCS):
-            return doubt + where
-    return None
+            doubts.append(doubt + where)
+    # A likely gain says more than a doubt.
+    return min(doubts, key=lambda doubt: doubt.startswith("undecided"), default=None)
 
 
 def trade_ups(cache, inventory):

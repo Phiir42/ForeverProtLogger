@@ -62,9 +62,10 @@ class VerdictTest(unittest.TestCase):
             self.assertIn(16727, owned["trade_ups"])
 
     @staticmethod
-    def judge(costs, situation=None, **kw):
+    def judge(costs, situation=None, usual=(-30.0, 0.0, 0.0), **kw):
         """The verdict of an item that wins no fight. costs has a changed cost, {goal: (gap, se, rate)}, for some
-        profiles, in the situation; the item is a clear loss elsewhere."""
+        profiles, in the situation; the item is a clear loss elsewhere. usual is its cost in damage without the
+        situation."""
         table = cache({"a": {"scores": scores(-9, -8, -7, -5, -5)}})
         table["profiles"] = []
         for label, share in (("1 attacker", .1), ("2-4 attackers", .3), ("5+ attackers", .4), ("Boss X", .1), ("Boss Y", .1)):
@@ -72,7 +73,8 @@ class VerdictTest(unittest.TestCase):
             changed = costs.get(label, {})
             special = changed if changed is None else {
                 **clear, **{goal: dict(zip(("gap", "se", "rate"), made)) for goal, made in changed.items()}}
-            rows = [(None, special)] if situation is None else [(None, clear), (situation, special)]
+            plain = {**clear, "damage": dict(zip(("gap", "se", "rate"), usual))}
+            rows = [(None, special)] if situation is None else [(None, plain), (situation, special)]
             table["profiles"].append(dict(label=label, share=share, regret=dict(equal=8.0, items={"a": rows})))
         return iv.verdict(item("a", **kw), table, "a")
 
@@ -106,12 +108,16 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(judged(3.0, 3.0), ("Keep", "may kill faster in small pulls"))
         self.assertEqual(judged(9.0, 7.0, situation=("enchant", "Fiery Weapon")),
                          ("Keep", "may kill faster in small pulls once it has Fiery Weapon too"))
-        # The price of weapon damage missed by up to 4.5 points, so a weapon needs a loss larger than that.
+        # The price of weapon damage missed by up to 4.8 points, so a weapon needs a loss larger than that.
         self.assertEqual(judged(-1.0, -1.0)[0], "Sell")
         self.assertEqual(judged(-1.0, -1.0, equip_loc="INVTYPE_WEAPONMAINHAND"),
                          ("Keep", "undecided if it kills faster in small pulls"))
         self.assertEqual(judged(3.0, 3.0, equip_loc="INVTYPE_WEAPONMAINHAND"), ("Keep", "may kill faster in small pulls"))
-        self.assertEqual(judged(-2.3, -2.3, equip_loc="INVTYPE_WEAPONMAINHAND")[0], "Sell")
+        self.assertEqual(judged(-2.6, -2.6, equip_loc="INVTYPE_WEAPONMAINHAND")[0], "Sell")
+        # A gain with the enchant is named before the doubt without it.
+        self.assertEqual(judged(9.0, 7.0, situation=("enchant", "Fiery Weapon"), usual=(-1.0, 0.0, 0.0),
+                                equip_loc="INVTYPE_WEAPONMAINHAND"),
+                         ("Keep", "may kill faster in small pulls once it has Fiery Weapon too"))
 
     def test_an_item_for_some_areas_or_enemies_is_judged_there(self):
         best = {"5+ attackers": {"balanced": (12.0, 1.0, 0.0)}}
