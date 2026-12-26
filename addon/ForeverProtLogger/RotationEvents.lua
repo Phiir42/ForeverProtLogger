@@ -249,9 +249,11 @@ local function showHelp(s, say)
     say("/fpl rotation lock           lock or unlock the panel (now " .. (s.locked and "locked" or "unlocked") .. ")")
     say("/fpl rotation scale <0.5-2>  panel size (now " .. tostring(s.scale or 1) .. ")")
     say("/fpl rotation objective auto|speed|sustain|threat|survival")
-    say("/fpl rotation reset          move the panel back to where it started, width auto")
+    say("/fpl rotation reset          move the panel back to where it started, size auto")
     say("/fpl rotation width <n|auto> the panel's width; auto is 300 (now "
         .. tostring(s.width or "auto") .. ")")
+    say("/fpl rotation height <n|auto> the compact panel's height; auto is 184 (now "
+        .. tostring(s.height or "auto") .. ")")
     say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
         .. (s.fade == false and "off" or "on") .. ")")
     say("/fpl rotation eui            use EllesmereUI's panel style (now " .. (s.eui and "on" or "off") .. ")")
@@ -290,24 +292,25 @@ local function panelSetting(arg, value, say, s)
         end
         say("rotation panel scale " .. n)
     elseif arg == "reset" then
-        s.point, s.width, s.prepRows = nil, nil, nil
-        -- The starting place is the panel's centre, so the width comes first.
+        s.point, s.width, s.height, s.prepRows = nil, nil, nil, nil
+        -- The starting place is the panel's centre, so the size comes first.
         if R.view then R.view.resize() end
         if L.frame then R.place(L.frame) end
         R.dirty = true
-        say("rotation panel moved back to where it started, width auto")
-    elseif arg == "width" then
-        local view = ns.rotationView
-        local lo, hi = view and view.MIN_W or 220, view and view.MAX_W or 420
+        say("rotation panel moved back to where it started, size auto")
+    elseif arg == "width" or arg == "height" then
+        local view = ns.rotationView or {}
+        local lo, hi = view.MIN_W or 220, view.MAX_W or 420
+        if arg == "height" then lo, hi = view.MIN_H or 160, view.MAX_H or 320 end
         local n = tonumber(value)
         if value == "auto" then n = nil
         elseif not n or n < lo or n > hi then
-            say("usage: /fpl rotation width <" .. lo .. "-" .. hi .. "|auto> (now " .. tostring(s.width or "auto") .. ")")
+            say("usage: /fpl rotation " .. arg .. " <" .. lo .. "-" .. hi .. "|auto> (now " .. tostring(s[arg] or "auto") .. ")")
             return true
         else n = math.floor(n + 0.5) end
-        s.width = n
+        s[arg] = n
         R.dirty = true
-        say("rotation panel width: " .. tostring(n or "auto"))
+        say("rotation panel " .. arg .. ": " .. tostring(n or "auto"))
     elseif arg == "fade" then
         s.fade = s.fade == false
         R.dirty = true

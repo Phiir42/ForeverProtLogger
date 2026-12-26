@@ -109,7 +109,7 @@ O.CONTROLS = {
             v = math.floor(v / 10 + 0.5) * 10
             rotation("width", v < 220 and "auto" or v)
         end, min = 200, max = 420, step = 10, format = function(v) return v < 220 and "Auto" or tostring(v) end },
-    { "button", "reset", "Reset position", "Moves the panel back to where it started and sets the width to Auto.", "Reset",
+    { "button", "reset", "Reset position", "Moves the panel back to where it started, at its normal size.", "Reset",
         run = function() rotation("reset"); O.refresh() end },
     { "dropdown", "objective", "Rotation objective", "Auto adapts to your health, enemy level, mana and party threat.",
         "auto", function() return rotationSettings().objective or "auto" end,
