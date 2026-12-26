@@ -7,6 +7,7 @@ from model import encounter_scores
 from model import item_effects
 from pipeline import creature_races
 from pipeline import creature_races_build as crb
+from pipeline import creature_targets
 from pipeline import fpl_common
 from pipeline.score_tables import _profile_fight
 
@@ -101,6 +102,37 @@ class ProfileFight(LogTest):
         self.assertNotIn("RACE_SHARES", fight)      # the export's own Troll attacker does not decide a pack profile
 
 
+class CreatureTypes(LogTest):
+    """The addon reads no creature types inside instances, so a bonus against Undead or Demons counted there at the share
+    of the last outdoor enemies, or at nothing."""
+    DEMON, UNDEAD = 8318, 5267      # Atal'ai Slave and Unliving Atal'ai, config/creature_types.txt
+
+    def test_shares_come_from_the_creature_ids(self):
+        rows = [(3.0, {"enemies": [{"id": self.DEMON}, {"id": 8384}]}), (1.0, {"enemies": [{"id": self.UNDEAD}]})]
+        self.assertEqual(creature_targets.history_shares(rows), {"Demon": 0.375, "Undead": 0.25})
+        self.assertEqual(creature_targets.history_shares([(1.0, {"enemies": [{"id": 8384}]})]), {"Demon": 0, "Undead": 0})
+        self.assertEqual(creature_targets.shares([pull(self.DEMON, 8384)]), {"Demon": 0.5, "Undead": 0})
+        self.assertIsNone(creature_targets.shares([pull(8384)]))        # nothing listed: keep what the addon read
+
+    def test_a_profile_takes_them_from_its_own_pulls_or_the_history(self):
+        _, pulls = self.parse([line.replace("-258972-", f"-{self.DEMON}-") for line in MINI_LOG])
+        group = [(dict(start_mana=1., length=20, index=0), pulls[0])]
+        consts = fpl_common.load_constants()
+        self.assertEqual(_profile_fight("Boss", group, consts, {}, None, None, None)[0]["TYPE_SHARES"],
+                         {"Demon": 1.0, "Undead": 0.0})
+        history = dict(fight=dict(MOB_LVL=54, TYPE_SHARES={"Demon": 0.1, "Undead": 0.2}), samples=[])
+        self.assertEqual(_profile_fight("5+ attackers", group, consts, {}, None, history, None)[0]["TYPE_SHARES"],
+                         {"Demon": 0.1, "Undead": 0.2})
+
+    def test_the_addons_readings_split_the_rest(self):
+        read = {"Beast": 0.3, "Humanoid": 0.1, "Demon": 0.6}
+        self.assertEqual(encounter_scores.with_listed(read, None), read)
+        got = encounter_scores.with_listed(read, {"Demon": 0.1, "Undead": 0.1})
+        self.assertEqual({k: round(v, 6) for k, v in got.items()},
+                         {"Demon": 0.1, "Undead": 0.1, "Beast": 0.6, "Humanoid": 0.2})
+        self.assertEqual(encounter_scores.with_listed({}, {"Demon": 0.1}), {"Demon": 0.1})
+
+
 class Inputs(unittest.TestCase):
     def setUp(self):
         self.data = inputs_file()
@@ -143,6 +175,19 @@ class Score(unittest.TestCase):
         self.assertGreater(base, 0)
         self.assertGreater(delta(dict(BOSS_PROFILE=1.0, RACE_SHARES={"Troll": 1.0})), base)
         self.assertEqual(delta(dict(BOSS_PROFILE=1.0, RACE_SHARES={"Orc": 1.0})), base)
+
+    def test_a_demon_share_raises_an_item_against_demons(self):
+        data = inputs_file()
+        shard = dict(item("Shard of the Splithooves", "INVTYPE_TRINKET", item_id=10659),
+                     effects=item_effects.parse("Equip: +21 Attack Power against Demons."))
+        old = item("Plain", "INVTYPE_TRINKET", 13, item_id=222)
+        data["items"]["slots"]["INVTYPE_TRINKET"] = [13]
+        data["items"].update(equipped=[old], bags=[shard])
+
+        def delta(**shares):
+            rows = score_profile(m, data, dict(TYPE_SHARES=shares), [(1., 30)])["rows"]
+            return next(r["delta"] for r in rows if r["item"]["name"] == shard["name"])
+        self.assertGreater(delta(Demon=1.0, Undead=0.0), delta(Demon=0.0, Undead=1.0))
 
 
 if __name__ == "__main__":

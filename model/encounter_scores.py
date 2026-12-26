@@ -97,7 +97,7 @@ def encounter_inputs(model_module, data, fight_overrides):
         if key == "swing_mix":
             inputs["FIGHT"][key] = value
             continue
-        if key == "RACE_SHARES":
+        if key in ("RACE_SHARES", "TYPE_SHARES"):
             continue
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
@@ -105,7 +105,7 @@ def encounter_inputs(model_module, data, fight_overrides):
                 break
         else:
             raise ValueError(f"Unknown encounter input: {key}")
-    inputs["ASSUMPTIONS"]["TYPE_SHARES"] = type_shares(data)
+    inputs["ASSUMPTIONS"]["TYPE_SHARES"] = with_listed(type_shares(data), fight_overrides.get("TYPE_SHARES"))
     # Races an item line names (Trolls) are not creature types; pipeline/creature_races.py measures their share of
     # the profile's attackers by creature ID.
     if fight_overrides.get("RACE_SHARES"):
@@ -125,6 +125,17 @@ def type_shares(data):
             counts[kind] = counts.get(kind, 0) + 1
     total = sum(counts.values())
     return {k: v / total for k, v in counts.items()} if total else {}
+
+
+def with_listed(read, listed):
+    """The type shares the addon read, with the Undead and Demon shares counted by creature ID (`listed`,
+    creature_targets.shares) in their place. The addon reads no types inside instances, so its readings are outdoor
+    enemies. They only split what the counted types leave."""
+    if listed is None:
+        return read
+    others = {k: v for k, v in read.items() if k not in listed}
+    left = max(0.0, 1 - sum(listed.values())) / (sum(others.values()) or 1.0)
+    return {**listed, **{k: v * left for k, v in others.items()}}
 
 
 def _plain_replacements(items):

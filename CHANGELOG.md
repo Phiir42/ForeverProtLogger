@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Attack power against one creature type counts only against that type. Shard of the Splithooves had its 21 attack power
+  against Demons counted against every enemy, while its tooltip said "Not counted". In dungeons, the share of Undead and
+  Demons now comes from the enemies you fought there, not from the last ones you met outdoors. The tooltip no longer calls
+  the Shard's health regeneration "Not counted" either.
 - Item lines that strengthen Seal or Judgement of the Crusader (Libram of Fervor, some PvP gauntlets) count only what
   they add. They were also paid for opening with Seal of the Crusader, which you can do without them.
 - Librams that change an ability have steady scores, with a margin. On 25 December, Libram of Law and Sentinel's Libram
