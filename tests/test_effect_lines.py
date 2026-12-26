@@ -299,6 +299,10 @@ class ControlAndSummons(unittest.TestCase):
         # the same uptime on one of two enemies: a quarter of the damage is spells; half of the enemies are
         # Humanoids, which lose half their swings' damage
         self.assertAlmostEqual(silence / disarm, 0.25 / (0.75 * 0.5 * 0.5))
+        # Inside dungeons only the Undead and Demon shares are known, which read as no Humanoid at all: half of the rest.
+        for types, armed in ((dict(Undead=0.2, Demon=0.0), 0.4), (dict(Humanoid=0.7, Beast=0.3), 0.7), (dict(Beast=1.0), 0)):
+            typed = ie.stats_for(ie.parse("Chance on hit: Disarm target's weapon for 6 sec."), dict(r, types=types))
+            self.assertAlmostEqual(typed.get("Incoming damage (%)", 0.0), disarm * armed / 0.5)
         self.assertLess(silence, 0)
         self.assertEqual(ie.stats_for(ie.parse("Chance on hit: Disarm target's weapon for 6 sec."),
                                       rates(n_mobs=1, boss=True)), {})

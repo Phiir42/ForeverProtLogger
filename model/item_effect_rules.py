@@ -23,7 +23,7 @@ damage, heal, mana, absorb, extra_attacks, enemy_slow, enemy_armor, threat), plu
 - enemy_silence: an enemy that can't cast for a while, valued as the share of the enemies' spell damage it stops;
   nothing on a boss profile
 - enemy_disarm: an enemy without its weapon for a while, valued as DISARM_CUT of its melee damage on the share of
-  enemies that wield weapons (Humanoids; half when the pull's creature types are hidden); nothing on a boss profile
+  enemies that wield weapons (Humanoids, and half of those whose type isn't known); nothing on a boss profile
 
 A record with beyond_tokens adds to stats the item's stat tokens already hold (the game folds an equip line's base
 amount into the item's stats), so fpl_items keeps those tokens. A record may carry "trigger" and "chance" of its own,
