@@ -470,7 +470,10 @@ def _resolve(asm, matched, snaps, items, consts):
     """The Krol'dok Resolve check, and KROLDOK_HEAL_PER_BLOCK in asm when the set is worn and measured."""
     resolve = resolve_check(matched, snaps, items["sets"], consts["kroldok_resolve"]) \
         if consts.get("kroldok_resolve") else {}
-    if resolve.get("equipped") and resolve.get("healing_per_block") is not None:
+    if resolve.get("equipped") and resolve.get("healing_per_block") is not None and not resolve["measured"]:
+        asm["KROLDOK_HEAL_PER_BLOCK"] = V(resolve["healing_per_block"], "typical",
+                                         note="Too few blocks with the set in this run: typical for the zone")
+    elif resolve.get("equipped") and resolve.get("healing_per_block") is not None:
         zone, values = next((z, v) for z, v in resolve["by_zone"].items() if v["blocks"])
         asm["KROLDOK_HEAL_PER_BLOCK"] = V(resolve["healing_per_block"], f"pulls:n={values['pulls']}",
                                          n=values["blocks"], note=f"{zone}, effective melee-linked Resolve healing")

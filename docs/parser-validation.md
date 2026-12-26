@@ -8,6 +8,33 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Krol'dok's block heal by zone and what it saves, 26 December 2026
+
+**Size and rate** (logs of 6 to 25 December, 1,045 pulls with four or more pieces). A ready, isolated block healed in 2,932 of
+3,027 cases. The normal heal was 44 in every zone that `config/biomes.yaml` lists as a Stronghold or City and 14 to 22 in every other one:
+
+| Zones | Heal | Effective a block | Overheal |
+|---|---|---:|---:|
+| Krol'dok Stronghold, Zul'Farrak, Alcaz Prison, the Temple of Atal'Hakkar | 44 | 29 to 35 | 2 to 11% |
+| Blackfathom Deeps (far below his level) | 44 | 7 | 83% |
+| Maraudon | 14 to 22 | 12 | 5% |
+| Outdoors | 14 to 22 | 13 | 1 to 13% |
+| Wailing Caverns, Ragefire Chasm (far below his level) | 14 to 22 | 7 | 47 to 55% |
+
+The check of the simulator against the logs (`pull_replay.validate`, 200 trials) had left the heal out in the Stronghold, Maraudon, the
+Temple and most outdoor zones. In 118 pulls of the Temple, Maraudon and Ragefire Chasm its lowest health missed the log by 4.7 points
+on average without the heal and by 4.0 with it, and the mean error went from -2.0 (0.6) to -0.8 (0.6) points. The replays behind the
+ability orders and the run review don't include the heal. Putting it into the whole-run order comparison changed none of the four picks.
+
+**Price after a short run.** With fewer than 30 blocks the scores use 28 a block, or 12 where the heal isn't doubled. Near his level the
+measured price was 22 to 35. Far below it the typical price is too high until 30 blocks are logged: 29 blocks in Blackfathom healed 3.4 each.
+
+**What it saves** (simulated: 7 carried visits, 312 pulls, today's gear, two sets of 24 trials, standard errors between visits). Per 45
+pulls it heals 16,600. The priest heals 10,000 less and spends 0.61 (0.15) of a mana pool less. The lowest health is 2.1 (0.5) points
+higher. With hits 1.4 times as hard, 0.65 to 0.89 (0.28) fewer pulls in 100 fall under 35% health. Stamina with the same survival cost:
+65 (9) where it heals 44 and 28 in Maraudon at the recorded hits, 48 (7) and 20 at 1.4 times the hits. The logs can't confirm the healer's part:
+regressed on 242 pulls, a point healed saves 2.0 times (95%: -0.4 to 5.4) the mana that a point of damage costs.
+
 ## Magic damage of trash in projected dungeons, 25 December 2026
 
 A projected creature kept the spells of the recorded enemy it replaces, from dungeons of level 40 to 50. The table compares the projection

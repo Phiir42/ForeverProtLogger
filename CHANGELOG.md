@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Krol'dok set's heal on a block keeps a price in the gear scores after a run with few blocks, such as the first pulls in a new
+  dungeon. The set search had counted losing it as nothing then, and could name a best set without it once you own spares for two of its slots.
+  The check of the simulator against your logs now plays the heal in every zone, 44 health in Strongholds and Cities and 14 to 22
+  elsewhere. No advice changed on the PC's test tables.
 - A weapon that wins no fight reads Keep, "undecided if it kills faster in small pulls", unless its loss is larger than any error
   found in the price of weapon damage. In a test with weapons the PC had not simulated before, a finer limit still sold one that
   saves 3% of the fighting time outdoors. Only 1 of 38 listed weapons still reads Sell. Armor and trinkets don't change.

@@ -6,6 +6,7 @@ from dataclasses import replace
 from pipeline import fpl_items
 from pipeline import fpl_logvalues
 from pipeline import fpl_sv
+from model import biomes
 from model import pull_sim as ps
 from pipeline.replay_validation import SAME_SESSION
 from pipeline import rotation_conditions
@@ -134,18 +135,16 @@ def recorded_ogre(snapshot, trace, config):
 
 
 def recorded_resolve(snapshot, zone, config):
-    """Replay the four-piece bonus only on a confirmed set and a measured zone."""
+    """The four-piece bonus of a confirmed set, with the heal's size in this zone (config kroldok_resolve). None in a
+    zone whose size is unknown."""
     from pipeline.defense_observations import RESOLVE_ICD_MS
     if not config or set_pieces(snapshot, config) < config["pieces"]:
         return None
-    # Noncritical heals were all 44 in these two zones (290 of 290). The tooltip's
-    # 14-22 range fits the other three (788 heals including crits). Krol'dok itself was mixed.
-    # Alcaz Prison had 338 unmodified noncrits at 44 and six at 22 during Mortal Strike.
-    if zone in ("Zul'Farrak", "Blackfathom Deeps", "Alcaz Prison"):
-        return ps.Resolve(44, 44, RESOLVE_ICD_MS / 1000)
-    if zone in ("Wailing Caverns", "The Hinterlands", "Stranglethorn Vale"):
-        return ps.Resolve(14, 22, RESOLVE_ICD_MS / 1000)
-    return None
+    size = biomes.kroldok_heal(zone)
+    if size is None:
+        return None
+    low, high = config["heal"][size]
+    return ps.Resolve(low, high, RESOLVE_ICD_MS / 1000)
 
 
 def recorded_block_value(snapshot, when):

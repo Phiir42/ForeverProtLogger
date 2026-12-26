@@ -9,6 +9,7 @@ import re
 import statistics
 from typing import TypedDict
 
+from model import biomes
 from pipeline.fpl_common import Stop, rnd
 from pipeline.fpl_sv import as_list, lines_of, saved_num, unit_stat
 from pipeline import combatlog_pulls
@@ -337,7 +338,9 @@ def record_resolve(pull, event, me, spell, max_delay):
 
 
 def resolve_check(pulls, snaps, worn_sets, config):
-    """Use one recorded zone with a confirmed active set to calibrate healing per incoming melee block."""
+    """Use one recorded zone with a confirmed active set to calibrate healing per incoming melee block. A zone with too
+    few blocks gets the typical healing for its size of the heal (config typical_per_block) and measured False: without
+    a price, a set search counts the loss of the bonus as nothing."""
     sid, pieces = config["set_id"], config["pieces"]
     equipped = any(s["set_id"] == sid and s["pieces"] >= pieces for s in worn_sets)
     known = {s["id"] for s in snaps
@@ -362,7 +365,12 @@ def resolve_check(pulls, snaps, worn_sets, config):
         _, t = eligible[0]
         if t["blocks"] >= config["min_blocks"] and t["melee_heals"]:
             value = t["melee_effective"] / t["blocks"]
-    return dict(equipped=equipped, all_heals=dict(total), by_zone=dict(zones), healing_per_block=rnd(value, 3))
+    measured = value is not None
+    recorded = {p["zone"] for p in pulls}
+    if not measured and len(recorded) == 1:
+        value = config["typical_per_block"].get(biomes.kroldok_heal(*recorded))
+    return dict(equipped=equipped, all_heals=dict(total), by_zone=dict(zones), healing_per_block=rnd(value, 3),
+                measured=measured)
 
 
 AURA_UP = ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE")
