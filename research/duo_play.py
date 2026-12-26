@@ -1,0 +1,176 @@
+"""What to wear and press while questing alone or with one priest who heals you and attacks: the activities as played.
+
+    python -m research.duo_play --setups SETUPS.json --inputs EXPORT.json --sv SAVE.lua --rotation RotationData.lua
+        [--only "duo quest" ...] [--sizes 1 2 3 4 5] [--json OUT.json] [--out OUT.md]
+
+Decision: which gear, blessings, aura, seal, order and pull size to use outdoors, alone and with the priest. SETUPS.json holds
+the enemies, the priest and the pauses measured in outdoor logs and stays on the PC. situations() turns it into solo_play Kits,
+which other studies can use too. Method, assumptions and limits: research/docs/duo-play.md. Nothing in the game changes.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, replace
+import json
+from pathlib import Path
+import re
+from statistics import fmean
+
+from model import model_modes
+from model import pull_sim as ps
+from model.pull_healer import sized_for
+from pipeline import fpl_common, fpl_sv, healer_observations
+from pipeline.generated import write_atomic
+from pipeline.replay_experiment import load_orders
+from research import solo_play as solo
+
+# The combat panel's order when you are alone (addon RotationSolo.lua, 24 December 2026).
+PANEL = ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.STRIKE, ps.FURY, ps.GROUND
+
+
+def _spread(counts):
+    """((1, 1, 1, 2, ...)) from {"1": 3, "2": 1}. "4+" counts as 4."""
+    return tuple(n for k, times in sorted(counts.items()) for n in [int(k.rstrip("+"))] * times)
+
+
+def partner_of(found, hp, wisdom=0.):
+    """The priest of the setups file as a solo_play.Partner. Heals the outdoor logs are too few to fit come from the healer
+    fitted on dungeon pulls."""
+    healer = healer_observations.GROUP_HEALER
+    seen = dict(start_deficit=found.get("heal_start_missing"), size=found.get("heal_size"), cast=found.get("heal_cast_s"),
+                heal_mana=found.get("heal_mana_share"), hot=found.get("hot"), hot_chance=found.get("hot_chance"))
+    seen = {k: tuple(v) if isinstance(v, list) else v for k, v in seen.items() if v is not None}
+    dps = tuple(v for _, v in sorted(found["dps_by_enemies"].items()) if v)
+    return solo.Partner(
+        healer=sized_for(replace(healer, **seen), hp), mana=found["mana"], dps=dps, price=1 / found["damage_per_mana"],
+        wand=found["wand_dps"], delay=found["first_damage_s"], regen=found["regen_per_s_between"],
+        active=found["regen_per_s_fighting"], drink=found["drink_per_s"], sits=found["drinks_under_share"],
+        hits=found["hits_per_s"], gifts={solo.KINGS: 0., solo.WISDOM: wisdom})
+
+
+def blessing_mana(ch):
+    """Mana a second that your Blessing of Wisdom gives."""
+    text = (ch.spells.get(solo.WISDOM) or {}).get("tooltip") or ""
+    found = re.search(r"(\d+) mana every 5", text)
+    return float(found[1]) / 5 if found else 0.
+
+
+def situations(data, db, consts, setups):
+    """({name: Kit}, rotation_character.Character). "duo" has the priest and Fortitude, "solo" your own buffs only."""
+    groups = setups["enemies"]
+    near = [*groups["ordinary"], *setups.get("older_ordinary", ())]
+    pauses, sizes = setups["pauses"], setups["enemies_per_fight"]
+    alone, ch = solo.solo_kit(data, db, consts, near)
+    grouped, there = solo.solo_kit(data, db, consts, near, "planned")
+    partner = partner_of(setups["priest"], grouped.setup.char["HP"], blessing_mana(there))
+    alone = replace(alone, pauses=tuple(pauses["solo"]), counts=_spread(sizes["solo"]))
+    grouped = replace(grouped, pauses=tuple(pauses["duo"]), counts=_spread(sizes["duo"]), partner=partner)
+    out = {}
+    for name, kit in (("solo", alone), ("duo", grouped)):
+        out[f"{name} quest"] = kit
+        if groups["demon"]:
+            out[f"{name} demons"] = replace(kit, enemies=tuple(groups["demon"]))
+        if groups["elite"]:
+            out[f"{name} elites"] = replace(kit, enemies=tuple(groups["elite"]), size=1)
+    return out, ch
+
+
+def plans(orders, setup):
+    """{name: Plan} to start from: what the panel shows in a group, and what it shows alone."""
+    with_wrath = solo.Play((*PANEL, ps.HAMMER), solo.RETRIBUTION, spare=.4)
+    pack = solo.Play(PANEL, solo.RETRIBUTION, spare=.4)
+    return dict(group=solo.installed_plan(orders, setup), alone=solo.Plan(with_wrath, pack))
+
+
+def row(trials, name, kit, plan, rolls=2):
+    """What one plan does in one situation, in fights and seconds. absent: the same surprise with the priest gone."""
+    absent = replace(kit, partner=None)
+    played, stressed, left = trials.play([(name, "routes", kit, plan, rolls), (name, "stressed", kit, plan, rolls),
+                                          (f"{name}, priest absent", "stressed", absent, plan, rolls)])
+    lows = sorted(x for r in played for x in r["lows"])
+    each, pause = (fmean(r[k] for r in played) for k in ("each", "paused"))
+    partners = [x for r in played for x in r["partners"]]
+    return dict(each=each, sitting=fmean(r["sitting"] for r in played), pause=pause, an_hour=3600 / (each + pause),
+                deaths=100 * sum(r["died"] for r in played) / len(lows), low=lows[len(lows) // 20], stressed=stressed,
+                absent=left, risk=fmean(r["risk"] for r in played), healing=fmean(r["healed"] for r in played),
+                partner=fmean(partners) if partners else None)
+
+
+HEAD = ("| | Fight and sit, s | Sit, s | Pause, s | Fights an hour | Deaths in 100 | Health left, worst of 20 | "
+        "With more joining | Then without the priest | Seconds an enemy prefers the priest | Priest's mana after |")
+
+
+def told(name, r):
+    gone = f"{r['absent'][0]:.0%}, {r['absent'][1]:.1%} die"
+    mana = "" if r["partner"] is None else f"{r['partner']:.0%}"
+    return (f"| {name} | {r['each']:.1f} | {r['sitting']:.1f} | {r['pause']:.0f} | {r['an_hour']:.0f} | {r['deaths']:.1f} | "
+            f"{r['low']:.0%} | {r['stressed'][0]:.0%}, {r['stressed'][1]:.1%} die | {gone} | {r['risk']:.1f} | {mana} |")
+
+
+def study(trials, ch, data, name, kit, starts):
+    """(Markdown lines, JSON) for one situation: the starting plans, the best plan, every change next to it, gear, stats."""
+    rows = {k: row(trials, f"{name} start", kit, p) for k, p in starts.items()}
+    first = "group" if kit.partner else "alone"
+    found = solo.study(trials, ch, kit, starts[first], data, fmean(kit.pauses) if kit.pauses else kit.pause)
+    best = found["best"]
+    rows["best"] = row(trials, best.name, best.kit, best.plan)
+    lines = [f"# {name}", "", HEAD, "|---|" + "---:|" * 10, *(told(k, r) for k, r in rows.items()), ""]
+    lines += [x.replace("## ", "## Search, ", 1) if x.startswith("## ") else x for x in solo._lines(found)]
+    facts = dict(rows=rows, plan=asdict(best.plan), made=found["made"], gear=found["gear"], gain=found["gain"],
+                 tried=found["tried"], swapped=found["swapped"], stats=found["stats"])
+    return lines, facts
+
+
+def pull_sizes(trials, name, kit, plan, sizes):
+    """Each number of enemies at once, with the plan as it is and with its own best plan."""
+    lines = [f"# {name}: enemies at once", "", HEAD.replace("| |", "| Enemies, plan |", 1), "|---|" + "---:|" * 10]
+    facts = {}
+    for size in sizes:
+        sized = replace(kit, size=size, gather=solo.GATHER)
+        label = f"{name} x{size}"
+        mean = fmean(t for r in trials.play([(label, "routes", sized, plan, 0)])[0] for k in ("one", "pack") for t in r[k])
+        sized = replace(sized, joins=(mean / 2, mean / 2))
+        best, made, _ = solo.improve(trials, solo.Option("today", f"{label} joined", sized, plan), solo.changes)
+        found = {"same": row(trials, best.name, sized, plan), "best": row(trials, best.name, sized, best.plan)}
+        facts[size] = dict(found, made=made, plan=asdict(best.plan))
+        lines += [told(f"{size}, {k}", r) for k, r in found.items()] + [f"| {size}: {'; '.join(made) or 'no change'} |"
+                                                                       + " |" * 10]
+    return [*lines, ""], facts
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--setups", type=Path, required=True)
+    parser.add_argument("--inputs", type=Path, required=True, help="the export to use")
+    parser.add_argument("--sv", type=Path, required=True, help="the save that holds the export's snapshot")
+    parser.add_argument("--rotation", type=Path, required=True)
+    parser.add_argument("--only", nargs="+", help="names of situations (default: all)")
+    parser.add_argument("--sizes", type=int, nargs="+", default=[], help="also compare these numbers of enemies at once")
+    parser.add_argument("--json", type=Path)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
+    consts = fpl_common.load_constants()
+    setups = json.loads(args.setups.read_text(encoding="utf-8"))
+    data = model_modes.load_inputs(args.inputs)
+    kits, ch = situations(data, fpl_sv.load_sv(args.sv), consts, setups)
+    lines, facts = [], {}
+    with solo.Trials() as trials:
+        for name, kit in kits.items():
+            if args.only and name not in args.only:
+                continue
+            starts = plans(load_orders(args.rotation), kit.setup)
+            found, facts[name] = study(trials, ch, data, name, kit, starts)
+            lines += found
+            if args.sizes:
+                found, facts[name]["sizes"] = pull_sizes(trials, name, kit, starts["alone"], args.sizes)
+                lines += found
+            if args.json:
+                write_atomic(args.json, json.dumps(facts, default=str) + "\n")
+            if args.out:
+                write_atomic(args.out, "\n".join(lines) + "\n")
+    if not args.out:
+        print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()
