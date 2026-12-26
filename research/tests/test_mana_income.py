@@ -24,17 +24,19 @@ class Openings(unittest.TestCase):
 
     def opened(self, name=None, amount=0, mode="carried", **kw):
         cases = [mi.stepped(c.setup, name, amount) for c in self.cases] if name else None
-        chain = mi.Income(self.plain, cases, rested=mode == "rested", **kw)
+        chain = mi.Income(self.plain, cases, rested=mode if mode in ("rested", "filled") else None, **kw)
         return [o.open for o in chain.play(anchor=self.yours if mode == "carried" else None)[0]]
 
     def test_nothing_changed_opens_as_recorded(self):
-        for mode in ("one", "rested", "carried"):
+        for mode in ("one", "rested", "filled", "carried"):
             self.assertEqual(self.opened(mode=mode), [600.0, 400.0, 300.0])
 
     def test_mana_per_five_seconds_moves_later_openings_by_the_time_between_pulls(self):
         self.assertEqual(self.opened("MP5", 20, "one"), [600.0, 400.0, 300.0])
         # 18 s lie between the pulls: 4 mana a second.
         self.assertEqual(self.opened("MP5", 20, "rested"), [600.0, 472.0, 372.0])
+        self.plain.links = [replace(x, mana_end=x.setup.char["MANA"]) for x in self.plain.links]
+        self.assertEqual(self.opened("MP5", 20, "filled"), [600.0, 400.0, 300.0])      # the bar was full already
         carried = self.opened("MP5", 20)
         self.assertEqual(carried[0], 600.0)
         self.assertGreater(carried[1], 472.0)       # with what the 12 s of the pull itself left

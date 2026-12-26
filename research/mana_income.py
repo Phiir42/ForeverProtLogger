@@ -4,9 +4,10 @@
 
 The gear scores play every pull from the same opening mana whatever you wear, so Spirit and mana per 5 s earn nothing
 between pulls unless the opening is moved (gear_trials.rested). This plays the last recorded runs with the installed
-advice three ways for each change: every pull from its recorded opening ("one"), from the opening that
-gear_trials.rested gives ("rested"), and with the mana carried from pull to pull ("carried"). The last column adds
---price threat for each mana left at the end of the pulls to the first two, as the scores do, to compare them with the
+advice four ways for each change: every pull from its recorded opening ("one"), from the opening that gear_trials.rested
+gives with the whole pause counted ("rested", the scores' way from 24 to 26 December) or only until the bar is full
+("filled", their way since), and with the mana carried from pull to pull ("carried"). The last column adds --price
+threat for each mana left at the end of the pulls to the first three, as the scores do, to compare them with the
 threat of the carried run, where the next pull has spent it. --sit names a file of "epoch seconds, mana" lines: extra mana
 that a rest between two pulls would have restored (research/cannibalize.py writes one). Prints Markdown.
 """
@@ -48,7 +49,7 @@ def stepped(setup, name, amount):
 class Income(rm.Chain):
     """A chain with other setups or with extra mana between pulls, anchored to the chain of the recorded ones."""
 
-    def __init__(self, plain, setups=None, extra=0.0, rests=(), rested=False):
+    def __init__(self, plain, setups=None, extra=0.0, rests=(), rested=None):
         super().__init__(plain.cases, plain.links, plain.outside)
         self.plain, self.extra = plain, extra
         self.rests, self.rested = rests, rested
@@ -68,7 +69,10 @@ class Income(rm.Chain):
         elif self.rested:
             before = None if i in self.first else self.links[i - 1]
             rest = max(0.0, self.links[i].at - before.at - before.seconds) if before else None
-            mana += gear_trials.rested(case.start, self.plain.cases[i].setup, case.setup, rest).item_mana
+            setup = self.plain.cases[i].setup
+            known = before and before.mana_end is not None and self.rested == "filled"
+            left = min(1.0, before.mana_end / setup.char["MANA"]) if known else None
+            mana += gear_trials.rested(case.start, setup, case.setup, rest, left).item_mana
         return min(top, max(0.0, mana + self.extra)), 0.0
 
 
@@ -89,8 +93,8 @@ def study(job):
     def results(chain):
         policies = {i: ms.strategy_policy("advice", None, orders, chain.cases[i], run.reaction) for i in engaged}
         out = {}
-        for mode, anchor in (("one", None), ("rested", None), ("carried", yours)):
-            chain.rested = mode == "rested"
+        for mode, anchor in (("one", None), ("rested", None), ("filled", None), ("carried", yours)):
+            chain.rested = mode if mode in ("rested", "filled") else None
             played = play(chain, policies, anchor)
             totals = rm.totals(played, chain.cases)
             for t, row in zip(totals, played):
@@ -136,7 +140,7 @@ def report(rows, price):
            "| Change | Played | Survival cost | Threat | Damage | Mana left, sum | Opening, points | Under 30% | Value |",
            "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for arm in done[0]["arms"]:
-        for mode in ("one", "rested", "carried"):
+        for mode in ("one", "rested", "filled", "carried"):
             cells = []
             for key in ("survival", "threat", "dealt"):
                 d, e, b = pair(done, arm, mode, key)
