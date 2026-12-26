@@ -18,9 +18,8 @@ way (mana_rules). A gift adds mana to every opening of one kind of pull. What th
 mana left at the end of the pull before is worth.
 
 gaps simulates nothing. For every pause between two logged pulls it compares what more regeneration adds to the next opening in
-three ways: as the scores had it to 26 December (the added rate times the pause, up to a full bar), as they have it since
-(gear_trials.rested: each sheet fills its bar from the last pull's ending mana and stops when it is full), and through the pause
-itself with your logged spending and drinks too (carried_runs.gap_mana).
+three ways: the scores' (gear_trials.rested: the added rate times the pause, up to a full bar), one that stops when the bar has
+filled (mana_income.filled), and through the pause itself with your logged spending and drinks (carried_runs.gap_mana).
 Nothing in the game changes.
 """
 from __future__ import annotations
@@ -35,7 +34,7 @@ from pathlib import Path
 from statistics import fmean, median, stdev
 
 from model import pull_sim as ps
-from pipeline import gear_trials, sim_pool
+from pipeline import sim_pool
 from pipeline.generated import write_atomic
 from research import duo_play as duo
 from research import mana_income, mana_rules, solo_play as solo, whole_kills, whole_openers
@@ -278,7 +277,7 @@ def play_runs(args):
 
 def gap_rows(run, outside):
     """Per pause of a run: the kind of the next pull, seconds, the logged and modeled opening share and, for each of STATS, the
-    mana it adds to the opening as (the scores' way to 26 December, their way since, through the pause)."""
+    mana it adds to the opening as (the scores' way, until the bar is full, through the pause)."""
     checks, out = whole_kills.wr.gap_check(run, outside), []
     for before, pull, check in zip(run, run[1:], checks[1:]):
         if check is None:
@@ -289,7 +288,7 @@ def gap_rows(run, outside):
         for stat, amount in STATS:
             more = mana_income.stepped(pull.setup, stat, amount)
             most = more.char["MANA"]
-            scored, filled = (min(most - logged, gear_trials.rested(start, pull.setup, more, rest, left).item_mana)
+            scored, filled = (min(most - logged, mana_income.filled(start, pull.setup, more, rest, left).item_mana)
                               for left in (None, before.mana_end / top))
             ended = before.at + before.seconds
             through = whole_kills.wr.gap_mana(more, before.mana_end, ended, pull.spent_before, pull.between, pull.at, outside)
@@ -323,7 +322,7 @@ def gap_lines(rows):
     gaps = [g for r in rows for g in r["gaps"]]
     yield from (f"{len(rows)} runs, {len(gaps)} pauses.", "",
                 "| Next pull | Pauses | Median pause, s | Opening, logged | Modeled | "
-                + " | ".join(f"{amount} {stat}: to 26 December | since | through the pause" for stat, amount in STATS) + " |",
+                + " | ".join(f"{amount} {stat}: scores' way | until full | through the pause" for stat, amount in STATS) + " |",
                 "|---|" + "---:|" * (4 + 3 * len(STATS)))
     for kind in (*whole_openers.KINDS, "all"):
         mine = [g for g in gaps if kind in (g["kind"], "all")]

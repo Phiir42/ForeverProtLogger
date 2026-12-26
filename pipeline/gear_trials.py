@@ -37,23 +37,19 @@ def changed(setup, delta, step):
                    table=ps.formula_table(c["LEVEL"], c["HIT"], c["CRIT"], c["EXP"]))
 
 
-def rested(start, before, after, rest, left=None):
+def rested(start, before, after, rest):
     """The start of a pull played with the sheet `after`, where `start` was recorded with `before`. What the change adds
     to mana regeneration also ran for the `rest` seconds between the last pull and this one, Spirit's part only outside
-    the five-second rule, counted from the end of the last pull. left: the share of maximum mana at that end. Each sheet
-    then fills its own bar from there and regenerates nothing more once it is full, so faster regeneration is worth less
-    after a long pause and a larger bar more. Unknown (None), the bar counts as never full before the pull. A pull that
-    opened with full mana opens full again. A visit's first pull (rest None) had no such time."""
-    most, more = before.char["MANA"], after.char["MANA"]
-    if start.mana >= most:
-        extra = max(0.0, more - most)
-    else:
-        rest = rest or 0.0
-        outside = max(0.0, rest - (FIVE_SECONDS - SPIRIT_LEAD))
-        gains = [always * rest + spirit * outside for always, spirit in (regen(before), regen(after))]
-        extra = gains[1] - gains[0]
-        if left is not None and rest:
-            extra = min(more, left * most + gains[1]) - min(most, left * most + gains[0])
+    the five-second rule, counted from the end of the last pull. A pull that opened with full mana opens full again.
+    The simulator discards what does not fit. A visit's first pull (rest None) had no such time. Regeneration at a full
+    bar on the way counts too. Leaving it out is truer to the opening, but no nearer to a whole run, in which mana is
+    worth more than one pull shows (docs/parser-validation.md, "The price of mana, 26 December 2026")."""
+    (always, spirit), (more, more_spirit) = regen(before), regen(after)
+    rest = rest or 0.0
+    outside = max(0.0, rest - (FIVE_SECONDS - SPIRIT_LEAD))
+    extra = (more - always) * rest + (more_spirit - spirit) * outside
+    if start.mana >= before.char["MANA"]:
+        extra += max(0.0, after.char["MANA"] - before.char["MANA"])
     return replace(start, item_mana=start.item_mana + extra) if extra else start
 
 
@@ -546,7 +542,7 @@ def _weights_from(ch, summary, base, order, cases, runs, play, without=None, uni
             trials = []
             for (w, (case, enc, start)), shape in zip(cases, summary["shapes"]):
                 sheet = changed(case, delta, amount)
-                trials.append((w, (sheet, enc, rested(start, case, sheet, shape.get("rest"), shape.get("left")))))
+                trials.append((w, (sheet, enc, rested(start, case, sheet, shape.get("rest")))))
             result = play(trials)
             if result["survival"] <= 0:
                 return None

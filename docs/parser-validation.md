@@ -693,6 +693,43 @@ threat value of weapon damage fell by 1.2 ± 0.3% for 2-4 attackers and 1.2 ± 0
 partly because recorded enemies keep their logged armor. On the seven benchmark pulls, predicted from Maraudon's projection as
 if you had never been there, the error in damage dealt fell from 19.5% to 17.6% and in threat from 22.1% to 20.9%.
 
+## The price of mana, 26 December 2026
+
+Chris asked whether the scores value mana regeneration enough. Only runs before 12:00 on 22 December and the outdoor fights of 25
+December were used. Unless a line says otherwise, ± is two standard errors over the 8 dungeon visits.
+
+**Mana in a fight.** Replayed with the logged casts, 352 dungeon fights end 1.2 points of the bar (0.6 to 1.8) below the log.
+Mana withheld a ready ability for 7.9% of the logged and 8.7% of the replayed time (`research.mana_use`, `research.mana_replay`).
+An enemy's Mana Burn is missing from replays: about 730 mana in 3 of 23 fights of 25 December and once in 336 dungeon fights.
+
+**A mana left at the end of a pull** counts as the slope between one pull's ending and the next opening (0.54, 1,059 pairs)
+times what Consecration returns on 2-4 enemies: 2.20 threat, and no survival. `research.mana_worth runs` gives 200 mana to whole
+runs of 357 pulls with the installed advice and sees what the rest of the run gains:
+
+| Mean opening | Threat for a mana left | Survival cost, thousandths of a healer pool |
+|---|---:|---:|
+| 57%, as the runs play out | 3.33 ± 1.15 | -0.036 ± 0.011 |
+| 70%, as logged (a constant gift at every opening) | 2.01 ± 0.76 | -0.020 ± 0.010 |
+| 79% | 1.17 ± 0.71 | -0.012 ± 0.008 |
+
+So 2.20 fits the openings of the logs. The survival part is real and not counted. Tables built with a price of 0, 2.20 and 3.95
+hold the same orders, auras, blessings, verdicts on owned items, best sets and trinket pairs. At 3.95 Exorcism leaves the order for
+a single Undead or Demon, and some enchant picks change, all inside their margins.
+
+**Regeneration in the pause.** `gear_trials.rested` credits it even after the bar has filled. On 260 logged pauses that is 88 mana an
+opening for 20 mana per 5 s where the pause itself gives 63, 92 against 66 for 40 Spirit, and 38 against 77 for 40 Intellect
+(`research.mana_worth gaps`). Stopping at a full bar gives 68, 70 and 81. It was tried and left out, because it takes the scores
+no nearer to whole runs. Share of the threat value of the carried run that each way counts (`research.mana_income`, 354 pulls):
+
+| | One pull | The scores | Until the bar is full |
+|---|---:|---:|---:|
+| 40 Spirit | 9 ± 4% | 82 ± 27% | 70 ± 18% |
+| 20 mana per 5 s | 57 ± 6% | 83 ± 10% | 79 ± 8% |
+| 40 Intellect | 71 ± 8% | 79 ± 7% | 86 ± 8% |
+
+The overcount in the pause stands in for part of what one pull at a time can't show. Without it Intellect would gain 15 ± 9 points on
+the other two. In the tables only a tie between two enchants would change.
+
 ## Mana restored between pulls, 24 December 2026
 
 The gear scores play recorded pulls one at a time. Every trial opened at the recorded mana whatever the sheet, so Spirit,

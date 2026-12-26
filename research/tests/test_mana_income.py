@@ -41,6 +41,18 @@ class Openings(unittest.TestCase):
         self.assertEqual(carried[0], 600.0)
         self.assertGreater(carried[1], 472.0)       # with what the 12 s of the pull itself left
 
+    def test_regeneration_in_a_pause_can_stop_at_a_full_bar(self):
+        base = self.cases[0].setup
+        full = base.char["MANA"]
+        start = replace(self.cases[0].start, mana=.9 * full, item_mana=0.)
+
+        def opening(name, rest, left):
+            return mi.filled(start, base, mi.stepped(base, name, 20), rest, left).item_mana
+        self.assertAlmostEqual(opening("MP5", 10, 0), 40)
+        self.assertEqual(opening("MP5", 600, .9), 0)
+        self.assertAlmostEqual(opening("Intellect", 600, .9), 20 * base.values["KINGS"] * base.values["MANA_PER_INT"])
+        self.assertEqual(opening("Intellect", 10, 0), 0)
+
     def test_a_measured_spirit_regeneration_moves_with_spirit(self):
         s = replace(self.cases[0].setup, spirit_mps=15.0)
         more = mi.stepped(s, "Spirit", 40)

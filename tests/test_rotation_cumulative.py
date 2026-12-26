@@ -79,11 +79,6 @@ class Weights(unittest.TestCase):
         self.assertEqual(rc.pull_shape(rows[0], None)["rest"], 40)
         self.assertNotIn("rest", rc.pull_shape(rows[1], None))
 
-    def test_a_shape_knows_the_mana_left_by_the_pull_before_it(self):
-        rows = [dict(row("2–4", 45, t0=t), t1=t + 30, zone="A", end=end, cap=4000) for t, end in ((0, 1000), (60, None), (120, 4000))]
-        rc.mark_rests({"a": dict(rows=rows)})
-        self.assertEqual([rc.pull_shape(r, None).get("left") for r in rows], [None, .25, None])
-
     def test_the_history_file_gives_its_wins_repaired(self):
         hits = [[1.0, True, 40, -1], [5.0, False, 60, -1]]          # the kill took exactly the health left
         enemy = dict(id=1, name="A", hp=100, first=0.0, life=None, died=5.0, level=45, health_events=hits, heals=[],
