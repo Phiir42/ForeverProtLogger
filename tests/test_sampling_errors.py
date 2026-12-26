@@ -263,6 +263,9 @@ class StatValues(unittest.TestCase):
             self.assertEqual(plain, weights())
         found = recorder.stats["2-4 attackers"]
         self.assertEqual(len(found["weights_rolls"]), 10)
+        self.assertEqual(recorder.repeats(), {"2-4 attackers": dict(rolls=found["weights_rolls"],
+                                                                    shapes=found["weights_shapes"])})
+        self.assertFalse([k for k in recorder.result()["stats"]["2-4 attackers"] if k.startswith("weights_")])
         for repeat in found["weights_rolls"] + found["weights_shapes"]:
             self.assertEqual(repeat.keys(), plain.keys())
             self.assertEqual(repeat["survival"].keys(), plain["survival"].keys())

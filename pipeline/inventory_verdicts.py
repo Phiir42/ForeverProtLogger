@@ -1,5 +1,6 @@
 """Sort the gear in the saved bags and bank into Wear, Keep (with the situation) or Sell, from the score table's
 per-encounter swap deltas. The table and the addon's /fpl gear list and tooltip line read the same verdicts."""
+import math
 import re
 
 from model import enchants, item_effects
@@ -15,6 +16,10 @@ SHORT = {"1 attacker": "single target", "2-4 attackers": "2-4 mobs", "5+ attacke
 # paladins learn plate (game fact).
 OFF_TYPE_MARGINS = {"Cloth": 3.0, "Leather": 2.0, "Mail": 1.0}
 PLATE_LEVEL = 40
+# A set that deals this much more damage (percent, the mean of pulls of 1 and of 2 to 4 enemies) fights about 2% faster
+# when questing: each 1% of damage saved 0.8 to 0.9% of the simulated fighting time alone, and 0.7% with a priest (26
+# December 2026). The 2% is the difference that counts as equal for survival (model/gear_limits.py).
+QUEST_DAMAGE = 2.5
 # Profession tools the game requires in the bags: a Mining Pick to mine, a Blacksmith Hammer for blacksmithing
 # recipes, an Arclight Spanner for engineering recipes, a Skinning Knife to skin (item ids from the game data).
 TOOLS = {2901: "mining", 5956: "blacksmithing", 6219: "engineering", 7005: "skinning"}
@@ -254,6 +259,67 @@ def _run_trinket(item, cache):
     return None
 
 
+def _combined(rows, goal):
+    """(gap, its error, what counts as equal) over [(weight, profile, goals)], as one set would do over them all. Pulls of
+    different sizes were simulated apart, so their errors add in quadrature. Bosses share one simulation, and an item's proc
+    rate is wrong by the same amount everywhere, so those add up in full."""
+    total = sum(weight for weight, *_ in rows)
+    gap = sum(weight * goals[goal]["gap"] for weight, _, goals in rows) / total
+    rate = sum(weight * goals[goal]["rate"] for weight, _, goals in rows) / total
+    apart: dict[str, float] = {}
+    for weight, profile, goals in rows:
+        band = profile["label"] if profile["label"] in BANDS else "boss"
+        apart[band] = apart.get(band, 0.0) + weight * goals[goal]["se"] / total
+    equal = sum(weight * profile["regret"]["equal"] for weight, profile, _ in rows) / total
+    return gap, math.hypot(*apart.values(), rate), equal
+
+
+def _may_cost(rows):
+    """The first activity in which the best set without the item could be worse than the best one with it by more than
+    counts as equal, within two standard errors of that difference, or None. rows is [(profile, goals)]."""
+    def over(chosen, goals, limit=None):
+        chosen = [row for row in chosen if row[0] > 0]
+        for goal in goals if chosen else ():
+            if all(goal in found for *_, found in chosen):
+                gap, error, equal = _combined(chosen, goal)
+                if gap + 2 * error > (limit or equal):
+                    return True
+        return False
+
+    shared = [(profile.get("share") or 0.0, profile, goals) for profile, goals in rows]
+    apart = {name: [(1.0, *row) for row in rows if chosen(row[0]["label"])]
+             for name, chosen in (("boss", lambda label: label not in BANDS), ("pack", lambda label: label == BANDS[2]),
+                                  ("small", lambda label: label in BANDS[:2]))}
+    # One set serves a whole dungeon run. Bosses and big pulls are also judged alone: a set for either is worth carrying.
+    for name, chosen in (("whole dungeon runs", shared), ("bosses", apart["boss"]), ("5+ mobs", apart["pack"])):
+        if over(chosen, ("balanced", "survival")):
+            return f"may be better for {name}"
+    # Questing is a matter of killing speed.
+    if over(apart["small"], ("damage",), QUEST_DAMAGE):
+        return "may kill faster in small pulls"
+    return None
+
+
+def _unsure(cache, key):
+    """Why selling an item that wins no fight could still cost something, or None. Its loss is certain only when the
+    difference between whole sets says so (model/gear_regret.py), also in the areas and against the creatures that its
+    effects count on, and for a weapon also with the enchant of the worn one. Without that difference the scores alone
+    decide."""
+    found: dict[tuple | None, list] = {}
+    for profile in cache.get("profiles") or []:
+        for situation, goals in ((profile.get("regret") or {}).get("items") or {}).get(key) or ():
+            found.setdefault(situation, []).append((profile, goals))
+    for situation, rows in found.items():
+        kind, name = situation or (None, None)
+        where = {None: "", "area": f" in {name} areas", "creature": f" against {name}s",
+                 "enchant": f" once it has {name} too"}[kind]
+        if any(goals is None for _, goals in rows):
+            return f"not scored{where}"
+        if doubt := _may_cost(rows):
+            return doubt + where
+    return None
+
+
 def trade_ups(cache, inventory):
     """{item id: why to keep it} for each piece of TRADE_UPS whose reward isn't worn or in the bags or bank. The addon
     reads it too, so that a piece on a loot roll shows the reason before a bag scan."""
@@ -290,6 +356,8 @@ def verdict(item, cache, key):
         return "Keep", profession
     if item.get("usable") and not scores:
         return "Keep", "not scored yet"
+    if doubt := _unsure(cache, key):
+        return "Keep", doubt
     return "Sell", money(item.get("sell_price"))
 
 
@@ -321,9 +389,11 @@ def lines(found):
     total = sum(v.get("sell") or 0 for v in rows if v["verdict"] == "Sell")
     out = ["", "## Bags and bank: wear, keep or sell", "",
            "Wear: the item beats the worn one in every pull size. Keep: it wins only in the named fights or "
-           "situations, is a profession tool, a travel item, part of a best set, or needs a higher level. "
-           "Sell: it loses everywhere scored. Off-type armor (cloth, leather, mail) must win by 3, 2 or 1 times "
-           "its error margin.", "", "| Item | Where | Verdict | Why |", "|---|---|---|---|"]
+           "situations, is a profession tool, a travel item, part of a best set, or needs a higher level, or its loss "
+           "isn't certain. Sell: it wins no fight, and your best set without it is as good as the best one with it over a "
+           "whole run, on bosses and on 5+ mobs (within 2% survival cost) and kills as fast in small pulls (within "
+           "2.5% damage), with two standard errors to spare. To count as a win, off-type armor (cloth, leather, "
+           "mail) must win by 3, 2 or 1 times its error margin.", "", "| Item | Where | Verdict | Why |", "|---|---|---|---|"]
     out += [f"| {v['name']} | {v['where']} | {v['verdict']} | {v['why']} |" for v in rows]
     if total:
         out += ["", f"Selling every Sell item brings {money(total)}."]

@@ -5,8 +5,8 @@ import unittest
 import checkout_paths  # noqa: F401
 from test_encounter_scores import item, measured_items
 from test_model_modes import inputs_file, m
-from model import enchant_values, gear_regret, model_modes
-from model.encounter_scores import encounter_inputs
+from model import enchant_values, enchants, gear_regret, item_effects, model_modes
+from model.encounter_scores import encounter_inputs, score_profile
 
 
 def repeats(data, **values):
@@ -63,6 +63,46 @@ class GearRegret(unittest.TestCase):
         found = self.gaps([cape, mantle], repeats(self.data, Armor=[.04, .04]))
         self.assertAlmostEqual(found[0]["survival"]["gap"], 14)
         self.assertAlmostEqual(found[1]["survival"]["gap"], 14)
+
+    def test_an_effect_for_some_enemies_or_areas_is_also_priced_where_it_counts(self):
+        for part, value in (("survival", .25), ("threat", 0), ("outcomes", [0, 0, 0, 0])):
+            self.data["_event_weights"][part]["Attack power"] = value
+
+        def cost(line):
+            """{situation: what selling a cloak with the line could cost} in a swamp among beasts."""
+            cape = item("Cape", "INVTYPE_CLOAK", item_id=12, Stamina=10, Armor=100)
+            cape.update(link="item:12", effects=item_effects.parse(line))
+            self.items.update(bags=[cape], bank=[])
+            self.data["_weight_repeats"] = dict(rolls=repeats(self.data, Attack_power=[.2, .3, .25]))
+            result = score_profile(m, self.data, dict(ZONE="Wailing Caverns", TYPE_SHARES={"Beast": 1.0}), self.pulls)
+            self.assertTrue(all(owned["name"] == "Cape" for owned, *_ in result["regret"]))
+            return {situation: goals and goals["balanced"]["gap"] for _, situation, goals in result["regret"]}
+
+        tripled = cost("Equip: +14 Attack Power. This effect is tripled in Forest and Grassland areas.")
+        self.assertAlmostEqual(tripled[None], 14 * .25)
+        self.assertAlmostEqual(tripled["area", "Forest and Grassland"], 3 * 14 * .25)
+        slaying = cost("Equip: Increases Attack Power against Demons by 40.")
+        self.assertAlmostEqual(slaying[None], 0)
+        self.assertAlmostEqual(slaying["creature", "Demon"], 40 * .25)
+        self.assertEqual(list(cost("Equip: +14 Attack Power.")), [None])
+
+    def test_a_weapon_is_also_compared_with_the_worn_ones_enchant(self):
+        """The new weapon is as good as the worn one, whose enchant would be lost."""
+        def weapon(name, item_id, **kw):
+            return dict(item(name, "INVTYPE_WEAPONMAINHAND", item_id=item_id, Stamina=5), link=f"item:{item_id}",
+                        weapon=dict(min=50, max=90, speed=2.5), **kw)
+        worn = dict(weapon("Old mace", 20), slot=16, enchant={"Stamina": 9})
+        worn["enchant_part"] = enchants.enchant_part(worn)
+        self.items["equipped"].append(worn)
+        self.items.update(bags=[weapon("New mace", 21)], bank=[])
+        flat = {axis: [(0, 0, 0), (1, 0, 0)] for axis in ("damage", "speed")}
+        self.data["_event_weights"].update(weapon=flat, weapon_outcomes={
+            axis: [(0, 0, 0, 0, 0), (1, 0, 0, 0, 0)] for axis in flat})
+        self.data["_weight_repeats"] = dict(rolls=repeats(self.data, Armor=[.04, .04]))
+        found = {situation: goals["survival"]["gap"]
+                 for _, situation, goals in score_profile(m, self.data, {}, self.pulls)["regret"]}
+        self.assertAlmostEqual(found[None], -9)
+        self.assertAlmostEqual(found["enchant", worn["enchant_part"]["name"]], 0)
 
     def test_without_simulated_values_there_is_nothing_to_say(self):
         del self.data["_event_weights"]

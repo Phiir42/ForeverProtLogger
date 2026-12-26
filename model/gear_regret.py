@@ -69,6 +69,17 @@ def rate_spread(plan, other, inputs, goal):
     return math.sqrt(total)
 
 
+def situations(item):
+    """What the item's effects count on: ("area", biome) and ("creature", type or race) pairs."""
+    found = []
+    for effect in model_modes.item_effects_of(item):
+        found += [("area", effect[key]) for key in ("zone_bonus", "zone_only") if effect.get(key)]
+        found += [("creature", name) for key in ("vs", "vs_bonus") for name in effect.get(key) or ()]
+        if effect.get("only_vs"):
+            found.append(("creature", effect["only_vs"]))
+    return list(dict.fromkeys(found))
+
+
 def gaps(model, data, inputs, pulls, inventory, repeats):
     """{item index: {goal: dict(gap, se, rate)}} for every option of inventory, from the best sets with and without the
     item. gap is negative when the item is in no best set. balanced and survival are in Stamina equivalents, damage in

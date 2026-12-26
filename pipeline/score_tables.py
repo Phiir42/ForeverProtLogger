@@ -20,6 +20,7 @@ from pipeline import fpl_sv
 from pipeline import weight_error_file
 from pipeline.fpl_logs import boss_names, boss_sample_exclusion
 from model import biomes
+from model import gear_limits
 from model import item_effects
 from model import line_values
 from pipeline import mana_order
@@ -770,14 +771,16 @@ def stats_twice(consts):
 
 
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None, block_samples=None, event_weights=None, inventory=None):
+          recordings=None, sessions=None, block_samples=None, event_weights=None, inventory=None, repeats=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
 
     adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
     (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
     timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
     profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
-    event_weights gives each band's measured Stamina equivalents.
+    event_weights gives each band's measured Stamina equivalents. repeats holds the same measurement with some of its
+    runs or pulls left out (sampling_errors.Recorder.repeats): with it, each profile says what selling an owned item
+    could cost and how sure that is (model/gear_regret.py).
     """
     check_resistances(data)
     errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
@@ -787,7 +790,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
     if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
         raise RunRejected("Krol'dok healing calibration belongs to a different zone")
-    tables = _ProfileTables(data, snap, records, zone, errors_table, formulas, adjust_fight, inventory)
+    tables = _ProfileTables(data, snap, records, zone, errors_table, formulas, adjust_fight, inventory, repeats)
     book = fpl_items.spellbook(snap)
     costs_by_log = confirmed_costs(traces, book) if mixed_labels else {}
     tables.blessing_costs = {name: fpl_sv.saved_num(fpl_items.mana_cost(book[name])) or 0
@@ -812,7 +815,7 @@ class _ProfileTables:
     """build's scored profiles: per encounter profile the gear comparison, stat weights, aura and blessing values,
     and the item scores; profiles the survival model can't rate keep only their set plans."""
 
-    def __init__(self, data, snap, records, zone, errors_table, formulas, adjust_fight, inventory):
+    def __init__(self, data, snap, records, zone, errors_table, formulas, adjust_fight, inventory, repeats=None):
         self.data, self.snap, self.records, self.zone = data, snap, records, zone
         self.errors_table, self.formulas, self.adjust_fight, self.inventory = (errors_table, formulas, adjust_fight,
                                                                                inventory)
@@ -820,6 +823,7 @@ class _ProfileTables:
         self.equipped = equipped_entries(records["equipped"])
         self.profiles, self.items, self.omitted, self.sets, self.enchant_info = [], {}, {}, [], {}
         self.review_samples, self.preview_scores = {}, {}
+        self.repeats = repeats or {}
         self.learned = learned_auras(snap)
         self.blessings = blessing_swaps(snap, data)
         self.blessing_costs = {}
@@ -843,7 +847,7 @@ class _ProfileTables:
         scored = _scored_data(self.data, model, self.snap, fight, self.formulas, response if history else None)
         scored = dict(scored, _run_trinkets=True)
         if measured:
-            scored = dict(scored, _event_weights=measured)
+            scored = dict(scored, _event_weights=measured, _weight_repeats=self.repeats.get(band))
         phases = (add_aura_scores(model, scored, fight, windows, self.learned,
                                   None if self.adjust_fight else event_weights) if windows else {})
         effects = encounter_scores.aura_effects(model, scored, fight, samples, self.learned)
@@ -874,6 +878,13 @@ class _ProfileTables:
                        fight=fight, fallback=fallback,
                        median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group])
         self.profiles.append(profile)
+        if measured and result.get("regret"):
+            costs: dict[str, list] = {}
+            for owned, situation, goals in result["regret"]:
+                costs.setdefault(item_key(owned["link"]), []).append((situation, goals))
+            # What the live rules call equal: 2% survival cost, in Stamina equivalents.
+            equal = 100 * math.log1p(gear_limits.TAKEN_TOLERANCE) / measured["stamina_log_cost"]
+            profile["regret"] = dict(equal=equal, items=costs)
         if history:
             profile["enemy_history"] = _enemy_history(history, count, dynamic)
         self._weight_details(profile, measured, result, floored)
