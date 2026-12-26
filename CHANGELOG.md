@@ -5,6 +5,10 @@
 - A weapon that wins no fight reads Keep, "undecided if it kills faster in small pulls", unless its loss is larger than any error
   found in the price of weapon damage. In a test with weapons the PC had not simulated before, a finer limit still sold one that
   saves 3% of the fighting time outdoors. Only 1 of 38 listed weapons still reads Sell. Armor and trinkets don't change.
+- Buffs that an item or enchant gives by chance count only for the time you fight with them. The scores took combat for one fight
+  that never ends, but a buff and its cooldown keep running on the way to the next pull. In your dungeon logs Mark of the Chosen's
+  buff was up for 30% of combat, where the scores counted 33%. Its score falls by 2 to 4 points and that of the Crusader enchant by 2
+  to 4. No Wear, Keep or Sell, best set, trinket pair, enchant pick or ability order changed on the PC's test tables.
 - Sell now means that you lose nothing by selling. The PC compares your best set without the item with the best one with it, for
   a whole dungeon run, bosses, pulls of 5 or more and questing, and counts the error of that difference. Before, Sell only
   meant that the item won no fight. An item whose loss isn't certain reads Keep and says where it may be better. Of 120
@@ -138,6 +142,7 @@
   neither does it for bosses, 5 or more enemies, and elites near your level.
 - The cue for Chained Essence of Eranikus comes with two enemies on you for 2 seconds, or on an elite near your level, when
   you are outdoors alone or with one other player. Elsewhere it still waits for five enemies or a boss.
+- The tooltip's own estimate of an item counts a buff or a cooldown that runs on between pulls, as the PC does.
 - The rotation panel shows the boss order when you target one of Blackmaw Hold's seven bosses. The addon didn't know them
   as bosses before the pull and showed the order for the number of enemies.
 

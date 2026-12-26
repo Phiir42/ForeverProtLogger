@@ -22,7 +22,8 @@ class SetProcs(unittest.TestCase):
     def test_lightforge_rolls_on_white_swings_and_mana_casts_only(self):
         effect, rate = self.rate(LIGHTFORGE)
         self.assertAlmostEqual(rate, 0.4 * 2.4 / 60 + 0.25 * 0.025)
-        self.assertAlmostEqual(item_effects.equivalents(effect, RATES)["Spell power"], 65 * (1 - math.exp(-10 * rate)))
+        self.assertAlmostEqual(item_effects.equivalents(effect, RATES)["Spell power"], 65 * (1 - math.exp(
+            -rate * item_effects.combat_seconds(10, RATES))))
 
     def test_valor_heals_once_a_minute_of_white_swings(self):
         effect, rate = self.rate(VALOR)
@@ -32,8 +33,10 @@ class SetProcs(unittest.TestCase):
     def test_deathbone_has_a_minute_between_procs(self):
         effect, rate = self.rate(DEATHBONE)
         raw = 1.5 * item_effects.DEFAULTS["struck_hurts"] * 0.15
-        self.assertAlmostEqual(rate, raw / (1 + raw * 60))
-        self.assertLess(item_effects.uptime(effect, RATES), 10 / 60)
+        self.assertAlmostEqual(rate, raw / (1 + raw * item_effects.combat_seconds(60, RATES)))
+        # Never above the share of the minute that the 10 s cover, both counted in seconds of combat.
+        self.assertLess(item_effects.uptime(effect, RATES),
+                        item_effects.combat_seconds(10, RATES) / item_effects.combat_seconds(60, RATES))
 
     def test_a_known_rate_is_not_called_assumed(self):
         for line, sd in ((LIGHTFORGE, 0.05), (VALOR, 0.05), (DEATHBONE, 0.02)):

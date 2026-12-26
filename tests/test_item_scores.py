@@ -4,6 +4,7 @@ estimates, equipped-item values and the cases that show no lines."""
 import unittest
 
 from harness import ITEM_SCORE_FILES, Game
+from model import item_effects
 
 
 HEADER = "PROTECTION"
@@ -864,7 +865,7 @@ class ItemScoresTest(unittest.TestCase):
         link = "|Hitem:17774|h[Mark]|h"
         effect = "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."
         self.cache.profiles[1].weights["Agility"] = 0.5
-        self.effect_profile(1, struck=1.0)
+        self.effect_profile(1, struck=1.0, interval=40)
         self.cache.struck_cooldowns = self.game.to_lua({17774: 120})
         lines = self.render(link, texts=["Mark", effect])
         self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
@@ -875,6 +876,14 @@ class ItemScoresTest(unittest.TestCase):
         self.cache.effect_defaults.struck_hurts = 0.78
         lines = self.render(link, texts=["Mark", effect])
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * 0.936 / 2.872 * 1.5 - 3, places=1)
+        # The buff and its cooldown run on between pulls, as the PC counts it.
+        self.effect_profile(1, struck=1.0)
+        lines = self.render(link, texts=["Mark", effect])
+        up = item_effects.uptime(dict(kind="stats", trigger="struck", chance=0.02, seconds=60, cooldown_s=120),
+                                 dict(struck=1.0, hits=1.0, spells=0.2, attacks=1.2, blocks=0.3, weapon_speed=2.0,
+                                      t_pull=40, interval=80, defaults=dict(struck_hurts=1.0)))
+        self.assertLess(up, 0.34)      # 0.353 if one pull never ended
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * up * 1.5 - 3, places=1)
         # Pack has no rates in this table: the proc counts as nothing, and the row still shows.
         self.assertEqual(dict(lines)["  Pack"], "-3.0")
 

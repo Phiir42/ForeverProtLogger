@@ -972,6 +972,23 @@ facts:
     - {at: model/item_effects.py, expr: "DEFAULTS['struck_hurts']", equals: 0.78}
   refit_if: 20 or more procs of another such item, or dungeons at level 55 and up.
 
+- id: item.proc_clock
+  fact: The buff and the cooldown of a proc keep running between pulls, so part of a buff is spent walking.
+  value: seconds of combat from the mean pull and pause, both varying by chance (exponentially)
+  source: logs
+  confidence: B
+  evidence: Mark of the Chosen, 73 procs in open logs of 15 to 25 December. Share of combat with the buff, logged, then its rule on
+    the same swings, this formula, and the formula of an endless fight. Dungeons (71 minutes) 29.8, 27.6, 29.0 and 33.2%. Outdoors
+    with one partner (49 minutes) 16.8, 17.4, 14.6 and 25.2%, in a larger group (40 minutes) 24.5, 25.1, 27.2 and 32.5%. The formula was
+    chosen on those logs. On others, without the Mark, the rule gives 28.5% in dungeons (52 minutes) and 20.8% with a partner (48
+    minutes), this formula 30.6 and 19.6%, the endless fight 34.2 and 27.9%. Alone it is too low (7.8% against 14.4%), because
+    short single fights come in groups there. The scores use the pace of dungeons.
+  feeds: [model/item_effects.py, model/set_procs.py, addon/ForeverProtLogger/ItemEstimate.lua]
+  checks:
+    - {at: model/item_effects.py, expr: "round(combat_seconds(60, dict(t_pull=31.0, interval=66.0)), 1)", equals: 36.7}
+  refit_if: A dungeon log where the rule on its swings and the formula differ by a fifth or more.
+  recipe: research/mark_uptime.py
+
 - id: item.skullflame
   fact: One life drain of Skullflame Shield (1168) hits one enemy, the one whose damaging melee attack from the front set
     it off. The fire effect hits every enemy near you and also rolls on attacks from behind.
