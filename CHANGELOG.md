@@ -4,9 +4,9 @@
 
 - Sell now means that you lose nothing by selling. The PC compares your best set without the item with the best one with it, for
   a whole dungeon run, bosses, pulls of 5 or more and questing, and counts the error of that difference. Before, Sell only
-  meant that the item won no fight. An item whose loss isn't certain reads Keep and says where it may be better. Of 122
-  listed items that read Sell when tried one at a time, 6 become Keep. All are weapons that would kill faster in small pulls
-  with Fiery Weapon on them, such as Dragon's Call. No Keep or Wear becomes Sell.
+  meant that the item won no fight. An item whose loss isn't certain reads Keep and says where it may be better. Of 120
+  listed items that read Sell when tried one at a time, 8 become Keep: six weapons that would kill faster in small pulls,
+  such as Dragon's Call, and two trinkets for one kind of creature. No Keep or Wear becomes Sell.
 - The ability order and the seal before the pull are compared together. The PC settled the order first, always after Seal
   of Fury. At level 60 against 2 to 4 enemies that missed an order that, after Seal of the Crusader, makes 3% more threat for 1%
   less damage in the simulator.

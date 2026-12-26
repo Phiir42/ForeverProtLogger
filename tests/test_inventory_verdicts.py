@@ -107,7 +107,7 @@ class VerdictTest(unittest.TestCase):
     def test_an_item_for_some_areas_or_enemies_is_judged_there(self):
         best = {"5+ attackers": {"balanced": (12.0, 1.0, 0.0)}}
         self.assertEqual(self.judge(best, ("area", "Forest")), ("Keep", "may be better for 5+ mobs in Forest areas"))
-        self.assertEqual(self.judge(best, ("creature", "Demon")), ("Keep", "may be better for 5+ mobs against Demons"))
+        self.assertEqual(self.judge(best, ("creature", "Demon")), ("Keep", "may be better for 5+ mobs against Demon enemies"))
         self.assertEqual(self.judge({}, ("creature", "Demon"))[0], "Sell")
         self.assertEqual(self.judge({"5+ attackers": None}, ("area", "Night")), ("Keep", "not fully scored in Night areas"))
         self.assertEqual(self.judge({"5+ attackers": None}), ("Keep", "not fully scored"))

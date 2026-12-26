@@ -312,7 +312,7 @@ def _unsure(cache, key):
             found.setdefault(situation, []).append((profile, goals))
     for situation, rows in found.items():
         kind, name = situation or (None, None)
-        where = {None: "", "area": f" in {name} areas", "creature": f" against {name}s",
+        where = {None: "", "area": f" in {name} areas", "creature": f" against {name} enemies",
                  "enchant": f" once it has {name} too"}[kind]
         if any(goals is None for _, goals in rows):
             return f"not fully scored{where}"
