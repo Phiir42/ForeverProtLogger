@@ -109,6 +109,10 @@
 
 ## 0.5.164 (2026-12-25)
 
+- The rotation panel's bottom-right corner changes the height as well as the width. It changed only the width of the compact
+  panel. The height goes from 160 to 320 (184 before), and the panel keeps the size you give it in and out of pulls. A higher
+  panel shows more reminders. In a lower one, "Likely next" and the less urgent cues give way first when several things are
+  due. `/fpl rotation height <n|auto>` sets it too, and "Reset position" also resets the height.
 - "Try next run" in the run review is ordered by pulls. Each entry is headed by its pulls, such as "Boss pulls (9)", with one
   line for each change of casts and the replay's result below. The entries were headed by an ability and its icon, so advice
   for two pull sizes that both named Holy Strike looked like a repeat.

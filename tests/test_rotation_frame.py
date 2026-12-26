@@ -738,8 +738,8 @@ class StyledDisplay(StyledBase):
         settings.prepRows = 2                                           # saved by an older version: no longer read
         frame = g.ns.rotationView.frame
         size, items = frame.GetHeight(frame), self.prep()
-        self.drag_vertical(-30)                                         # the compact panel has one height
-        self.assertEqual((frame.GetHeight(frame), self.prep()), (size, items))
+        self.drag_vertical(30)
+        self.assertEqual((frame.GetHeight(frame), self.prep()), (size + 30, items))
         self.assertEqual((settings.rows, settings.width), (None, None))
         g.slash("/fpl rotation reset")
         self.assertIsNone(settings.prepRows)
@@ -1356,6 +1356,49 @@ class StyledDisplay(StyledBase):
         self.assertIsNone(grip.dragging)
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))
         self.assertEqual(g.G.FPLRotationDB.settings.width, start + 20)
+
+    def test_the_grip_changes_the_width_and_the_height_together(self):
+        g = self.start("FPLTestX, FPLTestY = 500, 500; GetCursorPosition = function() return FPLTestX, FPLTestY end")
+        g.G.FPLRotationDB.settings.compact = True
+        self.state()
+        view, settings = g.ns.rotationView, g.G.FPLRotationDB.settings
+        frame, drag = view.frame, g.lua.eval("""function(x, y)
+            local g = Mock.addon.rotationView.ui.grip
+            FPLTestX, FPLTestY = 500, 500
+            g:GetScript("OnMouseDown")(g, "LeftButton")
+            FPLTestX, FPLTestY = 500 + x, 500 - y           -- y grows upwards on the screen, and here downwards
+            g:GetScript("OnUpdate")(g, 0.01)
+            local w, h = Mock.addon.rotationView.frame:GetSize()
+            g:GetScript("OnMouseUp")(g, "LeftButton")
+            return w, h
+        end""")
+
+        def size():
+            self.state()
+            return frame.GetWidth(frame), frame.GetHeight(frame)
+        self.assertEqual(size(), (300, 184))
+        self.assertEqual(drag(40, 56), (340, 240))                      # follows the cursor while it is held
+        self.assertEqual((settings.width, settings.height), (340, 240))
+        self.assertEqual(size(), (340, 240))
+        drag(0, -20)
+        self.assertEqual((settings.width, settings.height), (340, 220))
+        drag(-500, -500)
+        self.assertEqual(size(), (220, 160))
+        drag(500, 500)
+        self.assertEqual(size(), (420, 320))
+        g.slash("/fpl rotation height 159")                             # refused
+        self.assertEqual(settings.height, 320)
+        g.slash("/fpl rotation height 200")
+        self.assertEqual(size(), (420, 200))
+        # The ability list has its own height, and the chosen one is back with Compact.
+        g.slash("/fpl rotation compact")
+        self.assertGreater(size()[1], 200)
+        g.slash("/fpl rotation compact")
+        self.assertEqual(size(), (420, 200))
+        g.slash("/fpl rotation reset")
+        self.assertEqual((settings.width, settings.height), (None, None))
+        self.assertEqual(size(), (300, 184))
+        self.assertEqual(g.errors, [])
 
     def test_aura_note(self):
         g = self.start()

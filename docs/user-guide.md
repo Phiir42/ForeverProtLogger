@@ -181,15 +181,17 @@ You can open it with prep reminders or the panel turned off. Only carried items 
 With advice installed, an unspent point can show the next planned talent if your build still follows the
 plan. Toggle these reminders with `/fpl rotation talents` and `/fpl rotation prep`.
 
-The compact panel has room for four lines of reminders between pulls. When there are more, the last line says "More in
-Preparation": a click on the panel's header opens that page, and its Consumables button opens the checklist.
+At its normal height, the compact panel has room for four lines of reminders between pulls. When there are more, the last
+line says "More in Preparation": a click on the panel's header opens that page, and its Consumables button opens the
+checklist.
 
 ### Moving and sizing the panel
 
-Drag the unlocked panel to move it. Drag its bottom-right corner sideways for the width. With Compact off, drag it
-vertically for the number of abilities in the list. Only these settings and switching Compact change the panel's size. A text
-that is too long for the width ends in "...". The panel fades to 60% out of combat with no enemy targeted.
-See [addon commands](#addon-commands) for locking, scaling and resetting it.
+Drag the unlocked panel to move it. Drag its bottom-right corner to change the width and the height. In a higher panel more
+reminders fit. A lower one drops "Likely next" and the less urgent cues first when several things are due. With Compact off,
+a vertical drag changes the number of abilities in the list. You can't resize it in combat. Only these settings and
+switching Compact change the panel's size. A text that is too long for the width ends in "...". The panel fades to 60% out
+of combat with no enemy targeted. See [addon commands](#addon-commands) for locking, scaling and resetting it.
 
 ### Updating priorities
 

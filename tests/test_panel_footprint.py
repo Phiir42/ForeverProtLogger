@@ -87,11 +87,12 @@ class Footprint(frame.PanelBase):
     """One panel driven through many states. Only the player's settings may change its size."""
     WIDTH, PX = 300, 6
 
-    def panel(self, width=None):
+    def panel(self, width=None, height=None):
         g = self.pull()
         g.lua.execute(METRICS % self.PX)
         g.lua.execute(GEOMETRY)
         g.G.FPLRotationDB.settings.width = width
+        g.G.FPLRotationDB.settings.height = height
         self.state()
         return g
 
@@ -136,6 +137,12 @@ class Footprint(frame.PanelBase):
             self.assertLessEqual(header[2], badge[0], (what, header, badge))
             self.assertLessEqual(badge[2], width - 26, (what, badge))       # left of the cross
             self.assertLessEqual(header[3], 29, (what, header))
+        # An armed row covers "Likely next" or a blue cue whole or not at all, and never the red cue.
+        for a in (p for p in parts if p["group"] == "armed"):
+            for name, (top, bottom) in bands.items():
+                if (name == "strip" or name.startswith("cue")) and top < a["b"] and a["t"] < bottom:
+                    self.assertTrue(a["t"] <= top and bottom <= a["b"], (what, name, (top, bottom), a))
+                    self.assertFalse(name == "cue1" and "red" in what[1], (what, a))
         pair = [p["l"] for p in parts if p["group"] == "picture" and p["l"] > 100]
         for p in parts:
             if pair and p["group"] in ("name", "sub", "extra"):
@@ -212,6 +219,34 @@ class Footprint(frame.PanelBase):
                 want = self.size()
                 self.assertEqual(want[0], width)
                 self.every_scene(want)
+
+    def test_the_same_holds_at_a_saved_height(self):
+        for width, height in ((220, 160), (300, 167), (300, 172), (300, 183), (300, 199), (420, 320)):
+            with self.subTest(width=width, height=height):
+                self.panel(width, height)
+                want = self.size()
+                self.assertEqual(want[:2], (width, height))
+                self.every_scene(want)
+
+    def test_the_lowest_panel_keeps_the_urgent_cue_and_the_enemy_on_the_healer(self):
+        self.panel(220, 160)
+        view = self.g.ns.rotationView
+        for due in (("red",), ("red", "blue one"), ("red", "blue one", "blue two"), ("red", "armed")):
+            with self.subTest(due=due):
+                self.offers(due)
+                self.render(taunt="On your healer: Test Ogre   Target it, Judgement")
+                self.assertEqual([c.kind for c in view.state.cues.values()], ["red"])
+                self.assertEqual([n[1] for n in view.state.notes.values()], ["taunt"])
+                self.assertEqual(view.ui.armed[1] is not None and view.ui.armed[1].IsShown(view.ui.armed[1]), "armed" in due)
+
+    def test_a_higher_panel_shows_more_reminders(self):
+        shown = []
+        for height in (160, 184, 260):
+            self.panel(300, height)
+            self.render(**dict(self.REMINDERS, pull=False))
+            shown.append(len(self.g.ns.rotationView.state.notes))
+        self.assertLess(shown[0], shown[1])
+        self.assertLess(shown[1], shown[2])
 
     def test_the_same_holds_with_the_ability_list(self):
         g = self.panel()

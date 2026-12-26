@@ -161,13 +161,14 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation lock` | Lock or unlock the panel's position. |
 | `/fpl rotation scale <0.5-2>` | Panel scale. Once the panel has been dragged, its top-left corner stays put. |
 | `/fpl rotation width <n\|auto>` | The panel's width in UI units (220 to 420), or `auto` for 300. |
+| `/fpl rotation height <n\|auto>` | The compact panel's height in UI units (160 to 320), or `auto` for 184. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
 | `/fpl rotation compact` | The next actions only (on by default), without the ability list, conditions and notes. The aura, talent and prep lines stay. |
 | `/fpl rotation prep` | Toggle the reminders ticked in the consumables checklist: carried items out of combat, in any zone or group size. |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off. |
 | `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
 | `/fpl rotation eui` | Use EllesmereUI's background, border, font and accent colour on the panel. |
-| `/fpl rotation reset` | Move the panel back to where it started and set the width to Auto. |
+| `/fpl rotation reset` | Move the panel back to where it started and set the width and height to Auto. |
 | `/fpl rotation buttons` | Turn the action bar glow on or off. |
 | `/fpl rotation check` | List what the action bar glow can see; saved in `FPLRotationDB.button_check`. |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the result in `FPLRotationDB.api_tests`. It also runs 3 s after each pull starts, if the player is in combat then. |
@@ -501,14 +502,16 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 
   Its size depends only on the settings and the installed table (`V.resize`), never on the fight, a cue or a text, so it
   can't grow over another frame. The width is 300 or the one set with the grip or `/fpl rotation width`. The compact height
-  is the header, the action and one area of 72 units below it (`placeLower`). "Likely next" takes 32 of them and one cue 40.
-  Two cues take the whole area. Three, or two beside a note about an enemy on a party member, get 24 each and
-  show no reason line. Notes fill what is left in a fixed order, and one that doesn't fit whole is left out. Out of combat
-  the last line then says "More in Preparation". The talent note comes first there, because that page doesn't show it. The
-  carried consumables are one note, without zero and unknown bag counts. When the client hides your casts, the ability
-  list uses the same area. With Compact off, the ability list and three more lines of notes add a fixed height, set by
-  the rows setting and the longest list in the table, and the grip also changes the rows. `RotationCues.lua` records a
-  note as shown only when it had room.
+  is the header, the action and one area below it (`placeLower`), 72 units high unless the grip or `/fpl rotation height`
+  set another height (48 to 208). At 72, "Likely next" takes 32 and one cue 40. Two cues take the whole area. Three, or two
+  beside a note about an enemy on a party member, get 24 each and show no reason line. A lower area drops "Likely next" and
+  the less urgent cues first, and the lowest one still holds the most urgent cue and one line about an enemy on a party
+  member. A higher one has room for more notes. Notes fill what is left in a fixed order, and one that doesn't fit whole is
+  left out. Out of combat the last line then says "More in Preparation". The talent note comes first there, because that
+  page doesn't show it. The carried consumables are one note, without zero and unknown bag counts. When the client hides
+  your casts, the ability list uses the same area. With Compact off, the ability list and three more lines of notes add a
+  fixed height, set by the rows setting and the longest list in the table, and a vertical drag of the grip changes the rows
+  instead of the height. `RotationCues.lua` records a note as shown only when it had room.
 
   It skips a redraw when none of these changed: the pull size, the count, the next ability, the buffs, the order,
   the notes, the glow style or a setting. It reads each icon once until `SPELLS_CHANGED`, and an icon the client
@@ -704,7 +707,8 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 
 ```
 settings   shown (boolean), locked (boolean), fade (boolean, absent = on), scale (0.5-2), point ({point,
-           relativePoint, x, y}, the top-left corner), width (220-420, absent = 300), rows (3-8, absent = 8),
+           relativePoint, x, y}, the top-left corner), width (220-420, absent = 300),
+           height (160-320, absent = 184, for the compact panel), rows (3-8, absent = 8),
            compact (boolean), eui (boolean, the EllesmereUI style), buttons (boolean, the action bar glow),
            prep (boolean, absent = on), talents (boolean, absent = on),
            profile ("auto", "boss", "1", "2-4", "5+" or a profile label)

@@ -10,16 +10,21 @@ local rotation = ns.rotation and ns.rotation.R
 local PAD, HEAD, HERO, ICON = 14, 29, 82, 46
 local PAIR = 28                 -- the Judgement or item to use with the big icon's cast
 -- The panel's size follows from the player's settings and the installed table, never from the fight or a text, so it
--- can't grow over another frame. LOWER is the area under the action: "Likely next", the cues and the notes share it.
+-- can't grow over another frame. V.lower is the area under the action: "Likely next", the cues and the notes share it.
+-- LOWER is its height while the height setting is Auto, and with Compact off.
 local LOWER = 72
 local STRIP, STRIP_ICON = 32, 22                -- "Likely next"
 local CUE, CUE_ICON, SMALL_ICON = 40, 26, 18    -- one cue: icon, title, reason; the icon of a cue with no room for a reason
+local BAND, TWO_LINE_CUE = 24, 36               -- the least height of a cue, and of one that shows its reason
 local ROW, ROW_ICON, ROWS_TOP = 18, 16, 7       -- one line of the ability list; the space above the list
 local LINE, GAP, NOTE_TOP = 12, 3, 5            -- the least height of a note, the space between notes and above them
 local TWO_LINES = 28            -- of the small font, which takes 11 to 13 a line
 local DETAIL = NOTE_TOP + 3 * (LINE + GAP)      -- three more lines of notes, with Compact off
 local MIN_W, AUTO_W, MAX_W = 220, 300, 420      -- AUTO is the width while the setting is Auto
-V.MIN_W, V.MAX_W = MIN_W, MAX_W
+-- The compact panel's height. The least one has room for the most urgent cue and one line of notes.
+local TOP = HEAD + HERO + 1     -- what stands above V.lower, and the bottom edge
+local MIN_H, AUTO_H, MAX_H = TOP + 2 * BAND, TOP + LOWER, 320
+V.MIN_W, V.MAX_W, V.MIN_H, V.MAX_H = MIN_W, MAX_W, MIN_H, MAX_H
 local HEADER = "PROTECTION"
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local function rgb(c) return c[1], c[2], c[3] end
@@ -255,7 +260,7 @@ end
 
 -- Fits a cue's icon and texts into a band `h` high: the reason is left out of a band with room for one line.
 local function fitCue(r, h)
-    local one = h < LOWER / 2
+    local one = h < TWO_LINE_CUE
     local size = one and SMALL_ICON or CUE_ICON
     local room = V.width - PAD - size - 11 - PAD
     r.icon:SetSize(size, size)
@@ -390,14 +395,19 @@ local function longestList()
     return math.min(8, longest and longest > 0 and longest or 8)
 end
 
+local function clamp(n, lo, hi) return math.floor(math.min(hi, math.max(lo, n)) + 0.5) end
+
 -- Gives the panel the size that the settings and the installed table ask for, with its top-left corner in place.
 function V.resize()
-    local s, f, h = rotationSettings(), V.frame, HEAD + HERO + LOWER + 1
+    local s, f = rotationSettings(), V.frame
+    local drag = V.ui.grip and V.ui.grip.dragging           -- the grip owns the size while it's held
     V.rowCap = longestList()
     V.rowCount = s.compact ~= true and math.min(V.rowCap, tonumber(s.rows) or 8) or 0
-    if V.rowCount > 0 then h = h + ROWS_TOP + V.rowCount * ROW + DETAIL end
-    local w = math.floor(math.min(MAX_W, math.max(MIN_W, tonumber(s.width) or AUTO_W)) + 0.5)
-    if V.ui.grip and V.ui.grip.dragging then w = V.width end    -- the grip owns the width while it's held
+    local w = drag and drag.width or clamp(tonumber(s.width) or AUTO_W, MIN_W, MAX_W)
+    local h = AUTO_H
+    if V.rowCount > 0 then h = h + ROWS_TOP + V.rowCount * ROW + DETAIL
+    else h = drag and drag.height or clamp(tonumber(s.height) or AUTO_H, MIN_H, MAX_H) end
+    V.lower = V.rowCount > 0 and LOWER or h - TOP
     if w == V.width and h == V.height then return end
     if V.width then holdTopLeft(f) end
     f:SetSize(w, h)
@@ -471,7 +481,8 @@ function V.attach(frame, legacy)
     if f.HookScript then f:HookScript("OnShow", function() V.last = nil end) end
 end
 
--- Sideways drags change the width. With Compact off, vertical ones change the number of rows in the ability list.
+-- Sideways drags change the width and vertical ones the height. With Compact off, vertical ones change the number of rows in
+-- the ability list instead, which sets the height.
 function V.grip(f)
     local g = CreateFrame("Button", nil, f)
     g:SetSize(16, 16)
@@ -495,7 +506,7 @@ function V.grip(f)
         if button ~= "LeftButton" or rotationSettings().locked or InCombatLockdown() then return end
         holdTopLeft(f)
         local x, y = GetCursorPosition()
-        self.dragging = { x = x, y = y, w = V.width, rows = V.rowCount }
+        self.dragging = { x = x, y = y, w = V.width, h = V.height, width = V.width, height = V.height, rows = V.rowCount }
         self:SetScript("OnUpdate", function()
             local drag = self.dragging
             if InCombatLockdown() or rotationSettings().locked then
@@ -504,10 +515,12 @@ function V.grip(f)
             end
             local cx, cy = GetCursorPosition()
             local scale = f:GetEffectiveScale() or 1
-            local w = math.floor(math.min(MAX_W, math.max(MIN_W, drag.w + (cx - drag.x) / scale)) + 0.5)
-            if w ~= V.width then
-                f:SetWidth(w)
-                V.width = w
+            local w = clamp(drag.w + (cx - drag.x) / scale, MIN_W, MAX_W)
+            local h = drag.rows == 0 and clamp(drag.h + (drag.y - cy) / scale, MIN_H, MAX_H) or drag.height
+            if w ~= drag.width or h ~= drag.height then
+                drag.width, drag.height = w, h
+                V.last = nil                -- lay out again, so that nothing stands outside a smaller panel
+                rotation.refresh()
             end
             if drag.rows == 0 then return end
             local delta = math.floor((drag.y - cy) / scale / ROW + 0.5)
@@ -527,11 +540,12 @@ function V.grip(f)
     g:SetScript("OnMouseUp", function(self)
         if not self.dragging then return end
         self:SetScript("OnUpdate", nil)
-        local changedWidth = self.dragging.w ~= V.width
+        local drag = self.dragging
         self.dragging = nil
-        V.last = nil                -- lay out again at the new width
+        V.last = nil
         if type(rotation) == "table" and rotation.command then
-            if changedWidth then rotation.command("width", function() end, V.width) end
+            if drag.width ~= drag.w then rotation.command("width", function() end, drag.width) end
+            if drag.height ~= drag.h then rotation.command("height", function() end, drag.height) end
             if type(FPLOptions) == "table" and FPLOptions.refresh then pcall(FPLOptions.refresh) end
         end
         update()
@@ -786,6 +800,7 @@ local function same(st, last)
         or st.groundKey ~= last.groundKey or st.blockedKey ~= last.blockedKey or st.groundHelp ~= last.groundHelp
         or st.left ~= last.left or st.mode ~= last.mode
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
+        or st.height ~= last.height
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.auraSizes ~= last.auraSizes
         or st.seals ~= last.seals or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
@@ -1197,16 +1212,24 @@ end
 -- Shares the area under the action. "Likely next" gives way to a second cue, and to an enemy on a party member as soon
 -- as one cue is due, because that is an action too. Cues get lower bands when more has to fit.
 local function placeLower(st, ui, f, gold, claim)
-    local y, bottom, bands, blue = -HEAD - HERO, -HEAD - HERO - LOWER, #SHOWN, false
+    local top, bottom, bands, blue = -HEAD - HERO, -HEAD - HERO - V.lower, #SHOWN, false
     for i = 1, #SHOWN do blue = blue or SHOWN[i].kind ~= "red" end
     local slot = #ARMED > 0 and bands > 0 and not blue         -- a red cue is due: the armed ones need their own place
     if slot then bands = bands + 1 end
-    local h = (bands > 2 or claim and bands == 2) and LOWER / 3 or bands == 2 and LOWER / 2 or CUE
-    y = placeStrip(st, ui, f, y, st.pull and st.upcoming and not st.lost and not st.empty
-        and (bands == 0 or bands == 1 and not claim) or false)
+    local h = math.min(CUE, math.floor((V.lower - (claim and BAND or 0)) / math.max(1, bands)))
+    if slot and h < BAND then       -- a low panel: the armed ones share the place of the line that must stay in view
+        slot, h = false, math.min(CUE, math.floor(V.lower / bands))
+    end
+    local rest = bands * h + (claim and NOTE_TOP + TWO_LINES or 0)
+    local y = placeStrip(st, ui, f, top, st.pull and st.upcoming and not st.lost and not st.empty and STRIP + rest <= V.lower or false)
     local over
     y, over = placeCues(ui, f, y, h)
-    placeArmed(ui, f, over or y, h)
+    local at, high = over or y, h
+    if #SHOWN == 0 then
+        high = math.min(CUE, y - bottom)
+        if high < BAND then at, high = top, V.lower end     -- no room below "Likely next" in a low panel: over it
+    end
+    placeArmed(ui, f, at, high)
     if slot then y = y - h end
     -- Compact shows the ability list only here, when the addon can't follow your casts.
     local rows, listed = ROWS, V.rowCount > 0
@@ -1255,7 +1278,7 @@ function V.render(st)
     for i = #rows, 1, -1 do rows[i] = nil end
     for i = #notes, 1, -1 do notes[i] = nil end
     local claim = (st.taunt or st.lost) and true or false       -- something else than the cues must stay in view
-    local companion = chooseCues(claim and 2 or 3)
+    local companion = chooseCues(math.min(3, math.floor(V.lower / BAND) - (claim and 1 or 0)))
     if st.empty then
         ui.badgeText:SetText("")
         ui.header:SetText(HEADER)

@@ -26,6 +26,8 @@ what the saves showed for them, are in the archive's
 - [ ] **Fixed size.** From standing in town to a pull with cues, a boss and the reminders after the pull, the panel's four
   edges stay where they are, and no text or icon crosses them or covers another. Only a red row that depends on hidden health
   may cover the lines under it.
+- [ ] **Drag corner.** Out of combat, drag the panel's bottom-right corner sideways, down and diagonally: the edges follow
+  the cursor, the top-left corner stays, and the size is the same after a `/reload`.
 - [ ] **Red cues.** In a pull under 70% health with Templar's Bulwark ready, its button turns red, any gold on it
   disappears, and a red row shows in the lower part of the panel. Both clear after a heal. If the row shows only its icon, the
   client refused a hidden colour on text: say so. The healing potion does the same under 30%.

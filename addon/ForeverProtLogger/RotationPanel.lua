@@ -710,7 +710,8 @@ function R.refresh()
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
         if R.view then
-            EMPTY.width, EMPTY.compact, EMPTY.rows = tonumber(s.width), s.compact == true, tonumber(s.rows) or 8
+            EMPTY.width, EMPTY.height = tonumber(s.width), tonumber(s.height)
+            EMPTY.compact, EMPTY.rows = s.compact == true, tonumber(s.rows) or 8
             draw(EMPTY)
         end
         return
@@ -787,7 +788,8 @@ function R.refresh()
     st.survival = R.pull and not R.lost and not fury and survival ~= st.pick and survival or nil
     st.profile, st.why, st.lost, st.buffs = profile, why, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when = d.spells, d.new, WHEN
-    st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
+    st.width, st.height = tonumber(s.width), tonumber(s.height)
+    st.eui, st.aura, st.aura_running = s.eui == true,
         not (R.pull and R.auraWait) and auraName(R.aura) or nil, auraRunning(R.aura)
     st.auraSizes = not R.pull and not R.solo and EVENT_MODES[s.objective or "auto"] and R.auraSplit(d) or nil
     -- Shown with no enemy targeted too, since the seal goes on before the pull. The Next line can already hold it.
