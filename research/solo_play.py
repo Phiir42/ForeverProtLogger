@@ -423,9 +423,10 @@ def fight(kit, play, mobs, mana, health, cooldowns, seed, partner_mana=None):
     return pull, result
 
 
-def route(kit, plan, seed):
+def route(kit, plan, seed, watch=None):
     """One route of FIGHTS fights with your mana, health and cooldowns carried along. each is the seconds of fighting,
-    sitting and dying for each fight won, without the pauses. starts holds the mana and health at each fight's start."""
+    sitting and dying for each fight won, without the pauses. starts holds the mana and health at each fight's start.
+    watch(opening mana, pull, result) sees every fight."""
     rng = random.Random(seed)
     kit = kit.blessed(plan.blessing)
     top = kit.setup.char
@@ -469,6 +470,8 @@ def route(kit, plan, seed):
         spells = {k: left for k, left in cooldowns.items() if left > 0 and k in kit.setup.spells}
         pull, result = fight(kit, plan.one if count == 1 else plan.pack, mobs, mana, health, spells, seed * 100 + n,
                              *((theirs,) if partner else ()))
+        if watch:
+            watch(mana, pull, result)
         lows.append(0. if result.died_at is not None else result.lowest_share)
         lengths[min(count, 2)].append(result.seconds)
         seconds += result.seconds + kit.gather * (count - 1)

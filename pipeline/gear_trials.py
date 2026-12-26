@@ -41,7 +41,9 @@ def rested(start, before, after, rest):
     """The start of a pull played with the sheet `after`, where `start` was recorded with `before`. What the change adds
     to mana regeneration also ran for the `rest` seconds between the last pull and this one, Spirit's part only outside
     the five-second rule, counted from the end of the last pull. A pull that opened with full mana opens full again.
-    The simulator discards what does not fit. A visit's first pull (rest None) had no such time."""
+    The simulator discards what does not fit. A visit's first pull (rest None) had no such time. Regeneration at a full
+    bar on the way counts too. Leaving it out is truer to the opening, but no nearer to a whole run, in which mana is
+    worth more than one pull shows (docs/parser-validation.md, "The price of mana, 26 December 2026")."""
     (always, spirit), (more, more_spirit) = regen(before), regen(after)
     rest = rest or 0.0
     outside = max(0.0, rest - (FIVE_SECONDS - SPIRIT_LEAD))
