@@ -260,7 +260,7 @@ def _run_trinket(item, cache):
 
 
 def _combined(rows, goal):
-    """(gap, its error, what counts as equal) over [(weight, profile, goals)], as one set would do over them all. Pulls of
+    """(gap, its error, what counts as equal) over [(weight, profile, goals)], for the average pull. Pulls of
     different sizes were simulated apart, so their errors add in quadrature. Bosses share one simulation, and an item's proc
     rate is wrong by the same amount everywhere, so those add up in full."""
     total = sum(weight for weight, *_ in rows)
@@ -303,18 +303,19 @@ def _may_cost(rows):
 def _unsure(cache, key):
     """Why selling an item that wins no fight could still cost something, or None. Its loss is certain only when the
     difference between whole sets says so (model/gear_regret.py), also in the areas and against the creatures that its
-    effects count on, and for a weapon also with the enchant of the worn one. Without that difference the scores alone
-    decide."""
+    effects count on, and for a weapon also with the enchant of the worn one. An item whose effect has no simulated value
+    is no certain loss either. In a table without any such difference the scores alone decide."""
     found: dict[tuple | None, list] = {}
     for profile in cache.get("profiles") or []:
-        for situation, goals in ((profile.get("regret") or {}).get("items") or {}).get(key) or ():
+        costs = (profile.get("regret") or {}).get("items")
+        for situation, goals in costs.get(key) or ((None, None),) if costs else ():
             found.setdefault(situation, []).append((profile, goals))
     for situation, rows in found.items():
         kind, name = situation or (None, None)
         where = {None: "", "area": f" in {name} areas", "creature": f" against {name}s",
                  "enchant": f" once it has {name} too"}[kind]
         if any(goals is None for _, goals in rows):
-            return f"not scored{where}"
+            return f"not fully scored{where}"
         if doubt := _may_cost(rows):
             return doubt + where
     return None

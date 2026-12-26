@@ -154,12 +154,13 @@ def _plain_replacements(items):
     return proxies
 
 
-def _regret(model, data, fight_overrides, pulls, bare):
+def _regret(model, data, fight_overrides, pulls, items, bare):
     """[(owned item, situation, what selling it could cost)] of gear_regret.gaps, or [] without repeats of the stat
     values. The situation is None for the encounter as it is. An item whose effect counts more in some areas or against
     some creatures has another row for each, with every pull in such an area or against such creatures only. It has None
     for the cost where no known zone has the area. A weapon that would lose the worn one's enchant has a row for the case
-    that it gets the same one: its options without enchants (bare) compare the two weapons alone."""
+    that it gets the same one: its options without enchants (bare) compare the two weapons alone.
+    items are the character's items that made those options, so that an item has the same number everywhere."""
     repeats = data.get("_weight_repeats")
     if not repeats:
         return []
@@ -168,7 +169,8 @@ def _regret(model, data, fight_overrides, pulls, bare):
         inputs, options = encounter_inputs(model, data, overrides), bare
         if overrides is not fight_overrides:
             options = []
-            model_modes.evaluate_gear(model, data, inputs, pulls, general=False, inventory=options, options_only=True)
+            model_modes.evaluate_gear(model, {**data, "items": items}, inputs, pulls, general=False, inventory=options,
+                                      options_only=True)
         priced = enchant_values.with_weapon_enchants(options, inputs)
         options = [plain if plain["i"] == matched else option for plain, option in zip(options, priced)]
         return gear_regret.gaps(model, data, without_missing_spike(data, inputs), pulls, options, repeats)
@@ -244,7 +246,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             replacements[slot] = value
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
-    return dict(gear=plan, regret=_regret(model_module, data, fight_overrides, pulls, inventory),
+    return dict(gear=plan, regret=_regret(model_module, data, fight_overrides, pulls, candidates, inventory),
                 weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"),
                 rows=rows, replacements=replacements,
                 curves={name: [[x, s + inputs["ASSUMPTIONS"]["LAM"] * t, s] for x, s, t in points]

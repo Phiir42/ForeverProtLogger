@@ -26,13 +26,15 @@ def _best(rows, goal):
 
 
 def _pairs(results, wanted):
-    """{(item index, goal): (best set with the item, best set without it)}, sets as rows of results. Worn gear, the empty
-    plan, is one of the sets without it."""
+    """{(item index, goal): (best set with the item, best set without it)}, sets as rows of results. wanted is {item
+    index: the item's link}. Worn gear, the empty plan, is one of the sets without it. Copies of an item have one verdict,
+    so a set without it has none of them."""
     rows = [((), dict.fromkeys(GOALS, 0.0)), *results]
     out = {}
-    for i in wanted:
-        with_it = [row for row in rows if any(o["i"] == i for o in row[0])]
-        without = [row for row in rows if not any(o["i"] == i for o in row[0])]
+    for i, link in wanted.items():
+        copies = {i} | {j for j, other in wanted.items() if link and other == link}
+        with_it = [row for row in rows if any(o["i"] in copies for o in row[0])]
+        without = [row for row in rows if not any(o["i"] in copies for o in row[0])]
         for goal in GOALS:
             best = _best(with_it, goal)
             if best is not None:
@@ -83,13 +85,22 @@ def situations(item):
 def gaps(model, data, inputs, pulls, inventory, repeats):
     """{item index: {goal: dict(gap, se, rate)}} for every option of inventory, from the best sets with and without the
     item. gap is negative when the item is in no best set. balanced and survival are in Stamina equivalents, damage in
-    percent of what you deal now. repeats is {source: [stat values]} of sampling_errors. Empty when the pulls have no
-    simulated stat values."""
+    percent of what you deal now. repeats is {source: [stat values]} of sampling_errors. An item with an effect that has no
+    simulated value is left out, and so is every item when the pulls have none."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
-    (results, _), _ = gear_sets.rank_plans(model, data, inputs, pulls, inventory, worn)
-    if not results or not all(metrics.get("measured") for _, metrics in results):
+
+    def ranked(options):
+        """The sets of these options, or [] when one of them can't be priced from the simulated values."""
+        (results, _), _ = gear_sets.rank_plans(model, data, inputs, pulls, options, worn)
+        return results if all(metrics.get("measured") for _, metrics in results) else []
+
+    results = ranked(inventory)
+    if not results:
+        inventory = [option for option in inventory if ranked([option])]
+        results = ranked(inventory)
+    if not results:
         return {}
-    pairs = _pairs(results, {o["i"] for o in inventory})
+    pairs = _pairs(results, {o["i"]: o["item"].get("link") for o in inventory})
     plans = list({id(row[0]): row[0] for pair in pairs.values() for row in pair if row[0]}.values())
     place = {id(plan): k for k, plan in enumerate(plans)}
 

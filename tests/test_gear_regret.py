@@ -68,11 +68,11 @@ class GearRegret(unittest.TestCase):
         for part, value in (("survival", .25), ("threat", 0), ("outcomes", [0, 0, 0, 0])):
             self.data["_event_weights"][part]["Attack power"] = value
 
-        def cost(line):
+        def cost(line, place="bags"):
             """{situation: what selling a cloak with the line could cost} in a swamp among beasts."""
             cape = item("Cape", "INVTYPE_CLOAK", item_id=12, Stamina=10, Armor=100)
             cape.update(link="item:12", effects=item_effects.parse(line))
-            self.items.update(bags=[cape], bank=[])
+            self.items.update({"bags": [], "bank": [], place: [cape]})
             self.data["_weight_repeats"] = dict(rolls=repeats(self.data, Attack_power=[.2, .3, .25]))
             result = score_profile(m, self.data, dict(ZONE="Wailing Caverns", TYPE_SHARES={"Beast": 1.0}), self.pulls)
             self.assertTrue(all(owned["name"] == "Cape" for owned, *_ in result["regret"]))
@@ -85,6 +85,10 @@ class GearRegret(unittest.TestCase):
         self.assertAlmostEqual(slaying[None], 0)
         self.assertAlmostEqual(slaying["creature", "Demon"], 40 * .25)
         self.assertEqual(list(cost("Equip: +14 Attack Power.")), [None])
+        # A bank item comes after the plain copies that stand for worn set pieces.
+        self.items["equipped"][1]["set_id"] = 5
+        slaying = cost("Equip: Increases Attack Power against Demons by 40.", "bank")
+        self.assertAlmostEqual(slaying["creature", "Demon"], 40 * .25)
 
     def test_a_weapon_is_also_compared_with_the_worn_ones_enchant(self):
         """The new weapon is as good as the worn one, whose enchant would be lost."""
@@ -103,6 +107,20 @@ class GearRegret(unittest.TestCase):
                  for _, situation, goals in score_profile(m, self.data, {}, self.pulls)["regret"]}
         self.assertAlmostEqual(found[None], -9)
         self.assertAlmostEqual(found["enchant", worn["enchant_part"]["name"]], 0)
+
+    def test_two_copies_of_an_item_are_sold_together(self):
+        pair = [item("Cape", "INVTYPE_CLOAK", item_id=12, Stamina=30, Armor=100) for _ in range(2)]
+        for copied in pair:
+            copied["link"] = "item:12"
+        found = self.gaps(pair, repeats(self.data, Armor=[.04, .04]))
+        self.assertEqual([found[i]["balanced"]["gap"] for i in (0, 1)], [20, 20])
+
+    def test_an_item_without_a_simulated_value_leaves_the_others_theirs(self):
+        cape = item("Cape", "INVTYPE_CLOAK", item_id=12, Stamina=30, Armor=100)
+        odd = item("Odd shoulders", "INVTYPE_SHOULDER", item_id=13, Agility=5)
+        found = self.gaps([cape, odd], repeats(self.data, Armor=[.04, .04]))
+        self.assertEqual(list(found), [0])
+        self.assertAlmostEqual(found[0]["balanced"]["gap"], 20)
 
     def test_without_simulated_values_there_is_nothing_to_say(self):
         del self.data["_event_weights"]
