@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 import json
 import math
@@ -50,13 +51,12 @@ class Scene:
 def scenes(kits, plan):
     """The activities, each outside and inside Forest and Grassland. kits: duo_play.situations. Packs stand GATHER seconds
     apart. Alone, a pack of 6 is ten levels lower, because five near your level kill you too often (solo-play.md)."""
-    out = []
-    for who in ("solo", "duo"):
-        quest = kits[f"{who} quest"]
-        out += [Scene(n, k, plan) for n, k in kits.items() if n.startswith(who)]
-        out += [Scene(f"{who} packs of 3", replace(quest, size=3, gather=solo.GATHER), plan)]
-    out += [Scene("solo farming, 6 low enemies", replace(kits["solo quest"], size=6, gather=2.), plan, (9, 11)),
-            Scene("duo packs of 5", replace(kits["duo quest"], size=5, gather=solo.GATHER), plan)]
+    out = [Scene(n, k, plan) for n, k in kits.items()]
+    for who in (n.removesuffix(" quest") for n in kits if n.endswith(" quest")):
+        quest = replace(kits[f"{who} quest"], gather=solo.GATHER)
+        out += [Scene(f"{who} packs of 3", replace(quest, size=3), plan)]
+        out += [Scene(f"{who} packs of 5", replace(quest, size=5), plan) if quest.partner else
+                Scene(f"{who} farming, 6 low enemies", replace(quest, size=6, gather=2.), plan, (9, 11))]
     return [replace(s, name=s.name + (", forest" if zone is FOREST else ""), zone=zone) for s in out for zone in (PLAIN, FOREST)]
 
 
@@ -132,12 +132,12 @@ def fight(dresser, scene, plan, worn, mobs, state, seed):
         sim.wear(trinkets, other, scene.zone, seed, state["buffs"], state["procs"])
         return sim, sim.run()
     alone = encounter(sheet, mobs)
-    sim, result = run(solo._helped(alone, partner, state["priest"], len(mobs)) if partner else alone)
+    sim, result = run(solo._helped(alone, partner, state["priest"]) if partner else alone)
     if partner and sim.healer and result.died_at is None:
         # A heal takes the time of an attack, as in solo_play.fight.
         busy = solo.helped(partner, sim, result, state["priest"])[1]
         if busy:
-            sim, result = run(solo._helped(alone, partner, state["priest"], len(mobs), 1 - min(.9, busy / result.seconds)))
+            sim, result = run(solo._helped(alone, partner, state["priest"], 1 - min(.9, busy / result.seconds)))
     if result.died_at is None and len(result.deaths) != len(mobs):
         raise ValueError(f"A fight did not end within {alone.max_seconds:g} s.")
     return sim, result
@@ -149,8 +149,9 @@ def lowest(sim, result):
     return sim.lowest_share if sim.lowest_share is not None else result.health_min / sim.max_hp
 
 
-def route(dresser, scene, plan, seed, fights=solo.FIGHTS):
+def route(dresser, scene, plan, seed, fights=None):
     """One route. each: the seconds of fighting, sitting and dying for each fight won, without the pauses."""
+    fights = fights or solo.FIGHTS
     rng, kit, partner = random.Random(seed), scene.kit, scene.kit.partner
     worn = frozenset(plan.carry[:2])
 
@@ -280,14 +281,16 @@ def _job(job):
 
 
 def bare(data, zone):
-    """(the export's data without worn trinkets, what those give on the sheet)."""
+    """(the export's data with worn trinkets that do nothing, what those give on the sheet, their names). The records stay,
+    because the export must still fit its snapshot."""
     worn = [r for r in data["items"]["equipped"] if r["slot"] in (13, 14)]
     stats: dict = {}
     for r in worn:
         known = tk.TRINKETS.get(r["name"])
         stats = model_modes.plus(stats, tk.worn_stats([known], zone) if known else enchants.base_item(r).get("stats") or {})
-    items = dict(data["items"], equipped=[r for r in data["items"]["equipped"] if r["slot"] not in (13, 14)])
-    return dict(data, items=items), stats, [r["name"] for r in worn]
+    idle = dict(effects=[], unscored=[], use_effect=None, struck_effect=None)
+    equipped = [dict(r, **idle) if r in worn else r for r in data["items"]["equipped"]]
+    return dict(data, items=dict(data["items"], equipped=equipped)), stats, [r["name"] for r in worn]
 
 
 def changes(rows, base):
@@ -370,9 +373,11 @@ def main(argv=None):
     parts = [range(first + k, first + min(k + size, a.chains)) for k in range(0, a.chains, size)]
     jobs = [(s.name, n, q, part, a.stress // len(parts)) for s in todo for n, q in chosen.items() for part in parts]
     found: dict = {s.name: {n: ([], []) for n in chosen} for s in todo}
-    with ProcessPoolExecutor(a.workers, mp_context=multiprocessing.get_context("spawn"), initializer=_adopt,
-                             initargs=(todo,)) as pool:
-        for k, (scene, name, rows, lows) in enumerate(pool.map(_job, jobs, chunksize=4)):
+    if a.workers < 2:
+        _adopt(todo)
+    with (ProcessPoolExecutor(a.workers, mp_context=multiprocessing.get_context("spawn"), initializer=_adopt, initargs=(todo,))
+          if a.workers > 1 else nullcontext()) as pool:
+        for k, (scene, name, rows, lows) in enumerate(pool.map(_job, jobs, chunksize=4) if pool else map(_job, jobs)):
             found[scene][name][0].extend(rows)
             found[scene][name][1].extend(lows)
             if k % 500 == 0:

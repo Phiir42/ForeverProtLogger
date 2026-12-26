@@ -1,9 +1,14 @@
 """research/trinket_routes.py: what a route carries from fight to fight and how plans are compared."""
+import contextlib
 from dataclasses import replace
+import io
+import json
+from pathlib import Path
 from unittest import mock
 import unittest
 
 import checkout_paths  # noqa: F401
+import test_duo_play
 import test_solo_play
 from pipeline import healer_observations
 from research import solo_play as solo, trinket_kits as tk, trinket_routes as tr
@@ -20,6 +25,7 @@ class Routes(unittest.TestCase):
             pass
         Fixture.setUpClass()
         cls.addClassCleanup(Fixture.doClassCleanups)
+        cls.fixture = Fixture
         cls.kit = replace(Fixture.kit, uses=(), size=1)
         cls.one = tr.Scene("one", cls.kit, PLAN)
         cls.dress = tr.Dresser(cls.kit, tr._steps(Fixture.ch.model))
@@ -58,11 +64,27 @@ class Routes(unittest.TestCase):
         self.assertLess(each(J, zone=tr.FOREST), each(J))
 
     def test_a_priest_ends_fights_sooner_and_spends_mana(self):
-        priest = solo.Partner(healer=healer_observations.GROUP_HEALER, mana=4000., dps=(60.,), price=.5, wand=20., delay=1.,
+        priest = solo.Partner(healer=healer_observations.GROUP_HEALER, mana=4000., dps=60., cleave=0., price=.5, wand=20., delay=1.,
                               regen=5., active=2., drink=80., sits=.3)
         helped, alone = self.play(tk.Plan((M, J)), partner=priest), self.play(tk.Plan((M, J)))
         self.assertLess(helped["each"], alone["each"])
         self.assertLess(min(p for _, _, p in helped["starts"]), 4000.)
+
+    def test_the_command_plays_every_activity(self):
+        folder = Path(self.fixture.folder)
+        setups, rotation, out = (folder / n for n in ("setups.json", "routes.lua", "routes.json"))
+        setups.write_text(json.dumps(test_duo_play.SETUPS), encoding="utf-8")
+        names = ", ".join(f'"{n}"' for n in BASE)
+        rotation.write_text(test_solo_play.ROTATION % (names, names), encoding="utf-8")
+        with mock.patch.object(solo, "FIGHTS", 2), contextlib.redirect_stdout(io.StringIO()) as told, \
+                contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.object(tr.fpl_common, "load_constants", return_value=self.fixture.consts):
+            tr.main(["--export", str(self.fixture.export), "--sv", str(self.fixture.save), "--setups", str(setups),
+                     "--rotation", str(rotation), "--only", f"{B} + {S}", "--chains", "2", "--stress", "2", "--workers", "1",
+                     "--out", str(out)])
+        found = json.loads(out.read_text(encoding="utf-8"))["summary"]
+        self.assertEqual(len(found), 2 * (3 + 3 + 2 + 2))
+        self.assertIn("## duo demons, forest", told.getvalue())
 
     def test_a_route_that_kills_you_goes_on(self):
         deadly = tuple(dict(e, raw=20_000.) for e in self.kit.enemies)
@@ -102,7 +124,8 @@ class Plans(unittest.TestCase):
         jewel = dict(name=J, slot=13, stats={"Crit (1%)": .5, "Spell power": 24.})
         other = dict(name="Odd Trinket", slot=14, stats={"Stamina": 7.})
         data, stats, names = tr.bare(dict(items=dict(equipped=[ring, jewel, other])), tr.FOREST)
-        self.assertEqual(data["items"]["equipped"], [ring])
+        self.assertEqual([(q["name"], q.get("effects")) for q in data["items"]["equipped"]],
+                         [("Ring", None), (J, []), ("Odd Trinket", [])])
         self.assertEqual(stats, {"Crit (1%)": .5, "Spell power": 24., "Stamina": 7.})
         self.assertEqual(names, [J, "Odd Trinket"])
 
