@@ -420,7 +420,7 @@ def main(argv=None):
     p.add_argument("--fights", type=int, default=solo.FIGHTS, help="fights of a route")
     p.add_argument("--keep", type=float, nargs="+", help="shares of mana that Consecration and Hammer of Wrath must leave")
     p.add_argument("--mark", type=float, default=1., help="how often Mark of the Chosen starts, times its tooltip")
-    p.add_argument("--resolve", type=float, nargs=2, metavar=("LOW", "HIGH"),
+    p.add_argument("--resolve", type=int, nargs=2, metavar=("LOW", "HIGH"),
                    help="health that a block heals, at most once a second: 14 22 outdoors with four Krol'dok pieces")
     p.add_argument("--stress", type=int, default=0, help="fights with unexpected enemies for each plan")
     p.add_argument("--rolls", type=int, default=0, help="another number gives other enemies and dice")
