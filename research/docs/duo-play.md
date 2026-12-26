@@ -25,6 +25,33 @@ call `duo_play.situations()` for the same characters, enemies and pauses.
 
 The reserve is checked twice, with the partner there and with the partner gone.
 
+`--sizes` compares a number of enemies fought at once with the same enemies, 5 s apart, fought one after the other. Comparing
+one enemy per pause with several per pause instead makes large pulls look far better than they are.
+
+## Answers of 26 December 2026
+
+Level 55, snapshot 347, simulated, with the enemies, pauses and priest measured in the Blasted Lands on 25 December. ± is two
+standard errors of the random rolls. Pauses are two thirds of the time.
+
+| Question, questing beside the priest | Fighting and sitting | All time |
+|---|---:|---:|
+| The solo order of the combat panel against its group order | 26.1 against 29.6 s | 44 against 42 fights an hour |
+| Devotion Aura instead of Retribution | -2.4 ± 0.7% | -0.8 ± 0.2% |
+| Consecration down to 0% mana instead of 40% | -10.6 ± 0.7% | -3.4 ± 0.2% |
+| Seal of Righteousness instead of Fury | +3.4 ± 0.7% | +1.1 ± 0.2% |
+| Chained Essence of Eranikus instead of the Jewel | +3.5 ± 0.7% | +1.1 ± 0.2% |
+| Every pause 20 s instead of 41 s | | 77 against 54 fights an hour |
+
+Righteousness leaves 24% health instead of 37% in the worst of 20 fights in which more enemies join and the priest is gone.
+Might, Wisdom and Kings on you are within 1% of each other in time, and Kings leaves the most health.
+
+| Enemies at once against in turn | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|
+| With the priest, enemies an hour | +7 ± 4% | +14 ± 4% | +24 ± 4% | +29 ± 4% |
+| Health left in the worst of 20 at once | 87% | 69% | 48% | 38% |
+| Alone, enemies an hour | +4 ± 4% | +8 ± 3% | +8 ± 3% | -6 ± 3% |
+| Health left in the worst of 20 at once | 77% | 50% | 24% | 0% |
+
 ## What it can't tell
 
 - **Nothing attacks the partner.** The report counts the seconds in which an enemy's threat for the partner is above 110% of
