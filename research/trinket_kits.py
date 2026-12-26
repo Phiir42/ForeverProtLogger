@@ -153,6 +153,7 @@ class Plan:
 
 M, J, E, T, T58 = MARK, JEWEL, ESSENCE, "Defiler's Talisman (48)", "Defiler's Talisman (58)"
 TODAY = Plan((E, M, J), (E,))
+TOOLTIP_CHANCE = TRINKETS[M].chance
 
 
 def plans():
@@ -178,6 +179,11 @@ def plans():
     out["carousel of four uses, half forgotten"] = replace(out["carousel of four uses"], forget=.5)
     out["carousel of four uses, 20 s shared"] = replace(out["carousel of four uses"], shared=20.)
     return out
+
+
+def scale_mark(factor):
+    """Let Mark of the Chosen start `factor` times as often as its tooltip says, in this process."""
+    TRINKETS[M] = replace(TRINKETS[M], chance=TOOLTIP_CHANCE * factor)
 
 
 def pairs(names):
@@ -662,6 +668,7 @@ class Study:
     seed: int
     zone: object = None
     trouble: bool = True
+    mark: float = 1.0
 
 
 def read(work, sv, workers):
@@ -703,6 +710,7 @@ _ready: dict = {}
 def _adopt(study):
     global _study
     _study = study
+    scale_mark(study.mark)
     _ready.clear()
     _ready["steps"] = _steps(fpl_build.load_model())    # a module, which Windows can't send to a worker
 
@@ -820,6 +828,7 @@ def main(argv=None):
     p.add_argument("--owned", action="store_true", help="play the pairs and exchanges of the six trinkets he owns")
     p.add_argument("--zone", help="give every pull the biomes of this zone, such as \"Dire Maul\"")
     p.add_argument("--demons", action="store_true", help="every enemy counts as a Demon")
+    p.add_argument("--mark", type=float, default=1., help="how often Mark of the Chosen starts, times its tooltip")
     p.add_argument("--pairs", nargs="+", help="play every pair of these trinkets, each also with the exchange for Essence")
     p.add_argument("--json", type=Path)
     a = p.parse_args(argv)
@@ -846,10 +855,11 @@ def main(argv=None):
     if a.only:
         chosen = {**(chosen if a.pairs else {}),
                   **{n: q for n, q in (chosen if a.owned else plans()).items() if n == base or any(x in n for x in a.only)}}
-    study = Study(visits, orders, spends, a.trials, a.seed, zone, trouble=not a.calm)
+    study = Study(visits, orders, spends, a.trials, a.seed, zone, trouble=not a.calm, mark=a.mark)
     found = run(study, chosen, a.workers, say)
     title = f"raised to level 60, hits times {a.raised:g}" if a.raised else "recorded visits"
     title += (f", biomes of {a.zone}" if a.zone else "") + (", every enemy a Demon" if a.demons else "")
+    title += f", Mark of the Chosen starting {a.mark:g} times as often" if a.mark != 1 else ""
     doc = dict(title=title, base=base,
                trials=a.trials, seed=a.seed, snapshot=template.base.snap.get("id"), visits=[(v.name, len(v.pulls)) for v in visits],
                summary=summary(found, base))
