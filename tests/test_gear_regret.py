@@ -1,5 +1,6 @@
 """What selling an owned item could cost, and the error of that difference: model/gear_regret.py."""
 import copy
+import math
 import unittest
 
 import checkout_paths  # noqa: F401
@@ -112,6 +113,13 @@ class GearRegret(unittest.TestCase):
                  for _, situation, goals in score_profile(m, self.data, {}, self.pulls)["regret"]}
         self.assertAlmostEqual(found[None], -9)
         self.assertAlmostEqual(found["enchant", worn["enchant_part"]["name"]], 0)
+
+    def test_a_repeat_that_lost_a_value_makes_no_loss_certain(self):
+        cape = item("Cape", "INVTYPE_CLOAK", item_id=12, Stamina=7)
+        made = repeats(self.data, Armor=[.04, .04])
+        del made[1]["survival"]["Armor"], made[1]["threat"]["Armor"], made[1]["outcomes"]["Armor"]
+        self.assertEqual(self.gaps([cape], made)[0]["balanced"]["se"], math.inf)
+        self.assertEqual(self.gaps([cape], [made[0], None])[0]["balanced"]["se"], math.inf)
 
     def test_two_copies_of_an_item_are_sold_together(self):
         pair = [item("Cape", "INVTYPE_CLOAK", item_id=12, Stamina=30, Armor=100) for _ in range(2)]

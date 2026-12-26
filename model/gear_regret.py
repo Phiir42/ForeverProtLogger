@@ -109,20 +109,27 @@ def gaps(model, data, inputs, pulls, inventory, repeats):
     place = {id(plan): k for k, plan in enumerate(plans)}
 
     def repeat(weights):
-        """Every plan's metrics with one repeat's stat values."""
+        """Every plan's metrics with one repeat's stat values, or None when the repeat lost a value they need."""
+        if not weights:
+            return None
         scorer = gear_sets.MeasuredPlans(model, data, {**inputs, "event_weights": weights}, worn, {},
                                           {None: inputs["CHAR"]}, pulls, gear_sets.GOALS)
-        return [metrics for _, metrics in scorer(plans)]
+        try:
+            return [metrics for _, metrics in scorer(plans)]
+        except (gear_sets.IncompleteTrials, model.SurvivalRateError):
+            return None
 
-    played = {source: [repeat(weights) for weights in made if weights] for source, made in repeats.items()}
+    # Leaving out a failed repeat would hide that the values are unstable, so then no difference is certain.
+    played = {source: [repeat(weights) for weights in made] for source, made in repeats.items()}
+    unstable = any(metrics is None for made in played.values() for metrics in made)
 
     def value(metrics, plan, goal):
         return metrics[place[id(plan)]][goal] if plan else 0.0
 
     out: dict = {}
     for (i, goal), (best, other) in pairs.items():
-        variance = 0.0
-        for made in played.values():
+        variance = math.inf if unstable else 0.0
+        for made in () if unstable else played.values():
             if len(made) > 1:
                 variance += jackknife_se([value(m, best[0], goal) - value(m, other[0], goal) for m in made]) ** 2
         out.setdefault(i, {})[goal] = dict(gap=best[1][goal] - other[1][goal], se=math.sqrt(variance),

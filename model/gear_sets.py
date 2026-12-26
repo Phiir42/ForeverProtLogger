@@ -283,7 +283,7 @@ class _PlanScorer:
         return groups
 
 
-class _IncompleteTrials(Exception):
+class IncompleteTrials(Exception):
     """One missing measurement invalidates comparisons across the entire search."""
 
 
@@ -296,7 +296,7 @@ def _resolve_values(model, inputs, pulls, changes, sheets, *, general, survival)
     """Price a gained or lost Krol'dok block heal with the rate model, as the item tooltips do, once per amount. Any
     other part without a trial still sends the whole search to the rate model."""
     if sheets or any(set(change) != {RESOLVE} for change in changes.values()):
-        raise _IncompleteTrials
+        raise IncompleteTrials
     amounts = {change[RESOLVE]: change for change in changes.values()}
     cost: dict[float, float] = {}
     values = mm.swap_values(model, {**inputs, "event_weights": None}, pulls, amounts, general=general, survival=cost)
@@ -320,7 +320,7 @@ class MeasuredPlans(_PlanScorer):
         rest = {k: {name: v for name, v in change.items() if name != RESOLVE} for k, change in changes.items()}
         outcomes = event_weights.outcomes(self.model, self.inputs, rest, sheets)
         if outcomes.keys() != changes.keys():
-            raise _IncompleteTrials
+            raise IncompleteTrials
         reference = self.inputs["event_weights"]["reference"]
         scores = []
         for k, plan in enumerate(plans):
@@ -357,7 +357,7 @@ def rank_plans(model, data, inputs, pulls, inventory, worn, pin=None):
         measured = MeasuredPlans(model, data, inputs, worn, {}, chars, pulls, GOALS)
         try:
             return _search_with(pin, inventory, worn, measured, count), GOALS
-        except (_IncompleteTrials, model.SurvivalRateError):
+        except (IncompleteTrials, model.SurvivalRateError):
             pass
     # The rate model starts from a sheet without use effects. Include them on both sides of each comparison.
     uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
