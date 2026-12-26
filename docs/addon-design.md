@@ -442,7 +442,7 @@ The rotation display is nine files that the `.toc` loads in this order. "`Rotati
 | `Rotation.lua` | The built-in orders, the spellbook read (`R.rebuild`), settings, and the record of your own casts (`R.onCast`). |
 | `RotationAdvice.lua` | Which ability comes next: cooldowns, mana, target lifetime, threat pressure, seal and Consecration choices, `R.pick`. |
 | `RotationProfile.lua` | Pull size: attackers counted from nameplates and threat, boss matching, `R.profile`. |
-| `RotationSolo.lua` | The order for playing alone, and the share of your mana above which its costly spells show. |
+| `RotationSolo.lua` | The order for playing alone or beside one priest outdoors, and the share of your mana above which its costly spells show. |
 | `RotationButtons.lua` | Action bar buttons: which button holds which spell or macro, the glow, `R.checkButtons`. |
 | `RotationBuffs.lua` | Out of combat: auras and blessings, the prep list, the talent line. |
 | `RotationPanel.lua` | The frame, `R.refresh`, the opener and the aura reminder. |
@@ -470,8 +470,12 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   mentions damage to an enemy or target is named on the frame: "Not ranked yet (rerun on the PC)". Placing it in the
   order needs the PC model.
 
-- **Playing alone.** When `IsInGroup` plainly returns false and the goal is Auto, `R.profile` hands out the solo order for 1
-  and for 2-4 enemies (`R.soloPlay.follow`). The header reads SOLO. The installed profile is used as before in a group,
+- **Playing alone or beside a priest.** When `IsInGroup` plainly returns false and the goal is Auto, `R.profile` hands out the
+  solo order for 1 and for 2-4 enemies (`R.soloPlay.follow`). The header reads SOLO. The same holds outside instances with
+  exactly one other player whose class is Priest (`S.company`), the only partner the study
+  (`research/docs/duo-play.md`) covers. If the client hides one of these answers in combat, the last plain one stands until a
+  loading screen or a change of the group. Threat warnings force Seal of Fury and Judgement as in any group, but a wide
+  threat lead doesn't leave out Consecration there. The installed profile is used as before in any other group,
   when the group can't be read, for 5 or more enemies, for a boss and with a chosen goal. It is also used for the rest of
   a pull once you target an elite fewer than 6 levels below you, or one whose level is hidden. The choice is made again at
   every refresh, so it follows you into and out of a group during a fight, within a quarter of a second.

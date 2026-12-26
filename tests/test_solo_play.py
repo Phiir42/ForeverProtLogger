@@ -1,4 +1,4 @@
-"""The order for playing alone (RotationSolo.lua) in the mock: when the panel takes it, what stays as installed, and the
+"""The order for playing alone or beside one priest outdoors (RotationSolo.lua) in the mock: when the panel takes it, what stays as installed, and the
 spells that the client shows only above a share of your hidden mana.
 
 The mock has no curves, so SETUP adds them. Whether the Forever client draws the cue above the share is an in-game check
@@ -55,6 +55,16 @@ SETUP = """
         local ui = Mock.addon.rotationView.ui
         return ui.cover:IsShown() and Mock.F.state[ui.coverIcon].vertex[4] or 0
     end
+"""
+
+
+# One priest is in the party, in the open world.
+PARTY = """
+    inGroup, inRaid, members, partner = true, false, 1, "PRIEST"
+    R.soloPlay.events:RegisterEvent("GROUP_ROSTER_UPDATE")
+    GetNumSubgroupMembers = function() return members end
+    ownClass = ownClass or UnitClass
+    UnitClass = function(unit) if unit == "party1" then return "", partner end return ownClass(unit) end
 """
 
 
@@ -186,6 +196,62 @@ class Solo(Base):
                 self.assertTrue(self.g.lua.eval("rawequal")(self.R.profile(self.R.d)[0], installed[at]), (state, n))
                 self.assertFalse(self.R.solo)
             self.g.lua.execute("R.pull = nil")
+
+    def follows(self):
+        """Whether the solo order is the one for 1 enemy and for 3."""
+        out = []
+        for n in (1, 3):
+            self.g.lua.execute(f"R.pull = {{ attackers = {n}, reads = {{}}, began = GetTime(), casts = 0, picks = 0 }}")
+            self.R.profile(self.R.d)
+            out.append(self.R.solo)
+        self.g.lua.execute("R.pull = nil")
+        self.assertEqual(out[0], out[1])
+        return out[0]
+
+    def test_beside_one_priest_outdoors_the_solo_order_shows(self):
+        g = self.begin(PARTY)
+        self.assertEqual(self.shown(), (CRUSADER, None, "SOLO"))
+        self.idle()
+        self.assertEqual(self.shown(), ("Wait", "Consecration", "SOLO"))
+        self.assertEqual(self.g.ns.rotationView.state.goal, "DEAL DAMAGE")
+        g.lua.execute("enemies = 5")
+        self.assertNotEqual(self.shown()[2], "SOLO")
+
+    def test_other_company_keeps_the_group_order(self):
+        g = self.begin(PARTY)
+        self.assertTrue(self.follows())
+        for state in ('partner = "ROGUE"', 'partner = "PALADIN"', "members = 2", "members = 4", "inRaid = true",
+                      'Mock.setInstance({ name = "Zul\'Farrak", type = "party" })'):
+            g.lua.execute(PARTY + state)
+            g.fire("GROUP_ROSTER_UPDATE")
+            self.assertFalse(self.follows(), state)
+            if "setInstance" in state:
+                g.lua.execute("Mock.leaveInstance()")
+        g.lua.execute(PARTY)
+        g.fire("GROUP_ROSTER_UPDATE")
+        self.assertTrue(self.follows())
+
+    def test_a_hidden_answer_keeps_the_last_plain_one_until_the_group_or_the_zone_changes(self):
+        for hide in ("UnitClass = function() return Mock.secret('string', 'name'), Mock.secret('string', 'class') end",
+                     "IsInInstance = function() return Mock.secret('boolean', 'in'), Mock.secret('string', 'kind') end",
+                     "GetNumSubgroupMembers = function() return Mock.secret('number', 'size') end"):
+            for event in ("GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD"):
+                g = self.begin(PARTY)
+                self.assertTrue(self.follows())
+                g.lua.execute(hide)
+                self.assertTrue(self.follows(), hide)
+                g.fire(event)
+                self.assertFalse(self.follows(), (hide, event))
+
+    def test_party_threat_beside_a_priest(self):
+        """A wide lead doesn't leave Consecration out. A threatened loss still asks for Judgement with Seal of Fury."""
+        g = self.begin(PARTY + "mode = 'Save mana'; R.pressure = function() return mode end")
+        self.idle()
+        self.assertEqual(self.shown(), ("Wait", "Consecration", "SOLO"))
+        self.assertEqual(self.g.ns.rotationView.state.goal, "DEAL DAMAGE")
+        g.lua.execute("mode = 'Recover threat'")
+        g.advance(12)
+        self.assertEqual((self.shown()[0], self.g.ns.rotationView.state.goal), ("Judgement", "RECOVER THREAT"))
 
     def test_group_state_is_followed_during_a_fight(self):
         g = self.begin()

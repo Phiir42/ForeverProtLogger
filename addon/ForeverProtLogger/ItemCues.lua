@@ -34,8 +34,9 @@ I.HEALTH_SHARE, I.MANA_SHARE = 0.30, 0.20
 --   fight  two enemies for HOLD seconds, or a boss: damage and buffs on your target
 --   ready  whenever it is ready in a pull: the scores count a cooldown under 5 minutes that way
 --   mana   under GEAR_MANA_SHARE of maximum mana
+-- few: outdoors, alone or as two, it is also worth it against FEW enemies or an elite.
 I.GEAR = {
-    [10455] = { name = "Chained Essence of Eranikus", seconds = 600, rule = "crowd" },
+    [10455] = { name = "Chained Essence of Eranikus", seconds = 600, rule = "crowd", few = true },
     [13382] = { name = "Cannonball Runner", seconds = 300, rule = "crowd" },
     [13143] = { name = "Mark of the Dragon Lord", seconds = 1800, rule = "crowd" },
     [13164] = { name = "Heart of the Scale", seconds = 1800, rule = "crowd" },
@@ -61,6 +62,10 @@ I.GEAR = {
 -- 0.196 that the scores count, and 1,216 ticks against 1,395. Without the boss part it is 33 uses and 1,153 ticks.
 -- That the same rule fits the defensive items is a judgement: the scores spend those mostly on 5 or more too.
 I.CROWD, I.HOLD, I.BOSS_WAIT = 5, 2, 5
+-- Simulated on 26 December 2026 for questing at level 55 (research/trinket_routes.py): used from 2 enemies, Chained Essence of
+-- Eranikus saves 1.3% of all time alone and 1.6% beside a priest. Kept for 2 enemies it is 0.3% faster than used on a
+-- single ordinary one. On an elite, used at once is 3.4% faster alone and 1.0% beside a priest.
+I.FEW = 2
 -- A judgement: half of the maximum leaves room for the restore, and pulls that end near it are common.
 I.GEAR_MANA_SHARE = 0.50
 
@@ -119,7 +124,7 @@ local function potion(kind)
 end
 
 local MANA_LOW, READY = string.format("Mana under %d%%", I.GEAR_MANA_SHARE * 100), "Ready to use"
-local GROUPED, BOSS = "Enemies grouped", "Boss fight"
+local GROUPED, BOSS, ELITE = "Enemies grouped", "Boss fight", "Elite enemy"
 -- Reads the bags and the worn items again: after a change of either or of a setting, and at the start of a pull.
 function I.gather()
     for i = #cues, 1, -1 do cues[i] = nil end
@@ -142,7 +147,7 @@ function I.gather()
             if item then
                 local mana = item.rule == "mana"
                 local cue = cueFor(id, item.name, mana and "mana" or "gear", mana and I.GEAR_MANA_SHARE or nil)
-                cue.seconds, cue.group, cue.rule = item.seconds, id, item.rule
+                cue.seconds, cue.group, cue.rule, cue.few = item.seconds, id, item.rule, item.few
                 cue.sub, cue.order = mana and MANA_LOW or READY, (mana and cue.share * 100 or 60) + slot / 100
                 cues[#cues + 1] = cue
             end
@@ -166,13 +171,13 @@ local function ready(cue, now)
 end
 
 -- Since when at least this many enemies have been on you, in the pull `pull`.
-local since, LIMITS = {}, { 2, I.CROWD }
+local since, LIMITS = {}, { I.FEW, I.CROWD }
 local function held(n, now)
     return since[n] ~= nil and now - since[n] >= I.HOLD
 end
 local function count(now)
     local p = R.pull
-    if since.pull ~= p then since.pull, since[2], since[I.CROWD] = p, nil, nil end
+    if since.pull ~= p then since.pull, since[I.FEW], since[I.CROWD] = p, nil, nil end
     local n = p and p.attackers or 0
     for _, limit in ipairs(LIMITS) do
         since[limit] = n >= limit and (since[limit] or now) or nil
@@ -180,10 +185,18 @@ local function count(now)
     return n
 end
 
+-- An elite you are fighting outdoors, alone or as two.
+local function elite(cue, attackers)
+    local S = R.soloPlay
+    return cue.few and attackers > 0 and S and S.company() and S.eliteTarget()
+        and read(UnitAffectingCombat, "target") ~= false or false
+end
+
 local function worth(cue, now, attackers)
     if cue.share then return true end                       -- the client decides on the hidden share
     if cue.rule == "ready" then return attackers > 0 end
-    if cue.rule == "fight" then return R.pull.boss == true or held(2, now) end
+    if cue.rule == "fight" then return R.pull.boss == true or held(I.FEW, now) end
+    if cue.few and held(I.FEW, now) and R.soloPlay and R.soloPlay.company() or elite(cue, attackers) then return true end
     return held(I.CROWD, now) or R.pull.boss == true and attackers > 0 and now - R.pull.began >= I.BOSS_WAIT
 end
 
@@ -209,14 +222,15 @@ end
 -- Gold for the first worn item to use now that costs no global cooldown, while the panel shows no other cast beside the
 -- main one; at most one main cast and one beside it are gold. Everything else that is not armed is blue.
 local paired, NONE = false, {}
-local function grade()
+local function grade(attackers)
     local taken = paired
     for _, cue in ipairs(cues) do
         if cue.on and not cue.share then
             local kind = "blue"
             note("item_gcd", cue.free == nil and "hidden" or cue.free and "none" or "takes one")
             if not taken and cue.free and cue.rule ~= "ready" then kind, taken = "gold", true end
-            local sub = cue.rule == "ready" and READY or R.pull.boss == true and BOSS or GROUPED
+            local sub = cue.rule == "ready" and READY or R.pull.boss == true and BOSS
+                or attackers < I.FEW and ELITE or GROUPED
             if kind ~= cue.kind or sub ~= cue.sub then
                 E.offer(cue.key, cue, false)                -- offered again below with the new colour and line
                 cue.kind, cue.sub = kind, sub
@@ -244,7 +258,7 @@ function I.refresh(now, over)
     end
     I.any = any
     for button in pairs(want) do want[button] = nil end
-    if any then grade() end
+    if any then grade(attackers) end
     if any and settings().buttons ~= false and R.buttonMap and UI then
         R.buttonMap()
         for _, cue in ipairs(cues) do

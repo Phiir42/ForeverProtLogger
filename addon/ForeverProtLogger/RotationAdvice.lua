@@ -675,7 +675,7 @@ local function advise(d, profile, now, mana, urgent)
     local low = plainNumber(hp) and plainNumber(max) and max > 0 and hp < max * LOW_HEALTH
     if profile.solo then
         local key = low and "survival" or "speed"
-        R.objective, R.active, R.cause = key, profile, low and "health under 50%" or "playing alone"
+        R.objective, R.active, R.cause = key, profile, low and "health under 50%" or "solo order"
         p.objectives, p.solo = p.objectives or {}, true         -- the saved pull says that this order was shown
         p.objectives[key] = true
         return profile
@@ -970,6 +970,8 @@ function R.pick(profile, d, now)
     local boss = profile.kind == "boss"
     pkBoss = boss
     if pkTarget then profile = advise(d, profile, now, pkMana, pkUrgent) end
+    -- Beside a priest a wide threat lead is no reason to leave Consecration out: without it a simulated fight takes 10% longer.
+    if profile.solo and R.mode == "Save mana" then R.mode = nil end
     -- Before the pull the first cast is the seal: Judgement needs one, and the enemy is not yet in Consecration's
     -- range. The profile's first seal is the one its order was searched with.
     if pkTarget and not R.pull and not pkSeal then

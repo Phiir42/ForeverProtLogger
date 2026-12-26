@@ -1,6 +1,6 @@
--- The order for playing alone. When you are not in a group, R.profile hands these orders to the panel in place of the
--- installed ones for 1 and for 2-4 enemies. In a group, and whenever the client doesn't say that you have none, nothing here
--- is used.
+-- The order for playing alone, and outdoors beside one priest. R.profile then hands these orders to the panel in place of the
+-- installed ones for 1 and for 2-4 enemies. In any other group, in a dungeon with company, and whenever the client doesn't
+-- say plainly which it is, nothing here is used.
 -- Part of the rotation display: Rotation.lua describes the whole and the table the files share.
 local _, ns = ...
 local L = type(ns) == "table" and ns.rotation
@@ -8,7 +8,7 @@ if not L then return end
 local R = L.R
 local FURY, CRUSADER, SHIELD, GROUND, HAMMER = L.FURY, L.CRUSADER, L.SHIELD, L.GROUND, L.HAMMER
 local JUDGE, SWIFT, STRIKE = L.JUDGE, L.SWIFT, L.STRIKE
-local call, plainNumber, settings, secret = L.call, L.plainNumber, L.settings, L.secret
+local call, plainNumber, plainString, settings, secret = L.call, L.plainNumber, L.plainString, L.settings, L.secret
 local S = {}
 R.soloPlay = S
 
@@ -16,6 +16,9 @@ R.soloPlay = S
 -- outdoor enemies up to three levels below you, mana, health and cooldowns carried along (research/docs/solo-play.md).
 -- Not confirmed by recorded fights played this way. Between 2 and 4 enemies these orders are faster than the installed one,
 -- also when enemies hit 1.3 and 1.6 times as hard, and no less safe overall (the same page has the deaths).
+-- Beside a priest, simulated on 26 December 2026 at level 55 with the enemies, pauses and priest of 15 fights in the Blasted
+-- Lands: 26.1 s of fighting and sitting a fight against 29.6 s with the group order, with the same health left
+-- (research/docs/duo-play.md). The priest was played as Shadow, as logged, and as a healer.
 S.ORDERS = {
     ["1 attacker"] = { CRUSADER, JUDGE, SWIFT, SHIELD, STRIKE, FURY, GROUND, HAMMER },
     ["2-4 attackers"] = { CRUSADER, JUDGE, SWIFT, SHIELD, STRIKE, FURY, GROUND },
@@ -35,13 +38,47 @@ function S.alone()
     return call("grouped", IsInGroup) == false
 end
 
-local function strongElite()
-    local p = R.pull
-    if p and p.elite then return true end
+-- Who is with you outdoors: "ALONE", the class of the one other player, or false in a larger group and inside an instance.
+-- Nil when the client hides an answer.
+local function readCompany()
+    local _, kind = call("solo_instance", IsInInstance)
+    if not plainString(kind) then return nil end
+    if kind ~= "none" then return false end
+    local grouped = call("grouped", IsInGroup)
+    if grouped == false then return "ALONE" end
+    local raid, n = call("raid", IsInRaid), call("party_size", GetNumSubgroupMembers)
+    if grouped == nil or raid == nil or not plainNumber(n) then return nil end
+    if raid or n ~= 1 then return false end
+    local _, class = call("solo_partner", UnitClass, "party1")
+    return plainString(class) and class or nil
+end
+
+-- The last plain answer stands while the client hides one in combat. A loading screen or a change of the group ends it.
+local company
+function S.company()
+    local seen = readCompany()
+    if seen ~= nil then company = seen end
+    return company
+end
+
+-- Whether the solo orders fit who is with you. Only a priest was simulated from logs. Made-up partners who only deal damage gain
+-- as well, but nobody has simulated a second tank or a partner whose crowd control Consecration would break.
+function S.fits()
+    return S.alone() or S.company() == "PRIEST"
+end
+
+-- Whether your target is an elite near your level.
+function S.eliteTarget()
     if not ELITE[call("solo_class", UnitClassification, "target")] then return false end
     local level, own = call("solo_level", UnitLevel, "target"), call("own_level", UnitLevel, "player")
     -- A level the client doesn't give, or shows as -1 (a skull), counts as near.
-    local strong = not plainNumber(level) or not plainNumber(own) or level < 1 or level > own - S.ELITE_BELOW
+    return not plainNumber(level) or not plainNumber(own) or level < 1 or level > own - S.ELITE_BELOW
+end
+
+local function strongElite()
+    local p = R.pull
+    if p and p.elite then return true end
+    local strong = S.eliteTarget()
     if p and strong then p.elite = true end
     return strong
 end
@@ -69,7 +106,7 @@ end
 -- The profile to follow in place of the installed one. A goal chosen in settings keeps the installed orders.
 function S.follow(profile, d)
     local own = d.solo and d.solo[profile]
-    if own and (settings().objective or "auto") == "auto" and S.alone() and not strongElite() then return own end
+    if own and (settings().objective or "auto") == "auto" and S.fits() and not strongElite() then return own end
     return profile
 end
 
@@ -111,7 +148,8 @@ local events = CreateFrame("Frame")
 S.events = events
 pcall(events.RegisterUnitEvent, events, "UNIT_POWER_UPDATE", "player")
 pcall(events.RegisterEvent, events, "GROUP_ROSTER_UPDATE")
+pcall(events.RegisterEvent, events, "PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(_, event)
-    if event == "GROUP_ROSTER_UPDATE" then R.dirty, R.auras_changed = true, true
-    else S.color() end
+    if event == "UNIT_POWER_UPDATE" then S.color()
+    else company, R.dirty, R.auras_changed = nil, true, true end
 end)

@@ -390,8 +390,8 @@ local function installedProfile(d, s)
     return d.profiles[1], "default"
 end
 
--- The profile that the panel follows and why, as "auto", "boss" and so on. Alone it is the solo order for that pull size,
--- where there is one (RotationSolo.lua), and R.solo is true.
+-- The profile that the panel follows and why, as "auto", "boss" and so on. Alone, and outdoors beside one priest, it is the solo
+-- order for that pull size, where there is one (RotationSolo.lua), and R.solo is true.
 function R.profile(d, s)
     local profile, why = installedProfile(d, s)
     if R.soloPlay then profile = R.soloPlay.follow(profile, d) end

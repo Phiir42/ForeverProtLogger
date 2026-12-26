@@ -279,7 +279,7 @@ A row on the panel, and a coloured highlight on the item's action bar button if 
 |---|---|
 | Health potion (red) | Under 30% health, simulated at about one a dungeon run |
 | Mana potion (blue, off by default) | Under 20% mana, simulated at all five carried in a run |
-| Worn item with area damage or a defensive effect, such as Chained Essence of Eranikus (gold or blue) | Five enemies on you for 2 seconds, or 5 seconds into a boss pull |
+| Worn item with area damage or a defensive effect, such as Chained Essence of Eranikus (gold or blue) | Five enemies on you for 2 seconds, or 5 seconds into a boss pull. Outdoors, alone or with one other player, Chained Essence of Eranikus needs only two enemies, or an elite near your level |
 | Worn item that raises your damage (gold or blue) | Two enemies on you for 2 seconds, or a boss |
 | Worn item with a cooldown under 5 minutes (blue) | Whenever it is ready |
 | Worn item that restores mana (blue) | Under 50% mana |

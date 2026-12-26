@@ -52,6 +52,25 @@ Might, Wisdom and Kings on you are within 1% of each other in time, and Kings le
 | Alone, enemies an hour | +4 ± 4% | +8 ± 3% | +8 ± 3% | -6 ± 3% |
 | Health left in the worst of 20 at once | 77% | 50% | 24% | 0% |
 
+### Beside another partner
+
+The solo order against the group order, with made-up partners who never heal and never run out of mana, in the measured mix of
+fights (240 routes a row). Partner: damage a second on your target and on each other enemy. The last column adds up, over all
+enemies, the seconds in which one has more than 110% of your threat for the partner: group order, then solo order.
+
+| Partner | Fighting and sitting saved | Seconds an enemy prefers the partner, a fight |
+|---|---:|---:|
+| The Shadow priest as logged, 96 and 28 | 11.8 ± 0.4% | 3.5, 0.4 |
+| The same priest as a healer, 103 and 0 | 12.4 ± 0.4% | 0.05, 0.00 |
+| 40 and 0 | 15.1 ± 0.6% | 0.04, 0.00 |
+| 300 and 0 | 7.8 ± 0.4% | 0.5, 0.1 |
+| 150 and 75 | 10.5 ± 0.5% | 9.7, 4.1 |
+| 150 and 150 | 8.7 ± 0.3% | 16.8, 7.2 |
+
+The health left is within 2% for every row. The solo order holds the other enemies better because the group order has no
+Consecration below five enemies. Nobody ran a second tank, a partner whose crowd control breaks on damage, or two partners, so
+the combat panel uses the solo order beside a priest only.
+
 ## What it can't tell
 
 - **Nothing attacks the partner.** The report counts the seconds in which an enemy's threat for the partner is above 110% of
