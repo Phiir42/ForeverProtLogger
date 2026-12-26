@@ -555,6 +555,12 @@ def addon_rates():
     return out
 
 
+def struck_cooldowns():
+    """{item id: seconds} of the known table's pauses between "when struck" procs, for ItemEstimate.lua."""
+    return {int(item_id): float(row["cooldown_s"]) for item_id, row in known_rates().items()
+            if row.get("trigger") == "struck" and row.get("cooldown_s")}
+
+
 def rate_sd(effect):
     """Relative standard error of an effect's value: judged_sd where the effect itself is an assumption
     (model/item_judgements.py), else that of a proc's rate (0 for an effect that isn't a proc)."""

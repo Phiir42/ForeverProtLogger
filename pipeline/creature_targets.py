@@ -3,7 +3,7 @@
 from dataclasses import replace
 from functools import lru_cache
 
-from pipeline import dungeon_tips
+from pipeline import creature_races, dungeon_tips
 
 UNDEAD_OR_DEMON = frozenset(("Undead", "Demon"))      # Exorcism and Holy Wrath (Wowhead /forever spells 879, 2812)
 UNDEAD = frozenset(("Undead",))                      # Turn Undead (Wowhead /forever spell 2878)
@@ -13,6 +13,20 @@ UNDEAD = frozenset(("Undead",))                      # Turn Undead (Wowhead /for
 def creature_types():
     """{creature ID: type} for the Undead and Demon creatures of config/creature_types.txt."""
     return dungeon_tips.creature_types()
+
+
+def shares(native_pulls):
+    """{"Undead": share, "Demon": share} of the attackers of the given log pulls, or None when none of them is listed
+    (outdoor pulls, dungeons missing from the list), where the addon's own readings are the better source."""
+    found = creature_races.shares(native_pulls, creature_types())
+    return {kind: found.get(kind, 0.0) for kind in sorted(UNDEAD_OR_DEMON)} if found else None
+
+
+def history_shares(weighted_rows):
+    """The same over dungeon history rows [(weight, row)]. Always given: a dungeon enemy that is not listed counts as
+    neither, also in a dungeon missing from the list."""
+    found = creature_races.history_shares(weighted_rows, creature_types())
+    return {kind: found.get(kind, 0.0) for kind in sorted(UNDEAD_OR_DEMON)}
 
 
 def typed_cases(full, kinds, target_only=False):

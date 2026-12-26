@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- The ability order and the seal before the pull are compared together. The PC settled the order first, always after Seal
+  of Fury. At level 60 against 2 to 4 enemies that missed an order that, after Seal of the Crusader, makes 3% more threat for 1%
+  less damage in the simulator.
+- Boss pulls projected for Blackmaw Hold hold its seven bosses, with the health and hits of public logs. They held ordinary
+  elites, which have less than half the health and hit two thirds as hard.
+- Argent Defender's block effect counts about a third as often as before, and at most every 20 seconds, as public logs and the
+  game files show. The PC had guessed its rate. The Lion Horn of Stormwind and Maw of Min'loth get their pauses of 60 and
+  3 seconds, and the tooltip's own estimates respect such pauses for every item the PC knows one for.
+- Agility's critical chance follows your level. At 55 the PC used the level 60 value because your saves had not shown it yet,
+  so the critical chance from Agility counted a tenth too little. Swapping a trinket with critical chance no longer
+  distorts it either.
+- Attack power against one creature type counts only against that type. Shard of the Splithooves had its 21 attack power
+  against Demons counted against every enemy, while its tooltip said "Not counted". In dungeons, the share of Undead and
+  Demons now comes from the enemies you fought there, not from the last ones you met outdoors. The tooltip no longer calls
+  the Shard's health regeneration "Not counted" either.
 - Item lines that strengthen Seal or Judgement of the Crusader (Libram of Fervor, some PvP gauntlets) count only what
   they add. They were also paid for opening with Seal of the Crusader, which you can do without them.
 - Librams that change an ability have steady scores, with a margin. On 25 December, Libram of Law and Sentinel's Libram
@@ -106,6 +121,11 @@
 - The Holy Shield hit that Shieldsworn adds to Holy Strike now counts its critical hits: 0.3 to 0.9% more threat in the plan.
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
+
+## 0.5.165 (2026-12-26)
+
+- The rotation panel shows the boss order when you target one of Blackmaw Hold's seven bosses. The addon didn't know them
+  as bosses before the pull and showed the order for the number of enemies.
 
 ## 0.5.164 (2026-12-25)
 

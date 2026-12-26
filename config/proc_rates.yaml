@@ -178,6 +178,10 @@
 13198: {name: "Hurd Smasher", ppm: 2, spell: 17308, source: "EV-0177", trigger: hit}
 13204: {name: "Bashguuder", ppm: 3, spell: 17315, source: "observed", trigger: hit}
 13218: {name: "Fang of the Crystal Spider", ppm: 1.05, spell: 17331, source: "observed", trigger: hit}
+# wowsims/forever's 0.5 a minute is priced on the attacker's swing: 1.67% of the hits that hurt you at a 2.0 s swing. Their
+# EV-0126 counts 86 procs in 4,758 such hits (1.8%, Undead included, 4 wearers, shortest gap 20.8 s). Undead set it off
+# twice as often (tooltip), which isn't counted: the score is a little low where many enemies are Undead.
+13243: {name: "Argent Defender", chance: 0.0167, cooldown_s: 20, spell: 17350, source: "observed", trigger: struck, buff: 17351}
 13246: {name: "Argent Avenger", ppm: 1.05, spell: 17352, source: "EV-0126", trigger: hit}
 13285: {name: "The Blackrock Slicer", ppm: 1.95, spell: 17407, source: "EV-0136", trigger: hit}
 13286: {name: "Rivenspike", ppm: 1.95, spell: 17315, source: "observed", trigger: hit}
@@ -199,6 +203,8 @@
 14531: {name: "Frightskull Shaft", ppm: 3, spell: 18633, source: "observed", trigger: hit}
 14541: {name: "Barovian Family Sword", ppm: 1.9, spell: 18652, source: "EV-0179", trigger: hit}
 14555: {name: "Alcor's Sunrazor", ppm: 1.95, spell: 18833, source: "EV-0221", trigger: hit}
+# The pause is in the Wowhead tooltip (config/candidates/levels_48_60.yaml) and wowsims/forever's items_trinkets.go
+14557: {name: "The Lion Horn of Stormwind", chance: 0.05, cooldown_s: 60, source: "tooltip", trigger: struck}
 14576: {name: "Ebon Hilt of Marduk", ppm: 1.95, spell: 18656, source: "EV-0234", trigger: hit}
 15418: {name: "Shimmering Platinum Warhammer", ppm: 2, spell: 19874, source: "observed", trigger: hit}
 15814: {name: "Hameya's Slayer", ppm: 1.05, spell: 16406, source: "observed", trigger: hit}
@@ -254,7 +260,7 @@
 274425: {name: "White Obsidian Wand", ppm: 3.75, spell: 1294055, source: "EV-0119", trigger: hit}
 274484: {name: "Axe of Inevitable Ruin", ppm: 2.1, spell: 1294226, source: "EV-0136", trigger: hit}
 274603: {name: "Dreadfrost Saber", chance: 1, spell: 1294939, source: "client data", trigger: hit, buff: 1294940}
-274608: {name: "Maw of Min'loth", chance: 0.1, spell: 1295064, source: "client data", trigger: struck, buff: 1295065}
+274608: {name: "Maw of Min'loth", chance: 0.1, cooldown_s: 3, spell: 1295064, source: "client data", trigger: struck, buff: 1295065}
 274952: {name: "Jom-jom's Gabbar", ppm: 1.85, spell: 1295736, source: "observed", trigger: hit}
 274963: {name: "Rot-Covered Harpoon", ppm: 1.45, spell: 1295744, source: "EV-0122", trigger: hit}
 275439: {name: "Blunderflame Bone Bow", ppm: 1.95, spell: 1296730, source: "observed", trigger: hit}

@@ -185,9 +185,9 @@ conversions:
   ARMOR_PER_AGI: 2
   STR_PER_BV: 20            # block value per Strength
   AP_PER_DPS: 14            # attack power per point of weapon damage per second
-  AGI_PER_CRIT: 20          # model fallback (Classic level 60); measured ~15.8 at level 48
+  AGI_PER_CRIT: 20          # Classic level 60, for an export without a level; else crit_per_stat_by_level
   AGI_PER_DODGE: 20
-  INT_PER_SPELL_CRIT: 54    # model fallback (Classic level 60); measured ~48 at level 48
+  INT_PER_SPELL_CRIT: 54    # Classic level 60, for an export without a level; else crit_per_stat_by_level
   SPI_REGEN: 0.125          # mana per second = Spirit / 8 + 6.25 (GetManaRegen, 270 snapshots, levels 48 to 54)
   REGEN_BASE: 6.25
   DEFENSE_PER_PCT: 25       # 0.04% dodge, parry, block and miss per defense point
@@ -200,6 +200,17 @@ conversions:
   ARMOR_K_PER_LEVEL: 85     # attackers of levels 15 to 48 (docs/parser-validation.md)
   HSTRIKE_NORM_SPEED: 2.4   # Holy Strike's weapon damage counts attack power / 14 x 2.4 s, not x the weapon's speed
   C_HSTRIKE_TARGET: 0.4286  # share of Judgement of the Crusader's value a Holy Strike gains (3/7; logs, four debuff ranks)
+
+# Agility per 1% melee crit and Intellect per 1% spell crit rise with your level. Straight lines through the values of
+# single snapshot-to-snapshot changes at levels 48 to 54 (Agility 15.82, 16.05, 16.50, 16.75, 16.98, 17.45, 17.67;
+# Intellect 48.08, 48.78, 50.00, 50.76, 51.28, 52.63, 53.19), which they fit within 0.09 and 0.27. Used at a level whose
+# snapshots don't measure the value, or measure one further than `tolerance` (a share, a judgement) from the line.
+# Levels above 54 are extrapolated: Agility gives 19.6 at 60 against Classic's 20.
+crit_per_stat_by_level:
+  tolerance: 0.04
+  lines:
+    AGI_PER_CRIT: {at_54: 17.69, per_level: 0.315}
+    INT_PER_SPELL_CRIT: {at_54: 53.28, per_level: 0.869}
 
 # Rating points per 1% (per point for defense). The snapshot's own ratings (rating / bonus) win.
 ratings_per_pct:
@@ -253,7 +264,8 @@ item_stats_ignored:          # known, not modelled
   - ITEM_MOD_FROST_DAMAGE_DONE_SHORT
   - ITEM_MOD_NATURE_DAMAGE_DONE_SHORT
   - ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT
-  - ITEM_MOD_HEALTH_REGEN_SHORT
+  - ITEM_MOD_HEALTH_REGEN_SHORT         # scored from its tooltip line
+  - ITEM_MOD_ATTACK_POWER_VS_DEMON_SHORT      # scored from its tooltip line, by the share of Demons (item 10659)
   - ITEM_MOD_SPELL_HEALING_DONE_SHORT
   - ITEM_MOD_DAMAGE_PER_SECOND_SHORT
   - RESISTANCE1_NAME             # Holy resistance: nothing in a dungeon deals Holy damage to you

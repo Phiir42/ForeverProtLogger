@@ -42,7 +42,8 @@ def _catalog_lines(level):
     they count only with the whole set worn, which the estimate of one item does not price."""
     if level is None:
         return []
-    return [(line, it["id"], it["name"]) for it in item_catalog.items_near(level) for line in it.get("lines") or []]
+    return [(line, it["id"], it["name"]) for it in item_catalog.items_near(level)
+            for line in (*(it.get("lines") or ()), *item_catalog.conditional_lines(it))]
 
 
 def _read(level, judge=True):

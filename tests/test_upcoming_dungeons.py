@@ -364,6 +364,19 @@ class Projection(unittest.TestCase):
         trash = out["rows"][0]["enemies"][1]["kind"]["hit"]
         self.assertAlmostEqual(out["rows"][0]["enemies"][0]["raw"], trash * up.FOREVER_BOSS_RATIO)
 
+    def test_blackmaw_holds_boss_pulls_hold_its_bosses(self):
+        # Its catalog listed none, so a projected boss pull there held elite trash (assessment of 25 December 2026).
+        creatures = up.load_catalog()["Blackmaw Hold"]
+        self.assertEqual(sum(c["boss"] for c in creatures), 7)
+        boss = dict(row(profile="Old Boss", enemies=[enemy(name="Old Boss", hp=20000, party=16000), enemy()]),
+                    t0=5.0)
+        out = up.project("Blackmaw Hold", creatures, [("s1", boss)], KINDS, self.fit)
+        first, add = out["rows"][0]["enemies"]
+        self.assertEqual(first["name"], "Withermaw")
+        self.assertAlmostEqual(first["raw"], up.LOGGED_BOSS["Blackmaw Hold"]["hit"])
+        self.assertAlmostEqual(first["hp"], up.STANDARD_ELITE[58] * up.LOGGED_BOSS["Blackmaw Hold"]["multiplier"] / 3)
+        self.assertIn(add["raw"], up.LOGGED_TRASH_HIT["Blackmaw Hold"].values())
+
     def test_classic_class_and_forever_share(self):
         fit = dict(self.fit, classes={})
         # Cleft Scorpid (7078) and Stonevault Oracle (4852) of Uldaman are not in the catalog.

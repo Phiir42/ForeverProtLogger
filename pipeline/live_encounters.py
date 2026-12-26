@@ -98,6 +98,13 @@ def recorded_tiebreak(cases, keys, mana_value, seed):
     blocks = [[measure(cases, key, mana_value, CHECK_RUNS, seed + k * stride) for key in keys]
               for k in range(CHECK_BLOCKS)]
 
+    chosen, rows = paired_winner(blocks, keys)
+    sampling_errors.compare("order tiebreak", keys, rows, chosen, blocks)
+    return chosen, rows
+
+
+def paired_winner(blocks, keys):
+    """recorded_tiebreak's rule on seed blocks of rows, one for each key in order: (winning key, pooled rows)."""
     def diff(i, field):
         d = [b[i][field] - b[0][field] for b in blocks]
         mean = sum(d) / len(d)
@@ -112,8 +119,33 @@ def recorded_tiebreak(cases, keys, mana_value, seed):
         rows[i].update(tiebreak_cost=cost, tiebreak_cost_se=cost_se, tiebreak_gain=gain, tiebreak_gain_se=gain_se)
         if cost < -2 * cost_se or (cost <= 2 * cost_se and gain > 2 * gain_se and gain > 0):
             winners.append((cost < -2 * cost_se, -cost if cost < -2 * cost_se else 0., gain, i))
-    chosen = keys[max(winners)[3]] if winners else keys[0]
-    sampling_errors.compare("order tiebreak", keys, rows, chosen, blocks)
+    return (keys[max(winners)[3]] if winners else keys[0]), rows
+
+
+def strike_first(order):
+    """The order with Holy Strike moved to just before Seal of Fury where it comes later, else the order itself. The
+    seal set before the pull is still up then, so the strike comes sooner and the seal is renewed after it."""
+    if ps.STRIKE not in order or ps.FURY not in order or order.index(ps.STRIKE) < order.index(ps.FURY):
+        return order
+    others = tuple(s for s in order if s != ps.STRIKE)
+    i = others.index(ps.FURY)
+    return others[:i] + (ps.STRIKE,) + others[i:]
+
+
+def opening_tiebreak(cases, keys, mana_value, seed):
+    """Compare orders each with its own seal before the pull (prepull_check, prepull_pick), on the same dice, by
+    recorded_tiebreak's rule: the order search plays Seal of Fury before every pull, so an order that is only better
+    after Seal of the Crusader ties there. At level 60 with 2 to 4 enemies the search's pick with its better seal
+    cost 0.9% more survival and made 3% less threat than Holy Strike before Seal of Fury with Crusader (26 December
+    2026, 302 pulls). keys[0] is the order that stays unless another wins. Returns (key, rows)."""
+    played = []
+    for key in keys:
+        check, pairs = _prepull(cases, key, mana_value, seed)
+        crusader = prepull_pick([check])["pick"] == ps.CRUSADER
+        played.append([pair[crusader] for pair in pairs])
+    blocks = [list(rows) for rows in zip(*played, strict=True)]
+    chosen, rows = paired_winner(blocks, keys)
+    sampling_errors.compare("order with its opening seal", keys, rows, chosen, blocks)
     return chosen, rows
 
 
@@ -236,9 +268,11 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
     return row
 
 
-def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
+def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None, opening=False):
     """Choose the band's order: the best variant of the current choice in both of two independent batches, else the
     current choice. Orders tied in both batches are replayed on the recorded pulls (recorded_tiebreak) when given.
+    With opening, the pick is then compared there with the current choice, and each of them with Holy Strike before
+    Seal of Fury, every order with its own seal before the pull (opening_tiebreak).
     The pick is then checked by removing each spell in turn and confirmed with confirm runs. A choice marked held
     (the whole-run pick, run_orders) is kept: it is measured and its removals are reported, but no variant played
     one pull at a time replaces it, and the faults the removals find are reported as single_pull_faults."""
@@ -265,6 +299,13 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
         broken, rows = recorded_tiebreak(recorded(), keys_in, mana_value, 2*len(cases)*runs + CONFIRM_RUNS * 7000)
         tiebreak = dict(rows=rows, chosen=broken, changed=broken != selected)
         selected = broken
+    if recorded is not None and opening:
+        rivals = [(order(k[0]), k[1]) for k in (selected, initial) for order in (tuple, strike_first)]
+        keys_in = list(dict.fromkeys(rivals))
+        if len(keys_in) > 1:
+            broken, rows = opening_tiebreak(recorded(), keys_in, mana_value, 2*len(cases)*runs + CONFIRM_RUNS * 9000)
+            if broken != selected:
+                tiebreak, selected = dict(rows=rows, chosen=broken, changed=True, opening=True), broken
 
     def paired(key):
         a, b = (score(*key, i) for i in range(2))
@@ -802,7 +843,8 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
             return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
                     for key in (first, selected)]
 
-        checked = compare(cases, start, cumulative["mana_value"], confirm, recorded=qualifying)
+        checked = compare(cases, start, cumulative["mana_value"], confirm, recorded=qualifying,
+                          opening=not boss and ps.CRUSADER in base.spells)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
                        installed=bool(start.get("installed")))
         if exorcism is not None and band not in EXORCISM_LEFT_OUT and not checked["faults"]:
@@ -850,6 +892,15 @@ def prepull_check(full, key, mana_value, seed):
     mean change in threat per pull net of mana (mana_value threat per point) and `costs` the change in survival
     cost (damage taken without the healer). prepull_pick pools the blocks of several bands, because the addon
     picks the seal before it knows how many enemies will join; the boss band's check decides the boss opener alone."""
+    check, pairs = _prepull(full, key, mana_value, seed)
+    # The pick pools several bands (prepull_pick), so none is recorded for one band.
+    sampling_errors.compare("seal before the pull", (ps.FURY, ps.CRUSADER), (check["fury"], check["crusader"]), None,
+                            pairs)
+    return check
+
+
+def _prepull(full, key, mana_value, seed):
+    """prepull_check's result and its (Fury, Crusader) rows of each seed block."""
     crusader = [(w, (sheet, enc, replace(start, seal=ps.CRUSADER) if start.seal == ps.FURY else start))
                 for w, (sheet, enc, start) in full]
     stride = max(1, len(full)) * CHECK_RUNS
@@ -860,10 +911,8 @@ def prepull_check(full, key, mana_value, seed):
         gains.append(b["threat"] * b["seconds"] - a["threat"] * a["seconds"] - mana_value * (b["spend"] - a["spend"]))
         costs.append(survival(b) - survival(a))
     fury, crusader_row = pooled([a for a, _ in pairs]), pooled([b for _, b in pairs])
-    # The pick pools several bands (prepull_pick), so none is recorded for one band.
-    sampling_errors.compare("seal before the pull", (ps.FURY, ps.CRUSADER), (fury, crusader_row), None, pairs)
-    return dict(fury=fury, crusader=crusader_row, gains=gains,
-                costs=costs, weight=sum(w for w, _ in full), pulls=len(full), runs=CHECK_RUNS * CHECK_BLOCKS)
+    return dict(fury=fury, crusader=crusader_row, gains=gains, costs=costs, weight=sum(w for w, _ in full),
+                pulls=len(full), runs=CHECK_RUNS * CHECK_BLOCKS), pairs
 
 
 def prepull_pick(checks):

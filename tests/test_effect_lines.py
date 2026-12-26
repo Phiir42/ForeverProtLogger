@@ -10,6 +10,7 @@ from model import biomes
 from model import encounter_scores
 from pipeline import fpl_common
 from pipeline import fpl_items
+from pipeline import score_tables
 from model import item_catalog
 from model import item_effects as ie
 from model import line_values
@@ -174,6 +175,19 @@ class EveryLineCounted(unittest.TestCase):
         for key in assumed:
             self.assertGreater(got[place[key] - 1], 0, key)
 
+    def test_a_catalog_items_bonus_against_one_creature_type_has_a_value(self):
+        """Shard of the Splithooves read "Not counted: +21 Attack Power against Demons" in game: the catalog holds the
+        bonus as a number beside the item's stats, not as a line."""
+        shard = "Equip: +21 Attack Power against Demons."
+        lines = dict(line_values.known_lines(55))
+        self.assertIn(shard, lines)
+        self.assertEqual(ie.stats_for(lines[shard], rates(types={"Demon": 0.5})), {"Attack power": 10.5})
+        self.assertEqual(ie.stats_for(lines[shard], rates(types={"Beast": 1.0})), {})
+        for it in item_catalog.read()["items"]:
+            for line in item_catalog.conditional_lines(it):
+                for effect in ie.parse(line) or [{}]:
+                    self.assertIn(effect.get("only_vs"), it["stats_vs"], line)
+
     def test_every_line_the_model_reads_has_a_value_for_the_addon(self):
         """line_values.values_for drops a line whose stats have no weight; with every model stat and item channel
         weighed, none may drop, so the in-game estimate never shows a read line as not counted."""
@@ -251,6 +265,21 @@ class Judgements(unittest.TestCase):
         rec = fpl_items.item_record(ring, fpl_common.load_constants(), {}, 60)
         self.assertEqual((rec["stats"]["Attack power"], len(rec["effects"]), rec["unscored"]), (38, 1, []))
 
+    def test_a_bonus_against_one_creature_type_is_not_a_permanent_stat(self):
+        """Shard of the Splithooves counted its 21 Attack Power against every enemy, and its stat token as not scored."""
+        shard = dict(name="Shard of the Splithooves", item_id=10659,
+                     stats={"ITEM_MOD_MANA_REGENERATION_SHORT": 6, "ITEM_MOD_HEALTH_REGEN_SHORT": 6,
+                            "ITEM_MOD_ATTACK_POWER_VS_DEMON_SHORT": 21},
+                     tooltip=[dict(l=line) for line in (
+                         "Shard of the Splithooves", "Equip: Restores 6 Mana per 5 sec.",
+                         "Equip: Restores 6 Health per 5 sec.", "Equip: +21 Attack Power against Demons.")])
+        rec = fpl_items.item_record(shard, fpl_common.load_constants(), {}, 55)
+        self.assertEqual((rec["stats"], rec["unscored"]), ({"MP5": 6}, []))
+        self.assertEqual([(e["kind"], e.get("only_vs")) for e in rec["effects"]], [("heal", None), ("stats", "Demon")])
+        # The addon's estimate notes every token it has no weight for, unless this list says a line covers it.
+        self.assertLessEqual({"ITEM_MOD_HEALTH_REGEN_SHORT", "ITEM_MOD_ATTACK_POWER_VS_DEMON_SHORT"},
+                             set(score_tables.stats_twice(fpl_common.load_constants())))
+
 
 class ControlAndSummons(unittest.TestCase):
     def test_physical_damage_at_a_block_is_priced_as_a_shield_spike(self):
@@ -270,6 +299,10 @@ class ControlAndSummons(unittest.TestCase):
         # the same uptime on one of two enemies: a quarter of the damage is spells; half of the enemies are
         # Humanoids, which lose half their swings' damage
         self.assertAlmostEqual(silence / disarm, 0.25 / (0.75 * 0.5 * 0.5))
+        # Inside dungeons only the Undead and Demon shares are known, which read as no Humanoid at all: half of the rest.
+        for types, armed in ((dict(Undead=0.2, Demon=0.0), 0.4), (dict(Humanoid=0.7, Beast=0.3), 0.7), (dict(Beast=1.0), 0)):
+            typed = ie.stats_for(ie.parse("Chance on hit: Disarm target's weapon for 6 sec."), dict(r, types=types))
+            self.assertAlmostEqual(typed.get("Incoming damage (%)", 0.0), disarm * armed / 0.5)
         self.assertLess(silence, 0)
         self.assertEqual(ie.stats_for(ie.parse("Chance on hit: Disarm target's weapon for 6 sec."),
                                       rates(n_mobs=1, boss=True)), {})
