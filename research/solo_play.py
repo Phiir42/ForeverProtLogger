@@ -34,7 +34,7 @@ from pipeline.replay_experiment import load_orders
 GATHER = 5.            # seconds to reach each further enemy of a pull, an assumption
 RETRIBUTION, DEVOTION = "Retribution", "Devotion"
 RANK_1 = f"{ps.GROUND} (Rank 1)"
-COSTLY = ps.GROUND, RANK_1, ps.HAMMER
+COSTLY = ps.GROUND, RANK_1, ps.HAMMER, ps.EXORCISM, ps.HOLY_WRATH
 RIGHTEOUS = "Seal of Righteousness"
 KINGS, MIGHT, WISDOM = "Blessing of Kings", "Blessing of Might", "Blessing of Wisdom"
 ENEMIES = locations.INPUTS / "solo-enemies.json"
@@ -142,7 +142,8 @@ def mob(enemy, arrive):
     hits = tuple((arrive + 8. * k, 8. * enemy["other"] * UNDERSTATED) for k in range(1, 100)) if enemy["other"] else ()
     return ps.Mob(level=enemy["level"], name=enemy["name"], hp=enemy["hp"], armor=enemy["armor"],
                   swing=enemy["raw"] * UNDERSTATED,
-                  speed=enemy["speed"], swing_uptime=max(.05, enemy["uptime"]), arrive=arrive, other_hits=hits)
+                  speed=enemy["speed"], swing_uptime=max(.05, enemy["uptime"]), arrive=arrive, other_hits=hits,
+                  creature_type=enemy.get("type"))
 
 
 def meet(rng, enemies, level, count, first=0.):
@@ -173,6 +174,28 @@ class Plan:
     eat: float = .6
     blessing: str = KINGS
     feed: float = 0.       # Cannibalize after a fight when mana or health is under this share. 0 never
+    gift: str = WISDOM     # your blessing on a partner
+
+
+@dataclass(frozen=True)
+class Partner:
+    """A priest who fights beside you: damage on your target while not healing you, and heals on you alone. Both spend one
+    mana pool, carried from fight to fight. Your partner is never attacked here; Result.at_risk counts the seconds an
+    enemy would rather attack your partner."""
+    healer: ps.Healer          # sized for your health (pull_healer.sized_for)
+    mana: float
+    dps: tuple                 # damage a second while attacking, against 1, 2, ... enemies. The last holds for more
+    price: float               # mana a point of that damage costs
+    wand: float                # damage a second without mana
+    delay: float               # seconds from your first contact to your partner's first damage
+    regen: float               # mana a second between fights, standing
+    active: float              # mana a second during a fight
+    drink: float               # mana a second while sitting
+    sits: float                # share of mana under which your partner sits down to drink
+    saves: float = .2          # share of mana kept for heals: below it your partner only uses the wand
+    hits: float = .5           # attacks a second that Judgement of Wisdom can answer
+    gifts: dict = field(default_factory=dict, compare=False)     # {your blessing: mana a second it adds}
+    hot_cast: float = 1.5      # seconds a heal over time takes
 
 
 @dataclass(frozen=True)
@@ -214,6 +237,11 @@ class Kit:
     blessings: dict = field(default_factory=dict, compare=False)     # {blessing: what it changes on the sheet}
     righteous: Righteous | None = None
     corpses: float = 0.           # share of the fights that leave a corpse for Cannibalize. 0 without the racial
+    counts: tuple = ()            # numbers of enemies to draw a fight's from, instead of PACK_SHARE
+    pauses: tuple = ()            # seconds between fights to draw from, instead of pause
+    elites: tuple = ()            # elite enemies, and the share of the single fights that are against one of them
+    elite_share: float = 0.
+    partner: Partner | None = None
 
     def blessed(self, blessing):
         delta = self.blessings.get(blessing)
@@ -259,9 +287,10 @@ def blessings(ch, setup):
     return out
 
 
-def solo_kit(data, db, consts, enemies):
-    """(the Kit with only your own buffs, its rotation_character.Character)."""
-    ch = rt.Character(data, db, consts, "buff_independent")
+def solo_kit(data, db, consts, enemies, sheet="buff_independent"):
+    """(the Kit with only your own buffs, its rotation_character.Character). The sheet "planned" adds a priest's
+    Fortitude."""
+    ch = rt.Character(data, db, consts, sheet)
     level = ch.char["LEVEL"]
     setup = pull_replay.event_setup(ch, dict(ch.fight, MOB_LVL=level - 1, MOB_ARMOR=af.mob_armor(level - 1), N_MOBS=1))
     spells, fields = seal_comparison.seal_setup(ch)
@@ -269,6 +298,9 @@ def solo_kit(data, db, consts, enemies):
         spells[ps.JUSTICE] = kit_spells.justice_rule(ch)
     except ValueError:
         pass                      # not learned, so no plan can use it
+    for name, spell in ((ps.EXORCISM, kit_spells.exorcism_spell(ch)), (ps.HOLY_WRATH, kit_spells.holy_wrath_spell(ch))):
+        if spell and any(e.get("type") in ("Undead", "Demon") for e in enemies):
+            spells[name] = spell
     worn = aura_comparison.worn_devotion(ch, setup) or 0.
     setup = replace(setup, char=dict(setup.char, ARMOR=setup.char["ARMOR"] - worn),
                     values=dict(setup.values, RET=False), spells={**setup.spells, **spells}, **fields)
@@ -307,8 +339,32 @@ def _with_use(mobs, use):
     return tuple(out)
 
 
-def fight(kit, play, mobs, mana, health, cooldowns, seed):
-    """(Pull, Result) of one fight. The opening seal is cast before it when the mana allows."""
+def _helped(enc, partner, mana, count, share=1.):
+    """The encounter with the partner's damage, for the share of the time not spent healing, and heals."""
+    rate = partner.dps[min(count, len(partner.dps)) - 1] if mana > partner.saves * partner.mana else partner.wand
+    able = mana > partner.healer.heal_mana * partner.mana
+    return replace(enc, group_dps=rate * share, group_delay=partner.delay, top_threat_share=1., healer_attacked=False,
+                   healer=partner.healer if able else None)
+
+
+def helped(partner, pull, result, mana, gift=0.):
+    """(the partner's mana after the fight, seconds spent healing)."""
+    state = pull.healer
+    healing = state.casts["heal"] * partner.healer.cast + state.casts["hot"] * partner.hot_cast if state else 0.
+    enc = pull.enc
+    dealt = max(0., math.fsum(m.hp for m in enc.mobs) - math.fsum(result.damage_by_source.values()))
+    paid = dealt * partner.price if mana > partner.saves * partner.mana else 0.
+    judged = next((t for t, name, *_ in result.casts if name in ps.JUDGEMENTS), result.seconds)
+    returned = 0.
+    if any(end > 0 for end in pull.wis_end):
+        returned = (result.seconds - judged) * partner.hits * pull_rules.WISDOM_JUDGED_CHANCE * pull.setup.wisdom_judged_mana
+    spent = paid + result.healing.get("healer_mana", 0.) * partner.mana
+    return min(partner.mana, max(0., mana - spent + returned + (partner.active + gift) * result.seconds)), healing
+
+
+def fight(kit, play, mobs, mana, health, cooldowns, seed, partner_mana=None):
+    """(Pull, Result) of one fight. The opening seal is cast before it when the mana allows. A partner opens with
+    partner_mana, all of it by default."""
     # The simulator plays Righteousness as Fury with other damage and no absorb. Both cost the same.
     righteous = RIGHTEOUS in play.order
     if righteous:
@@ -324,8 +380,19 @@ def fight(kit, play, mobs, mana, health, cooldowns, seed):
     policy = priority_comparison.policy_for(play.order, play.reserve, sheet.spells)
     if play.spare:
         policy.reserve.update({n: max(policy.reserve.get(n, 0.), play.spare * sheet.char["MANA"]) for n in COSTLY})
+    partner = kit.partner
+    if partner:
+        partner_mana = partner.mana if partner_mana is None else partner_mana
+        alone, enc = enc, _helped(enc, partner, partner_mana, len(mobs))
     pull = ps.Pull(sheet, enc, start, policy, seed=seed)
     result = pull.run()
+    if partner and pull.healer and result.died_at is None:
+        # A heal takes the time of an attack. The first run says how much, the second plays with what is left.
+        busy = helped(partner, pull, result, partner_mana)[1]
+        if busy:
+            enc = _helped(alone, partner, partner_mana, len(mobs), 1 - min(.9, busy / result.seconds))
+            pull = ps.Pull(sheet, enc, start, policy, seed=seed)
+            result = pull.run()
     if result.died_at is None and len(result.deaths) != len(mobs):
         raise ValueError(f"A fight did not end within {enc.max_seconds:g} s.")
     return pull, result
@@ -338,38 +405,63 @@ def route(kit, plan, seed):
     kit = kit.blessed(plan.blessing)
     top = kit.setup.char
     mana, health, cooldowns = top["MANA"], top["HP"], {}
+    partner = kit.partner
+    theirs = partner.mana if partner else 0.
+    gift = partner.gifts.get(plan.gift, 0.) if partner else 0.
+    paused = risk = healed = 0.
+    lows, partners = [], []
     seconds = sitting = 0.
     won, starts, lengths = 0, [], {1: [], 2: []}
     fights = FIGHTS - FIGHTS % max(1, kit.apart)
     for n in range(fights):
         # Drawn before anything the plan decides, so every plan meets the same enemies.
-        count = kit.size or (rng.choice((2, 3)) if rng.random() < PACK_SHARE else 1)
-        mobs = meet(rng, kit.enemies, top["LEVEL"], count)
+        count = kit.size or (rng.choice(kit.counts) if kit.counts else
+                             rng.choice((2, 3)) if rng.random() < PACK_SHARE else 1)
+        elite = kit.elite_share and count == 1 and rng.random() < kit.elite_share
+        mobs = meet(rng, kit.elites if elite else kit.enemies, top["LEVEL"], count)
+        pause = rng.choice(kit.pauses) if kit.pauses else kit.pause
         corpse = rng.random() < kit.corpses
         if n:
-            if mana < plan.drink * top["MANA"] or health < plan.eat * top["HP"]:
-                sat = max((top["MANA"] - mana) / kit.drink, (top["HP"] - health) / kit.food)
+            if partner and health < top["HP"]:
+                # Your partner heals you on the way, down to the mana kept back.
+                full = partner.healer.heal_mana * partner.mana / fmean(partner.healer.size)     # mana for all your health
+                share = min(1 - health / top["HP"], max(0., theirs - partner.saves * partner.mana) / full)
+                if health < plan.eat * top["HP"]:
+                    health, theirs = health + share * top["HP"], theirs - share * full
+            if (mana < plan.drink * top["MANA"] or health < plan.eat * top["HP"]
+                    or partner and theirs < partner.sits * partner.mana):
+                sat = max((top["MANA"] - mana) / kit.drink, (top["HP"] - health) / kit.food,
+                          (partner.mana - theirs) / partner.drink if partner else 0.)
                 mana, health = top["MANA"], top["HP"]
+                theirs = partner.mana if partner else 0.
                 cooldowns = {k: left - sat for k, left in cooldowns.items()}
                 seconds, sitting = seconds + sat, sitting + sat
-        starts.append((mana, health))
+        starts.append((mana, health, theirs) if partner else (mana, health))
         for use in kit.uses:
             if cooldowns.get(use.name, 0.) <= 0:
                 mobs = _with_use(mobs, use)
                 cooldowns = {**cooldowns, use.name: use.cooldown}
         spells = {k: left for k, left in cooldowns.items() if left > 0 and k in kit.setup.spells}
-        pull, result = fight(kit, plan.one if count == 1 else plan.pack, mobs, mana, health, spells, seed * 100 + n)
+        pull, result = fight(kit, plan.one if count == 1 else plan.pack, mobs, mana, health, spells, seed * 100 + n,
+                             *((theirs,) if partner else ()))
+        lows.append(0. if result.died_at is not None else result.lowest_share)
         lengths[min(count, 2)].append(result.seconds)
         seconds += result.seconds + kit.gather * (count - 1)
         if result.died_at is not None:
             seconds += DEATH_SECONDS
-            mana, health, cooldowns = top["MANA"], top["HP"], {}
+            mana, health, cooldowns, theirs = top["MANA"], top["HP"], {}, partner.mana if partner else 0.
             continue
         won += 1
         items = {k: left for k, left in cooldowns.items() if k not in kit.setup.spells}
         ate = (corpse and cooldowns.get(CANNIBALIZE, 0.) <= pull.now
                and (result.mana_end < plan.feed * top["MANA"] or pull.health < plan.feed * top["HP"]))
-        rest = (kit.gather if kit.apart and (n + 1) % kit.apart else kit.pause) + ate * FEED_SECONDS
+        rest = (kit.gather if kit.apart and (n + 1) % kit.apart else pause) + ate * FEED_SECONDS
+        paused += pause
+        if partner:
+            theirs, busy = helped(partner, pull, result, theirs, gift)
+            partners.append(theirs / partner.mana)
+            theirs = min(partner.mana, theirs + (partner.regen + gift) * rest)
+            risk, healed = risk + result.at_risk, healed + busy
         # Spirit gives mana again five seconds after the last cast.
         idle = max(0., rest - max(0., 5. - (pull.now - pull.last_spend)))
         mana = min(top["MANA"], result.mana_end + pull.base_mps * rest + pull.spirit_mps * idle
@@ -380,7 +472,8 @@ def route(kit, plan, seed):
             items[CANNIBALIZE] = FEED_COOLDOWN + pull.now
         cooldowns = {k: left - pull.now - rest for k, left in (items | pull.ready).items()}
     return dict(each=seconds / max(won, 1), sitting=sitting / fights, died=fights - won, starts=starts,
-                one=lengths[1], pack=lengths[2])
+                one=lengths[1], pack=lengths[2], paused=paused / fights, lows=lows, risk=risk / fights,
+                healed=healed / fights, partners=partners)
 
 
 def routes(kit, plan, rolls):
@@ -394,6 +487,7 @@ def stressed(kit, plan, rolls=0):
     starts = [s for c in range(SAMPLED) for s in route(kit, plan, rolls * 1_000_003 + 500_000 + c)["starts"]]
     kit = kit.blessed(plan.blessing)
     top = kit.setup.char
+    packs = tuple(n for n in kit.counts if n > 1) or (2, 3)
     for play, extra, when, pack in ((plan.one, UNEXPECTED[0], kit.joins[0], False),
                                     (plan.pack, UNEXPECTED[1], kit.joins[1], True)):
         if kit.size and pack != (kit.size > 1):
@@ -401,9 +495,10 @@ def stressed(kit, plan, rolls=0):
         lows, died = [], 0
         for n in range(STRESSED):
             rng = random.Random(rolls * 7_000_003 + n)
-            mobs = meet(rng, kit.enemies, top["LEVEL"], kit.size or (rng.choice((2, 3)) if pack else 1))
+            mobs = meet(rng, kit.enemies, top["LEVEL"], kit.size or (rng.choice(packs) if pack else 1))
             mobs += meet(rng, kit.enemies, top["LEVEL"], extra, when)
-            _, result = fight(kit, play, mobs, *starts[n % len(starts)], {}, rolls * 7_000_003 + n)
+            yours, health, *theirs = starts[n % len(starts)]
+            _, result = fight(kit, play, mobs, yours, health, {}, rolls * 7_000_003 + n, *theirs)
             lows.append(0. if result.died_at is not None else result.lowest_share)
             died += result.died_at is not None
         out.append((sorted(lows)[STRESSED // 20], died / STRESSED))
@@ -521,7 +616,8 @@ def _orders(order, spells):
             out[f"without {name}"] = tuple(n for n in order if n != name)
     judged = max((i + 1 for i, n in enumerate(order) if n in ps.JUDGEMENTS), default=0)
     for name, places in ((ps.JUSTICE, (0,)), (ps.SHIELD, (judged,)), (ps.HAMMER, (len(order),)),
-                         (ps.GROUND, (judged + 1, len(order))), (RANK_1, (judged + 1, len(order)))):
+                         (ps.GROUND, (judged + 1, len(order))), (RANK_1, (judged + 1, len(order))),
+                         (ps.EXORCISM, (judged, len(order))), (ps.HOLY_WRATH, (len(order),))):
         same = {ps.GROUND, RANK_1} if name in (ps.GROUND, RANK_1) else {name}
         if name in spells and not same & {*order}:
             for at in places:
@@ -562,6 +658,8 @@ def changes(now):
     out += [(f"Cannibalize under {x:.0%}", replace(plan, feed=x)) for x in (0., .4, .6, .8)
             if now.kit.corpses and x != plan.feed]
     out += [(k, replace(plan, blessing=k)) for k in dict.fromkeys((KINGS, *now.kit.blessings)) if k != plan.blessing]
+    if now.kit.partner:
+        out += [(f"{k} on your partner", replace(plan, gift=k)) for k in now.kit.partner.gifts if k != plan.gift]
     out += [(f"Drink under {x:.0%} mana", replace(plan, drink=x)) for x in (.1, .2, .3, .45, .6) if x != plan.drink]
     out += [(f"Eat under {x:.0%} health", replace(plan, eat=x)) for x in (.4, .5, .6, .7, .8) if x != plan.eat]
     return [Option(k, now.name, now.kit, p) for k, p in out]
