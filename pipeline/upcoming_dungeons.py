@@ -113,6 +113,11 @@ LOGGED_HIT = {11441: 1600.0, 10480: 76.0, 10678: 593.0, 9416: 471.0}
 # creatures}}, 3,810 swings of elites and 3,414 of ordinary creatures in 10 runs. Single elites are 24% below to 41%
 # above it. The recorded enemies' hits, moved up in level, were 1.4 and 2 times too high.
 LOGGED_TRASH_HIT = {"Blackmaw Hold": {True: 424.0, False: 130.0}}
+# The mean melee hit per 2.0 seconds before armor, and the mean health multiplier (3 is a standard elite), of the bosses
+# of Blackmaw Hold, which have no classic data: seven bosses in 18 public runs of 2 to 25 December 2026, each boss
+# counted once at its median hit (449 swings) and its most common health. The one figure stands for all seven: single
+# bosses hit 38% below to 39% above it and have 0.6 to 1.4 times the health.
+LOGGED_BOSS = {"Blackmaw Hold": dict(hit=652.0, multiplier=7.1)}
 # A boss of Forever's own (no classic data) hits this many times its dungeon's median elite trash hit: median of the
 # 13 recorded ones, 1.45 to 3.08, in Krol'dok Stronghold (3), The Drowned City (4), Atal'Byzal (1) and Alcaz Prison
 # (5), 17 December 2026; 2.10 over the 8 recorded before Alcaz Prison. The classic bosses run 1.0 to 1.7
@@ -243,6 +248,9 @@ def load_catalog(path=CATALOG, *, before=None):
         if multipliers.get(dungeon, {}).get(int(npc)):
             out[dungeon][-1]["health_multiplier"] = multipliers[dungeon][int(npc)]
         logged = LOGGED_HIT.get(int(npc))
+        if out[dungeon][-1]["boss"] and dungeon in LOGGED_BOSS:
+            logged = LOGGED_BOSS[dungeon]["hit"]
+            out[dungeon][-1]["health_multiplier"] = LOGGED_BOSS[dungeon]["multiplier"]
         if not logged and not out[dungeon][-1]["boss"]:
             logged = LOGGED_TRASH_HIT.get(dungeon, {}).get(out[dungeon][-1]["elite"])
         if logged:
@@ -534,16 +542,17 @@ def project(dungeon, creatures, rows, kinds, fit, ordinary_share=None):
     for key, row in rows:
         proj.pull(key, row)
     out = proj.out
-    # A boss not met in the logs takes its classic melee times CLASSIC_HIT (project_enemy). Without classic damage of
-    # its own it hits as hard as the dungeon's projected elite trash times its classic melee over the trash's
-    # (boss_spells.melee_ratio): on the 65 recorded bosses that left a mean log error of 0.16 in the boss's hit, against
-    # 0.34 for the recorded boss it replaces grown by level (archive validation/2026-12-16.md, "Boss melee"). A boss of
-    # Forever's own takes FOREVER_BOSS_RATIO.
+    # A boss not met in the logs takes its logged hit or its classic melee times CLASSIC_HIT (project_enemy).
+    # Without classic damage of its own it hits as hard as the dungeon's projected elite trash times its classic
+    # melee over the trash's (boss_spells.melee_ratio): on the 65 recorded bosses that left a mean log error of 0.16
+    # in the boss's hit, against 0.34 for the recorded boss it replaces grown by level (archive
+    # validation/2026-12-16.md, "Boss melee"). A boss of Forever's own takes FOREVER_BOSS_RATIO.
     trash_hit = median(proj.trash_hits) if proj.trash_hits else None
     forever = dungeon not in load_spawns()[1]
     for k, j, e, creature, change, tuned in proj.bosses_seen:
         ratio = boss_spells.melee_ratio(creature["id"]) or (FOREVER_BOSS_RATIO if forever else None)
-        if trash_hit and ratio and not creature.get("classic_hit") and not measured_kind(kinds, creature["id"]):
+        known = creature.get("logged_hit") or creature.get("classic_hit")
+        if trash_hit and ratio and not known and not measured_kind(kinds, creature["id"]):
             out[k]["enemies"][j] = project_enemy(e, creature, kinds, fit, change, boss=True, hit=trash_hit * ratio,
                                                  tuned=tuned)
     _scale_pulls(rows, out)

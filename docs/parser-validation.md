@@ -106,8 +106,9 @@ the installed order unless another wins both batches and the confirmation (`live
   of the recorded enemy and casters stand and cast.
 - Dire Maul's health stays 11% low because groups meet more of the North wing's stronger elites than the placements hold. Creature by creature
   it fits.
-- The catalog lists no boss for Blackmaw Hold, so its boss pulls hold elites. The logs mark seven bosses there, which hit a median 1.33 times as
-  hard as its elite trash.
+- Until 26 December the catalog listed no boss for Blackmaw Hold, so its boss pulls held elites. Its seven bosses now share one hit (652 per
+  2.0 seconds, 1.54 times its elite trash) and one health (7.1 / 3 of a standard elite), the means over the seven in 18 public runs
+  (`LOGGED_BOSS`). Single bosses hit 38% less to 39% more. Their own abilities aren't modelled: the replaced recorded boss's stay.
 - Hits are given per 2.0 seconds. A creature that swings faster hits smaller, so block takes more from it than the projection says: a Gordok Brute
   hits for about 1,150 and is projected at 1,600.
 - Direct magic from trash was 1.7 to 3.0 times the projection's in these dungeons, also on the unread runs. The section above corrects it.

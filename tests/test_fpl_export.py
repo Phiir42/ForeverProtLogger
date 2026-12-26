@@ -497,8 +497,32 @@ class SlopeAndErrors(unittest.TestCase):
                       stats={"UnitStat": {2: [agi, agi]}, "GetCritChance": crit})
                  for i, (agi, crit) in enumerate(rows, 1)]
         crit = fpl_fits.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
-        self.assertEqual((crit["value"], crit["source"]), (CONSTS["conversions"]["AGI_PER_CRIT"], "constants.yaml"))
+        self.assertEqual((crit["value"], crit["source"]), (15.8, "constants.yaml"))
         self.assertIn("melee crit changed with Agility unchanged between #2 and #3 (+0.16)", crit["note"])
+
+    @staticmethod
+    def crit_snaps(level, rows):
+        return [dict(id=i, complete=True, header={"level": level},
+                     stats={"UnitStat": {2: [agi, agi]}, "GetCritChance": crit})
+                for i, (agi, crit) in enumerate(rows, 1)]
+
+    def test_agility_per_crit_follows_the_level_until_it_is_measured(self):
+        # At level 55 the export kept Classic's level 60 value of 20, so Agility's crit counted a tenth too little.
+        for level, expected in ((55, 18.005), (60, 19.58)):
+            snaps = self.crit_snaps(level, [(71, 11.0)])
+            crit = fpl_fits.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
+            self.assertAlmostEqual(crit["value"], expected, places=2)
+            self.assertEqual(crit["source"], "constants.yaml")
+
+    def test_a_fit_that_holds_a_trinkets_crit_gives_way_to_the_levels_value(self):
+        # A trinket with 0.5% crit goes on with 28 Agility: the change reads as 13.6 Agility per 1%.
+        snaps = self.crit_snaps(55, [(71, 11.0), (99, 11.0 + 28 / 18.0 + 0.5)])
+        crit = fpl_fits.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
+        self.assertAlmostEqual(crit["value"], 18.005, places=2)
+        self.assertIn("the snapshots gave 13.6", crit["note"])
+        clean = self.crit_snaps(55, [(71, 11.0), (99, 11.0 + 28 / 18.2)])
+        crit = fpl_fits.measure_conversions(clean, clean[-1], CONSTS, {})["AGI_PER_CRIT"]
+        self.assertAlmostEqual(crit["value"], 18.2, places=2)
 
     def test_a_snapshot_whose_auras_werent_read_stays_out_of_the_fits(self):
         # Forever client, 9 Dec: #12 listed no aura while Warchief's Blessing was in its stats (300 health, the haste
@@ -553,8 +577,8 @@ class SlopeAndErrors(unittest.TestCase):
                       stats={"UnitStat": {2: [66, 66]}, "GetCritChance": crit})
                  for i, crit in enumerate((10.6712, 10.8312), 1)]
         crit = fpl_fits.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
-        self.assertEqual((crit["value"], crit["source"]), (CONSTS["conversions"]["AGI_PER_CRIT"], "constants.yaml"))
-        self.assertEqual(crit["note"], "not measured from the snapshots at level 48 (it needs two with different "
+        self.assertEqual((crit["value"], crit["source"]), (15.8, "constants.yaml"))
+        self.assertEqual(crit["note"], "the value for level 48; not measured from the snapshots at level 48 (it needs two with different "
                                        "values); melee crit changed with Agility unchanged between #1 and #2 (+0.16)")
 
     def test_a_snapshot_with_an_unknown_buff_is_named(self):
@@ -709,6 +733,18 @@ class ItemRecord(unittest.TestCase):
         self.assertEqual([e["kind"] for e in haste], ["none"])     # no size in the tooltip: listed with its reason
         mana = item_effects.parse("Chance on hit: Restore 30 mana. (Approximately 3 procs per minute)")
         self.assertEqual((mana[0]["ppm"], mana[0]["rate_source"]), (3.0, "wowhead"))
+
+    def test_argent_defender_waits_between_its_blocks(self):
+        # Scored without its 20 s pause and at the guessed 5% a hit, its block looked too good in large pulls.
+        effect, = item_effects.with_known_rate(item_effects.parse(
+            "Equip: Has a chance when struck in combat to increase your chance to block by 18% for 10 sec. Undead that "
+            "strike you are 2 times as likely to activate this effect."), 13243)
+        self.assertEqual((effect["chance"], effect["cooldown_s"]), (0.0167, 20.0))
+        rates = dict(struck=100.0, weapon_speed=2.0, defaults=dict(item_effects.DEFAULTS))
+        self.assertLess(item_effects.uptime(effect, dict(rates, hits=0, attacks=0, spells=0, blocks=0)), 0.5)
+        # The addon's own estimates read the pauses from the table.
+        self.assertEqual(item_effects.struck_cooldowns()[13243], 20.0)
+        self.assertNotIn(10847, item_effects.struck_cooldowns())     # Dragon's Call procs on your hits
 
     def test_chance_on_hit_effects_are_read_as_effects(self):
         fist = dict(name="Fist of Stone", item_id=1, slot=16, equip_loc="INVTYPE_WEAPON", **{"class": "Weapon"},
