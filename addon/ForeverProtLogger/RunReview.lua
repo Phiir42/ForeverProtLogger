@@ -40,7 +40,7 @@ function RV.summary(t)
     return table.concat(parts, "  ·  ")
 end
 
--- The changes to try as { spell, title, where, text }. A table written before `steps` has only sentences.
+-- The changes to try as { title, where, text }, one per pull size. A table written before `steps` has only sentences.
 function RV.steps(t)
     local out = {}
     if type(t.steps) == "table" then
@@ -143,30 +143,32 @@ end
 
 local function newStep(list)
     local r = CreateFrame("Frame", nil, list)
-    r.icon = UI.icon(r, 32)
-    r.icon:SetPoint("TOPLEFT", r, "TOPLEFT", 2, -4)
-    r.title = UI.text(r, "body", UI.C.title)
-    r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 12, 0)
-    r.where = UI.text(r, "small")
-    r.where:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -4)
-    r.text = UI.text(r, "body")
+    r.where = UI.text(r, "body", UI.C.gold)
+    r.where:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -6)
+    r.casts = UI.text(r, "body")
+    r.replay = UI.text(r, "small")
+    r.replay:SetPoint("TOPLEFT", r.casts, "BOTTOMLEFT", 0, -5)
     return r
 end
 
+-- One entry per pull size: the pulls are the heading, each change of casts has its own line under it, and what the
+-- replay showed comes last. An ability can be in several entries, so neither its name nor its icon may head one.
 local function paintStep(r, step)
     local titled = type(step.title) == "string"
-    r.icon:SetShown(titled); r.title:SetShown(titled); r.where:SetShown(titled)
+    local text, replay = type(step.text) == "string" and step.text or "", ""
     if titled then
-        if type(step.spell) == "string" then r.icon:SetSpell(step.spell)
-        else r.icon.spell = nil; r.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09") end
-        r.title:SetText(step.title)
+        local at = text:find("In the replay, ", 1, true)        -- pipeline/run_review.py, step()
+        if at then text, replay = text:sub(1, at - 1), text:sub(at) end
+        text = (step.title .. ".\n" .. text):match("^(.-)%s*$")
         r.where:SetText(type(step.where) == "string" and step.where or "")
     end
-    local top = titled and 44 or 2
-    r.text:ClearAllPoints()
-    r.text:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -top)
-    r.text:SetText(type(step.text) == "string" and step.text or "")
-    return top + UI.textHeight(r.text, COLUMN) + 14
+    r.where:SetShown(titled)
+    local top = titled and 27 or 2
+    r.casts:ClearAllPoints()
+    r.casts:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -top)
+    r.casts:SetText(text)
+    r.replay:SetText(replay)
+    return top + UI.textHeight(r.casts, COLUMN) + 5 + UI.textHeight(r.replay, COLUMN) + 12
 end
 
 local function build()

@@ -59,6 +59,7 @@ what the saves showed for them, are in the archive's
   between pulls and goes away once its effect is up.
 - [ ] **Run review.** After a dungeon run and a /reload outside the dungeon about 35 minutes later, the review
   opens once with a bar for each pull. Clicking a bar changes the line under the bars.
+  Each entry under "Try next run" is headed by its pulls, such as "Boss pulls (9)", with the casts to change below it.
 - [ ] **Blue and red borders.** The blue border (Hammer of Justice, Cleanse, a worn item) and the red one (Templar's
   Bulwark, Lay on Hands, the healing potion) move like the gold one, and the icon inside keeps its own colours.
 - [ ] **Cleanse highlight.** With a magic, poison or disease effect on you or a party member, in and out of combat,
