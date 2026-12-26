@@ -75,7 +75,7 @@ def gaps(model, data, inputs, pulls, inventory, repeats):
     percent of what you deal now. repeats is {source: [stat values]} of sampling_errors. Empty when the pulls have no
     simulated stat values."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
-    (results, _), _ = gear_sets._rank_plans(model, data, inputs, pulls, inventory, worn)
+    (results, _), _ = gear_sets.rank_plans(model, data, inputs, pulls, inventory, worn)
     if not results or not all(metrics.get("measured") for _, metrics in results):
         return {}
     pairs = _pairs(results, {o["i"] for o in inventory})
@@ -84,7 +84,7 @@ def gaps(model, data, inputs, pulls, inventory, repeats):
 
     def repeat(weights):
         """Every plan's metrics with one repeat's stat values."""
-        scorer = gear_sets._MeasuredPlans(model, data, {**inputs, "event_weights": weights}, worn, {},
+        scorer = gear_sets.MeasuredPlans(model, data, {**inputs, "event_weights": weights}, worn, {},
                                           {None: inputs["CHAR"]}, pulls, gear_sets.GOALS)
         return [metrics for _, metrics in scorer(plans)]
 
