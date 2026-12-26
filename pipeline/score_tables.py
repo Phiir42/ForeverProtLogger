@@ -12,6 +12,7 @@ from model import encounter_scores
 from model import enchants
 from pipeline import locations
 from pipeline import creature_races
+from pipeline import creature_targets
 from pipeline import fpl_build
 from pipeline import fpl_common
 from pipeline import fpl_items
@@ -419,12 +420,13 @@ def history_enemies(sessions, level):
     for band, summary in rotation_cumulative.summarize(weighted, level).items():
         enemy = summary["fight"]
         if band in PACKS and summary["shapes"] and None not in enemy.values():
-            # The race share follows the same near-level pulls as the enemy (summarize's fight).
+            # The race and type shares follow the same near-level pulls as the enemy (summarize's fight).
             in_band = [(w, r) for w, r in weighted if rotation_cumulative.band_of(r) == band]
             near = rotation_cumulative.near_levels(in_band)
             races = creature_races.history_shares(near)
             out[band] = dict(fight=dict(enemy, N_MOBS=summary["mobs"],
                                         MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"]),
+                                        TYPE_SHARES=creature_targets.history_shares(near),
                                         **({"RACE_SHARES": races} if races else {})),
                              samples=[(shape["start"], shape["seconds"]) for shape in summary["shapes"]],
                              pulls=summary["pulls"], weight=round(summary["weight"], 1))
@@ -579,14 +581,18 @@ def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_f
     races = creature_races.shares([p for _, p in group])
     if races:
         fight["RACE_SHARES"] = races
+    types = creature_targets.shares([p for _, p in group])
+    if types:
+        fight["TYPE_SHARES"] = types
     mix = boss_mixes.get((group[0][1].get("zone"), label))
     if mix:
         fight["swing_mix"] = mix
     if activity:
         apply_overlap(fight, activity)
     if history:
-        # A pack profile takes its enemy, race share included, from the cumulative history, never the export alone.
-        fight.pop("RACE_SHARES", None)
+        # A pack profile takes its enemy, race and type shares included, from the cumulative history, never the export alone.
+        for key in ("RACE_SHARES", "TYPE_SHARES"):
+            fight.pop(key, None)
         fight = {**fight, **history["fight"]}
         samples = history["samples"]
     if adjust_fight:
@@ -752,9 +758,15 @@ def _score_table(tables, db, consts, talents, weights):
                 omitted=tables.omitted, extra_sets=sets,
                 slots=records["slots"], item_stats={k: v
                                                     for k, v in consts["item_stats"].items() if isinstance(v, str)},
-                # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
-                item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
-                                  if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
+                item_stats_twice=stats_twice(consts))
+
+
+def stats_twice(consts):
+    """The ignored stat tokens the addon scores elsewhere, so it adds no "Not counted" note for them. Each resistance comes
+    twice (RESISTANCE<n>_NAME is the one scored); health regeneration and attack power against one creature type have a
+    tooltip line."""
+    return [t for t in consts.get("item_stats_ignored") or []
+            if re.fullmatch(r"ITEM_MOD_(?:[A-Z]+_RESISTANCE|HEALTH_REGEN|ATTACK_POWER_VS_[A-Z]+)_SHORT", t)]
 
 
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
