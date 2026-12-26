@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A weapon that wins no fight reads Keep, "undecided if it kills faster in small pulls", unless its loss is larger than any error
+  found in the price of weapon damage. In a test with weapons the PC had not simulated before, a finer limit still sold one that
+  saves 3% of the fighting time outdoors. Only 1 of 38 listed weapons still reads Sell. Armor and trinkets don't change.
 - Sell now means that you lose nothing by selling. The PC compares your best set without the item with the best one with it, for
   a whole dungeon run, bosses, pulls of 5 or more and questing, and counts the error of that difference. Before, Sell only
   meant that the item won no fight. An item whose loss isn't certain reads Keep and says where it may be better. Of 120
