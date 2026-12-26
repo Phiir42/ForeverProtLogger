@@ -12,7 +12,7 @@ import test_solo_play as base
 
 PRIEST = dict(mana=4000., dps=90., cleave=20., damage_per_mana=3., wand_dps=50., first_damage_s=2.,
               regen_per_s_between=15., regen_per_s_fighting=5., drink_per_s=80., drinks_under_share=.3, hits_per_s=.5,
-              heal_mana_share=.09)
+              healer=dict(heal_mana=.09, size=[.2, .3]))
 DEMON = dict(base.ENEMY, name="Felhound", type="Demon")
 SETUPS = dict(enemies=dict(ordinary=[base.ENEMY], elite=[dict(base.ENEMY, hp=9000.)], demon=[DEMON]), priests=dict(duo=PRIEST),
               pauses=dict(solo=[20., 40.], duo=[10., 30.]), enemies_per_fight=dict(solo={"1": 3, "2": 1}, duo={"1": 1, "3+": 1}))

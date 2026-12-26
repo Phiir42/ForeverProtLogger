@@ -34,12 +34,10 @@ def _spread(counts):
 
 
 def partner_of(found, hp, wisdom=0.):
-    """The priest of the setups file as a solo_play.Partner. Heals the outdoor logs are too few to fit come from the healer
-    fitted on dungeon pulls."""
+    """A priest of the setups file as a solo_play.Partner. "healer" there replaces fields of the healer fitted on dungeon
+    pulls."""
     healer = healer_observations.GROUP_HEALER
-    seen = dict(start_deficit=found.get("heal_start_missing"), size=found.get("heal_size"), cast=found.get("heal_cast_s"),
-                heal_mana=found.get("heal_mana_share"), hot=found.get("hot"), hot_chance=found.get("hot_chance"))
-    seen = {k: tuple(v) if isinstance(v, list) else v for k, v in seen.items() if v is not None}
+    seen = {k: tuple(v) if isinstance(v, list) else v for k, v in (found.get("healer") or {}).items()}
     return solo.Partner(
         healer=sized_for(replace(healer, **seen), hp), mana=found["mana"], dps=found["dps"], cleave=found["cleave"], price=1 / found["damage_per_mana"],
         wand=found["wand_dps"], delay=found["first_damage_s"], regen=found["regen_per_s_between"],
@@ -79,10 +77,13 @@ def situations(data, db, consts, setups):
 
 
 def plans(orders, setup):
-    """{name: Plan} to start from: what the panel shows in a group, and what it shows alone."""
+    """{name: Plan} to compare: what the panel shows in a group, what it shows alone, and what you pressed in the
+    outdoor fights of 25 December 2026 beside the priest."""
     with_wrath = solo.Play((*PANEL, ps.HAMMER), solo.RETRIBUTION, spare=.4)
     pack = solo.Play(PANEL, solo.RETRIBUTION, spare=.4)
-    return dict(group=solo.installed_plan(orders, setup), alone=solo.Plan(with_wrath, pack))
+    usual = solo.Play((ps.JUDGE, ps.SHIELD, ps.SWIFT, ps.STRIKE, ps.FURY), solo.DEVOTION, opener=ps.FURY)
+    return dict(played=solo.Plan(usual, replace(usual, order=(*usual.order, ps.GROUND))),
+                group=solo.installed_plan(orders, setup), alone=solo.Plan(with_wrath, pack))
 
 
 def row(trials, name, kit, plan, rolls=2):
@@ -113,8 +114,7 @@ def told(name, r):
 def study(trials, ch, data, name, kit, starts):
     """(Markdown lines, JSON) for one situation: the starting plans, the best plan, every change next to it, gear, stats."""
     rows = {k: row(trials, f"{name} start", kit, p) for k, p in starts.items()}
-    first = "group" if kit.partner else "alone"
-    found = solo.study(trials, ch, kit, starts[first], data, fmean(kit.pauses) if kit.pauses else kit.pause)
+    found = solo.study(trials, ch, kit, starts["alone"], data, fmean(kit.pauses) if kit.pauses else kit.pause)
     best = found["best"]
     rows["best"] = row(trials, best.name, best.kit, best.plan)
     lines = [f"# {name}", "", HEAD, "|---|" + "---:|" * 10, *(told(k, r) for k, r in rows.items()), ""]
@@ -122,6 +122,18 @@ def study(trials, ch, data, name, kit, starts):
     facts = dict(rows=rows, plan=asdict(best.plan), made=found["made"], gear=found["gear"], gain=found["gain"],
                  tried=found["tried"], swapped=found["swapped"], stats=found["stats"])
     return lines, facts
+
+
+def harder(kit, factor):
+    """The kit with enemies that hit this many times as hard."""
+    return replace(kit, enemies=tuple(dict(e, raw=e["raw"] * factor, other=e["other"] * factor) for e in kit.enemies))
+
+
+def tempo(trials, name, kit, plan, pauses=(5., 15., 30., 60., 120.)):
+    """The same plan with every pause cut or stretched to a fixed length."""
+    lines = [f"# {name}: pauses", "", HEAD, "|---|" + "---:|" * 10]
+    facts = {p: row(trials, f"{name}, {p:g} s pauses", replace(kit, pauses=(), pause=p), plan) for p in pauses}
+    return [*lines, *(told(f"{p:g} s", r) for p, r in facts.items()), ""], facts
 
 
 def pull_sizes(trials, name, kit, plan, sizes):
@@ -134,7 +146,8 @@ def pull_sizes(trials, name, kit, plan, sizes):
         mean = fmean(t for r in trials.play([(label, "routes", sized, plan, 0)])[0] for k in ("one", "pack") for t in r[k])
         sized = replace(sized, joins=(mean / 2, mean / 2))
         best, made, _ = solo.improve(trials, solo.Option("today", f"{label} joined", sized, plan), solo.changes)
-        found = {"same": row(trials, best.name, sized, plan), "best": row(trials, best.name, sized, best.plan)}
+        found = {"same": row(trials, best.name, sized, plan), "best": row(trials, best.name, sized, best.plan),
+                 "best, hits 1.3 times": row(trials, f"{best.name}, harder", harder(sized, 1.3), best.plan)}
         facts[size] = dict(found, made=made, plan=asdict(best.plan))
         lines += [told(f"{size}, {k}", r) for k, r in found.items()] + [f"| {size}: {'; '.join(made) or 'no change'} |"
                                                                        + " |" * 10]
@@ -163,6 +176,9 @@ def main(argv=None):
                 continue
             starts = plans(load_orders(args.rotation), kit.setup)
             found, facts[name] = study(trials, ch, data, name, kit, starts)
+            lines += found
+            best = solo.Plan(**{k: solo.Play(**v) if k in ("one", "pack") else v for k, v in facts[name]["plan"].items()})
+            found, facts[name]["pauses"] = tempo(trials, name, kit, best)
             lines += found
             if args.sizes:
                 found, facts[name]["sizes"] = pull_sizes(trials, name, kit, starts["alone"], args.sizes)
