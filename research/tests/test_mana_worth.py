@@ -96,6 +96,17 @@ class Runs(unittest.TestCase):
             got = whole_kills.play(run, ORDERS, rule, 1, 0, (0., 0.), True, {}, worth.mana_rules.policy)[0]["all"]
             self.assertGreater(got["dealt"], 0, name)
 
+    def test_regeneration_at_a_full_bar_is_lost_in_a_pause(self):
+        run = [mortal(mana=500.), mortal(at=120.)]
+        most = run[1].setup.char["MANA"]
+        # He was full long before the pull and then paid 300 for a buff, so more regeneration gives him nothing.
+        run = [replace(run[0], mana_start=500., mana_end=most - 100., seconds=10.),
+               replace(run[1], mana_start=most - 300., mana_end=0., between=((119.9, -300.),))]
+        gap, = worth.gap_rows(run, (0., 0.))
+        scored, through = gap["added"]["MP5"]
+        self.assertGreater(scored, 250.)
+        self.assertLess(through, 5.)
+
 
 if __name__ == "__main__":
     unittest.main()

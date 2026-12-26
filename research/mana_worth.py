@@ -3,6 +3,7 @@
     python -m research.mana_worth routes --setups SETUPS.json --inputs EXPORT.json --sv SAVE.lua --rotation RotationData.lua
         --json OUT.json [--only "duo quest" ...] [--chains 120]
     python -m research.mana_worth runs --inputs C:\\CharacterExport\\inputs\\auto --json OUT.json [--runs 24] LOG...
+    python -m research.mana_worth gaps --inputs C:\\CharacterExport\\inputs\\auto --json OUT.json LOG...
     python -m research.mana_worth report OUT.json [MORE.json ...]
 
 Decision: whether the gear scores and the orders price mana right. They play one pull and count each mana left at its end as
@@ -14,7 +15,12 @@ follows each mana gained: spent, left over or lost at a full bar.
 
 runs plays recorded dungeon runs with mana carried from pull to pull and enemies that die from damage (whole_kills), the panel's
 way (mana_rules). A gift adds mana to every opening of one kind of pull. What the whole run gains for each mana given is what a
-mana left at the end of the pull before is worth. Nothing in the game changes.
+mana left at the end of the pull before is worth.
+
+gaps simulates nothing. For every pause between two logged pulls it compares what more regeneration adds to the next opening in
+two ways: the scores' (gear_trials.rested: the added rate times the pause, up to a full bar) and through the pause itself, from
+the logged ending mana with your logged spending and drinks, where regeneration at a full bar is lost (carried_runs.gap_mana).
+Nothing in the game changes.
 """
 from __future__ import annotations
 
@@ -25,10 +31,10 @@ import json
 import math
 import multiprocessing
 from pathlib import Path
-from statistics import fmean, stdev
+from statistics import fmean, median, stdev
 
 from model import pull_sim as ps
-from pipeline import sim_pool
+from pipeline import gear_trials, sim_pool
 from pipeline.generated import write_atomic
 from research import duo_play as duo
 from research import mana_income, mana_rules, solo_play as solo, whole_kills, whole_openers
@@ -269,6 +275,62 @@ def play_runs(args):
     print(report([args.json]))
 
 
+def gap_rows(run, outside):
+    """Per pause of a run: the kind of the next pull, seconds, the logged and modeled opening share and, for each of STATS, the
+    mana it adds to the opening as (the scores' way, through the pause)."""
+    checks, out = whole_kills.wr.gap_check(run, outside), []
+    for before, pull, check in zip(run, run[1:], checks[1:]):
+        if check is None:
+            continue
+        logged, modeled, rest = check
+        top, added = pull.setup.char["MANA"], {}
+        start = ps.Start(mana=logged)
+        for stat, amount in STATS:
+            more = mana_income.stepped(pull.setup, stat, amount)
+            most = more.char["MANA"]
+            scored = min(most - logged, gear_trials.rested(start, pull.setup, more, rest).item_mana)
+            ended = before.at + before.seconds
+            through = whole_kills.wr.gap_mana(more, before.mana_end, ended, pull.spent_before, pull.between, pull.at, outside)
+            added[stat] = scored, through - modeled
+        out.append(dict(kind=whole_openers.kind(pull), rest=rest, logged=logged / top, modeled=modeled / top,
+                        ended=before.mana_end / top, added=added))
+    return out
+
+
+def _gap_job(job):
+    template_path, sv, history_path, log = job
+    from pipeline import replay_experiment as rx
+    consts, data, db = rx.load_export(template_path, sv)
+    template = whole_kills.recorded_encounters.Template(data, db, consts)
+    found = whole_kills.read_log(template, log, rx.history(history_path, consts), Path(history_path).parent)
+    return [dict(zone=run[0].zone, start=run[0].stamp, gaps=gap_rows(run, outside)) for run, outside, _ in found
+            if whole_kills.rt.near(run, template.base.char["LEVEL"])]
+
+
+def play_gaps(args):
+    from research import flip_trials
+    files = flip_trials.find(args.inputs)
+    jobs = [(files.export, files.saved, files.history, log) for log in args.logs]
+    with ProcessPoolExecutor(sim_pool.workers(), mp_context=multiprocessing.get_context("spawn")) as pool:
+        rows = [row for part in pool.map(_gap_job, jobs) for row in part]
+    write_atomic(args.json, json.dumps(dict(kind="gaps", rows=rows)) + "\n")
+    print(report([args.json]))
+
+
+def gap_lines(rows):
+    gaps = [g for r in rows for g in r["gaps"]]
+    yield from (f"{len(rows)} runs, {len(gaps)} pauses.", "",
+                "| Next pull | Pauses | Median pause, s | Opening, logged | Modeled | "
+                + " | ".join(f"{amount} {stat}: scores' way | through the pause" for stat, amount in STATS) + " |",
+                "|---|" + "---:|" * (4 + 2 * len(STATS)))
+    for kind in (*whole_openers.KINDS, "all"):
+        mine = [g for g in gaps if kind in (g["kind"], "all")]
+        if mine:
+            cells = [f"{fmean(g['added'][stat][i] for g in mine):.0f}" for stat, _ in STATS for i in (0, 1)]
+            yield (f"| {kind} | {len(mine)} | {median(g['rest'] for g in mine):.0f} | {fmean(g['logged'] for g in mine):.0%} | "
+                   f"{fmean(g['modeled'] for g in mine):.0%} | " + " | ".join(cells) + " |")
+
+
 def worth(rows, arm, field):
     """(what a mana given is worth in `field`, two standard errors over the dice), summed over the runs."""
     total = var = given = 0.
@@ -298,7 +360,7 @@ def report(paths):
     lines = []
     for path in paths:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
-        lines += route_lines(doc) if doc["kind"] == "routes" else run_lines(doc["rows"])
+        lines += route_lines(doc) if doc["kind"] == "routes" else (gap_lines if doc["kind"] == "gaps" else run_lines)(doc["rows"])
     return "\n".join(lines)
 
 
@@ -318,13 +380,17 @@ def main(argv=None):
     runs.add_argument("--seed", type=int, default=0)
     runs.add_argument("--kills", choices=whole_kills.KILLS, default="each")
     runs.add_argument("logs", type=Path, nargs="+")
+    gaps = sub.add_parser("gaps", help="pauses between recorded pulls")
+    gaps.add_argument("--inputs", type=Path, required=True)
+    gaps.add_argument("--json", type=Path, required=True)
+    gaps.add_argument("logs", type=Path, nargs="+")
     show = sub.add_parser("report")
     show.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args(argv)
     if args.command == "report":
         print(report(args.files))
     else:
-        (play_routes if args.command == "routes" else play_runs)(args)
+        dict(routes=play_routes, runs=play_runs, gaps=play_gaps)[args.command](args)
 
 
 if __name__ == "__main__":
