@@ -71,7 +71,10 @@ def _enemy_silence_disarm(effect, r, rate):
     if effect["kind"] == "enemy_silence":
         share = magic / (phys + magic)
     else:
-        armed = r["types"].get("Humanoid", 0.0) if r.get("types") else 0.5
+        # Humanoids carry weapons. Of the enemies whose type isn't known (inside dungeons only Undead and Demons are
+        # counted, creature_targets.history_shares), half are taken to.
+        types = r.get("types") or {}
+        armed = types.get("Humanoid", 0.0) + 0.5 * max(0.0, 1 - sum(types.values()))
         share = DISARM_CUT * armed * phys / (phys + magic)
     return {"Incoming damage (%)": -100 * covered * up * share}
 
