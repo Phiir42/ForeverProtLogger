@@ -81,10 +81,13 @@ class Routes(unittest.TestCase):
                 mock.patch.object(tr.fpl_common, "load_constants", return_value=self.fixture.consts):
             tr.main(["--export", str(self.fixture.export), "--sv", str(self.fixture.save), "--setups", str(setups),
                      "--rotation", str(rotation), "--only", f"{B} + {S}", "--chains", "2", "--stress", "2", "--workers", "1",
+                     "--fights", "3", "--mark", "0.5", "--resolve", "14", "22", "--keep", "0.2", "0.4",
                      "--out", str(out)])
         found = json.loads(out.read_text(encoding="utf-8"))["summary"]
-        self.assertEqual(len(found), 2 * (3 + 3 + 2 + 2))
-        self.assertIn("## duo demons, forest", told.getvalue())
+        self.addCleanup(tk.scale_mark, 1.)
+        self.assertEqual(len(found), 2 * 2 * (3 + 3 + 2 + 2))
+        self.assertIn("## duo demons, forest, keeps 20%", told.getvalue())
+        self.assertIn("## duo demons, forest: each plan with the share", told.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as again:
             tr.main(["--report", str(out), "--base", f"{B} + {S} [at once]"])
         self.assertIn(f'Changes against "{B} + {S} [at once]"', again.getvalue())
