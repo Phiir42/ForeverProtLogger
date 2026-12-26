@@ -1,4 +1,5 @@
 """The build's own sampling errors (sampling_errors.py) and the ranges of the stored stat errors (error_ranges.py)."""
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
@@ -132,6 +133,34 @@ class Measured(unittest.TestCase):
         self.assertEqual(recorded.call_args.args[3], (ORDER, False))
 
 
+class OpeningSeal(unittest.TestCase):
+    OLD = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.STRIKE, ps.FURY, ps.GROUND)
+    NEW = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.STRIKE, ps.GROUND)
+
+    def picked(self, start, gain):
+        """The order compare picks when all orders tie after Seal of Fury and OLD gains threat after Crusader."""
+        def measure(played, key, *_):
+            opened = played[0][1][2].seal == ps.CRUSADER
+            threat = 100. + (gain if opened and key[0] == self.OLD else -1. if opened else 0.)
+            return dict(priority=key[0], reserve=key[1], taken=1., seconds=10., threat=threat, value=threat, spend=0.,
+                        dps=5., died=0., lowest=.5, lowest_se=0., survival=1., survival_se=0., healer_mana=0.,
+                        group_taken=0.)
+        full = cases(1)
+        full = [(w, (sheet, enc, replace(start_state, seal=ps.FURY))) for w, (sheet, enc, start_state) in full]
+        with mock.patch.object(le, "measure", measure):
+            found = le.compare(full, dict(priority=start, reserve=False), 0.5, lambda *a: self.fail("confirmed"),
+                               recorded=lambda: full, opening=True)
+        return found["choice"]["priority"]
+
+    def test_an_order_that_is_better_after_crusader_is_found(self):
+        # Level 60, 2 to 4 enemies: the search settled NEW after Seal of Fury and never tried OLD.
+        self.assertEqual(self.picked(self.NEW, 5.), self.OLD)
+        self.assertEqual(self.picked(self.OLD, 5.), self.OLD)
+
+    def test_the_order_stays_without_a_gain(self):
+        self.assertEqual(self.picked(self.NEW, -1.), self.NEW)
+
+
 class Differences(unittest.TestCase):
     def test_shared_rolls_cancel(self):
         rng = random.Random(1)
@@ -263,6 +292,9 @@ class StatValues(unittest.TestCase):
             self.assertEqual(plain, weights())
         found = recorder.stats["2-4 attackers"]
         self.assertEqual(len(found["weights_rolls"]), 10)
+        self.assertEqual(recorder.repeats(), {"2-4 attackers": dict(rolls=found["weights_rolls"],
+                                                                    shapes=found["weights_shapes"])})
+        self.assertFalse([k for k in recorder.result()["stats"]["2-4 attackers"] if k.startswith("weights_")])
         for repeat in found["weights_rolls"] + found["weights_shapes"]:
             self.assertEqual(repeat.keys(), plain.keys())
             self.assertEqual(repeat["survival"].keys(), plain["survival"].keys())

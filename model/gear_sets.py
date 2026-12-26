@@ -283,7 +283,7 @@ class _PlanScorer:
         return groups
 
 
-class _IncompleteTrials(Exception):
+class IncompleteTrials(Exception):
     """One missing measurement invalidates comparisons across the entire search."""
 
 
@@ -296,7 +296,7 @@ def _resolve_values(model, inputs, pulls, changes, sheets, *, general, survival)
     """Price a gained or lost Krol'dok block heal with the rate model, as the item tooltips do, once per amount. Any
     other part without a trial still sends the whole search to the rate model."""
     if sheets or any(set(change) != {RESOLVE} for change in changes.values()):
-        raise _IncompleteTrials
+        raise IncompleteTrials
     amounts = {change[RESOLVE]: change for change in changes.values()}
     cost: dict[float, float] = {}
     values = mm.swap_values(model, {**inputs, "event_weights": None}, pulls, amounts, general=general, survival=cost)
@@ -304,7 +304,7 @@ def _resolve_values(model, inputs, pulls, changes, sheets, *, general, survival)
     return {k: values[change[RESOLVE]] for k, change in changes.items()}
 
 
-class _MeasuredPlans(_PlanScorer):
+class MeasuredPlans(_PlanScorer):
     """Use net changes from worn gear. Trials already include the effects of the worn items."""
 
     def __call__(self, plans):
@@ -320,7 +320,7 @@ class _MeasuredPlans(_PlanScorer):
         rest = {k: {name: v for name, v in change.items() if name != RESOLVE} for k, change in changes.items()}
         outcomes = event_weights.outcomes(self.model, self.inputs, rest, sheets)
         if outcomes.keys() != changes.keys():
-            raise _IncompleteTrials
+            raise IncompleteTrials
         reference = self.inputs["event_weights"]["reference"]
         scores = []
         for k, plan in enumerate(plans):
@@ -345,7 +345,7 @@ def _search_with(pin, inventory, worn, evaluate, samples):
     return evaluate([pin] if pin else []) + [(pin + plan, metrics) for plan, metrics in results], exact
 
 
-def _rank_plans(model, data, inputs, pulls, inventory, worn, pin=None):
+def rank_plans(model, data, inputs, pulls, inventory, worn, pin=None):
     """Restart from all candidates if a later group needs the fallback, including any pruned earlier sets."""
     trials = inputs.get("event_weights") or {}
     ref = trials.get("reference") or {}
@@ -354,10 +354,10 @@ def _rank_plans(model, data, inputs, pulls, inventory, worn, pin=None):
     defense = trials.get("survival") or {}
     if (ref.get("threat") and ref.get("dps") and trials.get("outcomes")
             and {"Stamina", "spells", "swings"} <= defense.keys() <= (trials.get("threat") or {}).keys()):
-        measured = _MeasuredPlans(model, data, inputs, worn, {}, chars, pulls, GOALS)
+        measured = MeasuredPlans(model, data, inputs, worn, {}, chars, pulls, GOALS)
         try:
             return _search_with(pin, inventory, worn, measured, count), GOALS
-        except (_IncompleteTrials, model.SurvivalRateError):
+        except (IncompleteTrials, model.SurvivalRateError):
             pass
     # The rate model starts from a sheet without use effects. Include them on both sides of each comparison.
     uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
@@ -433,7 +433,7 @@ def trinket_values(model, data, inputs, pulls, inventory):
     pair, and the value of each long use."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
     options = [o for o in inventory if o["slot"] in run_trinkets.SLOTS]
-    (results, _), goals = _rank_plans(model, data, inputs, pulls, options, worn)
+    (results, _), goals = rank_plans(model, data, inputs, pulls, options, worn)
     at_worn = run_trinkets.pair_of((), worn)
     pairs = {at_worn: ((), dict.fromkeys(goals, 0.0))}
     # The same two trinkets can come from more than one plan: the one with the fewest changes stands for them.
@@ -479,7 +479,7 @@ def best_plan(model, data, inputs, pulls, inventory, pins=None):
         pin = pins.get(goal)
         key = None if pin is None else tuple((o["i"], o["slot"]) for o in pin)
         if key not in searches:
-            searches[key] = _rank_plans(model, data, inputs, pulls, inventory, worn, pin)
+            searches[key] = rank_plans(model, data, inputs, pulls, inventory, worn, pin)
         return searches[key]
     available = ranked("balanced")[1]
     uses = _use_lines(model, inputs, pulls, [*worn.values(), *(o["item"] for o in inventory)])
