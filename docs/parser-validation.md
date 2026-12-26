@@ -21,8 +21,13 @@ The register holds the current values; the archived records are the history behi
 | Outdoors | 14 to 22 | 13 | 1 to 13% |
 | Wailing Caverns, Ragefire Chasm (far below his level) | 14 to 22 | 7 | 47 to 55% |
 
-Replays had left the heal out in the Stronghold, Maraudon, the Temple and most outdoor zones. With it, the lowest health of the replay
-fixture's 7 Maraudon pulls misses the log by 6.3 points on average (7.5 without, `python tests/accuracy_benchmark.py`).
+The check of the simulator against the logs (`pull_replay.validate`, 200 trials) had left the heal out in the Stronghold, Maraudon, the
+Temple and most outdoor zones. In 118 pulls of the Temple, Maraudon and Ragefire Chasm its lowest health missed the log by 4.7 points
+on average without the heal and by 4.0 with it, and the mean error went from -2.0 (0.6) to -0.8 (0.6) points. The replays behind the
+ability orders and the run review don't include the heal. Putting it into the whole-run order comparison changed none of the four picks.
+
+**Price after a short run.** With fewer than 30 blocks the scores use 28 a block, or 12 where the heal isn't doubled. Near his level the
+measured price was 22 to 35. Far below it the typical price is too high until 30 blocks are logged: 29 blocks in Blackfathom healed 3.4 each.
 
 **What it saves** (simulated: 7 carried visits, 312 pulls, today's gear, two sets of 24 trials, standard errors between visits). Per 45
 pulls it heals 16,600. The priest heals 10,000 less and spends 0.61 (0.15) of a mana pool less. The lowest health is 2.1 (0.5) points
