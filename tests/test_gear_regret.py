@@ -46,13 +46,18 @@ class GearRegret(unittest.TestCase):
         bare = item("Bare cape", "INVTYPE_CLOAK", item_id=13, Stamina=7)
         self.assertGreater(self.gaps([bare], repeats(self.data, Armor=[.01, .09, .04, .02]))[0]["balanced"]["se"], 1)
 
-    def test_an_item_is_compared_with_the_best_set_without_it(self):
-        # The better cape is owned too, so the other one is a loss although it beats the worn cloak.
+    def test_the_best_of_the_spares_is_compared_with_worn_gear(self):
+        # The fair cape is a loss because the good one stays. If each were judged with the other still owned, two equal
+        # capes could both be sold.
         good = item("Good cape", "INVTYPE_CLOAK", item_id=12, Stamina=30, Armor=100)
         fair = item("Fair cape", "INVTYPE_CLOAK", item_id=13, Stamina=20, Armor=100)
         found = self.gaps([good, fair], repeats(self.data, Armor=[.04, .04]))
-        self.assertAlmostEqual(found[0]["balanced"]["gap"], 10)
+        self.assertAlmostEqual(found[0]["balanced"]["gap"], 20)
         self.assertAlmostEqual(found[1]["balanced"]["gap"], -10)
+        # A spare for another slot stays in both sets.
+        mantle = item("Mantle", "INVTYPE_SHOULDER", item_id=14, Stamina=8)
+        found = self.gaps([good, fair, mantle], repeats(self.data, Armor=[.04, .04]))
+        self.assertEqual([round(found[i]["balanced"]["gap"], 6) for i in range(3)], [20, -10, 2])
 
     def test_a_piece_counts_with_the_set_that_it_completes(self):
         cape = item("Cape", "INVTYPE_CLOAK", item_id=12, Stamina=5, Armor=100)

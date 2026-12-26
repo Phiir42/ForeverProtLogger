@@ -1,4 +1,5 @@
-"""What selling an owned item could cost: the best complete set that wears it against the best one without it.
+"""What selling an owned item could cost: the best complete set that wears it against the best one without it, from the
+gear that stays when every worse spare is sold too.
 
 Both sets are priced from the same simulated pulls, so what the two have in common cancels. The error of the difference
 comes from the repeats of those simulations that pipeline/sampling_errors.py makes, each a complete set of stat values
@@ -28,17 +29,20 @@ def _best(rows, goal):
 def _pairs(results, wanted):
     """{(item index, goal): (best set with the item, best set without it)}, sets as rows of results. wanted is {item
     index: the item's link}. Worn gear, the empty plan, is one of the sets without it. Copies of an item have one verdict,
-    so a set without it has none of them."""
+    so a set without it has none of them. Nor has it a spare whose own best set is worse, except beside the item in its
+    best set: that spare may be sold too, and two that replace each other must not both be sold because of the other."""
     rows = [((), dict.fromkeys(GOALS, 0.0)), *results]
     out = {}
-    for i, link in wanted.items():
-        copies = {i} | {j for j, other in wanted.items() if link and other == link}
-        with_it = [row for row in rows if any(o["i"] in copies for o in row[0])]
-        without = [row for row in rows if not any(o["i"] in copies for o in row[0])]
-        for goal in GOALS:
-            best = _best(with_it, goal)
-            if best is not None:
-                out[i, goal] = best, _best(without, goal)
+    for goal in GOALS:
+        copies = {i: {i} | {j for j, other in wanted.items() if link and other == link} for i, link in wanted.items()}
+        found = {i: _best([row for row in rows if any(o["i"] in same for o in row[0])], goal)
+                 for i, same in copies.items()}
+        for i, best in found.items():
+            if best is None:
+                continue
+            stay = {j for j, other in found.items() if other and other[1][goal] > best[1][goal]}
+            stay = (stay | {o["i"] for o in best[0]}) - copies[i]
+            out[i, goal] = best, _best([row for row in rows if all(o["i"] in stay for o in row[0])], goal)
     return out
 
 
