@@ -176,6 +176,15 @@ class Plans(unittest.TestCase):
         self.assertEqual((got["one"]["base"][0], got["one"]["regen"][0]), ("40%", "20%"))
         self.assertAlmostEqual(got["one"]["regen"][1], 100 * 2 / 11)
 
+    def test_another_weapon_comes_from_the_bags(self):
+        sword, fist = dict(name="Sword", slot=16), dict(name="Fist")
+        data = dict(items=dict(equipped=[dict(name="Ring", slot=11), sword], bags=[fist]))
+        with mock.patch.object(solo, "wear", return_value=("armed", ())) as wear:
+            self.assertEqual(tr.armed("ch", "kit", data, "Fist"), "armed")
+        wear.assert_called_once_with("ch", "kit", fist, sword)
+        with mock.patch.object(solo, "wear", return_value=("armed", ("+1 Luck",))), self.assertRaises(tr.fpl_common.Stop):
+            tr.armed("ch", "kit", data, "Fist")
+
     def test_the_report_compares_with_the_base(self):
         rest = dict.fromkeys(("hour", "short", "mana", "dps", "grounds"), 1.)
         rows = [dict(rest, each=20. + k, pause=0., sitting=0., died=0, low=.8, exchanges=1, uses={E: 1}) for k in range(3)]
