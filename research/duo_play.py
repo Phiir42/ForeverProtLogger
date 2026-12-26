@@ -137,7 +137,7 @@ def tempo(trials, name, kit, plan, pauses=(5., 15., 30., 60., 120.)):
 
 
 def pull_sizes(trials, name, kit, plan, sizes):
-    """Each number of enemies at once, with the plan as it is and with its own best plan."""
+    """Each number of enemies at once, with the plan as it is and with its own best plan, and one after the other."""
     lines = [f"# {name}: enemies at once", "", HEAD.replace("| |", "| Enemies, plan |", 1), "|---|" + "---:|" * 10]
     facts = {}
     for size in sizes:
@@ -148,6 +148,11 @@ def pull_sizes(trials, name, kit, plan, sizes):
         best, made, _ = solo.improve(trials, solo.Option("today", f"{label} joined", sized, plan), solo.changes)
         found = {"same": row(trials, best.name, sized, plan), "best": row(trials, best.name, sized, best.plan),
                  "best, hits 1.3 times": row(trials, f"{best.name}, harder", harder(sized, 1.3), best.plan)}
+        if size > 1:
+            single = replace(kit, size=1, apart=size, gather=solo.GATHER)
+            found["one after the other"] = row(trials, f"{label} in turn", single, plan)
+            for r in found.values():        # an_hour counts fights
+                r["enemies_an_hour"] = r["an_hour"] * (size if r is not found["one after the other"] else 1)
         facts[size] = dict(found, made=made, plan=asdict(best.plan))
         lines += [told(f"{size}, {k}", r) for k, r in found.items()] + [f"| {size}: {'; '.join(made) or 'no change'} |"
                                                                        + " |" * 10]
