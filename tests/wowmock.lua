@@ -1078,6 +1078,11 @@ function TX:GetAtlas() return st(self).atlas end
 -- SYNTHETIC: a texture's animation group, as a frame's
 function TX:CreateAnimationGroup(name) return F.new("AnimationGroup", name, nil) end
 function TX:SetVertexColor(r, g, b, a) st(self).vertex = { r, g, b, a } end
+function TX:SetVertexOffset(i, x, y)
+  local s = st(self)
+  s.corners = s.corners or {}
+  s.corners[i] = { x, y }
+end
 
 -- AnimationGroup -----------------------------------------------------------------
 function AG:CreateAnimation(atype, name)
@@ -1234,7 +1239,9 @@ function FR:CreateFontString(name, layer, template)
 end
 function FR:CreateTexture(name, layer, template, sublevel)
   if name and P.sfind(name, "$parent", 1, true) then name = P.sgsub(name, "%$parent", st(self).name or "") end
-  return F.new("Texture", name, self)
+  local t = F.new("Texture", name, self)
+  st(t).layer, st(t).sublevel = layer, sublevel
+  return t
 end
 function FR:CreateLine(name) return F.new("Line", name, self) end
 function FR:CreateMaskTexture(name) return F.new("MaskTexture", name, self) end

@@ -116,6 +116,9 @@
 - "Try next run" in the run review is ordered by pulls. Each entry is headed by its pulls, such as "Boss pulls (9)", with one
   line for each change of casts and the replay's result below. The entries were headed by an ability and its icon, so advice
   for two pull sizes that both named Holy Strike looked like a repeat.
+- The arrow beside nameplates is redrawn at the same height: a sharp point, a dark outline that is closed all round, smooth
+  edges, and light shading. The old one had a notch at its point and gaps in its outline. This is the red arrow for an enemy on
+  your healer and the gold one for an enemy on another party member.
 
 ## 0.5.163 (2026-12-25)
 

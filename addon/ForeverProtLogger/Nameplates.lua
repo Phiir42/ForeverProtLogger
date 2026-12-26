@@ -83,25 +83,66 @@ function P.hide(f)
     end
 end
 
--- The arrow with a black outline, so that it shows on any ground.
-local function arrow(f, color)
-    for i, stroke in ipairs({ { 9, { 0, 0, 0, 0.9 } }, { 5, color } }) do
-        local g = ns.ui.glyph(f, "right", P.ARROW, stroke[2])
-        for _, line in ipairs(g.lines) do line:SetThickness(stroke[1]) end
-        g:SetFrameLevel(P.LEVEL + i)
-        g:SetPoint("RIGHT", f, "RIGHT")
+-- The arrow: one chevron that points at the nameplate, with a dark outline of even width so that it shows on any ground.
+-- Line regions end square, which left a notch at the point and gaps in the outline, so each half is a texture whose four
+-- corners are moved. These are the upper half's corners from the middle of the arrow's box, in the order upper left, upper
+-- right, lower right, lower left. The lower half mirrors them. The arms lie at 45 degrees, so a wider edge moves each
+-- corner straight along one axis (the last two numbers). The outline ends inside the box: corners never leave their texture.
+local CORNERS = { { -5.9, 4.9, -1, 0 }, { -2.4, 8.4, 0, 1 }, { 6, 0, 1, 0 }, { -1, 0, -1, 0 } }
+local VERTEX = { { 1, -1, 1 }, { 3, 1, 1 }, { 4, 1, -1 }, { 2, -1, -1 } }      -- the client's number for it, and its side
+local OUTLINE, DARK = 1.6, { 0.04, 0.02, 0.02 }
+-- The client draws slanted edges in steps. Three copies a third of a screen pixel apart, the largest the faintest, add up
+-- to a smooth edge: together they cover 1/3, 2/3 and all of the ground.
+local STEPS = 3
+
+local function half(g, layer, step, wider, lower, bottom, top)
+    local t = g:CreateTexture(nil, layer, nil, step)
+    t:SetAllPoints(g)
+    t:SetSnapToPixelGrid(false)
+    t:SetTexelSnappingBias(0)
+    ns.ui.gradient(t, bottom, top)
+    local box, out = P.ARROW / 2, wider * math.sqrt(2)
+    for i, side in ipairs(VERTEX) do
+        local c = CORNERS[lower and 5 - i or i]
+        local x, y = c[1] + c[3] * out, c[2] + c[4] * out
+        t:SetVertexOffset(side[1], x - side[2] * box, (lower and -y or y) - side[3] * box)
     end
+end
+
+-- The colour mixed with white (above 0) or black (below 0) by this share.
+local function shade(c, share, alpha)
+    local to = share > 0 and 1 or 0
+    share = math.abs(share)
+    return { c[1] + (to - c[1]) * share, c[2] + (to - c[2]) * share, c[3] + (to - c[3]) * share, alpha }
+end
+
+local function arrow(f, color)
+    local g = CreateFrame("Frame", nil, f)
+    g:SetSize(P.ARROW, P.ARROW)
+    g:SetPoint("RIGHT", f, "RIGHT")
+    local factor = type(PixelUtil) == "table" and PixelUtil.GetPixelToUIUnitFactor
+    local pixel = factor and factor() or 0.5            -- a screen pixel in the mark's units
+    for step = 1, STEPS do
+        local edge, alpha = pixel * ((STEPS + 1) / 2 - step) / STEPS, 1 / (STEPS + 1 - step)
+        local dark = shade(DARK, 0, alpha)
+        local top, middle, bottom = shade(color, 0.2, alpha), shade(color, 0, alpha), shade(color, -0.18, alpha)
+        half(g, "BORDER", step, OUTLINE + edge, false, dark, dark)
+        half(g, "BORDER", step, OUTLINE + edge, true, dark, dark)
+        half(g, "ARTWORK", step, edge, false, middle, top)
+        half(g, "ARTWORK", step, edge, true, bottom, middle)
+    end
+    return g
 end
 
 -- The mark at the left: the spell that brings the enemy back and an arrow to the nameplate.
 local function threatMark(kind)
     local UI = ns.ui
-    if not (UI and UI.glyph and UI.icon and UI.GLOW) then return end
+    if not (UI and UI.gradient and UI.icon and UI.GLOW) then return end
     local f = P.frame(P.SIZE + 5 + P.ARROW, P.SIZE)
     f.icon = P.icon(f, UI.GLOW[kind])
     f.icon:SetPoint("LEFT", f, "LEFT")
     f.icon:Hide()                                -- until showSpell has a spell for it
-    arrow(f, UI.GLOW[kind])
+    f.arrow = arrow(f, UI.GLOW[kind])
     return f
 end
 
