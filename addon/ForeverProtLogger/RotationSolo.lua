@@ -61,8 +61,8 @@ function S.company()
     return company
 end
 
--- Whether the solo orders fit who is with you. Beside a partner they were simulated for a priest only. A partner who tanks, or
--- who hits every enemy hard, may need the threat and the Devotion Aura of the installed orders.
+-- Whether the solo orders fit who is with you. Only a priest was simulated from logs. Made-up partners who only deal damage gain
+-- as well, but nobody has simulated a second tank or a partner whose crowd control Consecration would break.
 function S.fits()
     return S.alone() or S.company() == "PRIEST"
 end
