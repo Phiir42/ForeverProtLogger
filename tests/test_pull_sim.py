@@ -1133,14 +1133,18 @@ class RecordedPull(unittest.TestCase):
         self.assertIsNone(report.recorded_ogre(snap, t, config))
 
     def test_resolve_requires_the_recorded_set_and_a_known_zone(self):
-        config = dict(set_id=2135, pieces=4)
+        """Every zone with a recorded size (1,045 pulls to 25 December 2026) gets the size that its biomes name."""
+        config = fpl_common.load_constants()["kroldok_resolve"]
         snap = dict(equipped=[dict(set_id=2135)] * 3)
         self.assertIsNone(report.recorded_resolve(snap, "Wailing Caverns", config))
         snap["equipped"].append(dict(set_id=2135))
-        self.assertIsNone(report.recorded_resolve(snap, "Krol'dok Stronghold", config))
-        self.assertEqual(report.recorded_resolve(snap, "Wailing Caverns", config), ps.Resolve(14, 22, 1))
-        self.assertEqual(report.recorded_resolve(snap, "Blackfathom Deeps", config), ps.Resolve(44, 44, 1))
-        self.assertEqual(report.recorded_resolve(snap, "Alcaz Prison", config), ps.Resolve(44, 44, 1))
+        self.assertIsNone(report.recorded_resolve(snap, "Nowhere", config))
+        for zone in ("Krol'dok Stronghold", "Zul'Farrak", "Alcaz Prison", "Blackfathom Deeps",
+                     "The Temple of Atal'Hakkar"):
+            self.assertEqual(report.recorded_resolve(snap, zone, config), ps.Resolve(44, 44, 1), zone)
+        for zone in ("Maraudon", "Wailing Caverns", "Ragefire Chasm", "The Hinterlands", "Stranglethorn Vale",
+                     "Blasted Lands"):
+            self.assertEqual(report.recorded_resolve(snap, zone, config), ps.Resolve(14, 22, 1), zone)
 
     def test_conditioned_replay_matches_enemy_and_preserves_the_original_encounter(self):
         t = trace()

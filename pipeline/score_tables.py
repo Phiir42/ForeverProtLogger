@@ -788,7 +788,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     records, data = _scored_items(data, records, consts, extra_bags, inventory, fpl_sv.level_of(snap))
     zone, groups, mixed_labels, traces = _groups(data, consts, paths, recordings)
     resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
-    if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
+    if resolve.get("healing_per_block") and resolve.get("measured", True) and zone not in (resolve.get("by_zone") or {}):
         raise RunRejected("Krol'dok healing calibration belongs to a different zone")
     tables = _ProfileTables(data, snap, records, zone, errors_table, formulas, adjust_fight, inventory, repeats)
     book = fpl_items.spellbook(snap)
