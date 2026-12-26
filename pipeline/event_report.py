@@ -18,8 +18,10 @@ def lines(event):
         yield "The proposed change failed its removal check. The table checks the original order."
     tiebreak = event.get("tiebreak")
     if tiebreak:
-        yield (f"{len(tiebreak['rows'])} orders were tied on the projected shapes; on the {event['pulls']} recorded "
-               "pulls (recorded_tiebreak) " + ("a challenger won." if tiebreak["changed"] else "the pick stayed."))
+        compared = ("orders were compared, each with its better seal before the pull" if tiebreak.get("opening")
+                    else "orders were tied on the projected shapes")
+        yield (f"{len(tiebreak['rows'])} {compared}; on the {event['pulls']} recorded pulls "
+               + ("a challenger won." if tiebreak["changed"] else "the pick stayed."))
         for r in tiebreak["rows"][1:]:
             yield (", ".join(r["priority"]) + f": survival cost {r['tiebreak_cost']:+.4f} ± "
                    f"{2 * r['tiebreak_cost_se']:.4f}, net TPS {r['tiebreak_gain']:+.2f} ± "

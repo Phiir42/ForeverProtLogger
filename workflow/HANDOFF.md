@@ -15,9 +15,6 @@ feedback.
 
 - **Blackmaw Hold's trash magic** isn't corrected (`pipeline/trash_magic.py`), because classic data don't know its
   creatures.
-- **Opening against 2 to 4 enemies at level 60.** The planner settles the order before the opening seal and picks Seal
-  of Fury. In the simulator its survival cost is 0.9% higher and its threat 3% lower than with Seal of the Crusader and
-  the earlier order. Next: compare order and opening together. It is worth doing before level 60.
 - **Touch of the Grave's heal in dungeons.** On 565 logged heals, the standard elite health at the dungeon's level over that
   at the enemy's level fits better (average error 0.003) than the fitted exponent (0.005, `GRAVE_HEAL_EXPONENT` in
   `model/pull_rules.py`). The estimated effect is under 0.5% of the damage taken.

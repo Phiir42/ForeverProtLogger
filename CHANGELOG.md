@@ -7,6 +7,9 @@
   meant that the item won no fight. An item whose loss isn't certain reads Keep and says where it may be better. Of 122
   listed items that read Sell when tried one at a time, 6 become Keep. All are weapons that would kill faster in small pulls
   with Fiery Weapon on them, such as Dragon's Call. No Keep or Wear becomes Sell.
+- The ability order and the seal before the pull are compared together. The PC settled the order first, always after Seal
+  of Fury. At level 60 against 2 to 4 enemies that missed an order that, after Seal of the Crusader, makes 3% more threat for 1%
+  less damage in the simulator.
 - Boss pulls projected for Blackmaw Hold hold its seven bosses, with the health and hits of public logs. They held ordinary
   elites, which have less than half the health and hit two thirds as hard.
 - Argent Defender's block effect counts about a third as often as before, and at most every 20 seconds, as public logs and the
