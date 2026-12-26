@@ -20,6 +20,13 @@ PLATE_LEVEL = 40
 # when questing: each 1% of damage saved 0.8 to 0.9% of the simulated fighting time alone, and 0.7% with a priest (26
 # December 2026). The 2% is the difference that counts as equal for survival (model/gear_limits.py).
 QUEST_DAMAGE = 2.5
+# How far the priced damage difference of two sets can be off beyond the error of its simulations (percent damage), from
+# replays of whole sets on 26 December 2026. DAMAGE_ERROR is one standard error, with which 13 of 14 items that were not
+# used to set it agreed. An error of 0.9 for weapons failed such a test: it sold one that saved 3% of the fighting time
+# outdoors. Weapon damage and swing time are priced apart and added, and an extra attack counts for about half of its
+# simulated worth. So a weapon is sold only when its loss covers the worst miss in any replay (Ironfoe).
+DAMAGE_ERROR = 0.1
+WEAPON_DAMAGE_MISS = 4.8
 # Profession tools the game requires in the bags: a Mining Pick to mine, a Blacksmith Hammer for blacksmithing
 # recipes, an Arclight Spanner for engineering recipes, a Skinning Knife to skin (item ids from the game data).
 TOOLS = {2901: "mining", 5956: "blacksmithing", 6219: "engineering", 7005: "skinning"}
@@ -274,17 +281,24 @@ def _combined(rows, goal):
     return gap, math.hypot(*apart.values(), rate), equal
 
 
-def _may_cost(rows):
+def _may_cost(rows, weapon):
     """The first activity in which the best set without the item could be worse than the best one with it by more than
-    counts as equal, within two standard errors of that difference, or None. rows is [(profile, goals)]."""
+    counts as equal, within two standard errors of that difference, or None. It reads "undecided" when only the error
+    says so. rows is [(profile, goals)]."""
     def over(chosen, goals, limit=None):
+        """Whether the difference is over the limit (True), could be (False), or is surely not (None)."""
+        found = None
         chosen = [row for row in chosen if row[0] > 0]
         for goal in goals if chosen else ():
             if all(goal in found for *_, found in chosen):
                 gap, error, equal = _combined(chosen, goal)
-                if gap + 2 * error > (limit or equal):
-                    return True
-        return False
+                doubt = 2 * error
+                if limit:
+                    equal = limit
+                    doubt = doubt + WEAPON_DAMAGE_MISS if weapon else 2 * math.hypot(error, DAMAGE_ERROR)
+                if gap + doubt > equal:
+                    found = found or gap > equal
+        return found
 
     shared = [(profile.get("share") or 0.0, profile, goals) for profile, goals in rows]
     apart = {name: [(1.0, *row) for row in rows if chosen(row[0]["label"])]
@@ -292,15 +306,15 @@ def _may_cost(rows):
                                   ("small", lambda label: label in BANDS[:2]))}
     # One set serves a whole dungeon run. Bosses and big pulls are also judged alone: a set for either is worth carrying.
     for name, chosen in (("whole dungeon runs", shared), ("bosses", apart["boss"]), ("5+ mobs", apart["pack"])):
-        if over(chosen, ("balanced", "survival")):
-            return f"may be better for {name}"
+        if (sure := over(chosen, ("balanced", "survival"))) is not None:
+            return f"may be better for {name}" if sure else f"undecided for {name}"
     # Questing is a matter of killing speed.
-    if over(apart["small"], ("damage",), QUEST_DAMAGE):
-        return "may kill faster in small pulls"
+    if (sure := over(apart["small"], ("damage",), QUEST_DAMAGE)) is not None:
+        return "may kill faster in small pulls" if sure else "undecided if it kills faster in small pulls"
     return None
 
 
-def _unsure(cache, key):
+def _unsure(item, cache, key):
     """Why selling an item that wins no fight could still cost something, or None. Its loss is certain only when the
     difference between whole sets says so (model/gear_regret.py), also in the areas and against the creatures that its
     effects count on, and for a weapon also with the enchant of the worn one. An item whose effect has no simulated value
@@ -310,15 +324,17 @@ def _unsure(cache, key):
         costs = (profile.get("regret") or {}).get("items")
         for situation, goals in costs.get(key) or ((None, None),) if costs else ():
             found.setdefault(situation, []).append((profile, goals))
+    doubts: list[str] = []
     for situation, rows in found.items():
         kind, name = situation or (None, None)
         where = {None: "", "area": f" in {name} areas", "creature": f" against {name} enemies",
                  "enchant": f" once it has {name} too"}[kind]
         if any(goals is None for _, goals in rows):
             return f"not fully scored{where}"
-        if doubt := _may_cost(rows):
-            return doubt + where
-    return None
+        if doubt := _may_cost(rows, item.get("equip_loc") in WEAPON_LOCS):
+            doubts.append(doubt + where)
+    # A likely gain says more than a doubt.
+    return min(doubts, key=lambda doubt: doubt.startswith("undecided"), default=None)
 
 
 def trade_ups(cache, inventory):
@@ -357,7 +373,7 @@ def verdict(item, cache, key):
         return "Keep", profession
     if item.get("usable") and not scores:
         return "Keep", "not scored yet"
-    if doubt := _unsure(cache, key):
+    if doubt := _unsure(item, cache, key):
         return "Keep", doubt
     return "Sell", money(item.get("sell_price"))
 
@@ -393,7 +409,8 @@ def lines(found):
            "situations, is a profession tool, a travel item, part of a best set, or needs a higher level, or its loss "
            "isn't certain. Sell: it wins no fight, and your best set without it is as good as the best one with it over a "
            "whole run, on bosses and on 5+ mobs (within 2% survival cost) and kills as fast in small pulls (within "
-           "2.5% damage), with two standard errors to spare. To count as a win, off-type armor (cloth, leather, "
+           "2.5% damage), with two standard errors to spare. The PC can't price weapon damage well enough for that, so nearly "
+           "every weapon that wins no fight reads Keep, undecided. To count as a win, off-type armor (cloth, leather, "
            "mail) must win by 3, 2 or 1 times its error margin.", "", "| Item | Where | Verdict | Why |", "|---|---|---|---|"]
     out += [f"| {v['name']} | {v['where']} | {v['verdict']} | {v['why']} |" for v in rows]
     if total:
