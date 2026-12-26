@@ -1,7 +1,7 @@
 r"""Which trinkets to carry through a dungeon, which to exchange between pulls, and when to use them.
 
     python -m research.trinket_kits --work FOLDER --sv SAVE --json OUT.json [--trials 24] [--workers 2]
-        [--only TEXT ...] [--pairs NAME ...] [--raised [HITS]]
+        [--only TEXT ...] [--pairs NAME ... | --owned] [--raised [HITS]] [--zone ZONE] [--demons]
     python -m research.trinket_kits --report OUT.json
 
 Plays recorded dungeon visits on the event simulator with mana, cooldowns and Forbearance carried from pull to pull
@@ -20,6 +20,7 @@ a buff ends when its trinket comes off. SEEN in the game: cooldowns go on while 
 """
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 import functools
 import itertools
@@ -35,7 +36,7 @@ import time
 from model import biomes
 from model.pull_events import EPS, EV_MANA, EV_SELF_HEAL
 from model.pull_init import random_stream
-from pipeline import carried_runs, fpl_build, fpl_common, fpl_logs, fpl_sv, gear_trials, item_events, recorded_encounters
+from pipeline import carried_runs, creature_targets, fpl_build, fpl_common, fpl_logs, fpl_sv, gear_trials, item_events, recorded_encounters
 from pipeline import run_predictions, run_trials
 from pipeline.generated import write_atomic
 from research import adversity as ad, cooldown_planner as cp, cooldown_spends as cs, cooldown_visits as cv
@@ -53,6 +54,7 @@ REACH = 8
 CROWD, HOLD, BOSS_WAIT, LOW_MANA = 5, 2.0, 5.0, 0.5      # ItemCues.lua
 WAYS_TO_USE = ("crowd", "few", "fight", "boss", "ready", "mana", "hurt", "never")
 HURT = 0.6      # "hurt": under this share of health, which Emergency.lua could show as a cue. A judgement
+LONGEST = 900.0      # seconds of a pull in which health every 5 seconds is played
 TROUBLES = tuple(t for t in ev.TROUBLES if t.key in ("hard", "together", "swarm"))
 
 
@@ -62,7 +64,8 @@ class Trinket:
     kind: what a use (chance 0) or a proc on a swing that hurts you (chance > 0) does: "ward" absorbs `amount` for
     `seconds` (physical: swings only), "buff" gives the stats `buff`, "heal" and "mana" restore `amount` (missing: times 1 plus
     your missing share of health), "blast" deals `amount` to `targets` enemies, "cloud" is cooldown_spends.CLOUD. doubled: the
-    biome in which amount and buff count twice, or the chance of a proc."""
+    biome in which amount and buff count twice, or the chance of a proc. longer: the buff also lasts twice as long there.
+    versus: (creature type, attack power against it). hp5: health every 5 seconds."""
     name: str
     stats: tuple = ()
     local: tuple = ()
@@ -79,6 +82,9 @@ class Trinket:
     missing: bool = False
     targets: int = 1
     doubled: str | None = None
+    longer: bool = False
+    versus: tuple = ()
+    hp5: float = 0.0
 
 
 def _named(*trinkets):
@@ -86,11 +92,16 @@ def _named(*trinkets):
 
 
 MARK, JEWEL, ESSENCE = "Mark of the Chosen", "Jewel of the Guard Captain", cs.CLOUD
+BANANA, SHARD, GUARDIAN = "Golden Banana", "Shard of the Splithooves", "Guardian Talisman"
 # Tooltips of config/items/forever_items.json.gz and config/candidates/levels_48_60.yaml.
 TRINKETS = _named(
     Trinket(MARK, item=17774, kind="buff", chance=.02, cooldown=120., seconds=60., buff=tuple((s, 21.) for s in ALL_STATS)),
     Trinket(JEWEL, (("Crit (1%)", .5), ("Spell power", 8.)), local=((FOREST, (("Spell power", 16.),)),)),
     Trinket(ESSENCE, item=10455, kind="cloud", cooldown=600.),
+    Trinket(BANANA, item=270226, kind="buff", seconds=15., cooldown=300., use="few", buff=tuple((s, 16.) for s in ALL_STATS),
+            doubled=FOREST, longer=True),
+    Trinket(SHARD, (("MP5", 6.),), versus=("Demon", 21.), hp5=6.),
+    Trinket(GUARDIAN, (("Stamina", 9.),)),      # its use hides you from enemies at a distance and is left out
     Trinket("Defiler's Talisman (48)", (("Stamina", 10.),), kind="ward", amount=630., seconds=15., cooldown=180., physical=True),
     Trinket("Defiler's Talisman (58)", (("Stamina", 12.),), kind="ward", amount=770., seconds=15., cooldown=180., physical=True),
     Trinket("Mark of Resolution", kind="ward", amount=780., seconds=10., cooldown=300., physical=True),
@@ -180,6 +191,22 @@ def pairs(names):
     return out
 
 
+def owned_plans():
+    """Every pair of the six trinkets he owns, and every exchange for the Essence, the Banana or both while they cool."""
+    names, passive = (M, J, E, BANANA, SHARD, GUARDIAN), (M, J, SHARD, GUARDIAN)
+    out = {"today: Essence and Mark, Jewel while it cools": TODAY}
+    out.update({f"{a} + {b}": Plan((a, b)) for a, b in itertools.combinations(names, 2)})
+    for use in (E, BANANA):
+        for stays in (n for n in names if n != use):
+            for fill in (n for n in passive if n != stays):
+                plan = Plan((use, stays, fill), (use,))
+                if plan != TODAY:
+                    out[f"{use} and {stays}, {fill} while it cools"] = plan
+    for first, second in itertools.permutations(passive, 2):
+        out[f"{E} and {BANANA}, {first} then {second} while they cool"] = Plan((E, BANANA, first, second), (E, BANANA))
+    return out
+
+
 # ----- one pull with trinkets -----
 
 # What a sheet with other stats changes in a new pull, apart from health and mana (tests compare).
@@ -204,6 +231,14 @@ class Worn:
         self.buffs, self.up, self.wards = {}, frozenset(), {}
         self.trinket_uses = Counter()
         self.warded = self.buffed = 0.0
+        kinds = creature_targets.creature_types()
+        self.versus = [sum(t.versus[1] for t in trinkets if t.versus and t.versus[0] == (
+            m.creature_type or kinds.get(m.creature_id))) for m in self.mobs]
+        if heal := sum(t.hp5 for t in trinkets):
+            for key in ("self", "self_over"):
+                self.healing.setdefault(key, 0.0)
+            for k in range(1, int(min(self.enc.max_seconds, LONGEST) / 5) + 1):
+                self.schedule(5.0 * k, EV_SELF_HEAL, heal)
         if self.health is not None:
             self.lowest_share = self.health / self.max_hp
         for t in trinkets:
@@ -243,7 +278,7 @@ class Worn:
         amount = t.amount * self.factor.get(t.name, 1.0)
         self.trinket_uses[t.name] += 1
         if t.kind == "buff":
-            self._buff(t, t.seconds)
+            self._buff(t, t.seconds * (self.factor.get(t.name, 1.0) if t.longer else 1.0))
         elif t.kind == "ward":
             self.wards[t.name] = [amount, self.now + t.seconds, t.physical]
         elif t.kind == "heal":
@@ -257,6 +292,30 @@ class Worn:
             near = [i for i in range(self.n) if self.state[i] == 1 and self.mobs[i].in_ground][:t.targets]
             for i in near:
                 self._deal(i, amount, "item")
+
+    @contextmanager
+    def _against(self, i):
+        """Your weapon with the attack power that counts against enemy i only."""
+        power, own = self.versus[i] / 14, (self.w_min, self.w_max, self.strike_ap)
+        if power:
+            speed = self.c.get("W_SPEED") or self.speed
+            self.w_min, self.w_max = own[0] + power * speed, own[1] + power * speed
+            self.strike_ap += power * (self.a["HSTRIKE_NORM_SPEED"] - speed)
+        try:
+            yield
+        finally:
+            if power:
+                self.w_min, self.w_max, self.strike_ap = own
+
+    def _white(self, i):
+        self.expire()
+        with self._against(i):
+            return super()._white(i)
+
+    def _strike(self, i):
+        self.expire()
+        with self._against(i):
+            return super()._strike(i)
 
     def _mob_swing(self, i):
         self.expire()
@@ -758,6 +817,9 @@ def main(argv=None):
     p.add_argument("--calm", action="store_true", help="leave out the pulls in which something goes wrong")
     p.add_argument("--raised", type=float, nargs="?", const=round(cv.A_LEVEL ** 6, 2),
                    help="you and the enemies six levels higher, with hits this many times as large")
+    p.add_argument("--owned", action="store_true", help="play the pairs and exchanges of the six trinkets he owns")
+    p.add_argument("--zone", help="give every pull the biomes of this zone, such as \"Dire Maul\"")
+    p.add_argument("--demons", action="store_true", help="every enemy counts as a Demon")
     p.add_argument("--pairs", nargs="+", help="play every pair of these trinkets, each also with the exchange for Essence")
     p.add_argument("--json", type=Path)
     a = p.parse_args(argv)
@@ -771,14 +833,24 @@ def main(argv=None):
         visits, zone = [cv.raised(v, a.raised) for v in visits], biomes.biomes_of(SIXTY)
         for v, windows_of in zip(visits, free, strict=True):
             v.free = windows_of
-    chosen = pairs(a.pairs) if a.pairs else plans()
+    if a.zone:
+        zone = biomes.biomes_of(a.zone)
+        if not zone:
+            p.error(f"config/biomes.yaml has no zone {a.zone!r}")
+    if a.demons:
+        for v in visits:
+            v.pulls = [replace(q, encounter=replace(q.encounter, mobs=tuple(replace(m, creature_type="Demon")
+                                                                            for m in q.encounter.mobs))) for q in v.pulls]
+    chosen = pairs(a.pairs) if a.pairs else owned_plans() if a.owned else plans()
     base = next(iter(chosen))
     if a.only:
         chosen = {**(chosen if a.pairs else {}),
-                  **{n: q for n, q in plans().items() if n == base or any(x in n for x in a.only)}}
+                  **{n: q for n, q in (chosen if a.owned else plans()).items() if n == base or any(x in n for x in a.only)}}
     study = Study(visits, orders, spends, a.trials, a.seed, zone, trouble=not a.calm)
     found = run(study, chosen, a.workers, say)
-    doc = dict(title=f"raised to level 60, hits times {a.raised:g}" if a.raised else "recorded visits", base=base,
+    title = f"raised to level 60, hits times {a.raised:g}" if a.raised else "recorded visits"
+    title += (f", biomes of {a.zone}" if a.zone else "") + (", every enemy a Demon" if a.demons else "")
+    doc = dict(title=title, base=base,
                trials=a.trials, seed=a.seed, snapshot=template.base.snap.get("id"), visits=[(v.name, len(v.pulls)) for v in visits],
                summary=summary(found, base))
     if a.json:

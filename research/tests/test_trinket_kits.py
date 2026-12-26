@@ -133,6 +133,46 @@ class Uses(unittest.TestCase):
         sim.expire()
         self.assertEqual(sim.max_hp, plain.char["HP"])
 
+    def worn(self, name, zone=(), **mob):
+        v = many(count=1, n=1)
+        p, t = v.pulls[0], tk.TRINKETS[name]
+        enc = replace(p.encounter, mobs=tuple(replace(m, **mob) for m in p.encounter.mobs))
+        dress = tk.Wardrobe(v, steps, zone)
+        sim = tk.KitPull(dress.sheet(0, frozenset({name})), enc, p.start, cs.ps.Priority(()), (), 1)
+        sim.wear((t,), lambda up: dress.pull(0, frozenset({name}), (), up, enc), zone, 1, {}, {})
+        return sim, t
+
+    def test_the_banana_doubles_and_lasts_twice_as_long_in_the_forest_only(self):
+        for zone, seconds, share in (((), 15., 1), (("forest and grassland",), 30., 2)):
+            sim, t = self.worn(tk.BANANA, zone)
+            before = sim.max_hp
+            sim.effect(t)
+            self.assertEqual(sim.buffs[t.name], seconds)
+            per, _ = steps(sim.setup)["Stamina"]
+            self.assertAlmostEqual(sim.max_hp - before, 16 * share * per["HP"])
+
+    def test_attack_power_against_demons_counts_on_demons_only(self):
+        demon, _ = self.worn(tk.SHARD, creature_type="Demon")
+        beast, _ = self.worn(tk.SHARD, creature_type=None, creature_id=None)
+        own = beast.w_min, beast.strike_ap
+        speed = beast.c.get("W_SPEED") or beast.speed
+        with demon._against(0), beast._against(0):
+            self.assertAlmostEqual(demon.w_min - own[0], 21 / 14 * speed)
+            # Holy Strike has the attack power at its own swing time.
+            self.assertAlmostEqual(demon.w_min + demon.strike_ap - sum(own), 21 / 14 * demon.a["HSTRIKE_NORM_SPEED"])
+            self.assertEqual((beast.w_min, beast.strike_ap), own)
+        self.assertEqual((demon.w_min, demon.strike_ap), own)
+
+    def test_health_every_five_seconds_heals(self):
+        sim, _ = self.worn(tk.SHARD)
+        result = sim.run()
+        self.assertAlmostEqual(result.healing["self"], 6 * int(result.seconds / 5), delta=6)
+
+    def test_every_pair_and_exchange_of_the_six_is_played_once(self):
+        plans = list(tk.owned_plans().values())
+        self.assertEqual(len(plans), 15 + 16 + 16 + 12)
+        self.assertEqual(len({(frozenset(p.carry[:2]), p.carry[2:], p.swap) for p in plans}), len(plans))
+
     def test_the_fields_are_all_that_a_sheet_changes(self):
         v = many(count=1)
         p = v.pulls[0]
