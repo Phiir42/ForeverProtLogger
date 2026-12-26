@@ -412,6 +412,17 @@ local function usesPerPull(e, r, d, kind)
     return math.min(1, (tonumber(r.interval) or 92) / e.cooldown)
 end
 
+-- How many of the seconds after a moment in combat are combat too, as item_effects.combat_seconds: a buff and a
+-- cooldown keep running between pulls.
+local function combatSeconds(seconds, r)
+    local pull = tonumber(r.t_pull) or 0
+    local pause = (tonumber(r.interval) or 0) - pull
+    if pull <= 0 or pause <= 0 then return seconds end
+    local share = pull / (pull + pause)
+    local memory = share * pause
+    return share * seconds + (1 - share) * memory * (1 - math.exp(-seconds / memory))
+end
+
 -- Procs (or uses) a second, as item_effects.proc_rate: a cooldown after each proc.
 local function effectRate(e, r, d)
     if e.trigger == "use" then return usesPerPull(e, r, d) / (tonumber(r.t_pull) or 37) end
@@ -426,7 +437,7 @@ local function effectRate(e, r, d)
     -- A proc does not roll on a swing that a block or an absorb took whole (item_effects.DEFAULTS).
     if e.trigger == "struck" and chance ~= 1 then opportunity = opportunity * (tonumber(d.struck_hurts) or 1) end
     local raw = opportunity * chance
-    return raw / (1 + raw * e.cooldown)
+    return raw / (1 + raw * combatSeconds(e.cooldown, r))
 end
 
 local function effectUptime(e, r, d)
@@ -435,8 +446,9 @@ local function effectUptime(e, r, d)
     if e.trigger == "use" then return usesPerPull(e, r, d) * math.min(secs, t) / t end
     local p = effectRate(e, r, d)
     if p <= 0 then return 0 end
-    if e.cooldown >= secs then return math.min(1, p * secs) end
-    return 1 - math.exp(-p / math.max(1e-9, 1 - p * e.cooldown) * secs)
+    local fought = combatSeconds(secs, r)
+    if e.cooldown >= secs then return math.min(1, p * fought) end
+    return 1 - math.exp(-p / math.max(1e-9, 1 - p * combatSeconds(e.cooldown, r)) * fought)
 end
 
 -- Threat immunity to fear keeps, in Threat (%), as item_effects.fear_immunity: the profile's feared seconds per
