@@ -174,12 +174,15 @@ def history_sessions(path, guid):
 
 def mark_rests(sessions):
     """Give each recorded row `rest`: the seconds from the end of the pull before it in the same dungeon visit to its
-    start. The first pull of a visit gets none. Projected rows keep the rest of the row they are built from."""
+    start, and `left`: the share of maximum mana at that end, where recorded. The first pull of a visit gets neither.
+    Projected rows keep those of the row they are built from."""
     for session in sessions.values():
         rows = sorted((r for r in session["rows"] if r.get("t0") is not None), key=lambda r: r["t0"])
         for a, b in zip(rows, rows[1:]):
             if a.get("t1") is not None and a.get("zone") == b.get("zone"):
                 b["rest"] = max(0.0, b["t0"] - a["t1"])
+                if a.get("end") is not None and a.get("cap"):
+                    b["left"] = min(1.0, a["end"] / a["cap"])
 
 
 def planning_sessions(path, guid):
@@ -230,8 +233,7 @@ def pull_shape(row, start):
     shape = dict(seconds=row["seconds"], mobs=max(1, min(MAX_MOBS, round(alive(row)))),
                  start=min(1.0, fraction if fraction is not None else 1.0),
                  other_hits=tuple(map(tuple, row.get("other_hits", ()))))
-    if row.get("rest") is not None:
-        shape["rest"] = row["rest"]
+    shape.update((key, row[key]) for key in ("rest", "left") if row.get(key) is not None)
     shift = row.get("level_shift") or 0
     # A boss pull's profile label names its boss or bosses ("A + B"); other labels name no enemy.
     shape["bosses"] = tuple(n for n in (row.get("profile") or "").split(" + ") if n)

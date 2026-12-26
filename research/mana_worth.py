@@ -18,8 +18,9 @@ way (mana_rules). A gift adds mana to every opening of one kind of pull. What th
 mana left at the end of the pull before is worth.
 
 gaps simulates nothing. For every pause between two logged pulls it compares what more regeneration adds to the next opening in
-two ways: the scores' (gear_trials.rested: the added rate times the pause, up to a full bar) and through the pause itself, from
-the logged ending mana with your logged spending and drinks, where regeneration at a full bar is lost (carried_runs.gap_mana).
+three ways: as the scores had it to 26 December (the added rate times the pause, up to a full bar), as they have it since
+(gear_trials.rested: each sheet fills its bar from the last pull's ending mana and stops when it is full), and through the pause
+itself with your logged spending and drinks too (carried_runs.gap_mana).
 Nothing in the game changes.
 """
 from __future__ import annotations
@@ -277,7 +278,7 @@ def play_runs(args):
 
 def gap_rows(run, outside):
     """Per pause of a run: the kind of the next pull, seconds, the logged and modeled opening share and, for each of STATS, the
-    mana it adds to the opening as (the scores' way, through the pause)."""
+    mana it adds to the opening as (the scores' way to 26 December, their way since, through the pause)."""
     checks, out = whole_kills.wr.gap_check(run, outside), []
     for before, pull, check in zip(run, run[1:], checks[1:]):
         if check is None:
@@ -288,10 +289,11 @@ def gap_rows(run, outside):
         for stat, amount in STATS:
             more = mana_income.stepped(pull.setup, stat, amount)
             most = more.char["MANA"]
-            scored = min(most - logged, gear_trials.rested(start, pull.setup, more, rest).item_mana)
+            scored, filled = (min(most - logged, gear_trials.rested(start, pull.setup, more, rest, left).item_mana)
+                              for left in (None, before.mana_end / top))
             ended = before.at + before.seconds
             through = whole_kills.wr.gap_mana(more, before.mana_end, ended, pull.spent_before, pull.between, pull.at, outside)
-            added[stat] = scored, through - modeled
+            added[stat] = scored, filled, through - modeled
         out.append(dict(kind=whole_openers.kind(pull), rest=rest, logged=logged / top, modeled=modeled / top,
                         ended=before.mana_end / top, added=added))
     return out
@@ -321,12 +323,12 @@ def gap_lines(rows):
     gaps = [g for r in rows for g in r["gaps"]]
     yield from (f"{len(rows)} runs, {len(gaps)} pauses.", "",
                 "| Next pull | Pauses | Median pause, s | Opening, logged | Modeled | "
-                + " | ".join(f"{amount} {stat}: scores' way | through the pause" for stat, amount in STATS) + " |",
-                "|---|" + "---:|" * (4 + 2 * len(STATS)))
+                + " | ".join(f"{amount} {stat}: to 26 December | since | through the pause" for stat, amount in STATS) + " |",
+                "|---|" + "---:|" * (4 + 3 * len(STATS)))
     for kind in (*whole_openers.KINDS, "all"):
         mine = [g for g in gaps if kind in (g["kind"], "all")]
         if mine:
-            cells = [f"{fmean(g['added'][stat][i] for g in mine):.0f}" for stat, _ in STATS for i in (0, 1)]
+            cells = [f"{fmean(g['added'][stat][i] for g in mine):.0f}" for stat, _ in STATS for i in range(3)]
             yield (f"| {kind} | {len(mine)} | {median(g['rest'] for g in mine):.0f} | {fmean(g['logged'] for g in mine):.0%} | "
                    f"{fmean(g['modeled'] for g in mine):.0%} | " + " | ".join(cells) + " |")
 

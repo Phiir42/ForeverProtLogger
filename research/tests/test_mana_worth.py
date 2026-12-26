@@ -103,7 +103,7 @@ class Runs(unittest.TestCase):
         run = [replace(run[0], mana_start=500., mana_end=most - 100., seconds=10.),
                replace(run[1], mana_start=most - 300., mana_end=0., between=((119.9, -300.),))]
         gap, = worth.gap_rows(run, (0., 0.))
-        scored, through = gap["added"]["MP5"]
+        scored, filled, through = gap["added"]["MP5"]
         self.assertGreater(scored, 250.)
         self.assertLess(through, 5.)
 

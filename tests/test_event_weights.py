@@ -335,6 +335,26 @@ class WeaponCurves(unittest.TestCase):
             self.assertEqual(opening(name, 10, full, 30), 0)
         self.assertEqual(opening("MP5", 5, 100, None), 0)       # the first pull of a visit
 
+    def test_regeneration_in_a_pause_stops_at_a_full_bar(self):
+        """You seal or bless on the way to the next pull, so it can open below full after a pause that filled the bar."""
+        base = setup()
+        steps = model.stat_steps(base.char, {}, base.talents, base.values)
+        a, full = base.values, base.char["MANA"]
+        always, spirit = gear_trials.regen(base)
+
+        def opening(name, amount, rest, left):
+            sheet = gear_trials.changed(base, steps[name][0], amount)
+            return gear_trials.rested(ps.Start(mana=.9 * full), base, sheet, rest, left).item_mana
+        larger = 10 * a["MANA_PER_INT"] * a["KINGS"]
+        for name in ("MP5", "Spirit"):
+            self.assertAlmostEqual(opening(name, 5, 10, 0), opening(name, 5, 10, None))      # not full by the pull
+            self.assertEqual(opening(name, 5, 600, .9), 0)                                   # full without the item
+        self.assertAlmostEqual(opening("Intellect", 10, 600, .9), larger)
+        self.assertEqual(opening("Intellect", 10, 10, 0), 0)
+        # 10 mana short of full after 20 s: only that much of the item's 40 fits.
+        left = 1 - (always * 20 + spirit * (20 - gear_trials.FIVE_SECONDS + gear_trials.SPIRIT_LEAD) + 10) / full
+        self.assertAlmostEqual(opening("MP5", 10, 20, left), 10)
+
     def test_stat_trials_open_with_the_mana_restored_since_the_last_pull(self):
         from types import SimpleNamespace
         case = setup()
@@ -347,10 +367,10 @@ class WeaponCurves(unittest.TestCase):
               patch.object(gear_trials, "_damage_share", return_value=1),
               patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10), "MP5": ({"MP5": 1}, 5)})):
             with self.assertRaises(StopIteration):
-                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{"rest": 20.}, {"rest": 40.}, {}]},
+                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{"rest": 20.}, {"rest": 40.}, {}, {"rest": 900., "left": .9}]},
                                          {}, case, dict(priority=["other"], reserve=42), 1)
             opened = [[start.item_mana for _, (_, _, start) in call.args[0]] for call in live.measure.call_args_list]
-        self.assertEqual(opened, [[0, 0, 0], [0, 0, 0], [20, 40, 0]])
+        self.assertEqual(opened, [[0, 0, 0, 0], [0, 0, 0, 0], [20, 40, 0, 0]])
 
     def test_threat_is_priced_by_what_stamina_saves_on_every_pull(self):
         """The 24 shapes also priced threat, so one heavy pull among them moved the threat of every item."""
