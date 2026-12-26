@@ -351,11 +351,15 @@ def main(argv=None):
     p.add_argument("--rolls", type=int, default=0, help="another number gives other enemies and dice")
     p.add_argument("--workers", type=int, default=3)
     p.add_argument("--out", type=Path)
-    p.add_argument("--report", type=Path)
+    p.add_argument("--report", type=Path, help="print the tables of an earlier --out")
+    p.add_argument("--base", help="with --report: the plan to compare with, by its whole title")
     p.add_argument("--most", type=int, help="rows of each table")
     a = p.parse_args(argv)
     if a.report:
-        print("\n".join(report(json.loads(a.report.read_text(encoding="utf-8")), a.most)))
+        doc = json.loads(a.report.read_text(encoding="utf-8"))
+        if a.base:
+            doc.update(base=a.base, summary=summary(doc["found"], a.base))
+        print("\n".join(report(doc, a.most)))
         return
     data, stats, names = bare(model_modes.load_inputs(a.export), biomes.biomes_of(a.worn_in))
     kits, ch = duo_play.situations(data, fpl_sv.load_sv(a.sv), fpl_common.load_constants(),
@@ -383,7 +387,7 @@ def main(argv=None):
             if k % 500 == 0:
                 print(f"{k} of {len(jobs)}", file=sys.stderr, flush=True)
     doc = dict(level=ch.char["LEVEL"], snapshot=ch.snap["id"], chains=a.chains, fights=solo.FIGHTS, stress=a.stress, rolls=a.rolls,
-               base=base, summary=summary(found, base))
+               base=base, summary=summary(found, base), found=found)
     if a.out:
         write_atomic(a.out, json.dumps(doc))
     print("\n".join(report(doc, a.most)))

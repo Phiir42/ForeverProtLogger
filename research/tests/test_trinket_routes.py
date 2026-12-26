@@ -85,6 +85,10 @@ class Routes(unittest.TestCase):
         found = json.loads(out.read_text(encoding="utf-8"))["summary"]
         self.assertEqual(len(found), 2 * (3 + 3 + 2 + 2))
         self.assertIn("## duo demons, forest", told.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as again:
+            tr.main(["--report", str(out), "--base", f"{B} + {S} [at once]"])
+        self.assertIn(f'Changes against "{B} + {S} [at once]"', again.getvalue())
+        self.assertIn(f"| {B} + {S} [at once] | +0.00 ± 0.00 |", again.getvalue())
 
     def test_a_route_that_kills_you_goes_on(self):
         deadly = tuple(dict(e, raw=20_000.) for e in self.kit.enemies)
