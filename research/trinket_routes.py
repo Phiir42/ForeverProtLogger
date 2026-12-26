@@ -316,12 +316,18 @@ def _job(job):
 
 def bare(data, zone):
     """(the export's data with worn trinkets that do nothing, what those give on the sheet, their names). The records stay,
-    because the export must still fit its snapshot."""
+    because the export must still fit its snapshot. Where the export took the sheet's spell power from the item records
+    (fpl_char._spell_power_check), a trinket's bonus for some zones is not on it, so only what the record counts comes off."""
+    summed = (data.get("CHAR", {}).get("buff_independent", {}).get("SP") or {}).get("source") == "items"
     worn = [r for r in data["items"]["equipped"] if r["slot"] in (13, 14)]
     stats: dict = {}
     for r in worn:
         known = tk.TRINKETS.get(r["name"])
-        stats = model_modes.plus(stats, tk.worn_stats([known], zone) if known else enchants.base_item(r).get("stats") or {})
+        listed = enchants.base_item(r).get("stats") or {}
+        gives = dict(tk.worn_stats([known], zone)) if known else listed
+        if known and summed:
+            gives["Spell power"] = listed.get("Spell power", 0.)
+        stats = model_modes.plus(stats, {k: v for k, v in gives.items() if v})
     idle = dict(effects=[], unscored=[], use_effect=None, struck_effect=None)
     equipped = [dict(r, **idle) if r in worn else r for r in data["items"]["equipped"]]
     return dict(data, items=dict(data["items"], equipped=equipped)), stats, [r["name"] for r in worn]

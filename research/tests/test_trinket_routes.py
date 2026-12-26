@@ -176,6 +176,14 @@ class Plans(unittest.TestCase):
         self.assertEqual((got["one"]["base"][0], got["one"]["regen"][0]), ("40%", "20%"))
         self.assertAlmostEqual(got["one"]["regen"][1], 100 * 2 / 11)
 
+    def test_spell_power_that_the_sheet_leaves_out_is_not_taken_off_again(self):
+        # fpl_items leaves a line with a bonus for some zones out of the record's stats, so the Jewel's 8 are unexplained
+        # spell power, and the export then sums the sheet's spell power from the records.
+        jewel = dict(name=J, slot=13, stats={"Crit (1%)": .5})
+        for source, taken in (("items", {"Crit (1%)": .5}), ("snapshot", {"Crit (1%)": .5, "Spell power": 8.})):
+            data = dict(items=dict(equipped=[jewel]), CHAR=dict(buff_independent=dict(SP=dict(value=81., source=source))))
+            self.assertEqual(tr.bare(data, tr.PLAIN)[1], taken)
+
     def test_another_weapon_comes_from_the_bags(self):
         sword, fist = dict(name="Sword", slot=16), dict(name="Fist")
         data = dict(items=dict(equipped=[dict(name="Ring", slot=11), sword], bags=[fist]))
