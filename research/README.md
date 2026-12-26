@@ -66,6 +66,7 @@ These repeat a measurement that a live value rests on. Keep them while the value
 | The cloud of Chained Essence of Eranikus (`item.chained_essence_cloud` in the [facts](../docs/facts.md)) | `cloud_check LOG...` | the fact's evidence |
 | Hits that one use of that cloud lands in recorded fights | `cloud_hits LOG...` | [24 December](../docs/parser-validation.md#hits-of-one-essence-use-24-december-2026) |
 | The healer under attack (`healer.attacked`), and half a point of threat per point healed (`threat.heal`) | `healer_attacks` | [constants](../docs/parser-validation.md#the-constants-for-an-attacked-healer) |
+| How long a proc's buff and cooldown last in combat (`item.proc_clock`), on Mark of the Chosen | `mark_uptime --sv SAVE --before DATE --out DIR` | the fact's evidence |
 | Pushback on Holy Wrath's cast | `holy_wrath_casts --guid GUID LOG...` | [19 December](../docs/parser-validation.md#holy-wrath-before-and-after-the-pull-19-december-2026) |
 | Dragon's Call's whelp (`item.emerald_whelp`) | `whelp_check` | [19 December](../docs/parser-validation.md#dragons-calls-whelp-against-ev-0021-19-december-2026) |
 | An aura change costs a global cooldown | `aura_timing --level N` | [18 December](../docs/parser-validation.md#aura-cast-timing-and-damage-over-a-pull-18-december-2026) |
