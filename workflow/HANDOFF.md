@@ -18,11 +18,8 @@ feedback.
   was closed without merging, because about 60% of the Sells on 402 listed items, and over 90% of the weapon Sells,
   would have become Keep. Horns of Eranikus still read Sell with it, because mail has to win by its margin. Next: measure
   the error of the difference between two items over a whole run, instead of one margin for each pull size.
-- **Blackmaw Hold's bosses.** The catalog (`config/dungeon_npcs.txt`) lists none, so its boss pulls hold elites. Public
-  logs mark seven bosses, which hit a median 1.33 times as hard as its elite trash
-  ([limits](../docs/parser-validation.md#who-the-projected-enemies-are-25-december-2026)). Next: add the seven with their
-  logged health and hits. The terms of Warcraft Logs don't settle whether a table of single creatures may be published,
-  so ask Chris before committing one. The dungeon's trash magic isn't corrected either (`pipeline/trash_magic.py`).
+- **Blackmaw Hold's trash magic** isn't corrected (`pipeline/trash_magic.py`), because classic data don't know its
+  creatures.
 - **Opening against 2 to 4 enemies at level 60.** The planner settles the order before the opening seal and picks Seal
   of Fury. In the simulator its survival cost is 0.9% higher and its threat 3% lower than with Seal of the Crusader and
   the earlier order. Next: compare order and opening together. It is worth doing before level 60.

@@ -236,7 +236,7 @@ local function engaged(exists, alive)
 end
 
 -- Dungeon bosses of level 40 to 63 by creature ID: the boss flag on Wowhead's WoW Forever zone pages plus
--- upcoming_dungeons.BOSS_NAMES (config/dungeon_npcs.txt, read 14 December 2026). Most of them are classed only
+-- upcoming_dungeons.BOSS_NAMES and Blackmaw Hold's seven (config/dungeon_npcs.txt). Most of them are classed only
 -- "elite", and boss1 exists only after the pull starts, so a targeted boss is found by its ID before the pull.
 -- tests/test_rotation_display.py checks this list against the catalog.
 local BOSS_NPCS = {}
@@ -249,7 +249,8 @@ for _, id in ipairs({
     10502, 10503, 10504, 10505, 10506, 10507, 10508, 10516, 10584, 10596, 10808, 10809, 10811, 10901, 10997, 11032,
     11058, 11082, 11120, 11121, 11143, 11261, 11467, 11486, 11487, 11488, 11489, 11490, 11492, 11496, 11501, 11622,
     12201, 12203, 12225, 12236, 12237, 12258, 13280, 13282, 13596, 13601, 14308, 14324, 14325, 14327, 14349, 14506,
-    16059, 16080, 255391, 255702, 255707, 255997, 256236, 257016
+    16059, 16080, 247195, 247198, 247206, 247207, 247209, 247231, 247234, 255391, 255702, 255707,
+    255997, 256236, 257016
 }) do BOSS_NPCS[id] = true end
 
 local function isBoss()

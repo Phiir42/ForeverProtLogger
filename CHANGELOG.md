@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Boss pulls projected for Blackmaw Hold hold its seven bosses, with the health and hits of public logs. They held ordinary
+  elites, which have less than half the health and hit two thirds as hard.
 - Argent Defender's block effect counts about a third as often as before, and at most every 20 seconds, as public logs and the
   game files show. The PC had guessed its rate. The Lion Horn of Stormwind and Maw of Min'loth get their pauses of 60 and
   3 seconds, and the tooltip's own estimates respect such pauses for every item the PC knows one for.
@@ -116,6 +118,11 @@
 - The Holy Shield hit that Shieldsworn adds to Holy Strike now counts its critical hits: 0.3 to 0.9% more threat in the plan.
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
+
+## 0.5.165 (2026-12-26)
+
+- The rotation panel shows the boss order when you target one of Blackmaw Hold's seven bosses. The addon didn't know them
+  as bosses before the pull and showed the order for the number of enemies.
 
 ## 0.5.164 (2026-12-25)
 
