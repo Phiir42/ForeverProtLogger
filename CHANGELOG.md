@@ -107,6 +107,12 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.164 (2026-12-25)
+
+- "Try next run" in the run review is ordered by pulls. Each entry is headed by its pulls, such as "Boss pulls (9)", with one
+  line for each change of casts and the replay's result below. The entries were headed by an ability and its icon, so advice
+  for two pull sizes that both named Holy Strike looked like a repeat.
+
 ## 0.5.163 (2026-12-25)
 
 - The red Lay on Hands cue comes under 25% health instead of 20%, which gives you more time to press it. In the simulator,

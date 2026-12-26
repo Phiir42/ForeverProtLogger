@@ -267,7 +267,8 @@ def tips(pulls):
 
 
 def step(move):
-    """The page uses the first change as its heading. Show any second change with the replay results."""
+    """One entry of the page, headed by `where`. `title` is the first change; `text` holds any second change and then the
+    replay's result, which the page finds by "In the replay, ". Only addons up to 0.5.163 draw `spell`, as an icon."""
     where = move["where"][0].upper() + move["where"][1:]
     casts = move["casts"]
     out = dict(title="Follow the panel's order", where=where)

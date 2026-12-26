@@ -182,8 +182,6 @@ class InGame(unittest.TestCase):
         self.assertEqual(f.pullLow.GetText(f.pullLow), "31% health")
         self.assertIn("Enemies attacked your healer", f.pullWhy.GetText(f.pullWhy))
         self.assertEqual(f.shield.value.GetText(f.shield.value), "40%")
-        step = f.steps.rows[1]
-        self.assertEqual(step.title.GetText(step.title), "Cast Holy Shield more often")
         self.assertEqual(g.G.FPLRotationDB.review_seen, "2026-12-16T19:47:14 Maraudon")
         self.assertEqual(g.chat, [])                                   # silent
         f.Hide(f)
@@ -191,6 +189,26 @@ class InGame(unittest.TestCase):
         self.assertFalse(f.IsShown(f))                                 # seen: not again by itself
         g.slash("/fpl review")
         self.assertTrue(f.IsShown(f))
+        self.assertEqual(g.errors, [])
+
+    def test_the_changes_to_try_are_headed_by_their_pulls(self):
+        """An ability named for two pull sizes must not look like the same advice twice (Chris, 25 December 2026)."""
+        effects = ["your lowest health rose by 1 percentage point", "threat rose by 15%"]
+        moves = [dict(where="single-target pulls (11)", casts=[("Holy Strike", 1.0)], effects=effects),
+                 dict(where="pulls with 5+ enemies (41)", casts=[("Holy Strike", 2.0), ("Consecration", -1.0)],
+                      effects=effects),
+                 dict(where="boss pulls (9)", casts=[], effects=[])]
+        table = dict(rr.review(run_row()), steps=[rr.step(m) for m in moves])
+        with tempfile.TemporaryDirectory() as folder:
+            data = rr.write(table, Path(folder)).read_text(encoding="utf-8")
+        g = Game(prelude=data).login()
+        replay = "In the replay, your lowest health rose by 1 percentage point and threat rose by 15%."
+        rows = [self.window(g).steps.rows[i] for i in (1, 2, 3)]
+        self.assertEqual([tuple(part.GetText(part) for part in (r.where, r.casts, r.replay)) for r in rows], [
+            ("Single-target pulls (11)", "Cast Holy Strike more often.", replay),
+            ("Pulls with 5+ enemies (41)", "Cast Holy Strike more often.\nCast Consecration less often.", replay),
+            ("Boss pulls (9)", "Follow the panel's order.", "")])
+        self.assertTrue(all(r.icon is None for r in rows))             # an icon would sort them by ability
         self.assertEqual(g.errors, [])
 
     def test_picking_a_bar_shows_that_pull(self):
@@ -209,7 +227,7 @@ class InGame(unittest.TestCase):
         g = Game(prelude=data).login()
         f = self.window(g)
         self.assertIn("Your health dropped to 31% on pull 2 of 4", f.plain.GetText(f.plain))
-        self.assertIn("cast Holy Shield more often", f.steps.rows[1].text.GetText(f.steps.rows[1].text))
+        self.assertIn("cast Holy Shield more often", f.steps.rows[1].casts.GetText(f.steps.rows[1].casts))
         self.assertFalse(f.chart.IsShown(f.chart))
         self.assertEqual(g.errors, [])
 
