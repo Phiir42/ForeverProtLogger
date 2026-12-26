@@ -184,7 +184,8 @@ class Partner:
     enemy would rather attack your partner."""
     healer: ps.Healer          # sized for your health (pull_healer.sized_for)
     mana: float
-    dps: tuple                 # damage a second while attacking, against 1, 2, ... enemies. The last holds for more
+    dps: float                 # damage a second on your target while attacking
+    cleave: float              # and on each other enemy
     price: float               # mana a point of that damage costs
     wand: float                # damage a second without mana
     delay: float               # seconds from your first contact to your partner's first damage
@@ -339,11 +340,12 @@ def _with_use(mobs, use):
     return tuple(out)
 
 
-def _helped(enc, partner, mana, count, share=1.):
+def _helped(enc, partner, mana, share=1.):
     """The encounter with the partner's damage, for the share of the time not spent healing, and heals."""
-    rate = partner.dps[min(count, len(partner.dps)) - 1] if mana > partner.saves * partner.mana else partner.wand
+    rich = mana > partner.saves * partner.mana
+    rate, others = (partner.dps, partner.cleave) if rich else (partner.wand, 0.)
     able = mana > partner.healer.heal_mana * partner.mana
-    return replace(enc, group_dps=rate * share, group_delay=partner.delay, top_threat_share=1., healer_attacked=False,
+    return replace(enc, group_dps=rate * share, group_cleave_dps=others * share, group_delay=partner.delay, top_threat_share=1., healer_attacked=False,
                    healer=partner.healer if able else None)
 
 
@@ -383,14 +385,14 @@ def fight(kit, play, mobs, mana, health, cooldowns, seed, partner_mana=None):
     partner = kit.partner
     if partner:
         partner_mana = partner.mana if partner_mana is None else partner_mana
-        alone, enc = enc, _helped(enc, partner, partner_mana, len(mobs))
+        alone, enc = enc, _helped(enc, partner, partner_mana)
     pull = ps.Pull(sheet, enc, start, policy, seed=seed)
     result = pull.run()
     if partner and pull.healer and result.died_at is None:
         # A heal takes the time of an attack. The first run says how much, the second plays with what is left.
         busy = helped(partner, pull, result, partner_mana)[1]
         if busy:
-            enc = _helped(alone, partner, partner_mana, len(mobs), 1 - min(.9, busy / result.seconds))
+            enc = _helped(alone, partner, partner_mana, 1 - min(.9, busy / result.seconds))
             pull = ps.Pull(sheet, enc, start, policy, seed=seed)
             result = pull.run()
     if result.died_at is None and len(result.deaths) != len(mobs):

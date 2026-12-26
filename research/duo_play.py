@@ -40,9 +40,8 @@ def partner_of(found, hp, wisdom=0.):
     seen = dict(start_deficit=found.get("heal_start_missing"), size=found.get("heal_size"), cast=found.get("heal_cast_s"),
                 heal_mana=found.get("heal_mana_share"), hot=found.get("hot"), hot_chance=found.get("hot_chance"))
     seen = {k: tuple(v) if isinstance(v, list) else v for k, v in seen.items() if v is not None}
-    dps = tuple(v for _, v in sorted(found["dps_by_enemies"].items()) if v)
     return solo.Partner(
-        healer=sized_for(replace(healer, **seen), hp), mana=found["mana"], dps=dps, price=1 / found["damage_per_mana"],
+        healer=sized_for(replace(healer, **seen), hp), mana=found["mana"], dps=found["dps"], cleave=found["cleave"], price=1 / found["damage_per_mana"],
         wand=found["wand_dps"], delay=found["first_damage_s"], regen=found["regen_per_s_between"],
         active=found["regen_per_s_fighting"], drink=found["drink_per_s"], sits=found["drinks_under_share"],
         hits=found["hits_per_s"], gifts={solo.KINGS: 0., solo.WISDOM: wisdom})
@@ -56,17 +55,21 @@ def blessing_mana(ch):
 
 
 def situations(data, db, consts, setups):
-    """({name: Kit}, rotation_character.Character). "duo" has the priest and Fortitude, "solo" your own buffs only."""
+    """({name: Kit}, rotation_character.Character). Each priest of the setups file has a
+    name, such as "duo", and brings Fortitude. "solo" has your own buffs only."""
     groups = setups["enemies"]
     near = [*groups["ordinary"], *setups.get("older_ordinary", ())]
     pauses, sizes = setups["pauses"], setups["enemies_per_fight"]
     alone, ch = solo.solo_kit(data, db, consts, near)
     grouped, there = solo.solo_kit(data, db, consts, near, "planned")
-    partner = partner_of(setups["priest"], grouped.setup.char["HP"], blessing_mana(there))
+    wisdom = blessing_mana(there)
     alone = replace(alone, pauses=tuple(pauses["solo"]), counts=_spread(sizes["solo"]))
-    grouped = replace(grouped, pauses=tuple(pauses["duo"]), counts=_spread(sizes["duo"]), partner=partner)
+    grouped = replace(grouped, pauses=tuple(pauses["duo"]), counts=_spread(sizes["duo"]))
     out = {}
-    for name, kit in (("solo", alone), ("duo", grouped)):
+    played = [("solo", alone)]
+    for name, found in setups["priests"].items():
+        played.append((name, replace(grouped, partner=partner_of(found, grouped.setup.char["HP"], wisdom))))
+    for name, kit in played:
         out[f"{name} quest"] = kit
         if groups["demon"]:
             out[f"{name} demons"] = replace(kit, enemies=tuple(groups["demon"]))
