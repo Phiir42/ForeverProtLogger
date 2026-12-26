@@ -734,6 +734,18 @@ class ItemRecord(unittest.TestCase):
         mana = item_effects.parse("Chance on hit: Restore 30 mana. (Approximately 3 procs per minute)")
         self.assertEqual((mana[0]["ppm"], mana[0]["rate_source"]), (3.0, "wowhead"))
 
+    def test_argent_defender_waits_between_its_blocks(self):
+        # Scored without its 20 s pause and at the guessed 5% a hit, its block looked too good in large pulls.
+        effect, = item_effects.with_known_rate(item_effects.parse(
+            "Equip: Has a chance when struck in combat to increase your chance to block by 18% for 10 sec. Undead that "
+            "strike you are 2 times as likely to activate this effect."), 13243)
+        self.assertEqual((effect["chance"], effect["cooldown_s"]), (0.0167, 20.0))
+        rates = dict(struck=100.0, weapon_speed=2.0, defaults=dict(item_effects.DEFAULTS))
+        self.assertLess(item_effects.uptime(effect, dict(rates, hits=0, attacks=0, spells=0, blocks=0)), 0.5)
+        # The addon's own estimates read the pauses from the table.
+        self.assertEqual(item_effects.struck_cooldowns()[13243], 20.0)
+        self.assertNotIn(10847, item_effects.struck_cooldowns())     # Dragon's Call procs on your hits
+
     def test_chance_on_hit_effects_are_read_as_effects(self):
         fist = dict(name="Fist of Stone", item_id=1, slot=16, equip_loc="INVTYPE_WEAPON", **{"class": "Weapon"},
                     subclass="One-Handed Maces", req_level=40, stats={"ITEM_MOD_STAMINA_SHORT": 5},

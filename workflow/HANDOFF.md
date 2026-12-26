@@ -23,8 +23,6 @@ feedback.
   ([limits](../docs/parser-validation.md#who-the-projected-enemies-are-25-december-2026)). Next: add the seven with their
   logged health and hits. The terms of Warcraft Logs don't settle whether a table of single creatures may be published,
   so ask Chris before committing one. The dungeon's trash magic isn't corrected either (`pipeline/trash_magic.py`).
-- **Argent Defender.** Its block effect is scored without the 20-second pause between activations, so its score is too
-  high in large pulls. Next: add the pause to the item's effect and compare the scores with 5 or more enemies.
 - **Opening against 2 to 4 enemies at level 60.** The planner settles the order before the opening seal and picks Seal
   of Fury. In the simulator its survival cost is 0.9% higher and its threat 3% lower than with Seal of the Crusader and
   the earlier order. Next: compare order and opening together. It is worth doing before level 60.
