@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -80,10 +81,11 @@ class RefreshFiles(unittest.TestCase):
         """The service takes unbroken() before it ends the watcher. Its lock is held while the save is copied and archived and
         while the tables go into the game, and free in the long steps between."""
         held = {}
+        one_look = threading.Lock()         # steps run in several threads, and two looks at once would find each other
 
         def look(part):
             try:
-                with fr.child_process.only_one(locations.WORK / "unbroken.lock"):
+                with one_look, fr.child_process.only_one(locations.WORK / "unbroken.lock"):
                     held.setdefault(part, False)
             except BlockingIOError:
                 held[part] = True

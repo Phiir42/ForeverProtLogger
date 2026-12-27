@@ -366,7 +366,8 @@ def refresh(sv: str, deploy: bool = True, refine: bool = True, expected_version:
         version = expected_version or file_version(sv)
         if file_version(sv) != version:
             raise SaveChanged("SavedVariables changed before the refresh. Waiting for a stable save.")
-        copying.enter_context(table_install.unbroken())
+        if deploy:                      # a paired build's own folder holds only copies, so a pause may end it anywhere
+            copying.enter_context(table_install.unbroken())
         read = copy_save(sv, version)
         copied = file_version(read)
 

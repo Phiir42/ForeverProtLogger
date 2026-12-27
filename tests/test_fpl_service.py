@@ -768,6 +768,8 @@ class ServiceLoop(unittest.TestCase):
     def test_the_watcher_ends_only_after_an_installation_it_is_in_the_middle_of(self):
         order = []
         inside = threading.Event()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (work / "paused").touch()
 
         def install():
             with fs.table_install.unbroken():
@@ -775,19 +777,28 @@ class ServiceLoop(unittest.TestCase):
                 time.sleep(0.5)
                 order.append("installed")
 
-        watcher = mock.Mock(stop=lambda: order.append("stop"))
         thread = threading.Thread(target=install)
         thread.start()
         self.assertTrue(inside.wait(10))
-        fs.end_watcher(watcher)
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs.Watcher, "stop", lambda self: order.append("stop")):
+            self.assertEqual(fs.serve(), fs.PAUSED)
         thread.join()
-        self.assertEqual(order[:2], ["installed", "stop"])
+        self.assertEqual(order, ["installed", "stop"])
 
-    def test_a_watcher_that_hangs_in_an_installation_is_ended(self):
-        watcher = mock.Mock()
-        with mock.patch.object(fs.table_install, "unbroken", side_effect=BlockingIOError):
-            fs.end_watcher(watcher)
-        watcher.stop.assert_called_once()
+    def test_a_pause_that_can_not_tell_leaves_the_watcher_and_tries_again(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (work / "paused").touch()
+        tries = [BlockingIOError("held"), PermissionError("denied"), contextlib.nullcontext()]
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs.table_install, "unbroken", side_effect=tries), \
+                mock.patch.object(fs.time, "sleep") as sleep, mock.patch.object(fs.Watcher, "stop") as stop:
+            sleep.side_effect = lambda _s: stop.assert_not_called()
+            self.assertEqual(fs.serve(), fs.PAUSED)
+        self.assertEqual(sleep.call_count, 2)
+        stop.assert_called_once()
 
 
 class Supervisor(unittest.TestCase):

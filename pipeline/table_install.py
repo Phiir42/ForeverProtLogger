@@ -140,8 +140,8 @@ def changing_addon() -> Iterator[None]:
 @contextmanager
 def unbroken() -> Iterator[None]:
     """Held for the seconds in which a stop would leave tables of two builds in the game, or a copied save whose snapshots are
-    not archived. The service takes it before it ends the watcher. BlockingIOError after 10 minutes: the holder hangs."""
-    with child_process.only_one(locations.WORK / "unbroken.lock", 600):
+    not archived. The service takes it before it ends the watcher for a pause. OSError when it can't be had in a minute."""
+    with child_process.only_one(locations.WORK / "unbroken.lock", 60):
         yield
 
 
