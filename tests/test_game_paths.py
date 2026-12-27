@@ -72,6 +72,14 @@ class GamePaths(unittest.TestCase):
                                                              return_value={"compute": {"workers": value}}):
                 self.assertEqual(game_paths.workers(), expected)
 
+    def test_step_limit_setting_is_whole_minutes(self):
+        for value, expected in ((None, None), (True, None), (0, None), (-5, None), ("60", None), (60, 3600)):
+            with self.subTest(value=value), mock.patch.object(game_paths, "local_settings",
+                                                             return_value={"compute": {"step_minutes": value}}):
+                self.assertEqual(game_paths.step_limit_s(), expected)
+        with mock.patch.object(game_paths, "local_settings", return_value={"compute": {"workers": 4}}):
+            self.assertIsNone(game_paths.step_limit_s())     # the other PC's file: the usual limit stays
+
     def test_local_file(self):
         self.assertEqual(game_paths.local_settings(self.tmp / "none.yaml"), {})
         (self.tmp / "local.yaml").write_text("paths:\n  forever_root: D:/wow\n", encoding="utf-8")

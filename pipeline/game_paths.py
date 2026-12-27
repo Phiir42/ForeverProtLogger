@@ -30,11 +30,23 @@ def local_settings(path: Path = LOCAL) -> dict:
         return {}
 
 
+def _compute(name: str) -> int | None:
+    """A whole number of at least 1 under `compute:` in config/local.yaml, or None without one."""
+    compute = local_settings(LOCAL).get("compute")
+    count = compute.get(name) if isinstance(compute, dict) else None
+    return count if type(count) is int and count >= 1 else None
+
+
 def workers() -> int | None:
     """This PC's limit on worker processes, `compute: {workers: 4}` in config/local.yaml, or None without one."""
-    compute = local_settings(LOCAL).get("compute")
-    count = compute.get("workers") if isinstance(compute, dict) else None
-    return count if type(count) is int and count >= 1 else None
+    return _compute("workers")
+
+
+def step_limit_s() -> int | None:
+    """Seconds one step of a table build may take on this PC, from `compute: {step_minutes: 60}` in config/local.yaml, or
+    None without it. A PC that builds with few workers needs more than the usual limit."""
+    minutes = _compute("step_minutes")
+    return minutes * 60 if minutes else None
 
 
 def saved_variables_file(root: Path, character: dict | None = None) -> Path:

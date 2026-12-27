@@ -222,3 +222,5 @@ The game writes the save file only on `/reload` or logout, so a refresh follows 
 next `/reload`. The service runs the scripts of this checkout.
 
 The simulator trials of the score build and the rotation comparison (`live_encounters.measure`) run on a pool of worker processes (`pipeline/sim_pool.py`), one fewer than the CPUs and at most 8. Set `FPL_SIM_WORKERS` to change the number; `FPL_SIM_WORKERS=1` runs them in the build's own process. The results are the same for any number of workers.
+
+Each step of a build is stopped after 15 minutes. On a PC that needs longer, set a number of whole minutes in the untracked `config/local.yaml`, for example `compute: {step_minutes: 60}`, and restart the watcher. Without the setting the limit stays at 15 minutes.

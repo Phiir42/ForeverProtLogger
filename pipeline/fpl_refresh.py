@@ -30,7 +30,7 @@ if not __package__:  # run as a file (python pipeline/x.py): put the checkout ro
     import _paths  # noqa: F401
 from model import paladin_mods, run_rejected
 from pipeline import (build_revision, child_process, defense_observations, fpl_common, fpl_logs, fpl_sv,
-                      history_files, locations, recovery, service_health, snapshot_archive, step_cache, table_install)
+                      game_paths, history_files, locations, recovery, service_health, snapshot_archive, step_cache, table_install)
 from pipeline.after_run_job import AfterRunJob
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import replace, write_atomic
@@ -43,7 +43,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = locations.WORK
 PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # the steps print; pythonw has no console
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # run hidden under pythonw
-STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
+# A step that runs longer than this many seconds is stopped and counts as failed. A slow PC can set its own limit.
+STEP_TIMEOUT_S = game_paths.step_limit_s() or 900
 STEP_CACHE = True         # reuse step outputs whose inputs are unchanged (step_cache.py); --no-cache turns it off
 RETRIES = 2               # refresh attempts after a failure before waiting for the next save
 # A run whose median attacker is more than LEVEL_GAP levels below the character is passed over for every table
