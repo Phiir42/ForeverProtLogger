@@ -48,5 +48,11 @@ the new builder first. Only a PC named as builder accepts the matching player's 
 To stop pairing run `.venv\Scripts\python.exe tools\pair_build.py local` on each PC.
 This removes the local pairing settings. The watcher resumes local builds after its current job ends.
 Each new manifest removes the compressed objects its previous version no longer uses. Interrupted transfers
-can leave unused objects. Only clear the folder after both services are back in local mode. While both services
-are local, old revision folders under inputs/paired/build can also be removed after saving any needed logs.
+can leave unused objects. Only clear the folder after both services are back in local mode.
+
+The builder works in one folder per table revision under inputs/paired/build, about 1 GB each, mostly a copy of the
+player's logs. Once the installed revision has sent its tables and reports, the builder removes the folders of other
+revisions at its five-minute check. While a new revision's build fails, the folders before it stay for comparison. After a
+rollback the first build therefore runs every step again. A folder stays when it holds a combat log, history entry or
+saved history copy that the current folder lacks, for example of a log the game has deleted. inputs/auto/watcher.log says
+what was removed and what was kept and why. A PC that no longer builds keeps its last folder.

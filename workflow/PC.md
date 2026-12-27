@@ -45,6 +45,8 @@ The laptop is for editing, light checks and checks specific to that PC. If the d
 light work and tell Chris what is blocked; ask before running a heavy job on the laptop.
 
 - Each job gets its own worktree and output folder. Check that the desktop has the intended revision and inputs.
+- Read the combat logs where they are. If a study needs its own copy, delete the copy when the study ends. Don't point a
+  study at a folder in `inputs/paired/build`: the service deletes those ([why](../docs/paired-builds.md#switching-pcs)).
 - Jobs may overlap. Look at the CPU load first. Beside another simulation or table build, set `FPL_SIM_WORKERS=4` (a
   judgement; results don't depend on it) and run below normal priority.
 - To have the desktop alone for a timing measurement, write what you are doing and when it ends (Eastern time) in

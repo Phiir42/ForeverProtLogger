@@ -1,4 +1,5 @@
 """Paired PC tests use local temporary folders and synthetic saves."""
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -357,6 +358,151 @@ class ExchangeTests(unittest.TestCase):
             return pair.build_dir(self.root, dict(code=code))
         self.assertEqual(folder("tables:a"), folder("tables:b"))
         self.assertNotEqual(folder("tables:a"), folder("new:a"))
+
+    def old_builds(self, *codes):
+        """Build folders of these table revisions, the first one current, and its request."""
+        folders = [pair.build_dir(self.root, dict(code=code)) for code in codes]
+        for folder in folders:
+            (folder / "game" / "logs").mkdir(parents=True)
+            (folder / "game" / "logs" / "log.txt").write_text("copy")
+        self.addCleanup(pair.KEPT_FOLDERS.clear)
+        return dict(code=codes[0] + ":reports"), folders
+
+    def link(self, path, target):
+        """A junction on Windows, which needs no special rights, and a symbolic link elsewhere."""
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(path))
+        else:
+            path.symlink_to(target, target_is_directory=True)
+
+    def test_only_build_folders_of_other_revisions_are_removed(self):
+        request, (current, *old) = self.old_builds("new", "old", "older")
+        others = [self.root / "inputs" / "auto" / "wisdom.json", self.root / "inputs" / "paired" / "settings.json",
+                  current.parent / "notes" / "kept.txt", current.parent / ("a" * 21) / "kept.txt",
+                  current.parent / ("b" * 20)]
+        for path in others:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("kept")
+        pair.drop_old_builds(self.root, request)
+        self.assertTrue((current / "game" / "logs" / "log.txt").is_file())
+        self.assertFalse(any(folder.exists() for folder in old))
+        self.assertEqual([path.read_text() for path in others], ["kept"] * len(others))
+
+    def test_removing_old_builds_never_reaches_through_a_link(self):
+        request, (current, old) = self.old_builds("new", "old")
+        outside = self.root / "history"
+        outside.mkdir()
+        (outside / "recorded.json").write_text("only copy")
+        linked = current.parent / ("c" * 20)
+        self.link(linked, outside)
+        self.link(old / "game" / "linked", outside)
+        pair.drop_old_builds(self.root, request)
+        self.assertFalse(old.exists())
+        self.assertTrue(linked.exists())
+        self.assertEqual((outside / "recorded.json").read_text(), "only copy")
+
+    def test_a_build_folder_that_is_itself_a_link_is_left_alone(self):
+        for name in ("build", "paired"):
+            with self.subTest(name=name):
+                root = self.root / ("linked-" + name)
+                paired = root / "inputs" / "paired"
+                link = paired / "build" if name == "build" else paired
+                link.parent.mkdir(parents=True)
+                elsewhere = self.root / ("elsewhere-" + name)
+                kept = elsewhere / ("build" if name == "paired" else "") / ("d" * 20) / "kept.txt"
+                kept.parent.mkdir(parents=True)
+                kept.write_text("kept")
+                self.link(link, elsewhere)
+                pair.drop_old_builds(root, dict(code="new:reports"))
+                self.assertEqual(kept.read_text(), "kept")
+
+    def test_a_build_folder_with_the_last_copy_of_something_stays(self):
+        import json
+        log = "game/logs/WoWCombatLog-121226_123456.txt"
+        scan = "inputs/auto/enemy-scan.json"
+
+        def entries(*keys, guid="me"):
+            return json.dumps(dict(version=4, guid=guid, logs=dict.fromkeys(keys, {})))
+
+        def sized(size, time=None):
+            entry = dict(fingerprint=[size, time]) if time else dict(size=size)
+            return json.dumps(dict(version=4, guid="me", logs=dict(a=entry)))
+        boss = "inputs/auto/boss-spell-scan.json"
+        cases = {"log": ({log: "events"}, {}, True),
+                 "longer log": ({log: "more events"}, {log: "events"}, True),
+                 "archived log": ({log: "events"}, {"game/archive/Archive-" + Path(log).name: "events"}, False),
+                 "grown log": ({log: "events"}, {log: "more events"}, False),
+                 "entry of a deleted log": ({scan: entries("a", "b")}, {scan: entries("b")}, True),
+                 "no scan": ({scan: entries("a")}, {}, True),
+                 "other character": ({scan: entries("a", guid="you")}, {scan: entries("a")}, True),
+                 "damaged scan": ({scan: "{"}, {scan: entries("a")}, True),
+                 "entry of more of its log": ({scan: sized(9, 1)}, {scan: sized(5, 2)}, True),
+                 "entry of less of its log": ({scan: sized(5, 2)}, {scan: sized(9, 1)}, False),
+                 "boss entry of more": ({boss: sized(9)}, {boss: sized(5)}, True),
+                 "same entries": ({scan: entries("a")}, {scan: entries("a", "b")}, False),
+                 "kept history": ({"inputs/auto/history-kept/wisdom.json/1.json": "{}"}, {}, True)}
+        for case, (before, after, stays) in cases.items():
+            with self.subTest(case=case):
+                request, (current, old) = self.old_builds(case, "old")
+                for folder, files in ((old, before), (current, after)):
+                    for name, text in files.items():
+                        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                        (folder / name).write_text(text)
+                pair.drop_old_builds(self.root, request)
+                self.assertEqual(old.exists(), stays)
+                pair.shutil.rmtree(old, ignore_errors=True)
+                pair.shutil.rmtree(current)
+
+    def finished(self):
+        """A builder whose current request is answered, with one older build folder."""
+        from unittest.mock import patch
+        import os
+        request, (current, old) = self.old_builds("new", "old")
+        (current / "job.txt").write_text("job")
+        os.utime(current / "job.txt", (1, 1))
+        identity = dict(player="laptop", builder="desktop", code=request["code"])
+        request = dict(identity, job="job", files={})
+        for name in ("request", "tables", "reports"):
+            self.box.write(name, request)
+
+        def tick():
+            os.utime(current / "job.txt", (1, 1))       # the builder looks again after five minutes
+            return pair.builder_tick(self.box, identity, self.root, 1, lambda: None)
+        patched = patch("pipeline.run_predictions.pending", return_value=False)
+        patched.start()
+        self.addCleanup(patched.stop)
+        return old, tick
+
+    def test_old_builds_go_only_after_the_new_revision_has_answered(self):
+        from unittest.mock import patch
+        import subprocess
+        old, tick = self.finished()
+        reply = self.box.read("reports")
+        self.box.write("reports", dict(reply, job="earlier"))
+        with patch.object(pair, "build", side_effect=subprocess.CalledProcessError(1, "step")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                tick()
+        self.assertTrue(old.exists())
+        self.box.write("reports", reply)
+        self.assertEqual(tick(), "Build complete")
+        self.assertFalse(old.exists())
+
+    def test_a_failed_removal_never_stops_the_builder(self):
+        from unittest.mock import patch
+        old, tick = self.finished()
+        with patch.object(pair.shutil, "rmtree", side_effect=PermissionError("denied")):
+            self.assertEqual(tick(), "Build complete")
+        self.assertTrue(old.exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows refuses to delete an open file")
+    def test_an_old_build_with_an_open_file_goes_once_it_is_closed(self):
+        old, tick = self.finished()
+        with (old / "game" / "logs" / "log.txt").open():
+            self.assertEqual(tick(), "Build complete")
+            self.assertTrue(old.exists())
+        self.assertEqual(tick(), "Build complete")
+        self.assertFalse(old.exists())
 
     def transfer(self, advice=True, case=None):
         from unittest.mock import patch
