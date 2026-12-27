@@ -435,21 +435,68 @@ def build_dir(root, request):
     return root / "inputs" / "paired" / "build" / hashlib.sha256(tables.encode()).hexdigest()[:20]
 
 
+def only_copy(old, current):
+    """What the older build folder holds that the current one lacks, or "". The game deletes old combat logs, and the
+    histories keep the measurements of a deleted log. A new folder starts from the logs that are left, so the one before it
+    can hold the last copy of such a log or its measurements. A file that can't be read counts as missing."""
+    def logs(folder):
+        sizes: dict[str, int] = {}
+        for group in ("logs", "archive"):
+            for path in (folder / "game" / group).glob("*.txt"):
+                name = path.name.removeprefix("Archive-")       # the archived copy of the same log
+                sizes[name] = max(sizes.get(name, 0), path.stat().st_size)
+        return sizes
+
+    now = logs(current)
+    for name, size in logs(old).items():
+        if now.get(name, -1) < size:
+            return name
+    before, work = old / "inputs" / "auto", current / "inputs" / "auto"
+    if any((before / history_files.KEPT).rglob("*")):
+        return history_files.KEPT
+    for name, store in history_files.STORES.items():
+        try:
+            data = history_files.load(before / name)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return name
+        entries = history_files.items(data, store).keys()
+        if not entries:
+            continue
+        try:
+            new = history_files.load(work / name)
+        except (OSError, ValueError):
+            return name
+        if entries - history_files.items(new, store).keys() or any(data.get(k) != new.get(k) for k in store.same):
+            return name
+    return ""
+
+
+KEPT_FOLDERS: set[Path] = set()      # those watcher.log already names, so that a check every five minutes doesn't repeat it
+
+
 def drop_old_builds(root, request):
     """Remove the build folders of other table revisions; each holds about 1 GB, mostly a copy of the player's logs. The
-    next build stages every input again, so no build reads them. A folder that can't be removed now is tried again at the
-    next call. Nothing is removed through a link or junction."""
+    next build stages every input again, so no build reads them. A folder with something the current one lacks stays. One
+    that can't be removed now is tried again at the next call. Nothing is removed through a link or junction."""
     current = build_dir(root, request)
     parent = current.parent
-    if not parent.is_dir() or parent.resolve() != root.resolve() / "inputs" / "paired" / "build":
+    if not current.is_dir() or parent.resolve() != root.resolve() / "inputs" / "paired" / "build":
         return
     removed = 0
     for folder in list(parent.iterdir()):
         # resolve() also follows a junction, which is_symlink() doesn't report.
-        if (folder.name != current.name and re.fullmatch("[0-9a-f]{20}", folder.name) and folder.is_dir()
-                and folder.resolve() == parent.resolve() / folder.name):
-            shutil.rmtree(folder, ignore_errors=True)
-            removed += not folder.exists()
+        if (folder.name == current.name or not re.fullmatch("[0-9a-f]{20}", folder.name) or not folder.is_dir()
+                or folder.resolve() != parent.resolve() / folder.name):
+            continue
+        if missing := only_copy(folder, current):
+            if folder not in KEPT_FOLDERS:
+                KEPT_FOLDERS.add(folder)
+                print(f"Kept build folder {folder.name}: the current one lacks its {missing} or part of it.", flush=True)
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        removed += not folder.exists()
     if removed:
         print(f"Removed {removed} old build folder(s) of other table code.", flush=True)
 
@@ -653,14 +700,14 @@ def builder_tick(box, identity, root, workers, verify):
         from pipeline import run_predictions
         from pipeline.after_run_job import AfterRunJob
 
-        # Only once this revision's tables and reports are sent, so the folder before it stays while a new one fails.
-        quietly(drop_old_builds, root, request)
         sandbox = build_dir(root, request)
         marker = sandbox / "job.txt"
         # A dungeon can reach its settlement time after the first report, without another save.
         if (marker.is_file() and time.time() - marker.stat().st_mtime >= AfterRunJob.LOOK_S
                 and marker.read_text(encoding="utf-8") == request["job"]):
             marker.touch()
+            # Only once this revision's tables and reports are sent, so the folder before it stays while a new one fails.
+            quietly(drop_old_builds, root, request)
             if run_predictions.pending(sandbox / "inputs" / "auto"):
                 current()
                 report(box, request, sandbox, workers, current)

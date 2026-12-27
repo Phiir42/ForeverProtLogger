@@ -365,6 +365,7 @@ class ExchangeTests(unittest.TestCase):
         for folder in folders:
             (folder / "game" / "logs").mkdir(parents=True)
             (folder / "game" / "logs" / "log.txt").write_text("copy")
+        self.addCleanup(pair.KEPT_FOLDERS.clear)
         return dict(code=codes[0] + ":reports"), folders
 
     def link(self, path, target):
@@ -416,14 +417,54 @@ class ExchangeTests(unittest.TestCase):
                 pair.drop_old_builds(root, dict(code="new:reports"))
                 self.assertEqual(kept.read_text(), "kept")
 
+    def test_a_build_folder_with_the_last_copy_of_something_stays(self):
+        import json
+        log = "game/logs/WoWCombatLog-121226_123456.txt"
+        scan = "inputs/auto/enemy-scan.json"
+
+        def entries(*keys, guid="me"):
+            return json.dumps(dict(version=4, guid=guid, logs=dict.fromkeys(keys, {})))
+        cases = {"log": ({log: "events"}, {}, True),
+                 "longer log": ({log: "more events"}, {log: "events"}, True),
+                 "archived log": ({log: "events"}, {"game/archive/Archive-" + Path(log).name: "events"}, False),
+                 "grown log": ({log: "events"}, {log: "more events"}, False),
+                 "entry of a deleted log": ({scan: entries("a", "b")}, {scan: entries("b")}, True),
+                 "no scan": ({scan: entries("a")}, {}, True),
+                 "other character": ({scan: entries("a", guid="you")}, {scan: entries("a")}, True),
+                 "damaged scan": ({scan: "{"}, {scan: entries("a")}, True),
+                 "same entries": ({scan: entries("a")}, {scan: entries("a", "b")}, False),
+                 "kept history": ({"inputs/auto/history-kept/wisdom.json/1.json": "{}"}, {}, True)}
+        for case, (before, after, stays) in cases.items():
+            with self.subTest(case=case):
+                request, (current, old) = self.old_builds(case, "old")
+                for folder, files in ((old, before), (current, after)):
+                    for name, text in files.items():
+                        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                        (folder / name).write_text(text)
+                pair.drop_old_builds(self.root, request)
+                self.assertEqual(old.exists(), stays)
+                pair.shutil.rmtree(old, ignore_errors=True)
+                pair.shutil.rmtree(current)
+
     def finished(self):
         """A builder whose current request is answered, with one older build folder."""
-        request, (_, old) = self.old_builds("new", "old")
+        from unittest.mock import patch
+        import os
+        request, (current, old) = self.old_builds("new", "old")
+        (current / "job.txt").write_text("job")
+        os.utime(current / "job.txt", (1, 1))
         identity = dict(player="laptop", builder="desktop", code=request["code"])
         request = dict(identity, job="job", files={})
         for name in ("request", "tables", "reports"):
             self.box.write(name, request)
-        return old, lambda: pair.builder_tick(self.box, identity, self.root, 1, lambda: None)
+
+        def tick():
+            os.utime(current / "job.txt", (1, 1))       # the builder looks again after five minutes
+            return pair.builder_tick(self.box, identity, self.root, 1, lambda: None)
+        patched = patch("pipeline.run_predictions.pending", return_value=False)
+        patched.start()
+        self.addCleanup(patched.stop)
+        return old, tick
 
     def test_old_builds_go_only_after_the_new_revision_has_answered(self):
         from unittest.mock import patch

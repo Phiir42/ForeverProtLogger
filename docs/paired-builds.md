@@ -51,7 +51,8 @@ Each new manifest removes the compressed objects its previous version no longer 
 can leave unused objects. Only clear the folder after both services are back in local mode.
 
 The builder works in one folder per table revision under inputs/paired/build, about 1 GB each, mostly a copy of the
-player's logs. Once the installed revision has sent its tables and reports, the builder removes the folders of all other
-revisions and says so in inputs/auto/watcher.log. While a new revision's build fails, the folders before it stay for
-comparison. After a rollback the first build therefore runs every step again. A PC that no longer builds keeps its last
-folder; delete it by hand.
+player's logs. Once the installed revision has sent its tables and reports, the builder removes the folders of other
+revisions at its five-minute check. While a new revision's build fails, the folders before it stay for comparison. After a
+rollback the first build therefore runs every step again. A folder stays when it holds a combat log, history entry or
+saved history copy that the current folder lacks, for example of a log the game has deleted. inputs/auto/watcher.log says
+what was removed and what was kept and why. A PC that no longer builds keeps its last folder.
