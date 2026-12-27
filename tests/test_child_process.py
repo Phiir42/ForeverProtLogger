@@ -159,7 +159,6 @@ class Tree(unittest.TestCase):
         self.assertIn("started", result.output)
         self.assert_tree_ended()
 
-
     def test_the_workers_of_a_step_that_crashes_end_with_it(self):
         self.script.write_text(CRASH.format(root=str(Path(__file__).resolve().parents[1])), encoding="utf-8")
         result = child_process.run([sys.executable, str(self.script), str(self.pid_file)], timeout=CALLER_S)
