@@ -288,6 +288,19 @@ A worn item is gold when it costs no global cooldown and the panel shows no Judg
 
 The game hides your health and mana, so it draws the potion cues itself, as it does for the emergency cues. A row that appears directly under the panel is one of these: your health or mana is under the share it names. The gear scores count a worn item's long cooldown on a share of the pulls, and these cues aim at about that many uses. The list of covered items is `I.GEAR` in `ItemCues.lua`.
 
+A macro can wear a filler trinket while the one with the use cools down:
+
+```
+#showtooltip 13
+/use 13
+/run if not InCombatLockdown() then local s,d=C_Item.GetItemCooldown(10455) C_Item.EquipItemByName(s+d-GetTime()>60 and "Shard of the Splithooves" or "Chained Essence of Eranikus",13) end
+```
+
+Out of combat, its button turns gold while a press would put the trinket with the use back on, here from 60 seconds before it is
+ready. The addon takes the item's number and the seconds from the macro, so change them there for another trinket. It finds the macro
+by its name, so give the macro a name that no other macro has. The setting for worn item cues turns this off too, and
+`/fpl rotation check` lists the macros that the addon found.
+
 ## Hammer of Justice
 
 While the stun is ready and enemies with mana cast or channel within its 10 yards, a blue row on the panel says so, and each

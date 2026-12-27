@@ -49,8 +49,8 @@ local function slotSpell(slot, macros, checked)
     local macro
     if kind == "macro" then
         -- A resolved macro reports the spell or item ID in place of the macro index.
-        if subtype == "item" then return nil, nil, nil, plainNumber(id) and id or nil end
         macro = macroIndex(slot)
+        if subtype == "item" then return nil, nil, macro, plainNumber(id) and id or nil end
         if subtype == "spell" then
             if macros then resolvedSlots[slot] = plainNumber(id) and id or false end
             if plainNumber(id) then return R.d and spellName(id, R.d), id, macro end
@@ -72,15 +72,18 @@ local function slotSpell(slot, macros, checked)
     return R.d and spellName(id, R.d), id, macro
 end
 
+function R.macroBody(macro)
+    local ok, body = pcall(GetMacroBody, macro)
+    if ok and plainString(body) then return body end
+    local found, _, _, text = pcall(GetMacroInfo, macro)
+    if found and plainString(text) then return text end
+end
+
 -- An explicit fallback stays at its written rank when the player learns a higher one.
 -- More complex conditions still use the spell the client reports for the current keys.
 local function groundModifiers(macro)
-    local ok, body = pcall(GetMacroBody, macro)
-    if not ok or not plainString(body) then
-        local found, _, _, text = pcall(GetMacroInfo, macro)
-        if not found or not plainString(text) then return end
-        body = text
-    end
+    local body = R.macroBody(macro)
+    if not body then return end
     local cast
     for line in body:lower():gmatch("[^\r\n]+") do
         line = line:match("^%s*(.-)%s*$")
@@ -297,7 +300,7 @@ function R.groundBindings(modifiers)
     return blocked
 end
 
-R.itemBar = {}
+R.itemBar, R.macroBar = {}, {}
 local function buttonsByName()
     local now = GetTime()
     local checked
@@ -321,10 +324,12 @@ local function buttonsByName()
     R.slots_changed = nil
     local map, ids = R.bar or {}, R.bar_ids or {}           -- refilled in place
     local items = R.itemBar                                 -- item ID -> the buttons that use it (ItemCues.lua)
+    local indexes = R.macroBar                              -- button -> its macro's index (TrinketPlan.lua)
     local modifiers, parsed = {}, {}
     for _, buttons in pairs(map) do for k = #buttons, 1, -1 do buttons[k] = nil end end
     for id in pairs(items) do items[id] = nil end
     for button in pairs(ids) do ids[button] = nil end
+    for button in pairs(indexes) do indexes[button] = nil end
     for _, button in ipairs(candidates()) do
         local slot = slotOf(button)
         local name, id, macro, item
@@ -333,7 +338,8 @@ local function buttonsByName()
             items[item] = items[item] or {}
             table.insert(items[item], button)
         end
-        if (name == GROUND or not id) and macro and R.d and R.d.spells[GROUND] then
+        indexes[button] = macro
+        if (name == GROUND or not id) and macro and not item and R.d and R.d.spells[GROUND] then
             if parsed[macro] == nil then parsed[macro] = groundModifiers(macro) or false end
             modifiers[button] = parsed[macro]
             if parsed[macro] then name = GROUND end
@@ -354,10 +360,11 @@ end
 
 R.buttonMap = buttonsByName
 
--- One animated highlight per button (UIGlow.lua), shared by everything that marks a button. Two callers say what Lua
--- knows, each in its own field: `advice` for the rotation (R.glow) and `item` for potions and worn items
--- (ItemCues.lua). Gold wins over blue. The red cues that hang on hidden health or mana are armed on the same highlight
--- by Emergency.lua and ItemCues.lua, and win over both while the client shows them.
+-- One animated highlight per button (UIGlow.lua), shared by everything that marks a button. The callers say what Lua
+-- knows, each in its own field: `advice` for the rotation (R.glow), `item` for potions and worn items (ItemCues.lua),
+-- `stun` (StunCue.lua), and `swap` for a macro that puts a trinket back on (TrinketPlan.lua). Gold wins over blue. The
+-- red cues that hang on hidden health or mana are armed on the same highlight by Emergency.lua and ItemCues.lua, and win
+-- over both while the client shows them.
 local BAR_LEVEL = 40            -- frame levels above the button: EllesmereUI raises its borders by up to 30
 function R.glowOf(button)
     local g = R.glows[button]
@@ -376,7 +383,7 @@ function R.light(button, owner, kind)
     if not g or g[owner] == kind then return end
     g[owner] = kind
     local a, b = g.advice, g.item
-    g:Set((a == "gold" or b == "gold") and "gold" or a or b or g.stun)
+    g:Set((a == "gold" or b == "gold") and "gold" or a or b or g.swap or g.stun)
     R.glow_style = ns.ui.glowStyle or R.glow_style
 end
 
@@ -618,6 +625,7 @@ function R.checkButtons(say, key)
             end
         end
     end
+    if ns.trinkets then ns.trinkets.checkMacros(add) end
     local shown = 0
     for _, g in pairs(R.glows) do if g.kind then shown = shown + 1 end end
     add(string.format("Highlight: %s. Made: %d, shown: %d, setting: %s, frame shown: %s, last error: %s",

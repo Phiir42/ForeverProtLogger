@@ -139,6 +139,13 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.167 (2026-12-26)
+
+- Your macro that exchanges two trinkets turns gold on the action bar when a press puts the trinket with the use back on: out of
+  combat, with that trinket in your bags and its cooldown down to the seconds that the macro itself names (60 in the one for Chained
+  Essence of Eranikus). The addon reads the item and the seconds from the macro's text, so the same macro for another trinket works
+  too. `/fpl rotation check` lists the macros it found.
+
 ## 0.5.166 (2026-12-26)
 
 - The tooltip's own estimate counts a chance buff only for the time you fight with it, as the PC's scores do now.
