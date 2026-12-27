@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -199,8 +200,8 @@ OPTIONAL = ("recovery.md", "recovery.json", RECOVERY)
 
 
 def quietly(action, *args):
-    """Run an action on a recovery file; True when it worked. Any failure (locked, missing, damaged) leaves the
-    file as it was."""
+    """Run an action no build may fail over, such as one on a recovery file; True when it worked. Any failure (locked,
+    missing, damaged) leaves a recovery file as it was."""
     try:
         action(*args)
         return True
@@ -434,6 +435,25 @@ def build_dir(root, request):
     return root / "inputs" / "paired" / "build" / hashlib.sha256(tables.encode()).hexdigest()[:20]
 
 
+def drop_old_builds(root, request):
+    """Remove the build folders of other table revisions; each holds about 1 GB, mostly a copy of the player's logs. The
+    next build stages every input again, so nothing reads them. A folder that can't be removed now is tried again at the
+    next call. Nothing is removed through a link or junction."""
+    current = build_dir(root, request)
+    parent = current.parent
+    if not parent.is_dir() or parent.resolve() != root.resolve() / "inputs" / "paired" / "build":
+        return
+    removed = 0
+    for folder in list(parent.iterdir()):
+        # resolve() also follows a junction, which is_symlink() doesn't report.
+        if (folder.name != current.name and re.fullmatch("[0-9a-f]{20}", folder.name) and folder.is_dir()
+                and folder.resolve() == parent.resolve() / folder.name):
+            shutil.rmtree(folder, ignore_errors=True)
+            removed += not folder.exists()
+    if removed:
+        print(f"Removed {removed} old build folder(s) of other table code.", flush=True)
+
+
 def build(box, request, root, workers, verify, pairing):
     """verify also stops for a newer request, and pairing only for changed settings or code: finished tables go out even
     when the player has saved again, because during play a save can come sooner than any build ends."""
@@ -633,6 +653,8 @@ def builder_tick(box, identity, root, workers, verify):
         from pipeline import run_predictions
         from pipeline.after_run_job import AfterRunJob
 
+        # Only once this revision's tables and reports are sent, so the folder before it stays while a new one fails.
+        quietly(drop_old_builds, root, request)
         sandbox = build_dir(root, request)
         marker = sandbox / "job.txt"
         # A dungeon can reach its settlement time after the first report, without another save.

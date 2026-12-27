@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The desktop no longer fills up with old build folders. Each change to the table code left one of about 1 GB, mostly a copy
+  of your combat logs, and nothing deleted them: 50 had collected since 21 December. Now only the one in use stays.
 - When a step of a table build crashes, its worker processes end with it. Up to 16 of them stayed behind before, idle but with
   their memory, until the background service was stopped.
 - A PC that builds with few workers can give each build step more time, with `step_minutes` in `config/local.yaml`. On 26 December
