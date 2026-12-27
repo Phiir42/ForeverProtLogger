@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A PC that builds with few workers can give each build step more time, with `step_minutes` in `config/local.yaml`. On 26 December
+  the laptop, building with four workers, needed more than 15 minutes to score your gear, and the build was stopped without new tables.
 - You can pause the PC's background builds, for example to use its processor for something else. `tools/pause_builds.py` opens a
   window that says whether they are on and offers to change it. A pause also stops a build that runs now, and it lasts through a
   restart until you resume. Until then that PC makes no new tables and installs no updates.
