@@ -268,6 +268,74 @@ class ExchangeTests(unittest.TestCase):
                 patch("pipeline.recovery_archive.absorb", side_effect=ValueError("damaged")):
             self.transfer(case="recovery-fails")
 
+    def save_during_a_build(self, recovered=False):
+        """The player saves again while the builder works on the first save. Returns the player's tick, its work folder, the
+        installed table and a run of the builder, after that first build."""
+        import contextlib
+        from unittest.mock import patch
+        from pipeline import table_install
+
+        sv = pair.input_path(self.root / "player", "save/" + pair.SAVE)
+        log = pair.input_path(self.root / "player", "logs/WoWCombatLog-121226_123456.txt")
+        addon = table_install.addon_dir(sv)
+        work = self.root / "player" / "inputs" / "auto"
+        for folder in (sv.parent, log.parent, addon, work):
+            folder.mkdir(parents=True)
+        sv.write_bytes(b"save 1")
+        log.write_bytes(b"log")
+        (addon / "ForeverProtLogger.toc").write_text("\n".join(pair.TABLES))
+        paths = dict(saved_variables=str(sv), combat_logs_dir=str(log.parent), combat_log_archive=str(log.parent / "none"))
+        identity = dict(player="laptop", builder="desktop", code="version")
+        self.enterContext(patch("pipeline.snapshot_archive.load", return_value={}))
+        self.enterContext(patch("pipeline.client_checks.refresh"))
+        self.enterContext(patch.object(pair, "checkout", lambda code, sandbox: (sandbox / "config").mkdir(
+            parents=True, exist_ok=True) or (sandbox / "config" / "constants.yaml").write_text("paths: {}")))
+        previous = None
+        steps = []
+
+        def tick():
+            nonlocal previous
+            previous, message = pair.player_tick(self.box, identity, paths, work, previous, lambda: None)
+            return message
+
+        def run_step(sandbox, script, option, workers):
+            steps.append(script)
+            staged = pair.input_path(sandbox, "save/" + pair.SAVE).read_bytes()
+            if script == "fpl_refresh.py":
+                for name in pair.TABLES:
+                    (sandbox / "inputs" / "auto" / name).write_bytes(b"tables of " + staged)
+            if len(steps) == 1:
+                sv.write_bytes(b"save 2, later")
+                if recovered:
+                    (work / history_files.RECOVERED).write_text("restored")
+                self.assertEqual([tick(), tick()], ["Waiting for stable inputs", "Waiting for the builder"])
+
+        def build():
+            with patch.object(pair, "run_step", run_step), contextlib.suppress(OSError):
+                pair.builder_tick(self.box, identity, self.root / "desktop", 4, lambda: None)
+            return steps
+
+        tick(), tick()
+        build()
+        return tick, work, addon / pair.TABLES[0], build
+
+    def test_finished_tables_reach_a_player_who_saved_again(self):
+        tick, work, table, build = self.save_during_a_build()
+        self.assertEqual(tick(), "Tables from an earlier save received")
+        self.assertEqual(table.read_bytes(), b"tables of save 1")
+        self.assertFalse((work / "state.json").exists())        # the later save still counts as not built
+        self.assertEqual(tick(), "Waiting for tables")
+        self.assertEqual(build(), ["fpl_refresh.py", "fpl_refresh.py", "after_run.py"])
+        self.assertEqual(tick(), "Tables and reports received")
+        self.assertEqual(table.read_bytes(), b"tables of save 2, later")
+        self.assertTrue((work / "state.json").exists())
+
+    def test_tables_from_before_a_recovery_are_not_installed(self):
+        tick, _, table, _ = self.save_during_a_build(recovered=True)
+        self.assertEqual(self.box.read("tables")["phase"], "tables")
+        self.assertEqual(tick(), "Waiting for tables")
+        self.assertFalse(table.exists())
+
     def test_two_pcs_preserve_log_time_and_install_only_a_complete_current_build(self):
         self.transfer()
 

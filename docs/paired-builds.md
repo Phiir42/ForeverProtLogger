@@ -16,6 +16,9 @@ against the last successful installation before requesting reports alone. Missin
 The builder keeps the same step cache across these report edits. Each cached step verifies its inputs before use.
 
 The player keeps its previous advice if only the advice step fails. New scores and rotation install together.
+If the player saves again during a build, the builder still sends the tables it finishes, and the player installs them.
+The builder then skips that save's reports and starts on the latest save. Tables built before an explicit history
+recovery or by other table code are not installed.
 The builder checks for newly finished runs every five minutes while idle. A new save can wait for a running
 report. A new pairing passphrase starts a separate transfer folder.
 
