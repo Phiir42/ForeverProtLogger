@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- More weapons that lose read Sell instead of "undecided": 17 of 38 listed ones, where it was 1. Weapons that
-  grant extra attacks, such as Ironfoe, Thrash Blade and Flurry Axe, still need a loss larger than the worst error found in a
-  price, because the scores count an extra attack for too little. In simulations of eight weapons never tried before, the new limit sold none that saves over
-  1.6% of the fighting time outdoors. Scores, armor and trinkets don't change, and no weapon you own today is affected.
+- More weapons that lose read Sell instead of "undecided": 17 of 38 listed ones, where it was 1. Weapons that grant extra
+  attacks, such as Ironfoe, Thrash Blade and Flurry Axe, still need a loss larger than the worst error found in a price,
+  because the scores count an extra attack for too little. In simulations of eight weapons never tried before, the new
+  limit sold none that saves over 1.6% of the fighting time outdoors. Scores, armor and trinkets don't change, and no
+  weapon you own today is affected.
 - The desktop no longer fills up with old build folders. Each change to the table code left one of about 1 GB, mostly a copy
   of your combat logs, and nothing deleted them: 50 had collected since 21 December. Now only the one in use
   stays, and any that holds a log or measurement found nowhere else.
