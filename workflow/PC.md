@@ -14,6 +14,9 @@ once `gate` has passed on it and the short install check passes on the PC; the g
 - **Put the last working addon back at once:** `.venv\Scripts\python tools\restore_addon.py` in `C:\CharacterExport`,
   then `/reload`. The service leaves the addon and tables alone until the same command with `--resume`
   ([details](../docs/tools/refresh.md#restoring-a-working-addon-restore_addonpy)).
+- **Pause:** `.venv\Scripts\python tools\pause_builds.py --pause` stops the service and its builds on that PC until
+  `--resume`, also after a restart ([details](../docs/tools/refresh.md#pausing-the-builds-pause_buildspy)). A paused PC
+  installs no release. If Chris paused it, only he resumes it.
 - **Check it:** `inputs/auto/last-update.md` names the installed version, and the line at the top of
   `inputs/auto/in-game-checks.md` says whether the game has loaded it.
 
