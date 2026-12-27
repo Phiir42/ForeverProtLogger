@@ -3,9 +3,8 @@ per-encounter swap deltas. The table and the addon's /fpl gear list and tooltip 
 import math
 import re
 
-from model import enchants, item_effects
+from model import enchants, item_effects, model_modes
 from model.item_lines import PROFESSION_ONLY
-from model.model_modes import WEAPON_LOCS
 
 # Band profiles: the item must win all three present to be worn everywhere.
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
@@ -21,12 +20,15 @@ PLATE_LEVEL = 40
 # December 2026). The 2% is the difference that counts as equal for survival (model/gear_limits.py).
 QUEST_DAMAGE = 2.5
 # How far the priced damage difference of two sets can be off beyond the error of its simulations (percent damage), from
-# replays of whole sets on 26 December 2026. DAMAGE_ERROR is one standard error, with which 13 of 14 items that were not
-# used to set it agreed. An error of 0.9 for weapons failed such a test: it sold one that saved 3% of the fighting time
-# outdoors. Weapon damage and swing time are priced apart and added, and an extra attack counts for about half of its
-# simulated worth. So a weapon is sold only when its loss covers the worst miss in any replay (Ironfoe).
+# replays of whole sets on 26 and 27 December 2026. The first two are one standard error. With 0.1, 13 of 14 items that
+# were not used to set it agreed. With 0.9, the 8 weapons that this rule sells and that had never been simulated agreed,
+# and none saved over 1.6% of the fighting time outdoors. A weapon that grants extra attacks can be much better than its
+# price: an extra attack counts for about half of its simulated worth, and Flurry Axe saves 3% of the fighting time
+# against one enemy outdoors, which neither its price nor its replay in dungeon pulls shows. Such a weapon is sold only
+# when its loss covers the worst miss in any replay (Ironfoe).
 DAMAGE_ERROR = 0.1
-WEAPON_DAMAGE_MISS = 4.8
+WEAPON_DAMAGE_ERROR = 0.9
+EXTRA_ATTACK_MISS = 4.8
 # Profession tools the game requires in the bags: a Mining Pick to mine, a Blacksmith Hammer for blacksmithing
 # recipes, an Arclight Spanner for engineering recipes, a Skinning Knife to skin (item ids from the game data).
 TOOLS = {2901: "mining", 5956: "blacksmithing", 6219: "engineering", 7005: "skinning"}
@@ -186,7 +188,7 @@ def _replaced(cache, entry, fights, need):
 
 def _enchants(item, cache):
     """(worn weapon, its enchant, the item's own enchant) for a weapon that takes an enchant off you, or None."""
-    if item.get("equip_loc") not in WEAPON_LOCS:
+    if item.get("equip_loc") not in model_modes.WEAPON_LOCS:
         return None
     info, worn = cache.get("enchants") or {}, _worn(cache, 16)
     lost, own = worn.get("enchant"), enchants.enchant_part(item) or {}
@@ -281,10 +283,21 @@ def _combined(rows, goal):
     return gap, math.hypot(*apart.values(), rate), equal
 
 
-def _may_cost(rows, weapon):
+def _extra_attacks(item):
+    """Whether an effect of the item gives extra attacks, or attack speed, which is priced as extra attacks
+    (model/item_effect_values.py)."""
+    return any(effect["kind"] in ("extra_attacks", "attack_speed") or "Extra attack chance" in (effect.get("stats") or {})
+               for effect in model_modes.item_effects_of(item))
+
+
+def _may_cost(rows, item):
     """The first activity in which the best set without the item could be worse than the best one with it by more than
     counts as equal, within two standard errors of that difference, or None. It reads "undecided" when only the error
     says so. rows is [(profile, goals)]."""
+    weapon = item.get("equip_loc") in model_modes.WEAPON_LOCS
+    model_error = WEAPON_DAMAGE_ERROR if weapon else DAMAGE_ERROR
+    miss = EXTRA_ATTACK_MISS if weapon and _extra_attacks(item) else None
+
     def over(chosen, goals, limit=None):
         """Whether the difference is over the limit (True), could be (False), or is surely not (None)."""
         found = None
@@ -295,7 +308,7 @@ def _may_cost(rows, weapon):
                 doubt = 2 * error
                 if limit:
                     equal = limit
-                    doubt = doubt + WEAPON_DAMAGE_MISS if weapon else 2 * math.hypot(error, DAMAGE_ERROR)
+                    doubt = doubt + miss if miss else 2 * math.hypot(error, model_error)
                 if gap + doubt > equal:
                     found = found or gap > equal
         return found
@@ -331,7 +344,7 @@ def _unsure(item, cache, key):
                  "enchant": f" once it has {name} too"}[kind]
         if any(goals is None for _, goals in rows):
             return f"not fully scored{where}"
-        if doubt := _may_cost(rows, item.get("equip_loc") in WEAPON_LOCS):
+        if doubt := _may_cost(rows, item):
             doubts.append(doubt + where)
     # A likely gain says more than a doubt.
     return min(doubts, key=lambda doubt: doubt.startswith("undecided"), default=None)
@@ -409,8 +422,8 @@ def lines(found):
            "situations, is a profession tool, a travel item, part of a best set, or needs a higher level, or its loss "
            "isn't certain. Sell: it wins no fight, and your best set without it is as good as the best one with it over a "
            "whole run, on bosses and on 5+ mobs (within 2% survival cost) and kills as fast in small pulls (within "
-           "2.5% damage), with two standard errors to spare. The PC can't price weapon damage well enough for that, so nearly "
-           "every weapon that wins no fight reads Keep, undecided. To count as a win, off-type armor (cloth, leather, "
+           "2.5% damage), with two standard errors to spare. The PC can't price extra attacks well enough for that, so nearly "
+           "every weapon that grants them and wins no fight reads Keep, undecided. To count as a win, off-type armor (cloth, leather, "
            "mail) must win by 3, 2 or 1 times its error margin.", "", "| Item | Where | Verdict | Why |", "|---|---|---|---|"]
     out += [f"| {v['name']} | {v['where']} | {v['verdict']} | {v['why']} |" for v in rows]
     if total:
