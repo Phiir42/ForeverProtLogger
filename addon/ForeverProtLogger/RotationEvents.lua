@@ -346,6 +346,7 @@ local function panelSetting(arg, value, say, s)
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
+        if ns.trinkets then ns.trinkets.light() end
         say("action bar glow " .. (s.buttons and "on" or "off"))
     elseif arg == "emergency" then
         s.emergency = s.emergency == false
@@ -357,6 +358,7 @@ local function panelSetting(arg, value, say, s)
         elseif arg == "useitems" then key, name = "use_items", "worn item cues" end
         if key == "mana_potion" then s[key] = s[key] ~= true else s[key] = s[key] == false end
         if R.itemCues then R.itemCues.reload() end
+        if ns.trinkets then ns.trinkets.light() end
         say(name .. " " .. (s[key] and "on" or "off"))
     elseif arg == "cleanse" then
         s.cleanse_overlay = s.cleanse_overlay == false

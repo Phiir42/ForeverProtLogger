@@ -1,7 +1,8 @@
 -- ForeverProtLogger: the trinkets for a whole dungeon run. The PC picks one pair for every pull size, and for an item
 -- with a use on a long cooldown a third trinket to wear while it cools (run_trinkets in the score table,
 -- model/run_trinkets.py). This file says which of the two to put on now, out of combat. The panel, the preparation page,
--- and the equipment page show it. Nothing here equips anything.
+-- and the equipment page show it. The end of the file highlights your own macro that exchanges two trinkets, whatever the
+-- PC's plan is. Nothing here equips anything.
 local _, ns = ...
 local T = {}
 ns.trinkets = T
@@ -107,3 +108,119 @@ function T.exchanged(cache)
     end
     return false
 end
+
+-- Your macro that exchanges two trinkets ------------------------------------------------------------------
+-- It compares what is left of an item's cooldown with a number of seconds and equips that item or a filler:
+--   C_Item.EquipItemByName(s+d-GetTime()>60 and "Filler" or "Item with the use",13), after C_Item.GetItemCooldown(10455)
+-- Its button is gold out of combat while a press puts the item with the use back on. The macro's own text gives the item
+-- and the seconds, so the highlight follows the macro for any trinket.
+
+local READ = {}         -- a macro's text -> { item, back }, or false for any other macro
+local function exchange(text)
+    local found = READ[text]
+    if found == nil then
+        local item = tonumber(text:match("GetItemCooldown%(%s*(%d+)%s*%)"))
+        found = item and text:find("EquipItemByName", 1, true)
+            and { item = item, back = tonumber(text:match("GetTime%(%)%s*>%s*(%d+)")) or T.BACK } or false
+        READ[text] = found
+    end
+    return found
+end
+
+local function exchangeOn(R, macro)
+    local text = R.macroBody(macro)
+    return text and exchange(text) or nil
+end
+
+-- Whether a press puts the item back on now, else the seconds until it would, or nil when it won't by waiting.
+local function putsBack(swap)
+    for _, slot in ipairs(SLOTS) do
+        if read(GetInventoryItemID, "player", slot) == swap.item then return false end
+    end
+    local bags = read(lib("GetItemCount"), swap.item)
+    local left = cooldown(swap.item)
+    if type(bags) ~= "number" or bags < 1 or not left then return false end
+    if left <= swap.back then return true end
+    return false, left - swap.back
+end
+
+local fighting = false  -- the start of combat is announced before the client's own lock
+local lit, wake = {}, nil
+-- Lights the macros whose press puts the item back on, and clears the rest.
+function T.light()
+    local R = ns.rotation and ns.rotation.R
+    if not R or not R.buttonMap then return end
+    local s, soon = R.savedSettings(), nil
+    for button in pairs(lit) do lit[button] = false end
+    if not fighting and read(InCombatLockdown) == false and s.buttons ~= false and s.use_items ~= false then
+        R.buttonMap()
+        for button, macro in pairs(R.macroBar) do
+            local swap = exchangeOn(R, macro)
+            if swap then
+                local now, wait = putsBack(swap)
+                if now then lit[button] = true
+                elseif wait then soon = math.min(soon or wait, wait) end
+            end
+        end
+    end
+    for button, on in pairs(lit) do
+        R.light(button, "swap", on and "gold" or nil)
+        if not on then lit[button] = nil end
+    end
+    -- The end of the wait has no event. One timer is enough: an earlier one looks again and sets the next.
+    local at = soon and GetTime() + soon + 0.1
+    if at and (not wake or at < wake - 1) and C_Timer and C_Timer.After then
+        wake = at
+        C_Timer.After(soon + 0.1, function()
+            if wake == at then wake = nil end
+            T.lightSoon()
+        end)
+    end
+end
+
+-- One press or a new bar brings several events: look once, after the files that listen to the same ones.
+local pending = false
+local function look()
+    pending = false
+    local ok, err = pcall(T.light)
+    if not ok then T.error = tostring(err) end
+end
+function T.lightSoon()
+    if pending or fighting then return end
+    if not (C_Timer and C_Timer.After) then return look() end
+    pending = true
+    C_Timer.After(0.1, look)
+end
+
+-- What /fpl rotation check says about these macros.
+function T.checkMacros(say)
+    local R = ns.rotation.R
+    local seen = {}
+    for _, macro in pairs(R.macroBar) do
+        local swap = not seen[macro] and exchangeOn(R, macro)
+        seen[macro] = true
+        if swap then
+            local now, wait = putsBack(swap)
+            say(string.format("Trinket macro %d: item %d, back on at %d s. %s", macro, swap.item, swap.back,
+                now and "A press puts it on now." or wait and string.format("In %d s.", math.ceil(wait))
+                    or "Worn, not in your bags, or its cooldown can't be read."))
+        end
+    end
+    if T.error then say("Trinket macro error: " .. T.error) end
+end
+
+local events = CreateFrame("Frame")
+for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD",
+    "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "ACTIONBAR_SLOT_CHANGED",
+    "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS" }) do
+    pcall(events.RegisterEvent, events, event)
+end
+events:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        fighting = true
+        look()
+    else
+        if event == "PLAYER_REGEN_ENABLED" then fighting = false end
+        T.lightSoon()
+    end
+end)
