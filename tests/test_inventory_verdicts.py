@@ -3,6 +3,7 @@ import os
 import unittest
 
 import checkout_paths  # noqa: F401
+from model import item_effects
 from model.item_lines import PROFESSION_ONLY
 from pipeline import inventory_verdicts as iv
 from harness import ADDON_DIR, ITEM_SCORE_FILES, Game
@@ -108,16 +109,31 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(judged(3.0, 3.0), ("Keep", "may kill faster in small pulls"))
         self.assertEqual(judged(9.0, 7.0, situation=("enchant", "Fiery Weapon")),
                          ("Keep", "may kill faster in small pulls once it has Fiery Weapon too"))
-        # The price of weapon damage missed by up to 4.8 points, so a weapon needs a loss larger than that.
-        self.assertEqual(judged(-1.0, -1.0)[0], "Sell")
-        self.assertEqual(judged(-1.0, -1.0, equip_loc="INVTYPE_WEAPONMAINHAND"),
-                         ("Keep", "undecided if it kills faster in small pulls"))
-        self.assertEqual(judged(3.0, 3.0, equip_loc="INVTYPE_WEAPONMAINHAND"), ("Keep", "may kill faster in small pulls"))
-        self.assertEqual(judged(-2.6, -2.6, equip_loc="INVTYPE_WEAPONMAINHAND")[0], "Sell")
+        # The price of a weapon's damage can be off by 0.9 points (one standard error).
+        weapon = dict(equip_loc="INVTYPE_WEAPONMAINHAND")
+        self.assertEqual(judged(-1.0, -1.0, **weapon)[0], "Sell")
+        self.assertEqual(judged(0.6, 0.6, **weapon)[0], "Sell")
+        self.assertEqual(judged(0.6, 0.6)[0], "Sell")
+        self.assertEqual(judged(0.8, 0.8, **weapon), ("Keep", "undecided if it kills faster in small pulls"))
+        self.assertEqual(judged(0.8, 0.8)[0], "Sell")
+        self.assertEqual(judged(3.0, 3.0, **weapon), ("Keep", "may kill faster in small pulls"))
         # A gain with the enchant is named before the doubt without it.
-        self.assertEqual(judged(9.0, 7.0, situation=("enchant", "Fiery Weapon"), usual=(-1.0, 0.0, 0.0),
-                                equip_loc="INVTYPE_WEAPONMAINHAND"),
+        self.assertEqual(judged(9.0, 7.0, situation=("enchant", "Fiery Weapon"), usual=(1.0, 0.0, 0.0), **weapon),
                          ("Keep", "may kill faster in small pulls once it has Fiery Weapon too"))
+
+    def test_a_weapon_with_extra_attacks_needs_a_larger_loss(self):
+        # The price missed Ironfoe by 4.8 points, and Flurry Axe is faster outdoors than its price says.
+        def judged(gap, text):
+            costs = {label: {"damage": (gap, 0.1, 0.0)} for label in ("1 attacker", "2-4 attackers")}
+            effects = item_effects.parse(text)
+            self.assertTrue(effects)
+            return self.judge(costs, equip_loc="INVTYPE_WEAPONMAINHAND", effects=effects)
+        for text in ("Chance on hit: Grants 1 extra attack on your next swing.",
+                     "Chance on hit: Increases your attack speed by 30% for 5 sec."):
+            with self.subTest(text):
+                self.assertEqual(judged(-1.0, text), ("Keep", "undecided if it kills faster in small pulls"))
+                self.assertEqual(judged(-2.6, text)[0], "Sell")
+        self.assertEqual(judged(-1.0, "Chance on hit: Wounds the target for 50 damage.")[0], "Sell")
 
     def test_an_item_for_some_areas_or_enemies_is_judged_there(self):
         best = {"5+ attackers": {"balanced": (12.0, 1.0, 0.0)}}
