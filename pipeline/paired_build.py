@@ -437,7 +437,7 @@ def build_dir(root, request):
 
 def drop_old_builds(root, request):
     """Remove the build folders of other table revisions; each holds about 1 GB, mostly a copy of the player's logs. The
-    next build stages every input again, so nothing reads them. A folder that can't be removed now is tried again at the
+    next build stages every input again, so no build reads them. A folder that can't be removed now is tried again at the
     next call. Nothing is removed through a link or junction."""
     current = build_dir(root, request)
     parent = current.parent
