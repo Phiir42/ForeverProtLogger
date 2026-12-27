@@ -424,6 +424,11 @@ class ExchangeTests(unittest.TestCase):
 
         def entries(*keys, guid="me"):
             return json.dumps(dict(version=4, guid=guid, logs=dict.fromkeys(keys, {})))
+
+        def sized(size, time=None):
+            entry = dict(fingerprint=[size, time]) if time else dict(size=size)
+            return json.dumps(dict(version=4, guid="me", logs=dict(a=entry)))
+        boss = "inputs/auto/boss-spell-scan.json"
         cases = {"log": ({log: "events"}, {}, True),
                  "longer log": ({log: "more events"}, {log: "events"}, True),
                  "archived log": ({log: "events"}, {"game/archive/Archive-" + Path(log).name: "events"}, False),
@@ -432,6 +437,9 @@ class ExchangeTests(unittest.TestCase):
                  "no scan": ({scan: entries("a")}, {}, True),
                  "other character": ({scan: entries("a", guid="you")}, {scan: entries("a")}, True),
                  "damaged scan": ({scan: "{"}, {scan: entries("a")}, True),
+                 "entry of more of its log": ({scan: sized(9, 1)}, {scan: sized(5, 2)}, True),
+                 "entry of less of its log": ({scan: sized(5, 2)}, {scan: sized(9, 1)}, False),
+                 "boss entry of more": ({boss: sized(9)}, {boss: sized(5)}, True),
                  "same entries": ({scan: entries("a")}, {scan: entries("a", "b")}, False),
                  "kept history": ({"inputs/auto/history-kept/wisdom.json/1.json": "{}"}, {}, True)}
         for case, (before, after, stays) in cases.items():

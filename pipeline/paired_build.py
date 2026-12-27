@@ -435,6 +435,14 @@ def build_dir(root, request):
     return root / "inputs" / "paired" / "build" / hashlib.sha256(tables.encode()).hexdigest()[:20]
 
 
+def scanned_bytes(entry):
+    """How much of its log a history entry covers, 0 for an entry that doesn't say."""
+    if not isinstance(entry, dict):
+        return 0
+    size = entry.get("size", (entry.get("fingerprint") or [0])[0])
+    return size if isinstance(size, int) else 0
+
+
 def only_copy(old, current):
     """What the older build folder holds that the current one lacks, or "". The game deletes old combat logs, and the
     histories keep the measurements of a deleted log. A new folder starts from the logs that are left, so the one before it
@@ -461,14 +469,18 @@ def only_copy(old, current):
             continue
         except (OSError, ValueError):
             return name
-        entries = history_files.items(data, store).keys()
-        if not entries:
+        held = history_files.items(data, store)
+        if not held:
             continue
         try:
             new = history_files.load(work / name)
         except (OSError, ValueError):
             return name
-        if entries - history_files.items(new, store).keys() or any(data.get(k) != new.get(k) for k in store.same):
+        found = history_files.items(new, store)
+        if held.keys() - found.keys() or any(data.get(k) != new.get(k) for k in store.same):
+            return name
+        # After a rollback the current folder can hold an entry from when its log was shorter.
+        if any(scanned_bytes(entry) > scanned_bytes(found[key][1]) for key, (_, entry) in held.items()):
             return name
     return ""
 
