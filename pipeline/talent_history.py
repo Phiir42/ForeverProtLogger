@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from pipeline.enemy_lifetimes import death_duration
 from pipeline import live_encounters as le
+from pipeline import child_process
 from pipeline import talent_planning as tp
 from pipeline.talent_effects import FULL_TREE, HOJ, TalentEffects, number
 from model import pull_sim as ps
@@ -226,6 +227,7 @@ _EVENTS = None
 
 def _init(args):
     global _EVENTS
+    child_process.end_with_parent()
     _EVENTS = make_events(*args)[1]
 
 

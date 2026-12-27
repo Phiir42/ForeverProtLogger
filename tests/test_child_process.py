@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import child_process, fpl_refresh as fr, pc_service as fs
+from pipeline import child_process, fpl_refresh as fr, pc_service as fs, talent_history, talent_planning
 from pipeline.checkout_lock import RefreshBusy, checkout_lock
 
 # The grandchild ends by itself after this many seconds, so a failing run leaves nothing for long.
@@ -36,6 +36,18 @@ PARENT = textwrap.dedent("""
     print("started", flush=True)
     time.sleep({grandchild})
 """)
+
+
+# A build step that crashes while sim_pool's worker waits for its next piece.
+CRASH = """
+import os, sys
+sys.path.insert(0, {root!r})
+from pipeline import sim_pool
+if __name__ == "__main__":
+    with open(sys.argv[1], "w") as f:
+        f.write(str(sim_pool._get_pool(2).submit(os.getpid).result()))
+    os._exit(7)
+"""
 
 
 def alive(pid: int) -> bool:
@@ -146,6 +158,18 @@ class Tree(unittest.TestCase):
         self.assertIsInstance(result, subprocess.TimeoutExpired)
         self.assertIn("started", result.output)
         self.assert_tree_ended()
+
+    def test_the_workers_of_a_step_that_crashes_end_with_it(self):
+        self.script.write_text(CRASH.format(root=str(Path(__file__).resolve().parents[1])), encoding="utf-8")
+        result = child_process.run([sys.executable, str(self.script), str(self.pid_file)], timeout=CALLER_S)
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assert_tree_ended()
+
+    def test_the_talent_search_pools_ask_for_the_same(self):
+        for start in (lambda: talent_history._init(()), lambda: talent_planning._init_worker((), None)):
+            with mock.patch.object(child_process, "end_with_parent", side_effect=InterruptedError), \
+                    self.assertRaises(InterruptedError):
+                start()
 
 
 class Finished(unittest.TestCase):

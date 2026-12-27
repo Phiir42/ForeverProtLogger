@@ -13,11 +13,13 @@ a timeout ends the whole process tree before it raises: taskkill /T on Windows, 
 from the launcher down while the launcher still runs, and the process group on other systems.
 """
 import errno
+import multiprocessing
 import os
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -80,6 +82,20 @@ def run(cmd: list[str], timeout: float, cwd: str | Path | None = None, env: Mapp
             end_tree(proc)
             raise
         return subprocess.CompletedProcess(cmd, code, _read(out), _read(err))
+
+
+def end_with_parent() -> None:
+    """Call this in a pool's worker process: it ends as soon as the process that started it ends, however that happens.
+    The workers of a ProcessPoolExecutor wait for their next piece on a pipe that they hold open themselves, so after a
+    crash of the script they waited, with their memory, until the watcher ended."""
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+
+    def leave() -> None:
+        parent.join()
+        os._exit(1)
+    threading.Thread(target=leave, daemon=True).start()
 
 
 def tests_failed(done: subprocess.CompletedProcess[str]) -> bool:
