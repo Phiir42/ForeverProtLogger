@@ -15,7 +15,7 @@ import os
 from concurrent.futures import ProcessPoolExecutor
 
 from model import pull_sim as ps
-from pipeline import game_paths
+from pipeline import child_process, game_paths
 
 # A batch with fewer runs than this stays in this process: sending it costs more than it saves.
 MIN_PARALLEL_RUNS = 40
@@ -39,7 +39,8 @@ def workers() -> int:
 def _get_pool(n: int) -> ProcessPoolExecutor:
     global _pool
     if _pool is None:
-        _pool = ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"))
+        _pool = ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"),
+                                    initializer=child_process.end_with_parent)
         atexit.register(_pool.shutdown, cancel_futures=True)
     return _pool
 

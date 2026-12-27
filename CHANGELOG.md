@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When a step of a table build crashes, its worker processes end with it. Up to 16 of them stayed behind before, idle but with
+  their memory, until the background service was stopped.
 - A PC that builds with few workers can give each build step more time, with `step_minutes` in `config/local.yaml`. On 26 December
   the laptop, building with four workers, needed more than 15 minutes to score your gear, and the build was stopped without new tables.
 - You can pause the PC's background builds, for example to use its processor for something else. `tools/pause_builds.py` opens a

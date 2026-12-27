@@ -38,6 +38,18 @@ PARENT = textwrap.dedent("""
 """)
 
 
+# A build step that crashes while sim_pool's worker waits for its next piece.
+CRASH = """
+import os, sys
+sys.path.insert(0, {root!r})
+from pipeline import sim_pool
+if __name__ == "__main__":
+    with open(sys.argv[1], "w") as f:
+        f.write(str(sim_pool._get_pool(2).submit(os.getpid).result()))
+    os._exit(7)
+"""
+
+
 def alive(pid: int) -> bool:
     """True while process pid runs (a zombie counts as ended)."""
     if os.name == "nt":
@@ -145,6 +157,13 @@ class Tree(unittest.TestCase):
                                                           timeout=LIMIT_S))
         self.assertIsInstance(result, subprocess.TimeoutExpired)
         self.assertIn("started", result.output)
+        self.assert_tree_ended()
+
+
+    def test_the_workers_of_a_step_that_crashes_end_with_it(self):
+        self.script.write_text(CRASH.format(root=str(Path(__file__).resolve().parents[1])), encoding="utf-8")
+        result = child_process.run([sys.executable, str(self.script), str(self.pid_file)], timeout=CALLER_S)
+        self.assertEqual(result.returncode, 7, result.stderr)
         self.assert_tree_ended()
 
 
