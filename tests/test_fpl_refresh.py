@@ -311,7 +311,7 @@ class Watch(unittest.TestCase):
         self.sv.write_text("save one")
         read = []
 
-        def build_tables(sv, deploy, refine, build, verify, game_sv=None):
+        def build_tables(sv, deploy, refine, build, verify, game_sv=None, archived=None):
             read.append((Path(sv).read_text(), game_sv))
             if len(read) == 1:
                 self.sv.write_text("save two, written while the build runs")

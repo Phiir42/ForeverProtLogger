@@ -83,8 +83,12 @@ The installed addon and tables stay as they are.
 ```
 
 The pause is the file `inputs\auto\paused`. The service looks for it every 30 s, between updates, so an update that is being
-installed finishes first. At logon the task starts, sees the file and ends. A build that was stopped starts again after
+installed finishes first, and so does a copy of tables into the game or of the save into the archive. At logon the task
+starts, sees the file and ends. A build that was stopped starts again after
 `--resume` and reuses the steps it had finished.
+
+The addon keeps your newest 30 character snapshots in its save, and the PC archives them during a refresh. On the PC you play
+on, don't leave the builds paused through more than about 20 changes of gear, talents or level, or the oldest are lost.
 
 Each PC has its own pause. While the builder of [paired builds](../paired-builds.md) is paused, the other PC keeps the tables
 it has and its game reports an hour later that they are older than the save. To build on that PC meanwhile, run

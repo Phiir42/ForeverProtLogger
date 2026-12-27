@@ -10,6 +10,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -19,17 +20,30 @@ TASK = "ForeverProtLogger refresh"      # tools/install-refresh-task.ps1 registe
 TITLE = "ForeverProtLogger builds"
 # The service looks for the pause every LOOP_S, then ends its watcher. An update that is being installed finishes first.
 WAIT_S = 2 * pc_service.LOOP_S
+# Windows ignores a start while the paused service's own task is still ending, so the start is looked at and repeated.
+START_S, STARTS = 20, 3
 YES_NO, ICON, IN_FRONT, YES = 0x4, 0x40, 0x10000, 6     # MessageBoxW's flags and its answer
 
 
-def ended(wait_s: float) -> bool:
+def ended(wait_s: float, names: tuple[str, ...] = ("service.lock", child_process.WATCHER_LOCK)) -> bool:
     """Whether neither the service nor a watcher runs. Each holds its lock for as long as it does."""
     try:
-        for name in ("service.lock", child_process.WATCHER_LOCK):
+        for name in names:
             with child_process.only_one(pc_service.WORK / name, wait_s):
                 pass
     except BlockingIOError:
         return False
+    return True
+
+
+def started() -> bool:
+    """Whether the service runs within START_S. One that is still leaving counts too: its supervisor looks for the pause once
+    more after it, finds none and starts it again."""
+    end = time.monotonic() + START_S
+    while ended(0, ("service.lock",)):
+        if time.monotonic() >= end:
+            return False
+        time.sleep(1)
     return True
 
 
@@ -44,11 +58,15 @@ def pause() -> tuple[bool, str]:
 
 def resume() -> tuple[bool, str]:
     pc_service.pause_file().unlink(missing_ok=True)
-    started = subprocess.run(["schtasks", "/run", "/tn", TASK], capture_output=True, text=True,
+    said = "it did not start."
+    for _ in range(STARTS):
+        run = subprocess.run(["schtasks", "/run", "/tn", TASK], capture_output=True, text=True,
                              creationflags=pc_service.NO_WINDOW)
-    if started.returncode:
-        return False, f"The pause is off, but Windows did not start the service: {started.stderr.strip()}"
-    return True, "Resumed. This PC builds new tables and installs updates again."
+        if run.returncode:
+            said = run.stderr.strip()
+        elif started():
+            return True, "Resumed. This PC builds new tables and installs updates again."
+    return False, f"The pause is off, but Windows did not start the service: {said}"
 
 
 def window(text: str, flags: int = 0) -> int:
@@ -58,7 +76,8 @@ def window(text: str, flags: int = 0) -> int:
 
 def ask() -> int:
     if pc_service.pause_file().exists():
-        question, change = "The background builds are paused.\n\nResume them?", resume
+        state = "are paused" if ended(0) else "are about to pause. The service finishes something first"
+        question, change = f"The background builds {state}.\n\nResume them?", resume
     else:
         question, change = ("The background builds are on.\n\nPause them? A build that runs now is stopped. This PC then makes "
                             "no new tables and installs no updates until you resume."), pause

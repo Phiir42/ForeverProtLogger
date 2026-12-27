@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from typing import TypedDict, TypeVar
 import urllib.error
 import urllib.request
@@ -873,8 +873,11 @@ def stop() -> int:
 
 
 def end_watcher(watcher: Watcher) -> None:
-    """Stop the watcher before the service leaves."""
-    watcher.stop()
+    """Stop the watcher before the service leaves, after an installation or a copy of the save that it is in the middle of."""
+    with ExitStack() as held:
+        with suppress(BlockingIOError):                 # it hangs in the middle: end it as it is
+            held.enter_context(table_install.unbroken())
+        watcher.stop()
     for name in ("service.pid", "watcher.pid"):         # a later process may reuse these numbers
         (WORK / name).unlink(missing_ok=True)
 
@@ -909,6 +912,8 @@ def serve_alone(update_code: bool) -> int:
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
+        if pause_file().exists():       # set during the update: start no build
+            continue
         watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
         time.sleep(LOOP_S)

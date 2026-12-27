@@ -16,9 +16,19 @@ class PauseBuilds(unittest.TestCase):
     def setUp(self):
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.object(pc_service, "WORK", self.work))
-        self.enterContext(mock.patch.object(pause_builds, "WAIT_S", 0))
+        self.enterContext(mock.patch.multiple(pause_builds, WAIT_S=0, START_S=0))
         self.schtasks = self.enterContext(mock.patch.object(pause_builds.subprocess, "run"))
-        self.schtasks.return_value = mock.Mock(returncode=0, stderr="")
+        self.schtasks.side_effect = self.start
+        self.ignored = 0            # starts that Windows accepts and drops
+
+    def start(self, *_args, **_kwargs):
+        if self.ignored:
+            self.ignored -= 1
+        else:
+            service = child_process.only_one(self.work / "service.lock")
+            service.__enter__()
+            self.addCleanup(service.__exit__, None, None, None)
+        return mock.Mock(returncode=0, stderr="")
 
     def command(self, *args):
         out = io.StringIO()
@@ -43,10 +53,23 @@ class PauseBuilds(unittest.TestCase):
                 self.assertIn("still runs", said)
 
     def test_a_task_that_does_not_start_is_named(self):
+        self.schtasks.side_effect = None
         self.schtasks.return_value = mock.Mock(returncode=1, stderr="ERROR: the task is disabled.\n")
         code, said = self.command("--resume")
         self.assertEqual(code, 1)
         self.assertIn("the task is disabled", said)
+
+    def test_a_start_that_windows_drops_is_repeated(self):
+        """The paused service's task can still be ending, and Windows then ignores the start."""
+        self.ignored = 1
+        self.assertEqual(self.command("--resume")[0], 0)
+        self.assertEqual(self.schtasks.call_count, 2)
+
+    def test_a_service_that_never_starts_is_not_called_resumed(self):
+        self.ignored = 9
+        code, said = self.command("--resume")
+        self.assertEqual(code, 1)
+        self.assertIn("did not start", said)
 
     def test_the_window_offers_the_other_state_and_no_changes_nothing(self):
         paused = pc_service.pause_file()

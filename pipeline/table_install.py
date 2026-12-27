@@ -137,6 +137,14 @@ def changing_addon() -> Iterator[None]:
         yield
 
 
+@contextmanager
+def unbroken() -> Iterator[None]:
+    """Held for the seconds in which a stop would leave tables of two builds in the game, or a copied save whose snapshots are
+    not archived. The service takes it before it ends the watcher. BlockingIOError after 10 minutes: the holder hangs."""
+    with child_process.only_one(locations.WORK / "unbroken.lock", 600):
+        yield
+
+
 def kept_addons() -> list[Path]:
     """The kept copies of the installed addon, newest first."""
     return sorted((locations.WORK / "kept-addons").glob("[!.]*"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
@@ -192,7 +200,7 @@ def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None
         if not {t.name for t in tables}.issubset(toc_entries(sv) or set()):
             raise OSError("The addon manifest changed during installation.")
 
-    with publish(tables, dest, check_manifest, restore_errors):
+    with unbroken(), publish(tables, dest, check_manifest, restore_errors):
         return True, "Installed " + ", ".join(t.name for t in tables) + " in the game: type /reload to load it."
 
 

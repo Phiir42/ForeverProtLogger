@@ -9,7 +9,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from private_home import setUpModule  # noqa: F401
-from pipeline import fpl_refresh as fr, generated
+from pipeline import fpl_refresh as fr, generated, locations
 
 
 TABLES = ("ItemScoreData.lua", "RotationData.lua")
@@ -75,6 +75,40 @@ class RefreshFiles(unittest.TestCase):
         result = fr.check(self.sv, None, fr.NO_FAILURES, 0, True, True, sleep=replace_save)
         self.assertEqual(result, (None, fr.NO_FAILURES))
         self.process.assert_not_called()
+
+    def test_a_pause_waits_for_the_archive_of_a_copied_save_and_for_the_tables_but_not_for_the_steps(self):
+        """The service takes unbroken() before it ends the watcher. Its lock is held while the save is copied and archived and
+        while the tables go into the game, and free in the long steps between."""
+        held = {}
+
+        def look(part):
+            try:
+                with fr.child_process.only_one(locations.WORK / "unbroken.lock"):
+                    held.setdefault(part, False)
+            except BlockingIOError:
+                held[part] = True
+
+        def step(argv, **kw):
+            look("steps")
+            return self.build(argv)
+
+        def archive(_sv):
+            look("archive")
+            return {}
+
+        publish = fr.table_install.publish
+
+        def install(files, dest, *args):
+            if Path(dest) == self.addon:
+                look("game")
+            return publish(files, dest, *args)
+
+        self.process.side_effect = step
+        with mock.patch.object(fr.snapshot_archive, "load", archive), \
+                mock.patch.object(fr.table_install, "publish", install):
+            self.check()
+        self.assertEqual((self.addon / TABLES[1]).read_text(), "complete")
+        self.assertEqual(held, {"archive": True, "steps": False, "game": True})
 
     def test_save_replaced_during_search_installs_the_copy_and_builds_the_new_save_next(self):
         def replace_save(argv, **kw):
