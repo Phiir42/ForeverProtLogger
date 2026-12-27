@@ -8,6 +8,7 @@ from dataclasses import replace
 from pipeline import rotation_character as rt
 from pipeline import talent_tree as tt
 from pipeline.talent_effects import TalentEffects, sheet_char
+from pipeline import child_process
 from pipeline import event_replays
 from pipeline import live_encounters as le
 from pipeline import pull_replay as replay
@@ -211,6 +212,7 @@ _CTX = None
 
 def _init_worker(args, priorities):
     global _CTX
+    child_process.end_with_parent()
     _CTX = make_context(*args)
     _CTX.priorities = priorities
 

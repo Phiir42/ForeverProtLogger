@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import child_process, fpl_refresh as fr, pc_service as fs
+from pipeline import child_process, fpl_refresh as fr, pc_service as fs, talent_history, talent_planning
 from pipeline.checkout_lock import RefreshBusy, checkout_lock
 
 # The grandchild ends by itself after this many seconds, so a failing run leaves nothing for long.
@@ -164,6 +164,12 @@ class Tree(unittest.TestCase):
         result = child_process.run([sys.executable, str(self.script), str(self.pid_file)], timeout=CALLER_S)
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assert_tree_ended()
+
+    def test_the_talent_search_pools_ask_for_the_same(self):
+        for start in (lambda: talent_history._init(()), lambda: talent_planning._init_worker((), None)):
+            with mock.patch.object(child_process, "end_with_parent", side_effect=InterruptedError), \
+                    self.assertRaises(InterruptedError):
+                start()
 
 
 class Finished(unittest.TestCase):
