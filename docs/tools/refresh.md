@@ -70,6 +70,30 @@ Every minute the service fetches the checkout's upstream branch, which is `relea
 
 The game is told how the PC is doing through `ServiceHealthData.lua` (`FPLServiceHealth`, `pipeline/service_health.py`), which `deploy.ps1` lists in the installed `.toc` and the client reads at each `/reload`. The service records each kept or rejected update, each deploy, a checkout blocked for an hour by something that won't pass by itself (local changes, a failing fetch), and every 10 minutes a heartbeat with the time of a save the tables still haven't been built from after an hour. The watcher records each build that installs tables and each save whose retries ran out. When any of these is a failure, or the heartbeat at login is more than 30 minutes old, the minimap button turns red and its tooltip and `/fpl status` say what failed and when. Nothing prints in chat, and the addon keeps using the tables it has.
 
+## Pausing the builds (`pause_builds.py`)
+
+`tools\pause_builds.py` stops everything the service does on this PC until you start it again: the watcher, a build that
+runs now, new tables and updates. No Python of the service stays in memory, and a restart of the PC doesn't end the pause.
+The installed addon and tables stay as they are.
+
+```powershell
+.venv\Scripts\python tools\pause_builds.py            # a window that says whether the builds are on, and offers to change it
+.venv\Scripts\python tools\pause_builds.py --pause
+.venv\Scripts\python tools\pause_builds.py --resume
+```
+
+The pause is the file `inputs\auto\paused`. The service looks for it every 30 s, between updates, so an update that is being
+installed finishes first, and so does a copy of tables into the game or of the save into the archive. At logon the task
+starts, sees the file and ends. A build that was stopped starts again after
+`--resume` and reuses the steps it had finished.
+
+The addon keeps your newest 30 character snapshots in its save, and the PC archives them during a refresh. On the PC you play
+on, don't leave the builds paused through more than about 20 changes of gear, talents or level, or the oldest are lost.
+
+Each PC has its own pause. While the builder of [paired builds](../paired-builds.md) is paused, the other PC keeps the tables
+it has and its game reports an hour later that they are older than the save. To build on that PC meanwhile, run
+`tools\pair_build.py local` there.
+
 ## Restoring a working addon (`restore_addon.py`)
 
 Before each update that changes the addon or how its tables are built, the service copies the installed addon with its

@@ -282,7 +282,7 @@ def submit(box, request, sources, work, verify):
     copy = work / "save-copy"
     copy.mkdir(exist_ok=True)
     sv = sources["save/" + SAVE]
-    with table_install.publish([sv], copy, verify):
+    with table_install.unbroken(), table_install.publish([sv], copy, verify):
         saved = str(copy / SAVE)
         db = snapshot_archive.load(saved)
         client_checks.refresh(saved, table_install.addon_dir(sv), work / "in-game-checks.md", db)

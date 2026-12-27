@@ -56,6 +56,7 @@ SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/pc_service.py", "pipeline/b
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
                 "pipeline/service_health.py", "pipeline/_paths.py"}
 RESTART = 3                     # serve()'s exit code for a restart on new code
+PAUSED = 4                      # serve()'s exit code when Chris paused this PC (tools/pause_builds.py)
 CRASH_WAIT_S = 60               # the supervisor's wait before starting a service that stopped for another reason
 # Reasons the checkout can't update that pass without anyone acting: CI still working on a commit, or a commit
 # whose CI failed (agents see that on GitHub; the installed code keeps working).
@@ -136,6 +137,11 @@ def trim(path: Path) -> None:
             path.write_bytes(data[data.find(b"\n") + 1:])
     except OSError:
         pass
+
+
+def pause_file() -> Path:
+    """While this file exists the service ends, with its watcher and a running build, and doesn't start at logon."""
+    return WORK / "paused"
 
 
 def lower_priority() -> None:
@@ -866,6 +872,13 @@ def stop() -> int:
     return 1
 
 
+def end_watcher(watcher: Watcher) -> None:
+    """Stop the watcher before the service leaves."""
+    watcher.stop()
+    for name in ("service.pid", "watcher.pid"):         # a later process may reuse these numbers
+        (WORK / name).unlink(missing_ok=True)
+
+
 def serve_alone(update_code: bool) -> int:
     """serve() once no other service or watcher is there."""
     note("Service started.")
@@ -876,6 +889,16 @@ def serve_alone(update_code: bool) -> int:
     heartbeat = service_health.Heartbeat()
     last_check: float = -CHECK_S
     while True:
+        if pause_file().exists():       # looked at between updates, so that an update is never ended halfway
+            try:
+                with table_install.unbroken():
+                    end_watcher(watcher)
+            except OSError as exc:      # the watcher stays: ended in the middle, it could leave tables of two builds
+                note(f"The pause waits for the watcher: {exc}")
+                time.sleep(LOOP_S)
+                continue
+            note("Paused: the service and its builds ended until they are resumed.")
+            return PAUSED
         now = time.monotonic()
         if now - last_check >= CHECK_S:
             last_check = now
@@ -884,9 +907,7 @@ def serve_alone(update_code: bool) -> int:
                     update(dest, state, watcher.stop)
             except ServiceCodeChanged as exc:
                 note(f"Restarting: {exc}.")
-                watcher.stop()
-                for name in ("service.pid", "watcher.pid"):   # a later process may reuse these numbers
-                    (WORK / name).unlink(missing_ok=True)
+                end_watcher(watcher)
                 return RESTART
             except UpdateWaiting:
                 last_check = now - CHECK_S + LOOP_S          # look again in 30 s: update as the build ends
@@ -894,20 +915,22 @@ def serve_alone(update_code: bool) -> int:
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
+        if pause_file().exists():       # set during the update: start no build
+            continue
         watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
         time.sleep(LOOP_S)
 
 
 def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
-    """Restart the child after service updates or crashes."""
-    while True:
+    """Restart the child after service updates or crashes, until the PC is paused."""
+    while not pause_file().exists():
         try:
             code = subprocess.run([PY, str(ROOT / "pipeline" / "fpl_service.py"), "--child", *args], cwd=ROOT,
                                   creationflags=NO_WINDOW).returncode
         except OSError as exc:
             code = None
             note(f"Cannot start the service: {exc}")
-        if code != RESTART:
+        if code not in (RESTART, PAUSED):
             note(f"Service stopped with exit code {code}; starting it again in {CRASH_WAIT_S} s.")
             wait(CRASH_WAIT_S)

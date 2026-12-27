@@ -13,7 +13,7 @@ import contextlib
 import json
 import os
 from collections.abc import Callable
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -362,10 +362,12 @@ def copy_save(sv: str, version: FileVersion | None) -> str:
 def refresh(sv: str, deploy: bool = True, refine: bool = True, expected_version: FileVersion | None = None) -> Built:
     """Return (success, log lines). None means there was no usable run to install. The tables are built from a
     copy of the save made at the start, and installed beside the save itself."""
-    with refresh_lock(), tempfile.TemporaryDirectory(dir=WORK, prefix=".build-") as folder:
+    with refresh_lock(), tempfile.TemporaryDirectory(dir=WORK, prefix=".build-") as folder, ExitStack() as copying:
         version = expected_version or file_version(sv)
         if file_version(sv) != version:
             raise SaveChanged("SavedVariables changed before the refresh. Waiting for a stable save.")
+        if deploy:                      # a paired build's own folder holds only copies, so a pause may end it anywhere
+            copying.enter_context(table_install.unbroken())
         read = copy_save(sv, version)
         copied = file_version(read)
 
@@ -376,7 +378,7 @@ def refresh(sv: str, deploy: bool = True, refine: bool = True, expected_version:
                 raise SaveChanged("The copy of SavedVariables changed during the refresh.")
 
         try:
-            return build_tables(read, deploy, refine, Path(folder), verify, game_sv=sv)
+            return build_tables(read, deploy, refine, Path(folder), verify, game_sv=sv, archived=copying.close)
         except SaveChanged:
             raise
         except Exception as exc:
@@ -674,11 +676,13 @@ def export_neighbors(run: Run, candidates: list[Run], current: Snapshot, generat
 
 
 def build_tables(sv: str, deploy: bool, refine: bool, build: Path, verify: Callable[[], None],
-                 game_sv: str | None = None) -> Built:
-    """Build from the save copy sv and install beside game_sv, which defaults to sv."""
+                 game_sv: str | None = None, archived: Callable[[], None] = lambda: None) -> Built:
+    """Build from the save copy sv and install beside game_sv, which defaults to sv. archived() is called once the copy's
+    snapshots are in the archive."""
     game_sv = game_sv or sv
     consts = fpl_common.load_constants()
     db = snapshot_archive.load(sv)      # keeps every snapshot read, so the addon can drop its oldest
+    archived()
     verify()
     snaps = fpl_sv.snapshots(db)
     current = fpl_sv.pick_snapshot(snaps)

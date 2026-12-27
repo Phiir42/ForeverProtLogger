@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -730,7 +732,106 @@ class ServiceLoop(unittest.TestCase):
         self.assertFalse((work / "service.pid").exists())
 
 
+    def test_a_paused_service_ends_its_watcher_without_an_update(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (work / "paused").touch()
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs, "update") as update, mock.patch.object(fs.Watcher, "start") as start, \
+                mock.patch.object(fs.Watcher, "stop") as stop:
+            self.assertEqual(fs.serve(), fs.PAUSED)
+        update.assert_not_called()
+        start.assert_not_called()
+        stop.assert_called_once()
+
+    def test_a_pause_while_it_runs_takes_effect_at_the_next_look(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs, "update"), mock.patch.object(fs.service_health.Heartbeat, "beat"), \
+                mock.patch.object(fs.Watcher, "keep_running") as kept, mock.patch.object(fs.Watcher, "stop") as stop, \
+                mock.patch.object(fs.time, "sleep", lambda _s: (work / "paused").touch()):
+            self.assertEqual(fs.serve(), fs.PAUSED)
+        kept.assert_called_once()
+        stop.assert_called_once()
+
+
+    def test_a_pause_during_an_update_starts_no_build(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs, "update", side_effect=lambda *_: (work / "paused").touch()), \
+                mock.patch.object(fs.Watcher, "start") as start:
+            self.assertEqual(fs.serve(), fs.PAUSED)
+        start.assert_not_called()
+
+    def test_the_watcher_ends_only_after_an_installation_it_is_in_the_middle_of(self):
+        order = []
+        inside = threading.Event()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (work / "paused").touch()
+
+        def install():
+            with fs.table_install.unbroken():
+                inside.set()
+                time.sleep(0.5)
+                order.append("installed")
+
+        thread = threading.Thread(target=install)
+        thread.start()
+        self.assertTrue(inside.wait(10))
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs.Watcher, "stop", lambda self: order.append("stop")):
+            self.assertEqual(fs.serve(), fs.PAUSED)
+        thread.join()
+        self.assertEqual(order, ["installed", "stop"])
+
+    def test_a_pause_that_can_not_tell_leaves_the_watcher_and_tries_again(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (work / "paused").touch()
+        tries = [BlockingIOError("held"), PermissionError("denied"), contextlib.nullcontext()]
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs.table_install, "unbroken", side_effect=tries), \
+                mock.patch.object(fs.time, "sleep") as sleep, mock.patch.object(fs.Watcher, "stop") as stop:
+            sleep.side_effect = lambda _s: stop.assert_not_called()
+            self.assertEqual(fs.serve(), fs.PAUSED)
+        self.assertEqual(sleep.call_count, 2)
+        stop.assert_called_once()
+
+
 class Supervisor(unittest.TestCase):
+    def test_a_pause_ends_it_and_keeps_it_from_starting_at_logon(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        wait = mock.Mock()
+
+        def child(cmd, **kw):
+            (work / "paused").touch()
+            return mock.Mock(returncode=fs.PAUSED)
+
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs.subprocess, "run", side_effect=child) as run:
+            fs.supervise([], wait=wait)
+            fs.supervise([], wait=wait)
+        run.assert_called_once()
+        wait.assert_not_called()
+
+    def test_a_pause_taken_back_as_the_service_ends_starts_it_again(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        codes = iter([fs.PAUSED, fs.PAUSED])
+
+        def child(cmd, **kw):
+            code = next(codes)
+            if child.calls:
+                (work / "paused").touch()
+            child.calls += 1
+            return mock.Mock(returncode=code)
+
+        child.calls = 0
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs.subprocess, "run", side_effect=child):
+            fs.supervise([], wait=mock.Mock())
+        self.assertEqual(child.calls, 2)
+
     def test_restarts_at_once_for_new_code_and_after_a_wait_otherwise(self):
         codes = iter([fs.RESTART, 1, fs.RESTART])
         calls, waits = [], []
