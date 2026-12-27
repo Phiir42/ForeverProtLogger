@@ -434,7 +434,9 @@ def build_dir(root, request):
     return root / "inputs" / "paired" / "build" / hashlib.sha256(tables.encode()).hexdigest()[:20]
 
 
-def build(box, request, root, workers, verify):
+def build(box, request, root, workers, verify, pairing):
+    """verify also stops for a newer request, and pairing only for changed settings or code: finished tables go out even
+    when the player has saved again, because during play a save can come sooner than any build ends."""
     sandbox = build_dir(root, request)
     (sandbox / "job.txt").unlink(missing_ok=True)
     checkout(locations.CODE, sandbox)
@@ -453,7 +455,7 @@ def build(box, request, root, workers, verify):
         write_atomic(sandbox / "job.txt", identity["job"])
         return
     run_step(sandbox, "fpl_refresh.py", "--no-deploy", workers)
-    verify()
+    pairing()
     if not all((work / name).is_file() for name in REQUIRED):
         raise subprocess.CalledProcessError(1, "Incomplete paired tables")
     files = {name: box.send(work / name, "tables") for name in TABLES + REPORTS + SEEDS
@@ -461,9 +463,10 @@ def build(box, request, root, workers, verify):
     files.update(send_optional(box, {name: work / name for name, version in earlier.items()
                                      if table_install.file_version(work / name) not in (None, version)}, "tables"))
     files.update(changed_files(box, request, work, "tables", EXPORT))
-    verify()
+    pairing()
     box.write("tables", dict(identity, phase="tables", files=files))
     write_atomic(sandbox / "job.txt", identity["job"])
+    verify()            # a newer save's tables come before this one's reports
     report(box, request, sandbox, workers, verify)
 
 
@@ -529,13 +532,27 @@ def reusable(box, identity, version, sv, work):
         return False
 
 
+def unanswered(box, identity, sent, recovery):
+    """The jobs of earlier saves whose tables may still arrive: those since the last reply, under the same code and with no
+    recovery in between."""
+    if any(sent.get(k) != value for k, value in dict(identity, recovery=recovery).items()):
+        return []
+    jobs = [*sent.get("earlier", []), sent["job"]]
+    try:
+        last = box.read("tables").get("job")
+    except (OSError, ValueError):
+        last = None
+    return jobs[jobs.index(last):] if last in jobs else jobs
+
+
 def player_tick(box, identity, paths, work, previous, verify):
     from pipeline import service_health
 
     sources, version = inventory(paths)
     # The live combat log grows every pull. Like the local watcher, request one build per saved character.
     save_version = version
-    job = hashlib.sha256(canonical([identity, save_version, *recovery_key(work)])).hexdigest()
+    recovery = recovery_key(work)
+    job = hashlib.sha256(canonical([identity, save_version, *recovery])).hexdigest()
     request = dict(identity, job=job)
     sv = paths["saved_variables"]
 
@@ -552,6 +569,7 @@ def player_tick(box, identity, paths, work, previous, verify):
         if previous != version:
             return version, "Waiting for stable inputs"
         request["reports_only"] = reusable(box, identity, version, sv, work)
+        request.update(recovery=recovery, earlier=unanswered(box, identity, sent, recovery))
         submit(box, request, sources, work, current)
         return version, "Waiting for the builder"
     for phase in (("reports",) if sent.get("reports_only") else ("tables", "reports")):
@@ -560,17 +578,28 @@ def player_tick(box, identity, paths, work, previous, verify):
             reply = box.read(phase)
         except FileNotFoundError:
             reply = {}
-        if not matches(request, reply) or reply.get("phase") != phase:
+        # The tables of an earlier save replace older ones. The reports wait for the latest save.
+        earlier = phase == "tables" and reply.get("job") != job and reply.get("job") in sent.get("earlier", [])
+        built = dict(request, job=reply["job"]) if earlier else request
+        if not matches(built, reply) or reply.get("phase") != phase:
             return version, "Waiting for " + phase
         receipt = box.sign(phase, reply)
         if marker.exists() and marker.read_text(encoding="utf-8") == receipt:
+            if earlier:
+                return version, "Waiting for " + phase
             continue
+
         def still_saved():
             verify()
             if table_install.file_version(sv) != save_version:
                 raise OSError("A newer save is waiting")
 
-        accept(box, request, reply, work, sv, still_saved)
+        accept(box, built, reply, work, sv, still_saved)
+        if earlier:
+            # state.json keeps naming the save it did, so the game still learns when the latest save waits too long.
+            service_health.record(work, sv, "build", True, "Tables built from an earlier save. The latest one is next.")
+            write_atomic(marker, receipt)
+            return version, "Tables from an earlier save received"
         if phase == "tables":
             names = [name for name in TABLES if name in reply["files"]]
             key = table_key(box, identity, version, sv, work, names)
@@ -598,7 +627,7 @@ def builder_tick(box, identity, root, workers, verify):
     except FileNotFoundError:
         done = False
     if not done:
-        build(box, request, root, workers, current)
+        build(box, request, root, workers, current, verify)
     else:
         import time
         from pipeline import run_predictions

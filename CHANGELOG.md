@@ -5,6 +5,9 @@
 - You can pause the PC's background builds, for example to use its processor for something else. `tools/pause_builds.py` opens a
   window that says whether they are on and offers to change it. A pause also stops a build that runs now, and it lasts through a
   restart until you resume. Until then that PC makes no new tables and installs no updates.
+- With two PCs, new tables arrive even when you `/reload` again before a build ends. The desktop threw such a build away, as it
+  did three times in a row on the evening of 26 December. Now the laptop gets the finished tables and the desktop goes on to
+  your latest save.
 - The Krol'dok set's heal on a block keeps a price in the gear scores after a run with few blocks, such as the first pulls in a new
   dungeon. The set search had counted losing it as nothing then, and could name a best set without it once you own spares for two of its slots.
   The check of the simulator against your logs now plays the heal in every zone, 44 health in Strongholds and Cities and 14 to 22
