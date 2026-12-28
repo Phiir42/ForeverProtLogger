@@ -7,7 +7,7 @@
   on 18 and 24 December. The PC also stops counting Spirits as enemies when it works out how many a pull has to kill.
   Their hits on you still count. In the dungeon the panel can't tell a Spirit from another enemy, so it still counts them there.
 - Your character's name and ID are no longer in the public settings file. Each PC reads them from its own private
-  `config/local.yaml`. Older versions of the public file still show them.
+  `config/local.yaml`. Your healers' IDs moved there too. Older versions of the public files still show them.
 - Holy Strike counts at its real size again. Since you took Sacred Arbiter its tooltip says 55.2% weapon damage, and the PC
   read that as 2%, then added the talent's 20% a second time. The run reviews gave Holy Strike about half of what your
   logs show, and the gear scores gave weapon damage too little. Replays of your last two dungeons now come within 8% of
@@ -1257,8 +1257,8 @@
 - The event simulator hit with Hammer of Wrath rank 1's damage (286 to 314) while it paid the highest learned
   rank's cost. At level 52 that is rank 2 at 360 mana, 369 to 408 damage at zero spell power. The damage now comes
   from the learned rank's tooltip (pull_replay.hammer_range).
-- The group healer is fitted on Victoria's pulls only. The Alcaz Prison run of 16 December was healed by another
-  priest while Victoria played Shadow; its 36 pulls had been part of her fit and made her look like she cast more,
+- The group healer is fitted on your main healer's pulls only. The Alcaz Prison run of 16 December was healed by another
+  priest while your main healer played Shadow; its 36 pulls had been part of her fit and made her look like she cast more,
   smaller heals. That healer has a fit of its own (OTHER_HEALERS) and replays of the pulls it healed use it.
 - The group healer's direct heals are fitted on the newest 320 healed pulls and Prayer of Mending on every pull since
   the healer learned it. The model had given her about two thirds of her recent heal casts and 506 Prayer of Mending

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from private_home import CHARACTER, setUpModule  # noqa: F401
+from private_home import CHARACTER, HEALERS, setUpModule  # noqa: F401
 from pipeline import history_files, paired_build as pair
 
 HISTORY = b'{"version": 3, "guid": "me", "sessions": {"built": {}}}'
@@ -557,8 +557,8 @@ class ExchangeTests(unittest.TestCase):
         def fake_run(sandbox, script, option, workers):
             self.assertEqual(workers, 16)
             private = json.loads((sandbox / "config" / "local.yaml").read_text())
-            # The builder's own settings name the character, for the scripts that skip local.yaml as well.
-            self.assertEqual(private["character"], CHARACTER)
+            # The builder's own settings name the players, the character also for the scripts that skip local.yaml.
+            self.assertEqual((private["character"], private["healers"]), (CHARACTER, HEALERS))
             self.assertEqual(yaml.safe_load((sandbox / "config" / "constants.yaml").read_text())["character"], CHARACTER)
             cfg = private["paths"]
             self.assertEqual(Path(cfg["saved_variables"]).read_bytes(), b"fake")

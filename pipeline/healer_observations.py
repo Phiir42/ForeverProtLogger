@@ -1,5 +1,6 @@
 """Healing the character receives in recorded pulls: from the group's healer, from other players and from"""
 import bisect
+import functools
 import heapq
 import math
 import random
@@ -11,6 +12,7 @@ from statistics import mean, median
 
 from pipeline import combatlog_pulls
 from pipeline import combatlog_lines
+from pipeline import game_paths
 from model import pull_sim as ps
 from model.pull_healer import sized_for
 
@@ -40,12 +42,25 @@ HOT_RECENT = 160
 # all of them). Predicting each of the five logs of 5 to 16 December with 25 or more of her healed pulls from her
 # pulls before it, direct casts came to 0.81 to 1.18 times the log's with all earlier pulls (mean distance from 1:
 # 0.13), against 0.16, 0.19 and 0.16 from the newest 160, 320 and 640; lowest health moved by under 0.2 points
-# (archive validation/2026-12-16.md, "Victoria's heals apart from the Alcaz Prison healer"). An earlier fit took the
+# (archive validation/2026-12-16.md, the main healer's heals apart from the Alcaz Prison healer's). An earlier fit took the
 # newest 320 pulls of any healer, which then included the Alcaz Prison healer's 36 pulls.
 HEAL_RECENT = None
 # The priest who heals the character in nearly every group (Chris, 16 December 2026: he always groups with her).
 # The advice and gear scores plan for her, so GROUP_HEALER is fitted on her pulls only.
-MAIN_HEALER = "Player-6925-004D7177"
+# config/local.yaml names her as `main`, and the healers of OTHER_HEALERS by their names there (game_paths.py).
+MAIN_HEALER = "main"
+
+
+@functools.lru_cache(maxsize=None)
+def _healers(path):
+    return dict(game_paths.local_settings(path).get("healers") or {})
+
+
+def healer_ids():
+    """{name: GUID} of the healers in this PC's config/local.yaml. They are other players, so no tracked file has them."""
+    return _healers(game_paths.LOCAL)
+
+
 # Heals that land on the next hit you take instead of after a cast the healer decides on (Healer.mend). They are
 # left out of the direct heals' sizes and thresholds and fitted on their own (mending_samples).
 MENDING = frozenset({"Prayer of Mending"})
@@ -97,12 +112,12 @@ GROUP_HEALER = ps.Healer(
               13.806, 14.871, 16.754, 18.745, 21.628, 28.378, 90.511),
     attacked_share=ATTACKED_SHARE, attacked_chance=ATTACKED_CHANCE)
 # Healers other than MAIN_HEALER with a fit of their own, used to replay the pulls they healed (healer_on). The
-# planning healer stays GROUP_HEALER. Player-6797-008C3C69: the priest who healed the Alcaz Prison run of 16 December
-# 2026 while Victoria played Shadow (36 pulls, 105 direct heals; fit(rows, healer_guid=...)). It healed at a median
+# planning healer stays GROUP_HEALER. alcaz_prison: the priest who healed the Alcaz Prison run of 16 December
+# 2026 while the main healer played Shadow (36 pulls, 105 direct heals; fit(rows, healer_guid=...)). It healed at a median
 # 25% missing health against her 39%, with smaller heals (median 15% of maximum health against 29%), Renew on nearly
 # every chance and Prayer of Mending from the first pull.
 OTHER_HEALERS = {
-    "Player-6797-008C3C69": ps.Healer(
+    "alcaz_prison": ps.Healer(
         start_deficit=(0.0, 0.0597, 0.0863, 0.1377, 0.1522, 0.1792, 0.187, 0.2057, 0.2178, 0.2327, 0.2484, 0.271,
                        0.2819, 0.3058, 0.3128, 0.3554, 0.3734, 0.4103, 0.477, 0.5581, 0.8086),
         size=(0.0184, 0.0376, 0.0387, 0.0419, 0.0582, 0.1091, 0.1271, 0.1349, 0.1376, 0.141, 0.1462, 0.1556, 0.1846,
@@ -138,8 +153,9 @@ def healer_on(start, heals=()):
     for h in heals or ():
         by[h.get("src")] += h.get("amount") or 0
     top = by.most_common(1)[0][0] if by else None
-    if top in OTHER_HEALERS:
-        return OTHER_HEALERS[top]
+    for name, guid in healer_ids().items():
+        if guid == top and name in OTHER_HEALERS:
+            return OTHER_HEALERS[name]
     start = start or ""
     healer = GROUP_HEALER if start >= MENDING_SINCE else replace(GROUP_HEALER, mend=0.0)
     return healer if start >= HOT_SINCE else replace(healer, hot_chance=EARLIER_HOT_CHANCE)
@@ -481,6 +497,8 @@ def fit(rows, lookback=LOOKBACK, threshold=THRESHOLD, healer_guid=MAIN_HEALER):
     when its heals land, both from the newest HEAL_RECENT pulls. hot_chance is set so that the newest HOT_RECENT
     replayed pulls cast as many heals over time as the log. Only the pulls healed by healer_guid count (None: any
     healer)."""
+    if healer_guid == MAIN_HEALER:
+        healer_guid = healer_ids()[MAIN_HEALER]
     if healer_guid:
         rows = [r for r in rows if healer_of(r) == healer_guid]
     direct = recent_rows(rows, HEAL_RECENT)

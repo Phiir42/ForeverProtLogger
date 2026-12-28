@@ -338,10 +338,12 @@ class FitAndReplay(unittest.TestCase):
         self.assertGreater(ih.GROUP_HEALER.mend, 0)
 
     def test_a_pull_healed_by_another_healer_replays_that_healer(self):
-        other, model = next(iter(ih.OTHER_HEALERS.items()))
-        heals = [dict(src=other, amount=900), dict(src=ih.MAIN_HEALER, amount=200)]
+        name, model = next(iter(ih.OTHER_HEALERS.items()))
+        main, other = "Player-0001-00000002", "Player-0001-00000003"
+        self.enterContext(unittest.mock.patch.object(ih, "healer_ids", return_value={ih.MAIN_HEALER: main, name: other}))
+        heals = [dict(src=other, amount=900), dict(src=main, amount=200)]
         self.assertIs(ih.healer_on("2026-12-16T01:00:00", heals), model)
-        mine = [dict(src=ih.MAIN_HEALER, amount=900), dict(src=other, amount=200)]
+        mine = [dict(src=main, amount=900), dict(src=other, amount=200)]
         self.assertEqual(ih.healer_on("2026-12-16T01:00:00", mine), ih.GROUP_HEALER)
 
     def test_fit_counts_only_the_named_healers_pulls(self):
@@ -350,6 +352,11 @@ class FitAndReplay(unittest.TestCase):
         _, sizes = ih.fit([mine, theirs, theirs], lookback=0.0, threshold="land", healer_guid=HEALER)
         _, alone = ih.fit([mine], lookback=0.0, threshold="land", healer_guid=HEALER)
         self.assertEqual(sizes["size"], alone["size"])
+        with unittest.mock.patch.object(ih, "healer_ids", return_value={ih.MAIN_HEALER: HEALER}):
+            _, main = ih.fit([mine, theirs, theirs], lookback=0.0, threshold="land")
+        self.assertEqual(main["size"], alone["size"])
+        with unittest.mock.patch.object(ih, "healer_ids", return_value={}), self.assertRaises(KeyError):
+            ih.fit([mine], lookback=0.0, threshold="land")      # no fit on every healer's pulls by accident
 
     def test_older_pulls_replay_the_healers_earlier_renew_rate(self):
         self.assertEqual(ih.healer_on("2026-12-01T20:00:00").hot_chance, ih.EARLIER_HOT_CHANCE)

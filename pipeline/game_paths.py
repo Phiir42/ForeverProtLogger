@@ -11,6 +11,12 @@ the character's folder under WTF/Account/<account>:
       guid: "Player-0001-00000001"
       realm_folder: "1"
 
+It also gives the GUIDs of the healers that healer_observations.py tells apart, by the names it uses:
+
+    healers:
+      main: "Player-0001-00000002"
+      alcaz_prison: "Player-0001-00000003"
+
 A PC with the game elsewhere, or with more than one account, writes the paths it needs there as well:
 
     paths:

@@ -9,11 +9,13 @@ from pipeline import healer_observations as ho
 from research import healer_waits as hw
 from test_incoming_healing import heal, row
 
+MAIN = "Player-0001-00000002"
+
 
 def pull(**changes):
     hits = [(1.0 + k, 90, None) for k in range(20)]
-    heals = [heal(6.0, 300, None, src=ho.MAIN_HEALER), heal(14.0, 300, None, src=ho.MAIN_HEALER)]
-    starts = [(3.5, ho.MAIN_HEALER, "Heal"), (11.5, ho.MAIN_HEALER, "Heal")]
+    heals = [heal(6.0, 300, None, src=MAIN), heal(14.0, 300, None, src=MAIN)]
+    starts = [(3.5, MAIN, "Heal"), (11.5, MAIN, "Heal")]
     return {**row(hits, heals, starts=starts, window=25.0), "party_hits": [], **changes}
 
 
@@ -34,7 +36,7 @@ class Waits(unittest.TestCase):
         self.assertAlmostEqual(sum(seconds), 19.0 - 5.0, delta=0.5)
 
     def test_a_constant_rate_starts_heals_at_that_rate(self):
-        p = dict(row([(k / 2, 1, None) for k in range(1, 4000)], [heal(1.0, 1, None, src=ho.MAIN_HEALER)],
+        p = dict(row([(k / 2, 1, None) for k in range(1, 4000)], [heal(1.0, 1, None, src=MAIN)],
                      window=2000.0, hp_max=100000), party_hits=[])
         way = hw.Way("rate", (0.2,) * len(hw.EDGES))
         fixed = replace(ho.GROUP_HEALER, size=(0.0001,), hot=0.0, mend=0.0)
@@ -44,8 +46,8 @@ class Waits(unittest.TestCase):
         self.assertAlmostEqual(sum(x["heals"] for x in r) / 3, 2000 / 7.5, delta=25)
 
     def test_a_heal_begun_as_the_last_one_lands_counts_as_following_it(self):
-        p = pull(heals=[heal(6.0, 300, None, src=ho.MAIN_HEALER), heal(8.6, 300, None, src=ho.MAIN_HEALER)],
-                 starts=[(3.5, ho.MAIN_HEALER, "Heal"), (6.1, ho.MAIN_HEALER, "Heal")])
+        p = pull(heals=[heal(6.0, 300, None, src=MAIN), heal(8.6, 300, None, src=MAIN)],
+                 starts=[(3.5, MAIN, "Heal"), (6.1, MAIN, "Heal")])
         _, starts, landed, followed = hw.exposure([p], chain=hw.CHAIN)
         self.assertEqual((sum(starts), sum(landed), sum(followed)), (1, 2, 1))
         always = hw.Way("chain", (0.2,) * len(hw.EDGES), (1.0,) * len(hw.EDGES))
