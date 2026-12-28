@@ -14,6 +14,7 @@ import checkout_paths  # noqa: F401
 from pipeline import game_paths, locations
 
 ROOT = Path(__file__).resolve().parents[1]
+CHARACTER = {"guid": "Player-0001-00000001"}      # the one that the private settings name
 
 
 def setUpModule() -> None:
@@ -21,7 +22,8 @@ def setUpModule() -> None:
     local = home / "config" / "local.yaml"
     for folder in (home / "inputs" / "auto", local.parent):
         folder.mkdir(parents=True)
-    local.write_text(f"paths:\n  forever_root: '{(home / 'game').as_posix()}'\n", encoding="utf-8")
+    local.write_text(f"paths:\n  forever_root: '{(home / 'game').as_posix()}'\n"
+                     f"character:\n  guid: {CHARACTER['guid']}\n", encoding="utf-8")
     unittest.enterModuleContext(mock.patch.multiple(locations, HOME=home, INPUTS=home / "inputs", LOCAL=local,
                                                     WORK=home / "inputs" / "auto"))
     unittest.enterModuleContext(mock.patch.object(game_paths, "LOCAL", local))

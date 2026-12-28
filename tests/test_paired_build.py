@@ -4,7 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from private_home import setUpModule  # noqa: F401
+import yaml
+
+from private_home import CHARACTER, setUpModule  # noqa: F401
 from pipeline import history_files, paired_build as pair
 
 HISTORY = b'{"version": 3, "guid": "me", "sessions": {"built": {}}}'
@@ -554,7 +556,11 @@ class ExchangeTests(unittest.TestCase):
 
         def fake_run(sandbox, script, option, workers):
             self.assertEqual(workers, 16)
-            cfg = json.loads((sandbox / "config" / "local.yaml").read_text())["paths"]
+            private = json.loads((sandbox / "config" / "local.yaml").read_text())
+            # The builder's own settings name the character, for the scripts that skip local.yaml as well.
+            self.assertEqual(private["character"], CHARACTER)
+            self.assertEqual(yaml.safe_load((sandbox / "config" / "constants.yaml").read_text())["character"], CHARACTER)
+            cfg = private["paths"]
             self.assertEqual(Path(cfg["saved_variables"]).read_bytes(), b"fake")
             self.assertEqual(Path(cfg["saved_variables"]).with_name("Auctionator.lua").read_bytes(), b"prices")
             log = Path(cfg["combat_logs_dir"]) / source.name

@@ -592,7 +592,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     consts = log.read_constants()
     if args.guid:
-        consts["character"]["guid"] = args.guid
+        consts["character"] = {"guid": args.guid}
     print(report([row for path in args.logs for row in viewer_rows(path, consts)], args.details))
 
 

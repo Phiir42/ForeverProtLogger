@@ -247,7 +247,7 @@ global functions matching 'Secret': none
 global functions matching 'Rating': AddPvpRatingsToTable, DisplayPvpRatingLink, GetCombatRating, GetCombatRatingBonus, GetCombatRatingBonusForCombatRatingValue, GetPvpRatingLink
 GetInstanceInfo(): "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0, 0, nil, false
 IsInInstance(): false, "none"
-UnitGUID(player): "Player-6925-003DB1F8"
+UnitGUID(player): "Player-0001-00000001"
 UnitGUID(target): nil
 UnitLevel(target): 0
 UnitClassification(target): "normal"

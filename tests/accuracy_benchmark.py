@@ -116,7 +116,7 @@ def measure():
     from pipeline.replay_experiment import load_orders
 
     consts = fpl_common.load_constants()
-    consts["character"] = {**consts["character"], **rf.CHARACTER}
+    consts["character"] = dict(rf.CHARACTER)
     with tempfile.TemporaryDirectory() as folder:
         log, sv = rf.unpack(folder)
         args = fpl_build.options(sv=sv, logs=[log], no_write=True, no_diff=True, **rf.SELECTION)

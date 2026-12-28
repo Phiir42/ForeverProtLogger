@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Your character's name and ID are no longer in the public settings file. Each PC reads them from its own private
+  `config/local.yaml`. Older versions of the public file still show them.
 - Holy Strike counts at its real size again. Since you took Sacred Arbiter its tooltip says 55.2% weapon damage, and the PC
   read that as 2%, then added the talent's 20% a second time. The run reviews gave Holy Strike about half of what your
   logs show, and the gear scores gave weapon damage too little. Replays of your last two dungeons now come within 8% of

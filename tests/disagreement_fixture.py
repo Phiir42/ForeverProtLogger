@@ -24,7 +24,7 @@ RUNS = 6
 def cases(folder):
     """[(ReplayCase, band)] of the fixture's pulls and the fixture's installed orders."""
     consts = fpl_common.load_constants()
-    consts["character"] = {**consts["character"], **rf.CHARACTER}
+    consts["character"] = dict(rf.CHARACTER)
     log, sv = rf.unpack(folder)
     args = fpl_build.options(sv=sv, logs=[log], no_write=True, no_diff=True, **rf.SELECTION)
     with contextlib.redirect_stdout(sys.stderr):

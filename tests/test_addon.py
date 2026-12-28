@@ -45,7 +45,7 @@ SLOW_FRAME = 0.4                             # seconds: a frame too long to anch
 # Values the real client returned (docs/probe/probe-0.1.3.txt, 2026-12-08).
 LEVEL = 46
 PLAYER_NAME = "Phiir"
-PLAYER_GUID = "Player-6925-003DB1F8"
+PLAYER_GUID = "Player-0001-00000001"
 AURA_IDS = [2580, 10300, 20217, 25780, 1279399, 1283391]   # sorted by spell ID
 KINGS = 20217
 CAMPFIRE = 1283391          # the one aura with no source unit

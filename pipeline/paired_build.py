@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, fpl_logs, history_files, locations, table_install
+from pipeline import build_revision, fpl_logs, game_paths, history_files, locations, table_install
 from pipeline.generated import replace, write_atomic
 
 
@@ -380,7 +380,10 @@ def stage(box, files, root):
                     (folder / name).unlink(missing_ok=True)
     paths = dict(forever_root=str(game), saved_variables=str(input_path(root, "save/" + SAVE)),
                  combat_logs_dir=str(game / "logs"), combat_log_archive=str(game / "archive"))
-    write_atomic(root / "config" / "local.yaml", json.dumps(dict(paths=paths)))
+    # The code archive holds no character: this PC's own settings name the one both PCs play.
+    character = game_paths.local_settings(game_paths.LOCAL).get("character")
+    write_atomic(root / "config" / "local.yaml",
+                 json.dumps(dict(paths=paths, **(dict(character=character) if character else {}))))
     return work
 
 
@@ -407,7 +410,8 @@ def configure_paths(root, work):
 
     constants = root / "config" / "constants.yaml"
     data = yaml.safe_load(constants.read_text(encoding="utf-8"))
-    data["paths"].update(json.loads((root / "config" / "local.yaml").read_text(encoding="utf-8"))["paths"])
+    for section, values in json.loads((root / "config" / "local.yaml").read_text(encoding="utf-8")).items():
+        data[section] = {**data.get(section, {}), **values}
     write_atomic(constants, yaml.safe_dump(data, sort_keys=False))
     work.mkdir(parents=True, exist_ok=True)
     for name in (*TABLES, *REPORTS, "after-run.md", "disagreements.md"):

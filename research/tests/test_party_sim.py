@@ -255,7 +255,7 @@ class PartyLogs(CertainTargets):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name, "private-name.txt")
         self.consts = combatlog_lines.read_constants()
-        self.consts["character"]["guid"] = ME
+        self.consts["character"] = {"guid": ME}
 
     def read(self, *lines):
         self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")

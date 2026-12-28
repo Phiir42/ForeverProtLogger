@@ -85,9 +85,10 @@ class GamePaths(unittest.TestCase):
         (self.tmp / "local.yaml").write_text("paths:\n  forever_root: D:/wow\n", encoding="utf-8")
         self.assertEqual(game_paths.local_settings(self.tmp / "local.yaml"), {"paths": {"forever_root": "D:/wow"}})
 
-    def test_the_tracked_constants_name_no_account(self):
+    def test_the_tracked_constants_name_no_account_or_character(self):
         text = (Path(combatlog_lines.REPO) / "config" / "constants.yaml").read_text(encoding="utf-8")
         self.assertNotRegex(text, r"WTF/Account/\d")
+        self.assertNotRegex(text, r"(?m)^character:|Player-\d")
         self.assertIn("saved_variables", combatlog_lines.read_constants()["paths"])
 
 

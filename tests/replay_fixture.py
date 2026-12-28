@@ -104,7 +104,7 @@ def unpack(folder):
 
 def main(out):
     consts = fpl_common.load_constants()
-    consts["character"] = {**consts["character"], **CHARACTER}
+    consts["character"] = dict(CHARACTER)
     with tempfile.TemporaryDirectory() as folder:
         log, sv = unpack(folder)
         args = fpl_build.options(sv=sv, logs=[log], no_write=True, no_diff=True, **SELECTION)

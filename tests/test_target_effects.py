@@ -169,7 +169,7 @@ class IronCreedScan(unittest.TestCase):
 
     def taken(self, lines):
         consts = copy.deepcopy(fpl_common.load_constants())
-        consts["character"]["guid"] = ME
+        consts["character"] = {"guid": ME}
         with tempfile.TemporaryDirectory() as tmp:
             log = os.path.join(tmp, "WoWCombatLog-121226_205955.txt")
             with open(log, "w", encoding="utf-8", newline="\r\n") as fh:
@@ -201,7 +201,7 @@ class ScanAndSurvey(unittest.TestCase):
         with open(cls.log, "w", encoding="utf-8", newline="\r\n") as fh:
             fh.write("\n".join(LOG) + "\n")
         cls.consts = copy.deepcopy(fpl_common.load_constants())
-        cls.consts["character"]["guid"] = ME
+        cls.consts["character"] = {"guid": ME}
 
     @classmethod
     def tearDownClass(cls):
