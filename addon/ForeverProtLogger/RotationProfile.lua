@@ -391,7 +391,8 @@ local function installedProfile(d, s)
 end
 
 -- The profile that the panel follows and why, as "auto", "boss" and so on. Alone, and outdoors beside one priest, it is the solo
--- order for that pull size, where there is one (RotationSolo.lua), and R.solo is true.
+-- order for that pull size, where there is one (RotationSolo.lua), and R.solo is true. In a dungeon beside one priest it is the
+-- installed profile with Consecration added for 2-4 enemies.
 function R.profile(d, s)
     local profile, why = installedProfile(d, s)
     if R.soloPlay then profile = R.soloPlay.follow(profile, d) end

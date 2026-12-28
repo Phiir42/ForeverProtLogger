@@ -37,7 +37,7 @@ PULL_SHAPE = dict(
     threat="number?", cap="number?", mana="number?", end="number?", enemies=[ENEMY_SHAPE]) | {
     "supplemental?": {"*": AMOUNT}, "arcs?": {"*": {"*": "number"}}, "other_hits?": [(SECONDS, AMOUNT)],
     "lf?": dict(n="number", damage=AMOUNT, shield=AMOUNT), "ogre_open?": ("number", SECONDS),
-    "died?": "flag", "lost?": LOST_SHAPE, "group?": "number"}
+    "died?": "flag", "lost?": LOST_SHAPE, "group?": "number", "partner?": "text?"}
 # The addon's archived texts (Snap.archive in SnapshotStore.lua) by kind, and the snapshots that first and last showed each.
 SEEN = {"first": "number", "first_time?": "number?", "last": "number", "last_time?": "number?", "name?": "text"}
 LINES = [{"l": "text", "r?": "text", "c?": "text"}]

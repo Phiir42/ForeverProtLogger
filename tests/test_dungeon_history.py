@@ -290,10 +290,12 @@ class DungeonHistory(unittest.TestCase):
 
     def test_rows_keep_the_group_of_the_visit_they_were_fought_in(self):
         def visit(since, group, outdoor=False):
-            return dict(since=since, until=since + 600, group=group, outdoor=outdoor)
+            return dict(since=since, until=since + 600, group=group, partner="PRIEST" if group == 2 else None,
+                        outdoor=outdoor)
         rows = [dict(t0=t) for t in (995., 1300., 5000., 9100., 20100.)] + [dict(t0=30100., group=2)]
         history.mark_groups(rows, [visit(1000, 2), visit(9000, 5), visit(20000, 2, outdoor=True), visit(30000, None)])
         self.assertEqual([r.get("group") for r in rows], [2, 2, None, 5, None, 2])
+        self.assertEqual([r.get("partner") for r in rows], ["PRIEST", "PRIEST", None, None, None, None])
 
     def test_a_log_read_again_keeps_the_groups_of_pulls_the_addon_dropped(self):
         with TemporaryDirectory() as folder:

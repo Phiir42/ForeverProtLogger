@@ -479,6 +479,8 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   when the group can't be read, for 5 or more enemies, for a boss and with a chosen goal. It is also used for the rest of
   a pull once you target an elite fewer than 6 levels below you, or one whose level is hidden. The choice is made again at
   every refresh, so it follows you into and out of a group during a fight, within a quarter of a second.
+  In a dungeon with exactly one other player, a Priest (`S.duoDungeon`), the group's display stays, with Consecration added last to
+  the installed order for 2-4 enemies and to its plans (`S.buildDuo`, `R.d.duo`). A wide threat lead doesn't leave it out there either.
   The order was simulated (`research/docs/solo-play.md`) and no recorded fight was played with it. Consecration and Hammer
   of Wrath come last in it and are worth their mana only while a share of your maximum stays after the cast. The client
   hides your mana, so the panel names nothing by itself: it says Wait, and the client draws the spell over it, and the gold

@@ -274,6 +274,24 @@ class Held(unittest.TestCase):
             orders = replay_experiment.load_orders(path)
         self.assertEqual(orders["2-4 attackers"]["threat"], (("Judgement", "Consecration"), True))
 
+    def test_the_review_of_a_dungeon_beside_one_priest_uses_the_order_the_panel_showed(self):
+        plan = '{["priority"]={"Judgement","Holy Strike"}}'
+        text = ('FPLRotationData = {["profiles"]={{["label"]="2-4 attackers",["priority"]={"Judgement","Holy Strike"}},'
+                '{["label"]="1 attacker",["priority"]={"Judgement"}}},["plans"]={["1 attacker"]={},["2-4 attackers"]='
+                '{["sustain"]=' + plan + '}}}')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "RotationData.lua"
+            path.write_text(text, encoding="utf-8")
+            shown = {}
+            for partner in ("PRIEST", "ROGUE", None):
+                sessions = {"s": dict(rows=[dict(zone="Blackrock Depths", partner=partner)] * 2)}
+                shown[partner] = replay_experiment.orders_shown(path, dict(session="s", zone="Blackrock Depths"), sessions)
+            installed = replay_experiment.load_orders(path)
+        self.assertEqual(shown["ROGUE"], installed)
+        self.assertEqual(shown[None], installed)
+        self.assertEqual({goal: order for goal, (order, _) in shown["PRIEST"]["2-4 attackers"].items()},
+                         dict.fromkeys(("threat", "sustain"), ("Judgement", "Holy Strike", "Consecration")))
+        self.assertEqual(shown["PRIEST"]["1 attacker"], installed["1 attacker"])
 
     def test_a_held_order_is_kept_against_better_single_pulls(self):
         order = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.STRIKE)

@@ -8,6 +8,22 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Consecration in a two-player dungeon, 28 December 2026
+
+**Sample.** The Blackrock Depths visit of 27 December with one Priest: 22 pulls, 16 of them with 2 to 4 enemies, played with
+`research/whole_kills.py` (first row) and `research/mana_rules.py`, mana, health and cooldowns carried from pull to pull and enemies
+dying from the damage dealt, 20 trials an arm, with Holy Strike at its corrected size. Changes against the installed order, which leaves Consecration out for 2 to 4 enemies:
+
+| Consecration last for 2 to 4 enemies | Survival cost | Fighting time | Threat |
+|---|---:|---:|---:|
+| Whenever the mana allows it | -4.1 (1.1)% | -2.3 (0.4)% | +12.6 (0.4)% |
+| With 50% mana left | -3.1 (0.8)% | -2.2 (0.3)% | +10.7 (0.4)% |
+| With 80% mana left | -3.2 (1.0)% | -1.2 (0.4)% | +5.7 (0.4)% |
+
+In five full-group runs, replayed before that correction, the same change had no measurable effect on survival, so that order stays. The addon adds Consecration only in a
+dungeon with exactly one other player, a Priest, as nobody has recorded or simulated another partner. One visit is a small sample, and no
+fight has been played with this order yet.
+
 ## Krol'dok's block heal by zone and what it saves, 26 December 2026
 
 **Size and rate** (logs of 6 to 25 December, 1,045 pulls with four or more pieces). A ready, isolated block healed in 2,932 of

@@ -1,6 +1,6 @@
 -- The order for playing alone, and outdoors beside one priest. R.profile then hands these orders to the panel in place of the
--- installed ones for 1 and for 2-4 enemies. In any other group, in a dungeon with company, and whenever the client doesn't
--- say plainly which it is, nothing here is used.
+-- installed ones for 1 and for 2-4 enemies. In a dungeon beside one priest the installed order for 2-4 enemies also gets
+-- Consecration, last. In any other group, and whenever the client doesn't say plainly which it is, nothing here is used.
 -- Part of the rotation display: Rotation.lua describes the whole and the table the files share.
 local _, ns = ...
 local L = type(ns) == "table" and ns.rotation
@@ -38,27 +38,39 @@ function S.alone()
     return call("grouped", IsInGroup) == false
 end
 
--- Who is with you outdoors: "ALONE", the class of the one other player, or false in a larger group and inside an instance.
--- Nil when the client hides an answer.
+-- Who is with you outdoors or in a dungeon: "ALONE", the class of the one other player, or false in a larger group and in any
+-- other instance. Nil when the client hides an answer. The second value is true in a dungeon.
 local function readCompany()
     local _, kind = call("solo_instance", IsInInstance)
     if not plainString(kind) then return nil end
-    if kind ~= "none" then return false end
+    local dungeon = kind == "party"
+    if kind ~= "none" and not dungeon then return false end
     local grouped = call("grouped", IsInGroup)
-    if grouped == false then return "ALONE" end
+    if grouped == false then return "ALONE", dungeon end
     local raid, n = call("raid", IsInRaid), call("party_size", GetNumSubgroupMembers)
     if grouped == nil or raid == nil or not plainNumber(n) then return nil end
-    if raid or n ~= 1 then return false end
+    if raid or n ~= 1 then return false, dungeon end
     local _, class = call("solo_partner", UnitClass, "party1")
-    return plainString(class) and class or nil
+    if plainString(class) then return class, dungeon end
 end
 
 -- The last plain answer stands while the client hides one in combat. A loading screen or a change of the group ends it.
-local company
+local company, inside
+local function look()
+    local seen, dungeon = readCompany()
+    if seen ~= nil then company, inside = seen, dungeon end
+end
+
+-- Who is with you outdoors, as above. False inside any instance.
 function S.company()
-    local seen = readCompany()
-    if seen ~= nil then company = seen end
-    return company
+    look()
+    return not inside and company
+end
+
+-- Whether you are in a dungeon with one other player, a priest.
+function S.duoDungeon()
+    look()
+    return inside and company == "PRIEST" or false
 end
 
 -- Whether the solo orders fit who is with you. Only a priest was simulated from logs. Made-up partners who only deal damage gain
@@ -103,10 +115,56 @@ function S.build(profiles, spells)
     return out
 end
 
+-- The installed order for 2-4 enemies leaves Consecration out, for a full group. With one priest in a dungeon it pays. Simulated
+-- on 28 December 2026 on the 22 pulls of a Blackrock Depths visit with a priest, mana carried from pull to pull: 12.6 +/- 0.4%
+-- more threat, 2.3 +/- 0.4% less time and 4.1 +/- 1.1% less survival cost (docs/parser-validation.md, "Consecration in a two-player
+-- dungeon"). In five
+-- full-group runs it made no measurable difference to survival. It goes last, so nothing else waits for it.
+S.DUO = "2-4 attackers"
+local function withGround(profile)
+    local out, priority = {}, {}
+    for k, v in pairs(profile) do out[k] = v end
+    for i, name in ipairs(profile.priority) do
+        if name == GROUND then return profile end
+        priority[i] = name
+    end
+    priority[#priority + 1] = GROUND
+    out.priority = priority
+    return out
+end
+
+-- The dungeon copy of the installed 2-4 profile and of each of its plans, by the installed profile it replaces.
+function S.buildDuo(profiles, spells)
+    local out = {}
+    if not spells[GROUND] then return out end
+    local function plans(variants)
+        local copies = {}
+        for objective, plan in pairs(variants) do copies[objective] = withGround(plan) end
+        return copies
+    end
+    for _, profile in ipairs(profiles) do
+        if profile.kind == "pack" and profile.label == S.DUO then
+            local copy = withGround(profile)
+            if copy ~= profile then
+                if profile.variants then copy.variants = plans(profile.variants) end
+                if profile.encounterVariants then copy.encounterVariants = plans(profile.encounterVariants) end
+                if profile.openingVariants then
+                    copy.openingVariants = {}
+                    for pct, variants in pairs(profile.openingVariants) do copy.openingVariants[pct] = plans(variants) end
+                end
+                out[profile] = copy
+            end
+        end
+    end
+    return out
+end
+
 -- The profile to follow in place of the installed one. A goal chosen in settings keeps the installed orders.
 function S.follow(profile, d)
-    local own = d.solo and d.solo[profile]
-    if own and (settings().objective or "auto") == "auto" and S.fits() and not strongElite() then return own end
+    if (settings().objective or "auto") ~= "auto" then return profile end
+    local own, duo = d.solo and d.solo[profile], d.duo and d.duo[profile]
+    if duo and S.duoDungeon() then return duo end
+    if own and S.fits() and not strongElite() then return own end
     return profile
 end
 
@@ -151,5 +209,5 @@ pcall(events.RegisterEvent, events, "GROUP_ROSTER_UPDATE")
 pcall(events.RegisterEvent, events, "PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(_, event)
     if event == "UNIT_POWER_UPDATE" then S.color()
-    else company, R.dirty, R.auras_changed = nil, true, true end
+    else company, inside, R.dirty, R.auras_changed = nil, nil, true, true end
 end)

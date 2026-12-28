@@ -14,6 +14,7 @@ from pipeline import fpl_common
 from pipeline import fpl_sv
 # The pull-size bands of RotationData.lua's profiles, by the number of enemies attacking you.
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
+DUO_BAND, GROUND = BANDS[1], "Consecration"
 
 
 def load_orders(path):
@@ -32,6 +33,18 @@ def load_orders(path):
                           **{k: (tuple(plans[k]["priority"]), k == "survival")
                              for k in ("speed", "sustain", "survival") if k in plans})
     return out
+
+
+def orders_shown(path, run, sessions):
+    """load_orders as the panel showed them in one recorded run ({session, zone}). In a dungeon beside one priest it adds
+    Consecration last to every order for 2-4 enemies (RotationSolo.lua S.buildDuo)."""
+    orders = load_orders(path)
+    rows = [r for r in (sessions.get(run["session"]) or {}).get("rows", ()) if r.get("zone") == run["zone"]]
+    beside = sum(1 for r in rows if r.get("partner") == "PRIEST")
+    if beside * 2 > len(rows):
+        orders[DUO_BAND] = {goal: (order if GROUND in order else (*order, GROUND), reserve)
+                            for goal, (order, reserve) in orders[DUO_BAND].items()}
+    return orders
 
 
 def add_arguments(parser, runs_help):

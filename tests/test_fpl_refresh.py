@@ -122,6 +122,13 @@ class Runs(unittest.TestCase):
         self.assertEqual(group(duo, full, full, None, full), 5)
         self.assertIsNone(group(*[None] * 5))
 
+    def test_the_partner_is_named_only_in_a_group_of_two(self):
+        def partner(*parties):
+            return run_windows.partner_class([dict(recovery=dict(party=p)) for p in parties])
+        self.assertEqual(partner("P DAMAGER PRIEST ?", "P DAMAGER PRIEST 0"), "PRIEST")
+        self.assertIsNone(partner("P DAMAGER PRIEST ?;Q HEALER MAGE 0"))
+        self.assertIsNone(partner(""))
+
     def test_kept_exports_of_two_players_or_misread_times_are_not_used(self):
         def usable(**selection):
             return fr.usable_group(selection)

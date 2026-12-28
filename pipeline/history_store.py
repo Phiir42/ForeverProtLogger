@@ -449,14 +449,14 @@ def _update_sessions(cfg, zones, sessions):
 
 
 def mark_groups(rows, visits):
-    """Give each pull of a dungeon visit the addon recorded `group`, the players in it, you included. The rows keep it
-    after the addon drops the visit's pulls. rotation_cumulative.full_groups leaves small groups out of the advice."""
+    """Give each pull of a dungeon visit the addon recorded `group`, the players in it, you included, and `partner`, the
+    class of the other player in a group of two. The rows keep both after the addon drops the visit's pulls. rotation_cumulative.full_groups leaves small groups out of the advice."""
     for visit in visits:
         if visit["outdoor"] or visit["group"] is None:
             continue
         for row in rows:
             if visit["since"] - VISIT_EDGE_S <= row.get("t0", 0) <= visit["until"] + VISIT_EDGE_S:
-                row["group"] = visit["group"]
+                row["group"], row["partner"] = visit["group"], visit["partner"]
 
 
 def refresh(cfg, db, sv, root=ROOT):

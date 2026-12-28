@@ -166,6 +166,15 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.169 (2026-12-28)
+
+- When you duo a dungeon with a Priest, Consecration comes last in the order for 2 to 4 enemies. Replayed on your Blackrock
+  Depths visit of 27 December it makes about 13% more threat, pulls end about 2% sooner, and the
+  survival cost is about 4% lower. A full group's
+  order still leaves it out there, because in five full-group runs it made no measurable difference to survival. Pulls of 1 or of 5 or more
+  enemies, bosses, other partners and a goal you chose in the settings keep the order they had. The run review compares you
+  with this order after such a visit.
+
 ## 0.5.168 (2026-12-27)
 
 - Outdoors with one Priest, the rotation panel's header reads DUO instead of SOLO. The advice there is the same as before,
