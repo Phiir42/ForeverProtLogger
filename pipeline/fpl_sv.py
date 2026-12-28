@@ -433,6 +433,8 @@ def _fill_spells(db, snaps, snap, k, got):
                 pick = _archived_pick(versions, k)[0]
                 sp["tooltip"], sp["tooltip_inferred"] = _lines(pick), True
                 sp["tooltip_sp"] = sheet(pick["first"])[1]       # the spell power its numbers were read at
+                if sp.get("name") == "Holy Strike":
+                    sp["strike_talent"] = snapshot_strike_talent(by_id.get(pick["first"]) or {})
                 got["spell_tooltips_other_power"] += 1
         if sp.get("cost") is None:
             _fill_cost(sp, whole, versions, k, got)
@@ -501,6 +503,39 @@ def talent_key(snap):
     t = snap.get("talents") or {}
     return tuple(sorted((n.get("name"), n.get("rank")) for n in as_list(t.get("nodes"))
         if isinstance(n, dict) and n.get("rank")))
+
+
+def strike_talent(ranks):
+    """Sacred Arbiter's factor on Holy Strike's damage from {talent name: (rank, rank text)}; 1.0 without it."""
+    rank, text = ranks.get("Sacred Arbiter") or (0, "")
+    m = re.search(r"Holy Strike ability by (\d+)%", text or "")
+    return 1 + (float(m[1]) if m else 20.0 * rank) / 100 if rank else 1.0
+
+
+def snapshot_strike_talent(snap):
+    """strike_talent for the talents in the snapshot."""
+    nodes = as_list((snap.get("talents") or {}).get("nodes"))
+    return strike_talent({n.get("name"): (n.get("rank"), n.get("desc_rank")) for n in nodes
+                          if isinstance(n, dict) and n.get("rank")})
+
+
+def shown_strike_talent(snap):
+    """The Sacred Arbiter factor that the snapshot's Holy Strike tooltips already include: at all seven ranks the
+    talented tooltip is 1.2 times the plain one (46% and 55.2% at rank 7, snapshots 361 and 381). It is the
+    snapshot's own talent unless the tooltip or the talents came from elsewhere, which the spell's strike_talent
+    then says (mark_strike_talent)."""
+    for spell in as_list((snap.get("spellbook") or {}).get("spells")):
+        if isinstance(spell, dict) and spell.get("name") == "Holy Strike" and "strike_talent" in spell:
+            return spell["strike_talent"]
+    return snapshot_strike_talent(snap)
+
+
+def mark_strike_talent(snap):
+    """Record on the Holy Strike spells which talent factor their tooltips include, before the talents change."""
+    shown = shown_strike_talent(snap)
+    for spell in as_list((snap.get("spellbook") or {}).get("spells")):
+        if isinstance(spell, dict) and spell.get("name") == "Holy Strike":
+            spell["strike_talent"] = shown
 
 
 def level_of(snap):

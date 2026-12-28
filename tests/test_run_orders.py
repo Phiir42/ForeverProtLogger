@@ -46,6 +46,17 @@ class LogTalents(unittest.TestCase):
         self.assertEqual((nodes["Redoubt"]["rank"], nodes["Redoubt"]["desc_rank"]), (5, "30%"))
         self.assertEqual(nodes["Benediction"]["rank"], 5)
 
+    def test_the_holy_strike_tooltip_keeps_the_talent_it_was_read_with(self):
+        def snap():
+            return {"spellbook": {"spells": [dict(name="Holy Strike")]}, "talents": {"nodes": [
+                dict(name="Sacred Arbiter", rank=1, desc_rank="Increases the damage of your Holy Strike ability by 20%")]}}
+        for logged, factor in ((1, 1.0), (0, 1 / 1.2)):      # the pull with the talent, and one from before it
+            sheet = lsr.with_log_talents(snap(), Counter({"Sacred Arbiter": logged}))
+            shown = lsr.fpl_sv.shown_strike_talent(sheet)
+            self.assertAlmostEqual(shown, 1.2)
+            sheet_setup = lsr.replay.with_saved_talents(setup(), lsr.replay.saved_ranks(sheet), shown)
+            self.assertAlmostEqual(sheet_setup.strike_damage, factor)
+
     def test_a_snapshot_without_talents_is_kept(self):
         self.assertEqual(lsr.with_log_talents({"stats": {}}, Counter()), {"stats": {}})
 

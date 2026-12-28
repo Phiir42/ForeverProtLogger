@@ -38,8 +38,8 @@ from pipeline.fpl_sections import (
 )
 from pipeline.fpl_sv import (
     as_list, earlier_snapshot_hint, holy_sp, level_of, lines_of, list_snapshots, load_sv, model_predates,
-    patch_brief, patches_spanned, pick_snapshot, restore_slimmed, fill_for_replay, saved_num, select_pulls, snapshots,
-    unit_stat,
+    patch_brief, patches_spanned, pick_snapshot, restore_slimmed, fill_for_replay, saved_num, select_pulls,
+    shown_strike_talent, snapshots, unit_stat,
 )
 
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
@@ -47,6 +47,7 @@ from pipeline import combatlog_lines
 from pipeline import combatlog_pulls
 from pipeline import planned_sheet
 from model import run_rejected
+from model.ability_formulas import weapon_share
 # ---------------------------------------------------------------------------
 # Model and diff
 # ---------------------------------------------------------------------------
@@ -365,14 +366,14 @@ def _sample_errors(lv, matched, consts, ctx, bootstrap_samples):
 def _measure(matched, pairs, snap, book, tips, consts, model, absorbs_read, bootstrap_samples):
     """(log values, their context, bootstrap standard errors, chosen spell power coefficients) for the matched
     pulls. A coefficient taken from a tooltip moves the ability's log base to match."""
-    wpn_m = re.search(r"(\d+)% weapon damage", spell_text(book["Holy Strike"])) if "Holy Strike" in book else None
     cons_tip = tips.get(consts["names"]["consecration"]) or {}
     other_tick = cons_tip.get("other_tick")
     if other_tick is None:
         other_tick = consts["conversions"]["CONS_EXTRA_TARGET_TICK"]
     first4 = cons_tip.get("value_now") or (model.ASSUMPTIONS["CONS_TICK"] + model.ASSUMPTIONS["C_CONS"]
                                            * (holy_sp(snap) or 0))
-    ctx = dict(absorbs_read=absorbs_read, hstrike_wpn=int(wpn_m.group(1)) / 100 if wpn_m else None,
+    ctx = dict(absorbs_read=absorbs_read, hstrike_wpn=weapon_share(spell_text(book.get("Holy Strike") or {})),
+               strike_talent=shown_strike_talent(snap),
                cons_split=(other_tick + first4) / 2, cons_other_tick=other_tick,
                ranks_now={k["tooltip"]["spell"]: (book.get(k["tooltip"]["spell"]) or {}).get("rank")
                           for k in (consts.get("abilities") or {}).values() if k.get("tooltip")})

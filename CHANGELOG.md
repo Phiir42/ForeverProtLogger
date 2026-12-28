@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Holy Strike counts at its real size again. Since you took Sacred Arbiter its tooltip says 55.2% weapon damage, and the PC
+  read that as 2%, then added the talent's 20% a second time. The run reviews gave Holy Strike about half of what your
+  logs show, and the gear scores gave weapon damage too little. Replays of your last two dungeons now come within 8% of
+  the logged Holy Strikes.
 - More weapons that lose read Sell instead of "undecided": 17 of 38 listed ones, where it was 1. Weapons that grant extra
   attacks, such as Ironfoe, Thrash Blade and Flurry Axe, still need a loss larger than the worst error found in a price,
   because the scores count an extra attack for too little. In simulations of eight weapons never tried before, the new

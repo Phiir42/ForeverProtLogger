@@ -419,6 +419,9 @@ facts:
     - {at: model/forever_prot_weights_model.py, expr: "(ASSUMPTIONS['HSTRIKE_WPN'], ASSUMPTIONS['HSTRIKE_BASE'])",
        equals: [0.43, 24.9]}
   refit_if: The next rank.
+  notes: Sacred Arbiter's 20% is in the tooltip already, in the weapon part and the flat part, at all seven ranks (46% and
+    55.2% at rank 7, snapshots 361 and 381). The simulator therefore applies it only where a pull and the tooltip
+    differ in the talent (pipeline/fpl_sv.py, shown_strike_talent).
 
 - id: crusader.holy_strike
   fact: Judgement of the Crusader adds 3/7 of its value to a Holy Strike; other Holy abilities gain their spell power

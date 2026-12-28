@@ -182,6 +182,12 @@ def _mean(a, b):
     return (int(a) + int(b)) / 2
 
 
+def weapon_share(tooltip):
+    """The share of weapon damage in a Holy Strike tooltip, or None. Sacred Arbiter makes it a decimal ("55.2%")."""
+    m = re.search(r"(\d+(?:\.\d+)?)% weapon damage", tooltip or "")
+    return float(m[1]) / 100 if m else None
+
+
 def parse_rank(name, tooltip):
     """Damage numbers of one rank's tooltip, as shown (spell power included)."""
     t = " ".join((tooltip or "").split())
@@ -190,8 +196,9 @@ def parse_rank(name, tooltip):
         judge = re.search(r"inflicts (\d+) to (\d+) Holy damage", t)
         return dict(per_hit=int(hit[1]), judgement=_mean(*judge.groups())) if hit and judge else None
     if name == "Holy Strike":
-        m = re.search(r"causes (\d+)% weapon damage plus an additional (\d+) to (\d+)", t)
-        return dict(weapon=int(m[1]) / 100, holy=_mean(m[2], m[3])) if m else None
+        m = re.search(r"% weapon damage plus an additional (\d+) to (\d+)", t)
+        share = weapon_share(t)
+        return dict(weapon=share, holy=_mean(*m.groups())) if m and share is not None else None
     if name == "Consecration":
         every = re.search(r"doing (\d+) Holy damage over (\d+) sec", t)
         first = re.search(r"first 4 enemies.*?additional (\d+) damage over (\d+) sec", t)
