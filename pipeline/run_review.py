@@ -1,30 +1,28 @@
 """The short review of a dungeon run that the addon shows in game: where your health got lowest and what was going
-on then, the share of the enemy swings at you that came while Holy Shield was up, your mana over the run, and the
-pull sizes on which the advice did better than your casts, with the casts that differed and what the difference was
-worth in the replay.
+on then, the share of the enemy swings at you that came while Holy Shield was up, your mana over the run, and up to
+three changes to your casts that would have helped.
 
 run_predictions.report_run builds it from the run's holdout row (holdout_trials.run_rows), whose pulls carry the
-log's values, the replay with your casts and with the advice (each with mean casts per pull) and `play`, the facts
-read from the log by pull_play. It writes RunReviewData.lua (the global FPLRunReview) into inputs/, where
-tools/deploy.ps1 finds it, and installs it beside the game's save; RunReview.lua in the addon shows it once after
-the next /reload or login, and `/fpl review` shows it again. The page draws `series`, `shield`, `mana` and `steps`;
+log's values and `play`, the facts read from the log by pull_play, and from the run's disagreement patterns
+(play_disagreements.summarise). A pattern is priced over the whole run with your mana carried from pull to pull, so a
+change that leaves you short of mana in later pulls is not offered as a tip. It writes RunReviewData.lua (the global
+FPLRunReview) into inputs/, where tools/deploy.ps1 finds it, and installs it beside the game's save; RunReview.lua in
+the addon shows it once after the next /reload or login, and `/fpl review` shows it again. The page draws `series`, `shield`, `mana` and `steps`;
 `lines` and `tips` say the same in sentences, for the after-run report and for a page without the newer fields.
 """
-from collections import Counter
 import datetime as dt
 from pathlib import Path
 import statistics
 
-from pipeline import advice_trials
-from pipeline import pull_bands
 from pipeline.generated import table_file, write_atomic
 
 FILE = "RunReviewData.lua"
 SHIELD = "Holy Shield"
 LOW_MANA = 0.3          # a pull opened below this share of maximum mana is counted; RotationAdvice.lua's SAVE line
                         # is 0.8, and 0.3 is where the 1,236 replays of advice_vs_play drank (a judgement)
-MIN_CAST_GAP = 0.5      # casts per pull; smaller differences between the advice and your casts are not named
 MAX_TIPS = 3            # ROADMAP.md milestone 1: the three largest differences
+MIN_TIP_PULLS = 3       # a change seen in fewer pulls can be one pull's chance (a judgement)
+LIKELY = "likely improvement"     # play_disagreements.verdict
 DIED = 0.005            # a lowest health share at or under this is a death (the log's last reading can be 1 HP)
 
 
@@ -53,12 +51,6 @@ def pull_play(trace, healer_attacked=None):
                 mana_start=readings[0]["mana"] if readings else None,
                 mana_end=readings[-1]["mana"] if readings else None,
                 mana_max=readings[-1]["mana_max"] if readings else None, healer_attacked=healer_attacked)
-
-
-def casts_per_pull(results):
-    """{spell: mean casts per simulated run}."""
-    counts = Counter(name for r in results for _, name in r.casts)
-    return {name: round(c / len(results), 2) for name, c in sorted(counts.items())} if results else {}
 
 
 # ----- the review -----
@@ -177,37 +169,6 @@ def mana_line(pulls):
     return text + "."
 
 
-def _verdict(recorded, advice):
-    """(measure, gain) that decides whether the advice did better on a band, by the owner's objective order with
-    advice_trials.TOLERANCE, or None. gain is in points of health for lowest, else a share of your value."""
-    for key in ("lowest", "taken", "threat"):
-        r, a = recorded.get(key), advice.get(key)
-        if r is None or a is None:
-            continue
-        gain = a - r if key == "lowest" else (a - r) / max(abs(r), 1.0)
-        if key == "taken":
-            gain = -gain
-        if abs(gain) >= advice_trials.TOLERANCE[key]:
-            return (key, gain) if gain > 0 else None
-    return None
-
-
-def _mean(pulls, way, key):
-    values = [p[way][key] for p in pulls if p.get(way) and p[way].get(key) is not None]
-    return sum(values) / len(values) if values else None
-
-
-def _cast_gaps(pulls):
-    """[(spell, advice minus your casts per pull)] by size of the difference, at least MIN_CAST_GAP."""
-    have = [p for p in pulls if "casts" in (p.get("recorded") or {}) and "casts" in (p.get("advice") or {})]
-    if not have:
-        return []
-    names = {n for p in have for way in ("recorded", "advice") for n in p[way]["casts"]}
-    gaps = [(n, sum(p["advice"]["casts"].get(n, 0) - p["recorded"]["casts"].get(n, 0) for p in have) / len(have))
-            for n in names]
-    return sorted((g for g in gaps if abs(g[1]) >= MIN_CAST_GAP), key=lambda g: (-abs(g[1]), g[0]))
-
-
 def _effects(recorded, advice):
     """The replay's differences, advice minus your casts, that round to something: lowest health in points, damage
     taken and threat in percent."""
@@ -227,25 +188,22 @@ def _effects(recorded, advice):
     return out
 
 
-def moves(pulls):
-    """Up to MAX_TIPS changes, one per pull size where the replay with the advice did better than your casts, lowest
-    health gains first, then damage taken, then threat: {where, casts, effects}."""
-    found = []
-    for band in pull_bands.BANDS:
-        group = [p for p in pulls if p.get("band") == band and p.get("recorded") and p.get("advice")]
-        if not group:
-            continue
-        recorded = {k: _mean(group, "recorded", k) for k in ("lowest", "taken", "threat")}
-        advice = {k: _mean(group, "advice", k) for k in ("lowest", "taken", "threat")}
-        decided = _verdict(recorded, advice)
-        if not decided:
+def moves(patterns):
+    """Up to MAX_TIPS changes from the run's disagreement patterns, which come most consequential first: {where, casts,
+    effects}. Each is the first one of its pull size that is a likely improvement over the whole run with your mana
+    carried, in MIN_TIP_PULLS or more pulls. The effects are over every pull that the change touches."""
+    found: dict[str, dict] = {}
+    for item in patterns:
+        band, run = item["band"], item.get("run")
+        if not run or item["verdict"] != LIKELY or item["pulls"] < MIN_TIP_PULLS or band in found:
             continue
         name = {"Single boss": "boss pulls", "1 attacker": "single-target pulls"}.get(
             band, f"pulls with {band.split()[0]} enemies")
-        order = (("lowest", "taken", "threat").index(decided[0]), -decided[1], band)
-        found.append((order, dict(where=f"{name} ({len(group)})", casts=_cast_gaps(group)[:2],
-                                  effects=_effects(recorded, advice))))
-    return [move for _, move in sorted(found, key=lambda f: f[0])[:MAX_TIPS]]
+        base = {k: run["base"].get(k) for k in ("lowest", "taken", "threat")}
+        after = {k: None if v is None or run["effect"].get(k) is None else v + run["effect"][k] for k, v in base.items()}
+        found[band] = dict(where=f"{name} ({item['pulls']})", effects=_effects(base, after),
+                           casts=[(spell, sign) for spell, sign in ((item["advice"], 1), (item["yours"], -1)) if spell])
+    return list(found.values())[:MAX_TIPS]
 
 
 def _casts(gaps):
@@ -260,10 +218,6 @@ def tip(move):
     """The sentence of one change."""
     do = f"cast {_casts(move['casts'])}" if move["casts"] else "follow the panel's order"
     return f"On {move['where']}, {do}. {_replay(move)}".rstrip()
-
-
-def tips(pulls):
-    return [tip(move) for move in moves(pulls)]
 
 
 def step(move):
@@ -281,17 +235,18 @@ def step(move):
 
 # ----- the review table -----
 
-def review(row):
-    """The review table of one run's holdout row."""
+def review(row, patterns=None):
+    """The review table of one run's holdout row and its disagreement patterns (None when they couldn't be measured:
+    the review then has no tips)."""
     pulls = sorted(row["pulls"], key=lambda p: p.get("start") or "")
     first = min((p["start"] for p in pulls if p.get("start")), default=row["session"])
     when = dt.datetime.fromisoformat(first)
     lines = [line for line in (lowest_line(pulls), shield_line(pulls), mana_line(pulls)) if line]
     deaths = sum(1 for p in pulls if p["log_values"].get("lowest") is not None and p["log_values"]["lowest"] <= DIED)
-    changes = moves(pulls)
+    changes = moves(patterns or [])
     found = [tip(move) for move in changes]
-    if not found and any(p.get("advice") for p in pulls):
-        found = ["Your casts did as well as the advice in the replay on every pull size."]
+    if not found and patterns is not None:
+        found = ["Counting the mana left for your later pulls, no change to your casts clearly did better in the replay."]
     table = dict(id=f"{row['session']} {row['zone']}", zone=row["zone"],
                  date=f"{when.day} {when:%B}", level=row["level"], pulls=len(pulls), deaths=deaths,
                  lines=lines, tips=found, series=series(pulls), steps=[step(move) for move in changes])

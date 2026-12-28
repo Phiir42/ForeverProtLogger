@@ -24,15 +24,21 @@ def trace(shield_on_at_start=False):
                                dict(t=22.0, mana=100, mana_max=3000)])
 
 
-def measures(lowest=0.6, taken=1000.0, threat=5000.0, casts=None):
-    return dict(seconds=20.0, threat=threat, dealt=2000.0, taken=taken, lowest=lowest, spent=400.0, healer=0.1,
-                died=0.0, casts=casts or {})
+def measures():
+    return dict(seconds=20.0, threat=5000.0, dealt=2000.0, taken=1000.0, lowest=0.6, spent=400.0, healer=0.1, died=0.0)
 
 
-def pull(i, band, low, play=None, recorded=None, advice=None, mobs=3):
+def pull(i, band, low, play=None, mobs=3):
     return dict(start=f"2026-12-16T20:{i:02d}:00.000", band=band, mobs=mobs, seconds=20.0,
                 log_values=dict(lowest=low, taken=1000.0, threat=5000.0),
-                recorded=recorded or measures(), advice=advice or measures(), play=play)
+                recorded=measures(), advice=measures(), play=play)
+
+
+def pattern(yours="Consecration", advice="Holy Shield", band="5+ attackers", verdict="likely improvement", pulls=12,
+            lowest=0.07, taken=-120.0, threat=600.0, run=True):
+    """A disagreement pattern with its effect over the whole run, mana carried (play_disagreements.summarise)."""
+    carried = dict(effect=dict(lowest=lowest, taken=taken, threat=threat), base=dict(lowest=0.55, taken=1200.0, threat=5000.0))
+    return dict(band=band, yours=yours, advice=advice, verdict=verdict, pulls=pulls, run=carried if run else None)
 
 
 def play(swings=10, met=5, start=2000, end=1500, cap=3000, attacked=False):
@@ -41,12 +47,9 @@ def play(swings=10, met=5, start=2000, end=1500, cap=3000, attacked=False):
 
 
 def run_row():
-    packs = dict(recorded=measures(lowest=0.55, taken=1200.0, casts={"Holy Shield": 0.5, "Consecration": 3.0}),
-                 advice=measures(lowest=0.62, taken=1080.0, threat=5600.0,
-                                 casts={"Holy Shield": 2.5, "Consecration": 2.0}))
     pulls = [pull(1, "2-4 attackers", 0.8, play(start=2800)),
-             pull(2, "5+ attackers", 0.31, play(swings=20, met=4, start=600, attacked=True), mobs=11, **packs),
-             pull(3, "5+ attackers", 0.5, play(swings=20, met=10), mobs=7, **packs),
+             pull(2, "5+ attackers", 0.31, play(swings=20, met=4, start=600, attacked=True), mobs=11),
+             pull(3, "5+ attackers", 0.5, play(swings=20, met=10), mobs=7),
              pull(4, "Single boss", 0.7, play(end=2100), mobs=1)]
     return dict(zone="Maraudon", session="2026-12-16T19:47:14", level=52, pulls=pulls)
 
@@ -78,8 +81,8 @@ class Review(unittest.TestCase):
             "You had 93% mana before the first pull and 70% after the last. You started 1 of 4 pulls below 30% mana."])
 
     def test_tips_name_the_casts_that_differed_and_what_they_were_worth(self):
-        t = rr.review(run_row())
-        self.assertEqual(t["tips"], ["On pulls with 5+ enemies (2), cast Holy Shield more often and Consecration "
+        t = rr.review(run_row(), [pattern()])
+        self.assertEqual(t["tips"], ["On pulls with 5+ enemies (12), cast Holy Shield more often and Consecration "
                                      "less often. In the replay, your lowest health rose by 7 percentage points, "
                                      "damage taken fell by 10%, and threat rose by 12%."])
 
@@ -103,14 +106,24 @@ class Review(unittest.TestCase):
         self.assertEqual(t["deaths"], 1)
         self.assertTrue(t["lines"][0].startswith("You died on pull 4 of 4 (a boss)"))
 
+    def test_a_change_that_costs_later_pulls_their_mana_is_no_tip(self):
+        """Sunken Temple, 24 December 2026: 47 more Consecrations made more threat on their own pulls and less over the run."""
+        short = pattern(yours=None, advice="Consecration", verdict="better as you played", pulls=24, threat=-67752.0)
+        thin = pattern(band="1 attacker", pulls=2)
+        old = pattern(band="Single boss", run=False)
+        self.assertEqual(rr.moves([short, thin, old, pattern(band="1 attacker", verdict="cannot conclude")]), [])
+        better = [pattern(yours=None, advice="Holy Strike"), pattern(), pattern(band="2-4 attackers", advice=None)]
+        self.assertEqual([(m["where"], m["casts"]) for m in rr.moves([short, *better])], [
+            ("pulls with 5+ enemies (12)", [("Holy Strike", 1)]), ("pulls with 2-4 enemies (12)", [("Consecration", -1)])])
+
     def test_the_page_gets_each_pull_its_shares_and_the_steps(self):
-        t = rr.review(run_row())
+        t = rr.review(run_row(), [pattern()])
         self.assertEqual([p.get("low") for p in t["series"]], [80, 31, 50, 70])
         self.assertEqual(t["series"][1], dict(what="11 enemies", low=31, why=(
             "Enemies attacked your healer, Holy Shield coverage was 20%, and you started with only 20% mana.")))
         self.assertEqual((t["shield"], t["mana"], t["minutes"]), (0.4, 0.5, 3))
         self.assertEqual(t["steps"], [dict(
-            spell="Holy Shield", title="Cast Holy Shield more often", where="Pulls with 5+ enemies (2)",
+            spell="Holy Shield", title="Cast Holy Shield more often", where="Pulls with 5+ enemies (12)",
             text="Cast Consecration less often. In the replay, your lowest health rose by 7 percentage points, "
                  "damage taken fell by 10%, and threat rose by 12%.")])
 
@@ -125,24 +138,19 @@ class Review(unittest.TestCase):
         self.assertNotIn("mana", t)
         self.assertEqual(t["series"][:2], [dict(what="3 enemies"), dict(what="11 enemies", low=0, died=True)])
 
-    def test_no_tip_when_the_advice_did_no_better(self):
-        row = run_row()
-        for p in row["pulls"]:
-            p["advice"] = dict(p["recorded"])
-        self.assertEqual(rr.review(row)["tips"], ["Your casts did as well as the advice in the replay on every "
-                                                  "pull size."])
+    def test_no_tip_when_the_advice_did_no_better_or_could_not_be_measured(self):
+        self.assertEqual(rr.review(run_row(), [pattern(verdict="equivalent")])["tips"], [
+            "Counting the mana left for your later pulls, no change to your casts clearly did better in the replay."])
+        self.assertEqual(rr.review(run_row())["tips"], [])
 
     def test_rows_written_before_the_review_existed(self):
         row = run_row()
         for p in row["pulls"]:
             p.pop("play")
-            p["recorded"].pop("casts", None)
-        t = rr.review(row)
-        self.assertEqual(len(t["lines"]), 1)
-        self.assertTrue(t["tips"][0].startswith("On pulls with 5+ enemies (2), follow the panel's order. In the replay"))
+        self.assertEqual(len(rr.review(row)["lines"]), 1)
 
     def test_the_table_file_and_the_report(self):
-        t = rr.review(run_row())
+        t = rr.review(run_row(), [pattern()])
         with tempfile.TemporaryDirectory() as folder:
             path = rr.write(t, Path(folder))
             self.assertEqual(path.name, "RunReviewData.lua")
@@ -163,7 +171,7 @@ class Review(unittest.TestCase):
 
 class InGame(unittest.TestCase):
     def game(self, sv="", inside=False):
-        table = rr.review(run_row())
+        table = rr.review(run_row(), [pattern()])
         with tempfile.TemporaryDirectory() as folder:
             data = rr.write(table, Path(folder)).read_text(encoding="utf-8")
         prelude = data + ("Mock.setInstance({ name = 'Maraudon' })" if inside else "")
@@ -219,7 +227,7 @@ class InGame(unittest.TestCase):
         self.assertEqual(f.pullLow.GetText(f.pullLow), "70% health")
 
     def test_a_table_from_before_the_page_shows_its_sentences(self):
-        table = rr.review(run_row())
+        table = rr.review(run_row(), [pattern()])
         for key in ("series", "steps", "shield", "mana", "minutes"):
             table.pop(key)
         with tempfile.TemporaryDirectory() as folder:
