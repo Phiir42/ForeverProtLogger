@@ -4,6 +4,8 @@ import csv
 from datetime import datetime
 from pathlib import Path
 
+from pipeline import combatlog_lines
+
 TYPE_BY_DISPELLER = {"Dispel Magic": "Magic", "Cure Poison": "Poison", "Abolish Poison": "Poison",
                      "Cure Disease": "Disease", "Abolish Disease": "Disease", "Remove Curse": "Curse",
                      "Remove Lesser Curse": "Curse", "Purify": "Poison/Disease", "Cleanse": "Poison/Disease/Magic"}
@@ -16,13 +18,9 @@ EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REMOVED", "SPELL_AURA_REFRESH", "SPE
 
 
 def _seconds(stamp):
-    text = stamp.rsplit("-", 1)[0] if stamp.count("-") == 1 and "/" in stamp else stamp
-    for fmt in ("%m/%d/%Y %H:%M:%S.%f", "%m/%d %H:%M:%S.%f"):
-        try:
-            return datetime.strptime(text, fmt).timestamp()
-        except ValueError:
-            pass
-    raise ValueError(stamp)
+    if stamp.partition(" ")[0].count("/") == 2:
+        return combatlog_lines.parse_time(stamp).timestamp()
+    return datetime.strptime(stamp.partition("-")[0], "%m/%d %H:%M:%S.%f").timestamp()
 
 
 def scan(lines, me):

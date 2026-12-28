@@ -6,6 +6,11 @@
   read that as 2%, then added the talent's 20% a second time. The run reviews gave Holy Strike about half of what your
   logs show, and the gear scores gave weapon damage too little. Replays of your last two dungeons now come within 8% of
   the logged Holy Strikes.
+- Runs logged while the laptop's clock is in another time zone reach the tables. On 27 December the laptop wrote its log in
+  Pacific time and the desktop read it as Eastern time, so your Blackrock Depths pulls were looked up three hours off: 11 of 24
+  were matched to later fights in Mount Hyjal, and the other 13 to nothing. All 24 now match their own fights.
+- A dungeon you visit with one other player, or alone, no longer changes the advice for full groups. Its pulls stay out of the
+  ability orders, the gear scores and the talent order. It still gets its performance report and its run review.
 - More weapons that lose read Sell instead of "undecided": 17 of 38 listed ones, where it was 1. Weapons that grant extra
   attacks, such as Ironfoe, Thrash Blade and Flurry Axe, still need a loss larger than the worst error found in a price,
   because the scores count an extra attack for too little. In simulations of eight weapons never tried before, the new

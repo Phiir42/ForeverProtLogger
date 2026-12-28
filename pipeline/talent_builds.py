@@ -29,6 +29,7 @@ from pipeline import replay_experiment as rx
 from pipeline import run_trials as rt
 from pipeline import sim_pool
 from pipeline import talent_planning as tp
+from pipeline.rotation_cumulative import full_groups
 from pipeline.talent_effects import TalentEffects
 
 SAVED = "saved build"
@@ -100,7 +101,7 @@ def log_job(args):
     template_path, sv, history_path, log, rotation_data, trials, builds, level = args
     from pipeline import recorded_encounters as lsr
     consts, data, db = rx.load_export(Path(template_path), Path(sv) if sv else None)
-    sessions = rx.history(Path(history_path), consts)
+    sessions = full_groups(rx.history(Path(history_path), consts))
     orders = rt.installed(rotation_data)
     template = lsr.Template(data, db, consts)
     ctx = tp.make_context(Path(template_path), Path(sv) if sv else None, tp.MOBS, None, None, tp.STEP, False, None,
@@ -182,7 +183,7 @@ def near_logs(history, consts, level, count=CHECK_LOGS):
     from pipeline import run_predictions as rp
     from pipeline.pull_bands import ABOVE
     from pipeline.rotation_cumulative import LEVEL_GAP
-    sessions = rx.history(Path(history), consts)
+    sessions = full_groups(rx.history(Path(history), consts))
     lowest = level - rt.MAX_LEVELS_BELOW - ABOVE - LEVEL_GAP
     logs = [rp.log_for(consts, key) for key, session in sorted(sessions.items())
             if any((r.get("level") or 0) >= lowest for r in session["rows"])]

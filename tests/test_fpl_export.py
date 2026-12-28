@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+import log_clock
 from pipeline import fpl_buffs
 from pipeline import fpl_build
 from pipeline import fpl_char
@@ -34,6 +35,8 @@ from pipeline import fpl_logs
 from pipeline import combat_summary
 from model import item_effects
 from model import model_modes
+
+setUpModule = log_clock.read_as_local
 
 CONSTS = fpl_common.load_constants()
 

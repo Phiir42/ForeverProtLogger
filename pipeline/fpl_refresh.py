@@ -34,7 +34,7 @@ from pipeline import (build_revision, child_process, defense_observations, fpl_c
 from pipeline.after_run_job import AfterRunJob
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import replace, write_atomic
-from pipeline.run_windows import local, runs, slug
+from pipeline.run_windows import local, runs, slug, small
 from pipeline.table_install import FileVersion, drop, file_version
 from pipeline.refresh_types import (Built, Exports, Failures, Generate, Log, LogSignature, PathLike, Run, Snapshot,
                                      StepFailed)
@@ -134,6 +134,19 @@ def mark_outdoor(export: PathLike) -> None:
         pass
 
 
+# The laptop's clock was set to Pacific time for the log of 27 December 2026. Until exports recorded the group, a log's
+# times were read as this PC's own, so an export of a run since then can hold other fights of the same hour.
+MISREAD_CLOCK_SINCE = "2026-12-27"
+
+
+def usable_group(selection: dict) -> bool:
+    """Whether a kept export's pulls may measure the advice: matched to the right fights, and outdoors or in a dungeon
+    with a full group."""
+    if "group" not in selection:
+        return not MISREAD_CLOCK_SINCE <= str(selection.get("until") or "") < "2027"
+    return bool(selection.get("outdoor")) or not small(selection["group"])
+
+
 def saved_near_exports(level: int, work: Path | None = None, outdoor: bool = False,
                        gap: int = LEVEL_GAP) -> list[tuple[Path, dict]]:
     """(path, export) for the snapshot exports kept from earlier refreshes of dungeon runs (or of outdoor runs) whose
@@ -150,7 +163,7 @@ def saved_near_exports(level: int, work: Path | None = None, outdoor: bool = Fal
             mob = mob.get("value") if isinstance(mob, dict) else mob
             if data["snapshot"]["level"] > level or level - mob > gap or not data["per_pull"]:
                 continue
-            if bool(data["selection"].get("outdoor")) != outdoor:
+            if bool(data["selection"].get("outdoor")) != outdoor or not usable_group(data["selection"]):
                 continue
             found.append((str(data["selection"].get("until") or ""), data["snapshot"].get("id") or 0, path, data))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -668,7 +681,8 @@ def run_export(run: Run, stage: str, current: Snapshot, snaps: list[Snapshot], g
 def export_neighbors(run: Run, candidates: list[Run], current: Snapshot, generate: Generate, sv: str) -> None:
     # Kept exports are what pool() reads, so the other runs of this kind at this level need one.
     others = [r for r in candidates if r is not run and r["level"] == run["level"]
-              and bool(r.get("outdoor")) == bool(run.get("outdoor"))][:POOL_RUNS]
+              and bool(r.get("outdoor")) == bool(run.get("outdoor"))
+              and (r.get("outdoor") or not small(r.get("group")))][:POOL_RUNS]
     for other in others:
         kept = WORK / f"{slug(other)}_snap{current['id']}.json"
         if not kept.is_file() and generate("fpl_export.py", *export_window(other, sv), publish_as=kept) \
@@ -766,6 +780,10 @@ class _RunSearch:
             return None
         export, reference = pair
         if self._passed_over_far(run, stage, export, reference) or reference is None:
+            return None
+        if not run.get("outdoor") and small(run.get("group")):
+            log.append(f"Passed over {run['instance']} from {local(run['since'])}: {run['group']} players, not a full "
+                       "group.")
             return None
         single = export, reference
         if stage in ("near", "lower", "outdoor", "thin"):

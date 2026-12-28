@@ -46,6 +46,7 @@ from pipeline.fpl_sv import (
 from pipeline import combatlog_lines
 from pipeline import combatlog_pulls
 from pipeline import planned_sheet
+from pipeline import run_windows
 from model import run_rejected
 from model.ability_formulas import weapon_share
 # ---------------------------------------------------------------------------
@@ -626,7 +627,7 @@ def build(args, consts, out=None):
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs],
                           not_in_logs=[dict(id=i, why=w) for i, w in no_log],
-                          log_pulls=n, logs=log_meta, pull_rules=combatlog_pulls.PULL_RULES, pull_levels=pull_levels,
+                          group=run_windows.group_size(sel), log_pulls=n, logs=log_meta, pull_rules=combatlog_pulls.PULL_RULES, pull_levels=pull_levels,
                           patches_spanned=[patch_brief(p) for p in spanned], sheet_note=sheet_note),
         "CHAR": chars,
         "buffs": buffs,

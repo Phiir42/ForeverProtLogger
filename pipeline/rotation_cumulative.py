@@ -10,7 +10,7 @@ from statistics import median
 from pipeline.pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
 from model.gear_limits import TAKEN_TOLERANCE, VALUE_TOLERANCE  # noqa: F401 (shared decision margins)
 from model.pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
-from pipeline import kill_records, upcoming_dungeons
+from pipeline import kill_records, run_windows, upcoming_dungeons
 
 
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
@@ -182,12 +182,20 @@ def mark_rests(sessions):
                 b["rest"] = max(0.0, b["t0"] - a["t1"])
 
 
+def full_groups(sessions):
+    """The sessions without the pulls of dungeons visited alone or by two players, for the advice that is given to
+    every group. A pull whose group size is unknown stays."""
+    return {key: dict(session, rows=[r for r in session["rows"] if not run_windows.small(r.get("group"))])
+            for key, session in (sessions or {}).items()}
+
+
 def planning_sessions(path, guid):
-    """history_sessions plus the projected sessions of unrecorded dungeons (upcoming_dungeons), for the gear scores
+    """history_sessions of full groups plus the projected sessions of unrecorded dungeons (upcoming_dungeons), for the gear scores
     and the ability orders. Validation against the logs uses history_sessions alone."""
     sessions = history_sessions(path, guid)
     if not sessions:
         return sessions
+    sessions = full_groups(sessions)
     from pipeline import enemy_observations
     kinds = enemy_observations.load_kinds(path.with_name("enemy-kinds.json"), guid) if path else None
     return dict(sessions, **upcoming_dungeons.projected_sessions(sessions, kinds))

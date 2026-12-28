@@ -6,8 +6,11 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+import log_clock
 from pipeline import fpl_build
 from pipeline import rotation_observations as observations
+
+setUpModule = log_clock.read_as_local
 
 
 ME = "Player-1-123"

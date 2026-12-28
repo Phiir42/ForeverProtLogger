@@ -2,19 +2,41 @@
 
 import datetime as dt
 import re
+from statistics import median_low
 
 from pipeline import fpl_sv
 from pipeline.refresh_types import Run
 
 RUN_GAP_S = 3600          # pulls further apart than this belong to different runs
 MIN_PULLS = 5
+SMALL_GROUP = 2           # A dungeon visited by this many players or fewer is not a full group's: one other player's
+                          # damage makes enemies live longer, so the visit doesn't measure full-group advice.
+
+
+def group_size(pulls: list[dict]) -> int | None:
+    """The players in the group over these saved pulls, you included, or None when no pull recorded its party (addon
+    versions before the recovery record). The middle pull decides, because a member who is loading or far away can be
+    missing from one pull's list."""
+    parties = [p["recovery"].get("party") for p in pulls if isinstance(p.get("recovery"), dict)]
+    sizes = [1 + sum(1 for member in party.split(";") if member) for party in parties if isinstance(party, str)]
+    return median_low(sizes) if sizes else None
+
+
+def small(group: int | None) -> bool:
+    return group is not None and group <= SMALL_GROUP
 
 
 def runs(db: dict) -> list[Run]:
-    """Pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls. A run is the
+    """The visits with MIN_PULLS or more logged pulls."""
+    return [r for r in visits(db) if r["pulls"] >= MIN_PULLS]
+
+
+def visits(db: dict) -> list[Run]:
+    """Pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls, group. A run is the
     pulls of one dungeon instance, or the outdoor pulls of one zone (instance holds the zone's name and outdoor is
     set), with no gap longer than RUN_GAP_S and no level-up."""
     out = []
+    members: dict[int, list[dict]] = {}
     latest: dict[tuple[str, bool], Run] = {}
     for p in sorted(fpl_sv.recorded_pulls(db), key=lambda p: p["start"]):
         inst = p.get("instance")
@@ -33,7 +55,10 @@ def runs(db: dict) -> list[Run]:
             latest[name, outdoor] = dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"),
                                          pulls=logged, outdoor=outdoor)
             out.append(latest[name, outdoor])
-    return sorted((r for r in out if r["pulls"] >= MIN_PULLS), key=lambda r: r["since"], reverse=True)
+        members.setdefault(id(latest[name, outdoor]), []).append(p)
+    for run in out:
+        run["group"] = group_size(members[id(run)])
+    return sorted(out, key=lambda r: r["since"], reverse=True)
 
 
 def local(epoch, pad=0):

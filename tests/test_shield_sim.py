@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
+import log_clock
 from model import pull_init
 from model import pull_sim as ps
 from pipeline import pull_replay as report
@@ -13,6 +14,8 @@ from pipeline import rotation_observations as ro
 from pipeline import rotation_cumulative as history
 from test_pull_sim import CONDITIONS, mobs, one, setup, trace
 from test_rotation_observations import LOG, ME, MOB, ALLY, row
+
+setUpModule = log_clock.read_as_local
 
 
 def unit(guid):

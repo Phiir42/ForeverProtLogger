@@ -5,9 +5,12 @@ import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401
+import log_clock
 from pipeline import mana_order as mo
 from pipeline import rotation_observations as ro
 from test_rotation_observations import ALLY, LOG, ME, MOB, adv, row
+
+setUpModule = log_clock.read_as_local
 
 
 def tied(before=80, cost=20, amount=5, after=67):

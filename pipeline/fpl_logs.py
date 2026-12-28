@@ -88,7 +88,7 @@ def find_logs(consts, extra, t_from, t_to):
             mo, day, year, hh, mi, ss = map(int, name.groups())
             session = (2000 + year, mo, day, hh, mi, ss)
             try:
-                start = dt.datetime(*session).timestamp()
+                start = (dt.datetime(*session) + combatlog_lines.log_shift(path)).timestamp()
                 if session in by_session or start > t_to + margin:
                     continue
                 end = archived_log_end(path) if archived else os.path.getmtime(path)

@@ -20,6 +20,7 @@ class Run(TypedDict):
     until: NotRequired[int]
     pulls: NotRequired[int]
     outdoor: NotRequired[bool]
+    group: NotRequired[int | None]    # players in it, you included; None when the addon recorded no party
     saved: NotRequired[Path]
     sheet: NotRequired[int]
 

@@ -1,6 +1,5 @@
 """Replays of dungeon pulls that have no addon record or snapshot, with the character sheet read from the log."""
 import copy
-import datetime as dt
 import re
 import statistics
 import sys
@@ -9,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from model import model_modes
+from pipeline import combatlog_lines
 from pipeline import enemy_observations
 from pipeline import fpl_items
 from pipeline import fpl_logs
@@ -83,10 +83,8 @@ IMP_RF_PER_RANK = 0.04
 
 
 def _epoch(stamp):
-    """A combat log time stamp ('12/9/2026 20:32:02.171-5') as local epoch seconds, like the parser's t0."""
-    day, clock = stamp.split(" ")[:2]
-    clock = re.split(r"[-+]", clock)[0]
-    return dt.datetime.strptime(f"{day} {clock}", "%m/%d/%Y %H:%M:%S.%f").timestamp()
+    """A combat log time stamp ('12/9/2026 20:32:02.171-5') as epoch seconds, like the parser's t0."""
+    return combatlog_lines.parse_time(" ".join(stamp.split(" ")[:2])).timestamp()
 
 
 def _top_level(text):

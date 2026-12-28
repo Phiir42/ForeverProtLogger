@@ -50,7 +50,7 @@ from pipeline import sim_pool
 from pipeline import switch_trials as st
 from pipeline import carried_runs as wr
 from pipeline.pull_bands import ABOVE, LEVEL_SCALE
-from pipeline.rotation_cumulative import LEVEL_GAP
+from pipeline.rotation_cumulative import LEVEL_GAP, full_groups
 from pipeline.run_trials import (BOSS, KEYS, MAX_LEVELS_BELOW, installed, log_runs, near, paired, play, total, verdict,
                         weights)
 
@@ -95,7 +95,7 @@ def log_job(args: tuple) -> list[Row]:
     template_path, sv, history_path, log, rotation_data, trials, seed, zones, fresh, level = args
     from pipeline import recorded_encounters as lsr
     consts, data, db = rx.load_export(Path(template_path), Path(sv) if sv else None)
-    sessions = rx.history(Path(history_path), consts)
+    sessions = full_groups(rx.history(Path(history_path), consts))
     orders = installed(rotation_data)
     template = lsr.Template(data, db, consts)
     rows = []
@@ -274,7 +274,7 @@ def auto(work: Path = WORK, runs: int = RUNS, workers: int | None = None, sv: Pa
     tmpl, template = rp.template(consts, db, work)
     level = tmpl.base.char["LEVEL"]
     history, rotation = work / "dungeon-history.json", wr.rotation_input(work)
-    sessions = rx.history(history, consts)
+    sessions = full_groups(rx.history(history, consts))
     lowest = level - MAX_LEVELS_BELOW - ABOVE - LEVEL_GAP
     logs = [rp.log_for(consts, key) for key, session in sorted(sessions.items())
             if any((r.get("level") or 0) >= lowest for r in session["rows"])]

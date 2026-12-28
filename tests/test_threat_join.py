@@ -16,9 +16,12 @@ import local_data
 
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+import log_clock
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline import threat_observations as tj
+
+setUpModule = log_clock.read_as_local
 
 ME = "Player-1-0000TEST"
 MOB_A = "Creature-0-1-209-1-5650-00000000AA"

@@ -4,8 +4,11 @@ import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401
+import log_clock
 from pipeline import rotation_observations as ro
 from test_rotation_observations import ALLY, LOG, ME, MOB, NULL, adv, row
+
+setUpModule = log_clock.read_as_local
 
 
 HAMMER = (24275, "Hammer of Wrath", "0x2")

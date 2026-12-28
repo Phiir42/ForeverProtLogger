@@ -4,6 +4,7 @@ import csv
 import datetime as dt
 import functools
 import os
+import re
 
 import yaml
 
@@ -51,12 +52,42 @@ def log_date(text):
     return dt.date(year, month, day)
 
 
+@functools.lru_cache(maxsize=256)
+def clock_shift(day, hour, offset):
+    """What to add to a log's clock, written `offset` hours from UTC, to get this PC's local time. It is zero for a log
+    written in this PC's time zone. The laptop can log in Pacific time while the desktop builds in Eastern time."""
+    moment = dt.datetime(day.year, day.month, day.day, hour, tzinfo=dt.timezone(dt.timedelta(hours=float(offset))))
+    return moment.astimezone().replace(tzinfo=None) - moment.replace(tzinfo=None)
+
+
 def parse_time(stamp):
-    """'12/6/2026 20:24:02.626-5' -> naive local datetime (the -5 is the UTC offset; ignored)."""
+    """'12/6/2026 20:24:02.626-5' -> naive datetime in this PC's local time, as the saves' times are read."""
     date_s, time_s = stamp.split(" ")
     # The log writes offsets such as -5 rather than ISO offsets such as -05:00.
-    local_time = dt.time.fromisoformat(time_s.partition("-")[0].partition("+")[0])
-    return dt.datetime.combine(log_date(date_s), local_time)
+    sign = "+" if "+" in time_s else "-"
+    clock, _, offset = time_s.partition(sign)
+    time = dt.datetime.combine(log_date(date_s), dt.time.fromisoformat(clock))
+    return time + clock_shift(time.date(), time.hour, sign + offset) if offset else time
+
+
+def log_shift(path):
+    """clock_shift at the first line of a combat log, for the times that its file name and older caches give; zero
+    when no line can be read."""
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            stamp = fh.readline().partition("  ")[0]
+        written = dt.datetime.combine(log_date(stamp.split(" ")[0]),
+                                      dt.time.fromisoformat(re.split("[-+]", stamp.split(" ")[1])[0]))
+        return parse_time(stamp) - written
+    except (OSError, ValueError, IndexError):
+        return dt.timedelta(0)
+
+
+def shift_mark(path):
+    """The part of a cache fingerprint that has a log from another time zone read again: [] for a log written in this
+    PC's zone, so that its cached results stay."""
+    shift = log_shift(path)
+    return [f"clock{shift.total_seconds() / 3600:+g}"] if shift else []
 
 
 def log_num(x):
