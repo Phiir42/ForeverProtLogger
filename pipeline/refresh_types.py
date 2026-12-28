@@ -21,6 +21,7 @@ class Run(TypedDict):
     pulls: NotRequired[int]
     outdoor: NotRequired[bool]
     group: NotRequired[int | None]    # players in it, you included; None when the addon recorded no party
+    partner: NotRequired[str | None]  # the class of the other player in a group of two
     saved: NotRequired[Path]
     sheet: NotRequired[int]
 

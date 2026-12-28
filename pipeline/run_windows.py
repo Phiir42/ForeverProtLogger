@@ -2,6 +2,7 @@
 
 import datetime as dt
 import re
+from collections import Counter
 from statistics import median_low
 
 from pipeline import fpl_sv
@@ -20,6 +21,15 @@ def group_size(pulls: list[dict]) -> int | None:
     parties = [p["recovery"].get("party") for p in pulls if isinstance(p.get("recovery"), dict)]
     sizes = [1 + sum(1 for member in party.split(";") if member) for party in parties if isinstance(party, str)]
     return median_low(sizes) if sizes else None
+
+
+def partner_class(pulls: list[dict]) -> str | None:
+    """The class of the one other player in most of these pulls, such as PRIEST, or None in any other group."""
+    if group_size(pulls) != 2:
+        return None
+    parties = [str((p.get("recovery") or {}).get("party") or "").split(";") for p in pulls]
+    classes = Counter(party[0].split(" ")[2] for party in parties if len(party) == 1 and len(party[0].split(" ")) > 2)
+    return classes.most_common(1)[0][0] if classes else None
 
 
 def small(group: int | None) -> bool:
@@ -57,7 +67,7 @@ def visits(db: dict) -> list[Run]:
             out.append(latest[name, outdoor])
         members.setdefault(id(latest[name, outdoor]), []).append(p)
     for run in out:
-        run["group"] = group_size(members[id(run)])
+        run["group"], run["partner"] = group_size(members[id(run)]), partner_class(members[id(run)])
     return sorted(out, key=lambda r: r["since"], reverse=True)
 
 

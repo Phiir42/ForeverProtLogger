@@ -37,6 +37,8 @@ what the saves showed for them, are in the archive's
   the fight, once the other abilities are used, Consecration covers "Wait" with "Mana above NN%" and its button turns gold.
   Both clear when your mana falls below that share. With one Priest in the party outdoors the header
   reads DUO; with anyone else, or in a dungeon together, it reads PROTECTION.
+- [ ] **Duo dungeon.** In a dungeon with one Priest and nobody else, with 2 to 4 enemies on you: Consecration is the action once
+  the other abilities are used. In a full group it doesn't show for 2 to 4 enemies.
 - [ ] **Worn item cue.** With Chained Essence of Eranikus worn and ready, five enemies on you for 2 seconds (two are enough
   outdoors, alone or with one other player): a row on the panel, and gold or blue on its button. It clears after the use.
 - [ ] **Trinket change.** In a dungeon, use Chained Essence of Eranikus and end the pull: the panel shows "Put on:" with the

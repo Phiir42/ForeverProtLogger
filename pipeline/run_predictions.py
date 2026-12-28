@@ -18,7 +18,7 @@ from pipeline import weight_error_file
 from pipeline import holdout_trials as hr
 from pipeline import rotation_cumulative as rc
 from pipeline import run_review
-from pipeline.replay_experiment import load_orders
+from pipeline.replay_experiment import orders_shown
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = locations.WORK
@@ -141,7 +141,7 @@ def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log
     db = fpl_sv.load_sv(sv or consts["paths"]["saved_variables"])
     tmpl, _ = template(consts, db, work)
     scan = json.loads((work / "enemy-scan.json").read_text(encoding="utf-8"))
-    orders = load_orders(work / "RotationData.lua")
+    orders = orders_shown(work / "RotationData.lua", run, sessions)
     jobs = jobs or max(1, min(4, (os.cpu_count() or 2) // 2))   # used only where processes can fork
     catalog = up.load_catalog(before=run["session"])
     rows = hr.run_rows(str(log), {run["zone"]}, sessions, scan, tmpl, orders, runs, jobs, catalog,

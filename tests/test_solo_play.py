@@ -68,7 +68,7 @@ PARTY = """
 """
 
 
-class Solo(Base):
+class Panel(Base):
     def begin(self, change=""):
         self.g = Game(addon_files=[*CORE_FILES, *ROTATION, *EXTRA])
         self.install()
@@ -107,6 +107,8 @@ class Solo(Base):
         self.g.enter_combat()
         self.spend(CRUSADER, "Judgement", FURY, "Swift Judgement", "Holy Shield", "Holy Strike")
 
+
+class Solo(Panel):
     def test_the_whole_order_alone(self):
         self.begin()
         self.assertEqual(self.shown(), (CRUSADER, None, "SOLO"))
@@ -331,6 +333,71 @@ class Solo(Base):
         g.lua.execute("inGroup = true")
         profile = self.R.profile(self.R.d)[0]
         self.assertEqual(self.R.bestAura(profile, g.to_lua([])), "Devotion Aura")
+
+
+# One priest is in the party, in a dungeon. The installed order for 2-4 enemies has no Consecration, and neither have its plans.
+DUNGEON = PARTY + """
+    Mock.setInstance({ name = "Blackrock Depths", type = "party" })
+    local pack = FPLRotationData.profiles[3]
+    pack.priority = { "Judgement", "Swift Judgement", "Holy Shield", "Holy Strike", "Seal of Fury" }
+    pack.reserve_shield = false
+    local plan = { priority = pack.priority, seconds = 30, spend = 100 }
+    FPLRotationData.plans = { ["2-4 attackers"] = { speed = plan, sustain = plan, survival = plan } }
+    R.rebuild()
+    enemies = 3
+"""
+
+
+class DuoDungeon(Panel):
+    def ground(self, change=""):
+        """The action once every other ability of the order has been used."""
+        self.g.lua.execute(change)
+        self.g.fire("GROUP_ROSTER_UPDATE")
+        return self.shown()
+
+    def test_consecration_comes_last_for_2_to_4_enemies_beside_one_priest(self):
+        g = self.begin(DUNGEON)
+        self.idle()
+        self.assertEqual(self.shown(), ("Consecration", None, "PROTECTION"))
+        self.assertFalse(self.R.solo)
+        order = self.R.profile(self.R.d)[0].priority
+        self.assertEqual([order[i] for i in range(1, 7)],
+                         ["Judgement", "Swift Judgement", "Holy Shield", "Holy Strike", FURY, "Consecration"])
+        for state in ('partner = "ROGUE"', "members = 4", "inRaid = true", "inGroup = false",
+                      'Mock.setInstance({ name = "Arena", type = "arena" })'):
+            self.assertNotEqual(self.ground(state)[0], "Consecration", state)
+            self.assertEqual(self.ground(PARTY + 'Mock.setInstance({ name = "Deadmines", type = "party" })')[0],
+                             "Consecration")
+        g.slash("/fpl rotation objective speed")
+        self.assertNotEqual(self.shown()[0], "Consecration")
+
+    def test_a_wide_threat_lead_keeps_consecration(self):
+        """Beside a priest the lead is nearly always wide, which picks the plan that saves mana."""
+        self.begin(DUNGEON + "R.pressure = function() return 'Save mana' end")
+        self.idle()
+        self.assertEqual(self.shown()[0], "Consecration")
+        self.assertEqual(self.R.objective, "sustain")
+
+    def test_other_pull_sizes_and_full_groups_keep_the_installed_profiles(self):
+        g = self.begin(DUNGEON)
+        profiles = self.R.d.profiles
+        same = g.lua.eval("rawequal")
+        for n, at in ((1, 2), (6, 4)):
+            g.lua.execute(f"R.pull = {{ attackers = {n}, reads = {{}}, began = GetTime(), casts = 0, picks = 0 }}")
+            self.assertTrue(same(self.R.profile(self.R.d)[0], profiles[at]), n)
+        g.lua.execute("members = 4; R.pull.attackers = 3")
+        g.fire("GROUP_ROSTER_UPDATE")
+        self.assertTrue(same(self.R.profile(self.R.d)[0], profiles[3]))
+        g.lua.execute("R.pull = nil")
+
+    def test_a_hidden_answer_in_combat_keeps_the_last_plain_one(self):
+        g = self.begin(DUNGEON)
+        self.idle()
+        self.assertEqual(self.shown()[0], "Consecration")
+        g.lua.execute("UnitClass = function() return Mock.secret('string', 'name'), Mock.secret('string', 'class') end")
+        self.assertEqual(self.shown()[0], "Consecration")
+        g.fire("GROUP_ROSTER_UPDATE")
+        self.assertNotEqual(self.shown()[0], "Consecration")
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ from pipeline import pack_replay
 from pipeline import pull_bands
 from pipeline import run_predictions as rp
 from pipeline.generated import write_atomic
-from pipeline.replay_experiment import load_orders
+from pipeline.replay_experiment import orders_shown
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = locations.WORK
@@ -65,7 +65,8 @@ def run_file(run, consts, sessions, work=WORK, runs=RUNS, log=None, sv=None):
         return None
     level = cases[0][0].level
     changes = carried_runs.own_mana(log, consts["character"]["guid"])
-    doc = pd.analyse_run(cases, load_orders(work / "RotationData.lua"), run["zone"], run["session"], level, changes)
+    orders = orders_shown(work / "RotationData.lua", run, sessions)
+    doc = pd.analyse_run(cases, orders, run["zone"], run["session"], level, changes)
     pulls = fpl_sv.recorded_pulls(db)
     doc["pack"] = pack_replay.compare(cases, pulls)
     doc["pack"]["starts"] = pack_replay.in_run(pack_replay.starts(pulls), run, sessions)
