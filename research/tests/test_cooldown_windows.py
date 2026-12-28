@@ -6,8 +6,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+import log_clock
 from research import cooldown_spends as cs, cooldown_visits as cv, cooldown_windows as cw
 
+setUpModule = log_clock.read_as_local
 ps = cs.ps
 ME, FRIEND, HEALER, STRANGER = (f"Player-1-0000000{k}" for k in range(1, 5))
 PET = "Pet-0-1-109-7-1860-0000000009"

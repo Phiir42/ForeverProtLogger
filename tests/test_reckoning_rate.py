@@ -74,7 +74,7 @@ class ReckoningRate(unittest.TestCase):
         self.assertEqual((m["blocks"], m["block_procs"]), (1, 1))
 
     def test_counts_go_to_the_rank_of_the_combatant_info_around_them(self):
-        phiir = 'Player-6925-003DB1F8,"Phiir-Gravesworn-Normal-US",0x511,0x0'
+        phiir = 'Player-0001-00000001,"Phiir-Gravesworn-Normal-US",0x511,0x0'
         at = lambda sec, ci: line(sec, ci.split("  ", 1)[1])
         blk = lambda sec: line(sec, f"SWING_MISSED,{MOB},{phiir},BLOCK,nil,120,120")
         lines = [line(0.0, f"SPELL_CAST_SUCCESS,{phiir},{MOB},20925,\"Holy Shield\",0x2"),

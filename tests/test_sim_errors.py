@@ -28,7 +28,7 @@ class PerEnemyRecord(unittest.TestCase):
 class Grouping(unittest.TestCase):
     def test_creature_id(self):
         self.assertEqual(se.npc_of("Creature-0-4444-209-1234-7269-00001A2B3C"), 7269)
-        self.assertIsNone(se.npc_of("Player-6925-003DB1F8"))
+        self.assertIsNone(se.npc_of("Player-0001-00000001"))
         self.assertIsNone(se.npc_of(None))
 
     def test_bands(self):

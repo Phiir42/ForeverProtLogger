@@ -130,7 +130,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual(sc.seal_setup(SimpleNamespace(spells={})), ({}, {}))
 
 
-ME = "Player-6925-003DB1F8"
+ME = "Player-0001-00000001"
 MOB = "Creature-0-6822-3039-157509-258972-00001632BB"
 ADV = "0000000000000000,13187,15617,195,0,2414,0,0,0,1,0,0,0,-7509.38,-4092.35,1415,0.9740,43"
 

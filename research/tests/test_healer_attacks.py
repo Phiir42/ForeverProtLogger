@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import checkout_paths  # noqa: F401
 
@@ -69,7 +70,8 @@ class ReadingLogs(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name, "WoWCombatLog-120926_200000.txt")
         self.consts = combatlog_lines.read_constants()
-        self.consts["character"]["guid"] = ME
+        self.consts["character"] = {"guid": ME}
+        self.enterContext(mock.patch.object(combatlog_lines, "read_constants", return_value=self.consts))
 
     def write(self, *lines):
         self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")

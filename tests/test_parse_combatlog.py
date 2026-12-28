@@ -3,7 +3,7 @@ layout of ENVIRONMENTAL_DAMAGE, blocks hidden by a full absorb, enemy swings pla
 and creatures with the neutral reaction bit.
 
 The sample lines are real lines from Phiir's combat logs (13, 18 and 23 Nov, 6 and 8 Dec 2026), unchanged except
-that the one group member's GUID is replaced by a made-up one. MINI_LOG is a cut of the 6 Dec log
+that your GUID and the one group member's are replaced by made-up ones. MINI_LOG is a cut of the 6 Dec log
 (Krol'dok Stronghold): the Twilight Commander Zarmok and Overseer Mugg encounters, keeping only lines
 between you and the bosses. HiddenBlocks, SwingsFromBehind and NeutralCreatures use made-up lines. No test reads
 the real log files.
@@ -15,6 +15,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 import log_clock
@@ -26,91 +27,91 @@ from pipeline import combatant_info
 from pipeline import combatlog_lines
 
 setUpModule = log_clock.read_as_local
-ME = "Player-6925-003DB1F8"
+ME = "Player-0001-00000001"
 OTHER = "Player-0000-0000BEEF"      # stands in for a group member's GUID
 
 # Phiir's COMBATANT_INFO at Revelosh (6 Dec, level 45) and at the five Krol'dok bosses of 6 Dec (level 46),
 # at Overseer Mugg on 8 Dec (level 47), and at a boss on 18 Nov (block and crit ratings).
 REVELOSH = (
-    "12/6/2026 20:29:55.954-5  COMBATANT_INFO,Player-6925-003DB1F8,0,129,70,268,88,104,0,0,0,0,0,0,0,0,0,0,0,"
+    "12/6/2026 20:29:55.954-5  COMBATANT_INFO,Player-0001-00000001,0,129,70,268,88,104,0,0,0,0,0,0,0,0,0,0,0,"
     "0,0,0,0,0,3155,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,130"
     "428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,3),(110874"
     ",137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711,"
     "44,(),(),()),(7718,42,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(9625,3"
     "7,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(14949,47,(1887,0,0),(12755),())"
     ",(9588,37,(),(),()),(270081,44,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),()"
-    ",()),(279886,42,(853,0,0),(),()),(6694,35,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6925-0"
-    "03DB1F8,1224697,1],1,0,0,0"
+    ",()),(279886,42,(853,0,0),(),()),(6694,35,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-0001-0"
+    "0000001,1224697,1],1,0,0,0"
 )
 GROX = (
-    "12/6/2026 23:19:02.729-5  COMBATANT_INFO,Player-6925-003DB1F8,0,172,81,326,126,115,0,0,0,0,0,0,0,0,0,0,0"
+    "12/6/2026 23:19:02.729-5  COMBATANT_INFO,Player-0001-00000001,0,172,81,326,126,115,0,0,0,0,0,0,0,0,0,0,0"
     ",0,0,0,0,0,4108,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,13"
     "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(11087"
     "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711"
     ",44,(),(),()),(7718,42,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(9625,"
     "37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(14949,47,(1887,0,0),(12755),()"
     "),(275043,45,(),(),()),(9588,37,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),("
-    "),()),(279886,42,(853,25,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-69"
-    "25-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+    "),()),(279886,42,(853,25,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-00"
+    "01-00000001,1224697,1,Player-0001-00000001,1249520,1,Player-0001-00000001,1243969,1],1,0,0,0"
 )
 ZARMOK = (
-    "12/6/2026 23:40:15.232-5  COMBATANT_INFO,Player-6925-003DB1F8,0,172,81,286,92,115,0,0,0,0,0,0,0,0,0,0,0,"
+    "12/6/2026 23:40:15.232-5  COMBATANT_INFO,Player-0001-00000001,0,172,81,286,92,115,0,0,0,0,0,0,0,0,0,0,0,"
     "0,0,0,0,0,3148,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,130"
     "428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(110874"
     ",137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711,"
     "44,(),(),()),(7718,42,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(9625,3"
     "7,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(14949,47,(1887,0,0),(12755),())"
     ",(275043,45,(),(),()),(9588,37,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),()"
-    ",()),(279886,42,(853,25,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-692"
-    "5-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+    ",()),(279886,42,(853,25,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-000"
+    "1-00000001,1224697,1,Player-0001-00000001,1249520,1,Player-0001-00000001,1243969,1],1,0,0,0"
 )
 NARGURK = (
-    "12/6/2026 23:56:36.814-5  COMBATANT_INFO,Player-6925-003DB1F8,0,173,73,322,92,115,0,15,0,0,0,0,0,0,0,0,0"
+    "12/6/2026 23:56:36.814-5  COMBATANT_INFO,Player-0001-00000001,0,173,73,322,92,115,0,15,0,0,0,0,0,0,0,0,0"
     ",0,0,0,0,0,4444,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,13"
     "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(11087"
     "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711"
     ",44,(),(),()),(287014,46,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(962"
     "5,37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(287012,45,(927,0,0),(),()),("
     "275043,45,(),(),()),(275000,45,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),()"
-    ",()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6925"
-    "-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+    ",()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-0001"
+    "-00000001,1224697,1,Player-0001-00000001,1249520,1,Player-0001-00000001,1243969,1],1,0,0,0"
 )
 MUGG = (
-    "12/7/2026 00:12:40.235-5  COMBATANT_INFO,Player-6925-003DB1F8,0,179,73,325,81,126,0,15,0,0,0,0,0,0,0,0,0"
+    "12/7/2026 00:12:40.235-5  COMBATANT_INFO,Player-0001-00000001,0,179,73,325,81,126,0,15,0,0,0,0,0,0,0,0,0"
     ",0,0,0,0,0,4504,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,13"
     "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(11087"
     "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(275006,46,(),(),()),(1071"
     "1,44,(),(),()),(287014,46,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(96"
     "25,37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(287012,45,(927,0,0),(),()),"
     "(275043,45,(),(),()),(275000,45,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),("
-    "),()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-692"
-    "5-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+    "),()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-000"
+    "1-00000001,1224697,1,Player-0001-00000001,1249520,1,Player-0001-00000001,1243969,1],1,0,0,0"
 )
 DEC8_MUGG = (
-    "12/8/2026 23:14:31.385-5  COMBATANT_INFO,Player-6925-003DB1F8,0,165,77,287,85,129,0,15,0,0,0,0,0,0,0,0,0"
+    "12/8/2026 23:14:31.385-5  COMBATANT_INFO,Player-0001-00000001,0,165,77,287,85,129,0,15,0,0,0,0,0,0,0,0,0"
     ",0,0,0,0,0,4704,1486,[(105706,130435,5),(105626,130350,5),(105628,130352,1),(105705,130434,2),(105699,13"
     "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,5),(11087"
     "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(275006,46,(),(),()),(1071"
     "1,44,(),(),()),(287014,46,(),(),()),(6125,1,(),(),()),(275005,46,(866,0,0),(),()),(250558,35,(),(),()),("
     "9625,37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(287012,45,(927,0,0),(),()"
     "),(275043,45,(),(),()),(275000,45,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0)"
-    ",(),()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6"
-    "925-003DB1F8,1224697,1,Player-6925-003DB1F8,1249519,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+    ",(),()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-0"
+    "001-00000001,1224697,1,Player-0001-00000001,1249519,1,Player-0001-00000001,1243969,1],1,0,0,0"
 )
 NOV18 = (
-    "11/18/2026 00:29:33.708-5  COMBATANT_INFO,Player-6925-003DB1F8,0,115,49,163,61,86,0,0,10,7,7,7,0,0,0,0,0"
+    "11/18/2026 00:29:33.708-5  COMBATANT_INFO,Player-0001-00000001,0,115,49,163,61,86,0,0,10,7,7,7,0,0,0,0,0"
     ",0,0,0,0,0,2105,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105625,130349,1),(105699,13"
     "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(110874,137872,1)],(0,0,0,0),[(14753,33,()"
     ",(),()),(277204,23,(),(),()),(273028,33,(),(),()),(6125,1,(),(),()),(250489,20,(246,0,0),(),()),(250558,"
     "35,(),(),()),(274161,34,(),(),()),(273042,33,(),(),()),(3835,33,(924,0,0),(),()),(6595,28,(),(12752),())"
     ",(6414,29,(),(),()),(273031,32,(),(),()),(280766,33,(),(),()),(276895,30,(),(),()),(271719,33,(247,0,0),"
-    "(),()),(271216,22,(250,0,0),(),()),(6694,35,(66,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6925-"
-    "003DB1F8,1224697,1],1,0,0,0"
+    "(),()),(271216,22,(250,0,0),(),()),(6694,35,(66,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-0001-"
+    "00000001,1224697,1],1,0,0,0"
 )
 # Old Serra'kis in Blackfathom Deeps (13 Nov, level 26): the one aura, Blessing of Blackfathom (8733), has the
 # null GUID as its caster.
 SERRAKIS = (
-    "11/13/2026 00:44:54.902-5  COMBATANT_INFO,Player-6925-003DB1F8,0,98,39,127,52,60,0,0,0,0,0,0,0,0,0,0,0,0,"
+    "11/13/2026 00:44:54.902-5  COMBATANT_INFO,Player-0001-00000001,0,98,39,127,52,60,0,0,0,0,0,0,0,0,0,0,0,0,"
     "0,0,0,0,1729,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105703,130432,3),(105699,130428"
     ",2)],(0,0,0,0),[(3732,30,(),(),()),(277204,23,(),(),()),(270024,27,(),(),()),(6125,1,(),(),()),(250489,20"
     ",(),(),()),(271201,20,(),(),()),(1943,19,(),(),()),(271211,22,(),(),()),(286981,21,(924,0,0),(),()),(888,"
@@ -136,42 +137,42 @@ MINI_LOG = [
     ("12/6/2026 20:24:02.626-5  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,1"
      "8"),
     "12/6/2026 23:15:04.560-5  ZONE_CHANGE,3039,\"Krol'dok Stronghold\",1",
-    ("12/6/2026 23:40:12.459-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
-     "0000000,0000000000000000,nil,0x80000000,0x80000000,20307,\"Seal of the Crusader\",0x2,Player-6925-003DB1F8"
+    ("12/6/2026 23:40:12.459-5  SPELL_CAST_SUCCESS,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+     "0000000,0000000000000000,nil,0x80000000,0x80000000,20307,\"Seal of the Crusader\",0x2,Player-0001-00000001"
      ",0000000000000000,4439,4826,854,95,3148,0,0,28,0,1807,2264,125,-7505.12,-4082.24,1415,4.6909,40"),
-    ("12/6/2026 23:40:15.230-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+    ("12/6/2026 23:40:15.230-5  SPELL_CAST_SUCCESS,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
      "0000000,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander Zarmok\",0x10a48,0x80000001,202"
-     "71,\"Judgement\",0x2,Player-6925-003DB1F8,0000000000000000,4504,4826,854,95,3148,0,0,28,0,1724,2264,70,-75"
+     "71,\"Judgement\",0x2,Player-0001-00000001,0000000000000000,4504,4826,854,95,3148,0,0,28,0,1724,2264,70,-75"
      "12.45,-4093.64,1415,4.0901,40"),
     "12/6/2026 23:40:15.232-5  ENCOUNTER_START,3452,\"Twilight Commander Zarmok\",1,5,3039",
     ZARMOK,
     GROUP_LINE,
     ("12/6/2026 23:40:17.881-5  SWING_MISSED,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
-     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,DODGE,1"),
+     " Zarmok\",0x10a48,0x80000001,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,DODGE,1"),
     ("12/6/2026 23:40:17.881-5  SWING_MISSED,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
-     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,DODGE,nil"),
+     " Zarmok\",0x10a48,0x80000001,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,DODGE,nil"),
     ("12/6/2026 23:40:19.887-5  SWING_DAMAGE,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
-     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-"
+     " Zarmok\",0x10a48,0x80000001,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-"
      "0-6822-3039-157509-258972-00001632BB,0000000000000000,13187,15617,195,0,2414,0,0,0,1,0,0,0,-7509.38,-409"
      "2.35,1415,0.9740,43,12,182,-1,1,0,45,34,nil,nil,nil"),
     ("12/6/2026 23:40:19.887-5  SWING_DAMAGE,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
-     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-"
+     " Zarmok\",0x10a48,0x80000001,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-"
      "0-6822-3039-157509-258972-00001632BB,0000000000000000,13187,15617,195,0,2414,0,0,0,1,0,0,0,-7509.38,-409"
      "2.35,1415,0.9740,43,106,374,-1,1,0,45,34,nil,nil,nil"),
     "12/6/2026 23:40:33.143-5  ENCOUNTER_END,3452,\"Twilight Commander Zarmok\",1,5,1,17918",
-    ("12/7/2026 00:12:36.180-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
-     "0000000,0000000000000000,nil,0x80000000,0x80000000,20307,\"Seal of the Crusader\",0x2,Player-6925-003DB1F8"
+    ("12/7/2026 00:12:36.180-5  SPELL_CAST_SUCCESS,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+     "0000000,0000000000000000,nil,0x80000000,0x80000000,20307,\"Seal of the Crusader\",0x2,Player-0001-00000001"
      ",0000000000000000,5411,5411,856,89,4504,0,0,0,0,2099,2099,125,-6850.99,-4578.77,1415,6.1058,41"),
     "12/7/2026 00:12:40.235-5  ENCOUNTER_START,3451,\"Overseer Mugg\",1,5,3039",
     MUGG,
-    ("12/7/2026 00:12:40.300-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+    ("12/7/2026 00:12:40.300-5  SPELL_CAST_SUCCESS,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
      "0000000,Creature-0-6822-3039-157509-258968-00001632BB,\"Overlord Mugg\",0x10a48,0x80000000,20271,\"Judgemen"
-     "t\",0x2,Player-6925-003DB1F8,0000000000000000,5411,5411,856,89,4504,0,0,0,0,2016,2099,70,-6840.01,-4581.8"
+     "t\",0x2,Player-0001-00000001,0000000000000000,5411,5411,856,89,4504,0,0,0,0,2016,2099,70,-6840.01,-4581.8"
      "5,1415,6.1372,41"),
     ("12/7/2026 00:12:42.720-5  SWING_MISSED,Creature-0-6822-3039-157509-258968-00001632BB,\"Overlord Mugg\",0x1"
-     "0a48,0x80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,MISS,nil"),
+     "0a48,0x80000000,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,MISS,nil"),
     ("12/7/2026 00:12:43.224-5  SWING_DAMAGE,Creature-0-6822-3039-157509-258968-00001632BB,\"Overlord Mugg\",0x1"
-     "0a48,0x80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-0-6822-3039-"
+     "0a48,0x80000000,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-0-6822-3039-"
      "157509-258968-00001632BB,0000000000000000,22917,24020,221,0,2742,0,0,0,1,0,0,0,-6838.98,-4581.14,1415,2."
      "8127,45,103,315,-1,1,0,0,32,nil,nil,nil"),
     "12/7/2026 00:13:09.578-5  ENCOUNTER_END,3451,\"Overseer Mugg\",1,5,1,29345",
@@ -185,22 +186,27 @@ DIABLO = "Creature-0-6822-129-182893-272328-00000512F1"
 NOV23 = [
     "11/23/2026 21:53:27.597-5  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,18",
     ("11/23/2026 23:40:08.751-5  SWING_DAMAGE,Creature-0-6822-129-182893-7349-000185151C,\"Tomb Fiend\",0xa48,0x"
-     "80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Creature-0-6822-129-182893-7"
+     "80000000,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Creature-0-6822-129-182893-7"
      "349-000185151C,0000000000000000,1706,1745,142,0,1387,0,0,0,1,0,0,0,2525.64,856.57,0,1.1275,35,39,70,-1,1,0"
      ",0,0,nil,nil,nil"),
     ("11/23/2026 23:40:08.751-5  SWING_DAMAGE_LANDED,Creature-0-6822-129-182893-7349-000185151C,\"Tomb Fiend\",0"
-     "xa48,0x80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-6925-003DB1F8,"
+     "xa48,0x80000000,Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-0001-00000001,"
      "0000000000000000,2549,2832,643,49,2789,0,0,0,0,1617,1991,0,2529.83,858.75,0,0.1639,34,39,70,-1,1,0,0,0,nil"
      ",nil,nil"),
     ("11/23/2026 23:40:09.078-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,Creature-0-6822"
      "-129-182893-272328-00000512F1,\"Mini Diablo\",0x1111,0x80000000,Creature-0-6822-129-182893-272328-00000512"
-     "F1,Player-6925-003DB1F8,1727,1737,125,0,1607,0,0,0,1,0,0,0,2528.92,857.36,0,0.8515,34,Fire,10,10,0,4,0,0,0"
+     "F1,Player-0001-00000001,1727,1737,125,0,1607,0,0,0,1,0,0,0,2528.92,857.36,0,0.8515,34,Fire,10,10,0,4,0,0,0"
      ",nil,nil,nil"),
-    ("11/23/2026 23:40:09.078-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,Player-6925-003"
-     "DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-6925-003DB1F8,0000000000000000,2537,2832,643,"
+    ("11/23/2026 23:40:09.078-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,Player-0001-000"
+     "00001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-0001-00000001,0000000000000000,2537,2832,643,"
      "49,2789,0,0,0,0,1617,1991,0,2530.60,859.82,0,0.1639,34,Fire,12,12,0,4,0,0,0,nil,nil,nil"),
 ]
 DIABLO_AT, FIRE_AT = 3, 4
+
+
+def constants():
+    """The settings with the character of the sample lines, also on a PC whose config/local.yaml names another."""
+    return dict(combatlog_lines.read_constants(), character={"guid": ME})
 
 
 def body(line):
@@ -226,7 +232,7 @@ class ParseBracketedTest(unittest.TestCase):
                          ["A", [(1, 2), (3,)], (), [], "x-1", -5])
 
     def test_guid_stays_a_string(self):
-        self.assertEqual(combatant_info.parse_bracketed("COMBATANT_INFO,Player-6925-003DB1F8,0,4504"),
+        self.assertEqual(combatant_info.parse_bracketed("COMBATANT_INFO,Player-0001-00000001,0,4504"),
                          ["COMBATANT_INFO", ME, 0, 4504])
         # only integers without leading zeros become int: the null GUID stays a string
         self.assertEqual(combatant_info.parse_bracketed("[0000000000000000,8733,1],007,-0"),
@@ -369,7 +375,7 @@ class LogTest(unittest.TestCase):
         return path
 
     def parse(self, lines):
-        pr = combatlog_pulls.Parser(combatlog_lines.read_constants(), combatant=True)
+        pr = combatlog_pulls.Parser(constants(), combatant=True)
         pulls = pr.run(self.write_log(lines))
         return pr, pulls
 
@@ -377,7 +383,8 @@ class LogTest(unittest.TestCase):
         log, out = self.write_log(lines), os.path.join(self.dir, "pulls.json")
         so, se = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
-            pc.main([log, "--out", out, *args])
+            with mock.patch.object(pc, "read_constants", constants):
+                pc.main([log, "--out", out, *args])
         with open(out, encoding="utf-8") as fh:
             return so.getvalue(), se.getvalue(), json.load(fh)
 
@@ -546,7 +553,7 @@ class EnvironmentalDamageTest(LogTest):
     unit, and `Fire` for your level."""
 
     def events(self, lines):
-        pr = combatlog_pulls.Parser(combatlog_lines.read_constants())
+        pr = combatlog_pulls.Parser(constants())
         return pr, list(combatlog_lines.iter_events(self.write_log(lines), pr.stats))
 
     def test_layout(self):
@@ -596,7 +603,7 @@ class EnvironmentalDamageTest(LogTest):
 
 GUARD = "Creature-0-6822-209-1000-7272-00001632BB,\"Sandfury Guardian\",0x10a48,0x80000000"
 GUARD2 = "Creature-0-6822-209-1000-7272-00001632BC,\"Sandfury Guardian\",0x10a48,0x80000000"
-PHIIR = "Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000"
+PHIIR = "Player-0001-00000001,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000"
 GUARD_BLOCK = "{},0000000000000000,2000,2000,150,0,1800,0,0,0,1,0,0,0,-6800.00,-2890.00,1446,1.0000,45"
 
 
@@ -675,14 +682,14 @@ class HiddenBlocks(LogTest):
         lines = [self.blocked(1000), self.spike(1030), self.absorbed(3000), self.spike(3030), self.absorbed(5000),
                  self.at(7000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil")]
         pr, pulls = self.parse([MINI_LOG[0], *lines])
-        s = combat_summary.summarize(pulls, combatlog_lines.read_constants())
+        s = combat_summary.summarize(pulls, constants())
         self.assertEqual(s["block_by_state"]["none"]["blocks"], 2)
         self.assertEqual(s["block_by_state"]["none"]["n"], 4)
         self.assertEqual(s["incoming_table_pct"], {"absorb_full": 25.0, "block_absorbed": 25.0,
                                                    "block_partial": 25.0, "dodge": 25.0})
 
     def test_no_spike_name_or_window_leaves_the_table_alone(self):
-        consts = combatlog_lines.read_constants()
+        consts = constants()
         consts["pulls"] = dict(consts["pulls"], spike_after_block_s=None)
         pr = combatlog_pulls.Parser(consts)
         (p,) = pr.run(self.write_log([MINI_LOG[0], self.absorbed(1000), self.spike(1040)]))
@@ -744,7 +751,7 @@ class SwingsFromBehind(LogTest):
         p, arcs = self.arcs(self.hit(1000, -3, 0), self.me(1040))
         self.assertEqual(arcs, {"front": {}, "behind": {"hit": 1}})
 
-    LIMIT = round(1000 * combatlog_lines.read_constants()["pulls"]["position_max_age_s"])       # ms
+    LIMIT = round(1000 * constants()["pulls"]["position_max_age_s"])       # ms
 
     def test_positions_further_away_than_the_limit_leave_the_swing_unplaced(self):
         late = 1200 + self.LIMIT
@@ -754,7 +761,7 @@ class SwingsFromBehind(LogTest):
                             self.missed(late + self.LIMIT + 450, "PARRY"))    # the attacker's: 0.45 s over, before
         self.assertEqual(arcs, {"front": {"hit": 1}, "behind": {}})
         self.assertEqual(p["incoming_melee"]["none"], {"hit": 2, "parry": 1})
-        consts = combatlog_lines.read_constants()
+        consts = constants()
         consts["pulls"] = dict(consts["pulls"], position_max_age_s=None)
         (p,) = combatlog_pulls.Parser(consts).run(self.write_log([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)]))
         self.assertEqual((p["incoming_arc"]["front"]["none"], p["incoming_melee"]["none"]), ({}, {"hit": 1}))
@@ -769,7 +776,7 @@ class SwingsFromBehind(LogTest):
         lines = [self.me(1000), self.hit(1100, 3, 0, blocked=45), self.hit(1200, 3, 0), self.missed(1300, "DODGE"),
                  self.hit(1400, -3, 0, GUARD2), self.hit(1600 + self.LIMIT, 3, 0)]     # the last one is unplaced
         pr, pulls = self.parse([MINI_LOG[0], *lines])
-        s = combat_summary.summarize(pulls, combatlog_lines.read_constants())
+        s = combat_summary.summarize(pulls, constants())
         self.assertEqual(s["incoming_arc"], dict(
             front=dict(n=3, blocks=1, miss=0, dodge=1, parry=0), behind=dict(n=1, blocks=0, miss=0, dodge=0, parry=0),
             placed=4, behind_share_pct=25.0, behind_share_se_pct=21.65))
@@ -779,7 +786,7 @@ class SwingsFromBehind(LogTest):
     def test_pulls_parsed_before_this_have_no_arc(self):
         pr, pulls = self.parse([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)])
         del pulls[0]["incoming_arc"]
-        s = combat_summary.summarize(pulls, combatlog_lines.read_constants())
+        s = combat_summary.summarize(pulls, constants())
         self.assertEqual((s["incoming_arc"], s["block_by_state_front"]), ({}, {}))
 
 

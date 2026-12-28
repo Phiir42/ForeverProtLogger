@@ -12,7 +12,7 @@ from pipeline.performance_report import effect_lines
 
 def parse(lines):
     consts = combatlog_lines.read_constants()
-    consts["character"]["guid"] = ME
+    consts["character"] = {"guid": ME}
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "test.txt"
         path.write_text("\n".join(lines), encoding="utf-8")

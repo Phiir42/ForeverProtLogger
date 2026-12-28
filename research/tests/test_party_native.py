@@ -29,7 +29,7 @@ def native(*lines):
         path = Path(tmp) / "test.txt"
         path.write_text("\n".join(lines), encoding="utf-8")
         cfg = combatlog_lines.read_constants()
-        cfg["character"]["guid"] = ME
+        cfg["character"] = {"guid": ME}
         (pull, events, _), = party_windows.windows(path, cfg)
         return party_sim._Record(pull, events, ME)
 

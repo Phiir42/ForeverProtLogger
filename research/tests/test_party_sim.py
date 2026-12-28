@@ -9,12 +9,15 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+import log_clock
 from model.pull_healer import Healer
 from pipeline import combatlog_lines
 from test_party_threat import A, B, HEALER, ME, OTHER, OUTSIDE, PET, advanced, attack, event, fury, heal
 from research import party_battle, party_sim, party_targets
 from research.party_battle import Action, Fight, Policy, Unit, simulate
 from research.party_healer import Cast
+
+setUpModule = log_clock.read_as_local
 
 
 def fight(*events, mana=100, end=10, profile=None):
@@ -255,7 +258,7 @@ class PartyLogs(CertainTargets):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name, "private-name.txt")
         self.consts = combatlog_lines.read_constants()
-        self.consts["character"]["guid"] = ME
+        self.consts["character"] = {"guid": ME}
 
     def read(self, *lines):
         self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")

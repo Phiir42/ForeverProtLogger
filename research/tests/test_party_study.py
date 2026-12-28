@@ -31,7 +31,7 @@ def read(*lines):
         path = Path(folder, "private-name.txt")
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         consts = combatlog_lines.read_constants()
-        consts["character"]["guid"] = ME
+        consts["character"] = {"guid": ME}
         return list(party_study.rows(path, consts))
 
 

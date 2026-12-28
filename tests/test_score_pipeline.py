@@ -14,7 +14,7 @@ from harness import ADDON_DIR, Game
 from private_home import addon_checkout
 from test_item_scores import PRELUDE
 from test_model_modes import inputs_file
-from test_parse_combatlog import MINI_LOG
+from test_parse_combatlog import ME, MINI_LOG
 
 ROOT = Path(ADDON_DIR).parents[1]
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
@@ -25,6 +25,16 @@ from pipeline import fpl_logs
 from pipeline import fpl_sv
 
 CONSTS = fpl_common.load_constants()
+# Runs a script with another character: the arguments are the checkout, the GUID, the script and its own arguments.
+AS_CHARACTER = """
+import runpy, sys
+_, root, guid, *sys.argv = sys.argv
+sys.path[:0] = [root, root + "/pipeline"]
+from pipeline import game_paths
+settings = game_paths.configured
+game_paths.configured = lambda local=None: dict(settings(local), character={"guid": guid})
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 LIVE_CHARACTER = """
@@ -103,12 +113,14 @@ class ScorePipeline(unittest.TestCase):
             with (self.addon / "ForeverProtLogger.toc").open("a", encoding="utf-8") as manifest:
                 manifest.write("\nItemScoreData.lua\n")
 
-    def python(self, script, *args):
+    def python(self, script, *args, guid=None):
+        """Run a script. guid names the character of a made-up log in place of the one in config/local.yaml."""
         if script == "build_item_scores.py":
             # The PC service has live dungeon history. Synthetic gear must only use this test's files.
             self.assertIn("--history", args)
             self.assertEqual(Path(args[args.index("--history") + 1]).parent, self.out.parent)
-        result = subprocess.run([sys.executable, str(ROOT / "pipeline" / script), *map(str, args)],
+        start = [] if guid is None else ["-c", AS_CHARACTER, str(ROOT), guid]
+        result = subprocess.run([sys.executable, *start, str(ROOT / "pipeline" / script), *map(str, args)],
                                 capture_output=True, text=True, encoding="utf-8",
                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -132,13 +144,13 @@ class ScorePipeline(unittest.TestCase):
         root = self.addon.parent
         log = root / "WoWCombatLog-120626_202402.txt"
         log.write_text("\n".join(MINI_LOG) + "\n", encoding="utf-8")
-        pulls, _ = fpl_logs.parse_logs([str(log)], CONSTS)
+        pulls, _ = fpl_logs.parse_logs([str(log)], dict(CONSTS, character={"guid": ME}))
         old = synthetic_item(300001, "Old Drape", "INVTYPE_CLOAK", 12, slot=15, enchant=247)
         new = synthetic_item(300002, "New Drape", "INVTYPE_CLOAK", 25)
         chest = synthetic_item(300003, "Worn Chest", "INVTYPE_CHEST", 15, slot=5, set_id=777777)
         boots = synthetic_item(300004, "Worn Boots", "INVTYPE_FEET", 15, slot=8, set_id=777777)
         snap = dict(id=1, date="2026-12-07 00:30:00", complete=True, hash="fixture",
-                    header=dict(level=48, guid=CONSTS["character"]["guid"]), stats={"marker": 1},
+                    header=dict(level=48, guid=ME), stats={"marker": 1},
                     talents=dict(config_id=12, nodes=[dict(node_id=10, entry_id=20, rank=1)]),
                     equipped=[chest, boots, old], bags=dict(gear=[new]))
         sv = root / "SavedVariables.lua"
@@ -157,7 +169,7 @@ class ScorePipeline(unittest.TestCase):
                           "equip_loc: INVTYPE_CLOAK, stats: {Stamina: 20}}\n",
                           encoding="utf-8")
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--logs", log,
-                    "--out", self.score_file, "--candidates", listed, "--history", root / "absent-history.json")
+                    "--out", self.score_file, "--candidates", listed, "--history", root / "absent-history.json", guid=ME)
         self.install()
         game = self.game(snap)
         self.assertEqual(game.lua.eval("FPLGearScores.catalog[300006].name"), "Listed Drape")

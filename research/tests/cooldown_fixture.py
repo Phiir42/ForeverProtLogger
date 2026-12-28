@@ -53,7 +53,7 @@ def command(*args):
 
 def main(out):
     consts = fpl_common.load_constants()
-    consts["character"] = {**consts["character"], **rf.CHARACTER}
+    consts["character"] = dict(rf.CHARACTER)
     with tempfile.TemporaryDirectory() as folder:
         work, logs = work_folder(folder, consts)
         consts["paths"] = {**consts["paths"], "combat_logs_dir": str(logs), "combat_log_archive": None}

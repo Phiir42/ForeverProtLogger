@@ -46,7 +46,7 @@ def main(argv=None):
     ap.add_argument("--history", type=Path, required=True, help="dungeon-history.json")
     ap.add_argument("--since", help="only logs started on or after this date (YYYY-MM-DD)")
     ap.add_argument("--min-level", type=int, default=0, help="only pulls at or above this level")
-    ap.add_argument("--guid", help="your player GUID (default: constants.yaml character.guid)")
+    ap.add_argument("--guid", help="your player GUID (default: the character in config/local.yaml)")
     ap.add_argument("--out", type=Path, default=OUT, help="the JSON file model/conditions.py reads")
     ap.add_argument("--report", type=Path, help="also write a Markdown report")
     args = ap.parse_args(argv)

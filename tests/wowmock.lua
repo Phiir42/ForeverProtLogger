@@ -1829,7 +1829,7 @@ function GetExpansionLevel() return 0 end
 -- faction (Alliance per docs/prompt.md), sex.
 D.player = {
   name = "Phiir", classLocal = "Paladin", classFile = "PALADIN", classID = 2,
-  guid = "Player-6925-003DB1F8", realm = "Gravesworn",
+  guid = "Player-0001-00000001", realm = "Gravesworn",
   race = "Human", raceFile = "Human", raceID = 1, faction = "Alliance", factionLocal = "Alliance", sex = 2,
 }
 S.level = 46

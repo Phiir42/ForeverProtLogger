@@ -185,7 +185,7 @@ C_RestrictedActions: exists (table)
 LoggingCombat() [read only]: <boolean>
 GetInstanceInfo(): "Eastern Kingdoms", "none", 0, "", 0, 0, <boolean>, 0, 0, nil, <boolean>
 IsInInstance(): <boolean>, "none"
-UnitGUID(player): "Player-6925-003DB1F8"
+UnitGUID(player): "Player-0001-00000001"
 UnitGUID(target): "Creature-0-3657-0-2229222-2734-F46CCDB5F0"
 UnitLevel(target): 41
 UnitClassification(target): "normal"
