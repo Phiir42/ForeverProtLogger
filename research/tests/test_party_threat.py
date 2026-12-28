@@ -50,7 +50,7 @@ class PartyThreat(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name, "private-log.txt")
         self.consts = combatlog_lines.read_constants()
-        self.consts["character"]["guid"] = ME
+        self.consts["character"] = {"guid": ME}
 
     def scan(self, *lines):
         self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -151,7 +151,7 @@ class PartyThreat(unittest.TestCase):
         self.assertIn("Healing after the hit is unknown", pt.report([pull], details=True))
 
     def test_selecting_a_group_member_keeps_the_logger_in_the_party(self):
-        self.consts["character"]["guid"] = OTHER
+        self.consts["character"] = {"guid": OTHER}
         pull, = self.scan(attack(0, A, OTHER), heal(1, OTHER, 80, src=ME), attack(2, A, ME),
                           attack(3, A, OTHER))
         self.assertEqual(pull.switches, 1)

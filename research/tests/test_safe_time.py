@@ -71,7 +71,7 @@ def main(out):
     import replay_fixture as rf
     from pipeline import fpl_common
     consts = fpl_common.load_constants()
-    consts["character"] = {**consts["character"], **rf.CHARACTER}
+    consts["character"] = dict(rf.CHARACTER)
     with tempfile.TemporaryDirectory() as folder:
         work, logs = cf.work_folder(folder, consts)
         consts["paths"] = {**consts["paths"], "combat_logs_dir": str(logs), "combat_log_archive": None}

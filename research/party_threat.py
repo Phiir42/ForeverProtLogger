@@ -4,7 +4,7 @@
     python -m research.party_threat --details first.txt second.txt
     python -m research.party_threat --guid Player-... --details run.txt > inputs/party-threat.md
 
-Use the character in config/constants.yaml unless --guid selects another protection paladin. Give each log once.
+Use the character in config/local.yaml unless --guid selects another protection paladin. Give each log once.
 The report uses the native parser's pull windows, including the last exchange involving you. It cannot see an
 enemy's earlier target or a later return outside that window. A change of swing target can have causes other than
 threat. The report makes no recommendation and writes no tables.
@@ -428,7 +428,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     consts = log.read_constants()
     if args.guid:
-        consts["character"]["guid"] = args.guid
+        consts["character"] = {"guid": args.guid}
     print(report([pull for path in args.logs for pull in scan(path, consts)], args.details))
 
 

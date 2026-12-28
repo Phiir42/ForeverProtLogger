@@ -23,7 +23,7 @@ class Windows(CertainTargets):
             path = Path(tmp) / "private.txt"
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             cfg = combatlog_lines.read_constants()
-            cfg["character"]["guid"] = ME
+            cfg["character"] = {"guid": ME}
             return list(party_sim.viewer_rows(path, cfg))
 
     def test_tail_includes_only_the_same_pack_and_stops_at_its_last_hit(self):

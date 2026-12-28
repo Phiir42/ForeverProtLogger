@@ -140,7 +140,7 @@ class Played(unittest.TestCase):
         time.tzset()
         cls.folder = cls.enterClassContext(tempfile.TemporaryDirectory())
         cls.consts = fpl_common.load_constants()
-        cls.consts["character"] = {**cls.consts["character"], **replay_fixture.CHARACTER}
+        cls.consts["character"] = dict(replay_fixture.CHARACTER)
         log, cls.save = replay_fixture.unpack(cls.folder)
         args = fpl_build.options(sv=cls.save, logs=[log], no_write=True, no_diff=True, **replay_fixture.SELECTION)
         with contextlib.redirect_stdout(io.StringIO()):

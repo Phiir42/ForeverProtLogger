@@ -2,8 +2,16 @@
 untracked config/local.yaml over it.
 
 The tracked file names only the default install folder. The folders under it (AddOns, Logs, the log archive) and
-the SavedVariables file are derived here, so the account folder name stays out of the repository. A PC with the
-game elsewhere, or with more than one account, writes the paths it needs to config/local.yaml:
+the SavedVariables file are derived here, so the account folder name stays out of the repository. config/local.yaml on
+each PC names the character whose fights are read. The GUID is the one that the combat log gives, and realm_folder is
+the character's folder under WTF/Account/<account>:
+
+    character:
+      name: "Tank"
+      guid: "Player-0001-00000001"
+      realm_folder: "1"
+
+A PC with the game elsewhere, or with more than one account, writes the paths it needs there as well:
 
     paths:
       forever_root: "D:/Games/World of Warcraft/_forever_"

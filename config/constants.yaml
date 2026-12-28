@@ -4,15 +4,10 @@
 # The game's default install folder. pipeline/game_paths.py derives addons_dir, combat_logs_dir (the
 # WoWCombatLog-MMDDYY_HHMMSS.txt files), combat_log_archive and saved_variables (the account folder's
 # ForeverProtLogger.lua) from it; an untracked config/local.yaml sets any of them for one PC.
+# The character is named only in config/local.yaml, because this file is public (pipeline/game_paths.py shows the lines).
 paths:
   forever_root: "C:/Program Files (x86)/World of Warcraft/_forever_"
   inputs_dir: "inputs"      # relative to the repo root
-
-character:
-  name: Phiir
-  guid: "Player-6925-003DB1F8"   # from the probe and the logs
-  log_name: "Phiir-Gravesworn-Normal-US"
-  realm_folder: "91"        # WTF/Account/<account>/91/Phiir-Gravesworn
 
 client:
   version: "1.60.1.71346"   # .build.info, product wowf
@@ -29,7 +24,7 @@ combat_log:
   # - The advanced block describes the unit named by its first GUID: the attacker on SWING_DAMAGE,
   #   the target on SWING_DAMAGE_LANDED, SPELL_DAMAGE, DAMAGE_SHIELD and periodic damage.
   # - ENVIRONMENTAL_DAMAGE writes the damaged unit's block before the damage type and suffix.
-  # - The last advanced field is the level for NPCs and average equipped item level rounded down for Phiir.
+  # - The last advanced field is the level for NPCs and average equipped item level rounded down for you.
   #   Checked against COMBATANT_INFO across 173 boss encounters, averaging over 16 slots.
 
 pulls:
@@ -78,7 +73,7 @@ names:
 # per pull (model_modes.use_effect_stats). heal: effective health per use; mana: mana per use.
 use_effects:
   # Satchel of Potions: "Use: Reach into the bag and hope for the best. (10 Min Cooldown)". Each use puts a potion in
-  # the bags or deals Nature damage to you. Phiir's 62 uses in the logs of 20 Nov - 9 Dec, read by the effects that
+  # the bags or deals Nature damage to you. Your 62 uses in the logs of 20 Nov - 9 Dec, read by the effects that
   # followed: 15 Healing Potions (1309725; 481 effective healing, 603 before overhealing), 21 Restore Mana (1309726;
   # 511 mana), 9 Speed (1309728; not modeled) and 12 hits on yourself (220 Nature damage); 5 uses unaccounted for.
   # Per use over the 57 read: 15/57 x 481 - 12/57 x 220 = 80 health and 21/57 x 511 = 188 mana. Assumes a potion is
@@ -92,7 +87,7 @@ struck_cooldowns:
 
 # Fears enemies put on you. parse_combatlog counts each pull's fears and feared seconds from these spell IDs, and the
 # gear scores value fear immunity (Glimmering Mithril Insignia) by the feared time it prevents.
-# - spell_ids: auras with the Fleeing mechanic. Seen on Phiir in the logs of 7 Nov - 15 Dec: 7399 Terrify (Wailing
+# - spell_ids: auras with the Fleeing mechanic. Seen on you in the logs of 7 Nov - 15 Dec: 7399 Terrify (Wailing
 #   Caverns), 14100 Terrifying Roar (Wetlands), 1282071 Frightening Howl (Krol'dok Stronghold), 21869 Repulsive Gaze
 #   (Princess Theradras; Wowhead Forever: mechanic Fleeing, 8 s). 1271593 Fear: Blazeroar, Alcaz Prison (Wowhead
 #   Forever NPC abilities, read 16 Dec). The rest are the original game's player and creature fears (Fear, Psychic

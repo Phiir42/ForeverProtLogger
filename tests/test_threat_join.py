@@ -99,7 +99,7 @@ class ThreatJoinTest(unittest.TestCase):
         with open(cls.log, "w", encoding="utf-8", newline="\r\n") as fh:
             fh.write("\n".join(LOG) + "\n")
         cls.consts = copy.deepcopy(fpl_common.load_constants())
-        cls.consts["character"]["guid"] = ME
+        cls.consts["character"] = {"guid": ME}
         cls.pull = dict(id=7, date="2026-12-12 21:00:00", start=T0.timestamp(), duration=5.0, threat=dict(THREAT))
         cls.single = set(cls.consts["threat_join"]["single_target"])
 
@@ -502,7 +502,7 @@ class CachedBuffRead(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.consts = copy.deepcopy(fpl_common.load_constants())
-        self.consts["character"]["guid"] = ME
+        self.consts["character"] = {"guid": ME}
 
     def run_pull(self, lines, **buffs):
         """tj.run's output and CSV rows for one pull, Righteous Fury up in its buff read, readings 68 and 136."""

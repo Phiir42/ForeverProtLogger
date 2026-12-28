@@ -206,7 +206,7 @@ class Scripts(Case):
         log, sv = replay_fixture.unpack(folder)
         me = replay_fixture.CHARACTER["guid"]
         cfg = fpl_common.load_constants()
-        cfg.update(character={**cfg["character"], **replay_fixture.CHARACTER},
+        cfg.update(character=dict(replay_fixture.CHARACTER),
                    paths={**cfg["paths"], "combat_logs_dir": str(folder), "combat_log_archive": ""})
         saved = self.work / "save-copy" / "ForeverProtLogger.lua"
         saved.parent.mkdir()

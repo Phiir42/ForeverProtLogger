@@ -11,7 +11,7 @@ from test_pull_sim import mobs, one, setup
 
 CLEANSE = "Cleanse"
 
-ME = "Player-6925-003DB1F8"
+ME = "Player-0001-00000001"
 PRIEST = "Player-6925-004D7177"
 SPIDER = "Creature-0-6831-1-106641-1234-000020AD80"
 

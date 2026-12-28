@@ -16,7 +16,7 @@ from pipeline import recorded_encounters
 # 23:50:55 Eastern time and 20:50:55 Pacific time on 27 December 2026.
 MOMENT = dt.datetime(2026, 12, 28, 4, 50, 55, 581000, tzinfo=dt.timezone.utc).timestamp()
 EASTERN, PACIFIC, PARIS = "12/27/2026 23:50:55.581-5", "12/27/2026 20:50:55.581-8", "12/28/2026 05:50:55.581+1"
-ME, MOB = "Player-6925-003DB1F8", "Creature-0-51709-230-1-8890-0000000001"
+ME, MOB = "Player-0001-00000001", "Creature-0-51709-230-1-8890-0000000001"
 
 
 class LogTimeZones(unittest.TestCase):
@@ -48,7 +48,7 @@ class LogTimeZones(unittest.TestCase):
                     fh.writelines(swing(s) for s in (0, 2, 4, 6, 10800, 10802, 10804))
                 os.utime(path, (MOMENT + 10900,) * 2)
                 consts = fpl_common.load_constants()
-                consts = dict(consts, paths=dict(combat_logs_dir=d), character=dict(consts["character"], guid=ME))
+                consts = dict(consts, paths=dict(combat_logs_dir=d), character=dict(guid=ME))
                 self.assertEqual(fpl_logs.find_logs(consts, None, MOMENT, MOMENT + 6), [path])
                 pulls, _ = fpl_logs.parse_logs([path], consts)
                 pairs, _ = fpl_logs.match_pulls([dict(id=1, start=MOMENT, stop=MOMENT + 6)], pulls, 3.0)

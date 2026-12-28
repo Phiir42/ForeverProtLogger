@@ -10,8 +10,8 @@ from test_rotation_display import Base
 
 
 def build_cache(db):
-    consts = scores.fpl_common.load_constants()
     snap = scores.fpl_sv.snapshots(db)[-1]
+    consts = dict(scores.fpl_common.load_constants(), character=dict(guid=snap["header"]["guid"]))
     level = scores.fpl_sv.level_of(snap)
     items = scores.fpl_items.items_section(db, snap, consts, {})
     data = inputs_file(snapshot=dict(id=snap["id"], date=snap["date"], hash=snap["hash"], level=level),

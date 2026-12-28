@@ -35,7 +35,7 @@ def write_inputs(folder):
     import replay_fixture as rf
     from pipeline import fpl_build, fpl_common
     consts = fpl_common.load_constants()
-    consts["character"] = {**consts["character"], **rf.CHARACTER}
+    consts["character"] = dict(rf.CHARACTER)
     with tempfile.TemporaryDirectory() as unpacked:
         log, sv = rf.unpack(unpacked)
         args = fpl_build.options(sv=sv, logs=[log], no_write=True, no_diff=True, **rf.SELECTION)
