@@ -210,12 +210,14 @@ class Solo(Base):
 
     def test_beside_one_priest_outdoors_the_solo_order_shows(self):
         g = self.begin(PARTY)
-        self.assertEqual(self.shown(), (CRUSADER, None, "SOLO"))
+        self.assertEqual(self.shown(), (CRUSADER, None, "DUO"))
         self.idle()
-        self.assertEqual(self.shown(), ("Wait", "Consecration", "SOLO"))
+        self.assertEqual(self.shown(), ("Wait", "Consecration", "DUO"))
         self.assertEqual(self.g.ns.rotationView.state.goal, "DEAL DAMAGE")
         g.lua.execute("enemies = 5")
-        self.assertNotEqual(self.shown()[2], "SOLO")
+        self.assertEqual(self.shown()[2], "PROTECTION")
+        g.lua.execute("enemies, inGroup = 1, false")
+        self.assertEqual(self.shown()[2], "SOLO")
 
     def test_other_company_keeps_the_group_order(self):
         g = self.begin(PARTY)
@@ -247,7 +249,7 @@ class Solo(Base):
         """A wide lead doesn't leave Consecration out. A threatened loss still asks for Judgement with Seal of Fury."""
         g = self.begin(PARTY + "mode = 'Save mana'; R.pressure = function() return mode end")
         self.idle()
-        self.assertEqual(self.shown(), ("Wait", "Consecration", "SOLO"))
+        self.assertEqual(self.shown(), ("Wait", "Consecration", "DUO"))
         self.assertEqual(self.g.ns.rotationView.state.goal, "DEAL DAMAGE")
         g.lua.execute("mode = 'Recover threat'")
         g.advance(12)

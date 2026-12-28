@@ -157,6 +157,11 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.168 (2026-12-27)
+
+- Outdoors with one Priest, the rotation panel's header reads DUO instead of SOLO. The advice there is the same as before,
+  and alone the header still reads SOLO.
+
 ## 0.5.167 (2026-12-26)
 
 - Your macro that exchanges two trinkets turns gold on the action bar when a press puts the trinket with the use back on: out of

@@ -896,9 +896,10 @@ end
 local function showAction(st, ui)
     local profile, when, spells = st.profile, st.when or EMPTY, st.spells or EMPTY
     ui.badgeText:SetText(V.badge(profile, st.why, st.count, st.uncertain))
-    -- A boss profile names its boss in the header, so several boss lists can be told apart.
-    ui.header:SetText(profile.solo and "SOLO" or profile.kind == "boss" and not profile.generic and profile.label
-        and tostring(profile.label):upper() or HEADER)
+    -- The solo order also shows outdoors beside one priest (S.fits in RotationSolo.lua), so the header says which it is.
+    -- A boss profile names its boss there, so several boss lists can be told apart.
+    ui.header:SetText(profile.solo and (rotation.soloPlay.alone() and "SOLO" or "DUO")
+        or profile.kind == "boss" and not profile.generic and profile.label and tostring(profile.label):upper() or HEADER)
     V.action = nil                                          -- the ability the icon recommends, for RotationCues.lua
     local pick, suggested = st.pick, false
     if st.casting then
