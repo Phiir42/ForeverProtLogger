@@ -149,6 +149,16 @@ class HolyWrath(unittest.TestCase):
         r = self.before(le.typed_cases([(1.0, (self.sheet, mixed, start))], le.UNDEAD_OR_DEMON)[0][0][1][1])
         self.assertAlmostEqual(r.damage_by_source["holy_wrath"], self.hit)        # one eligible enemy of three
 
+    def test_an_immune_undead_is_not_an_eligible_enemy(self):
+        # Atal'ai Deathwalker's Spirit (8317) is Undead and immune to these spells.
+        enc = ps.Encounter(mobs=mobs(1, creature_id=5271, leave=None, hp=4000) + mobs(1, creature_id=8317, leave=None,
+                                                                                       hp=4000),
+                           max_seconds=120, heal_per_second=0)
+        for kinds in (le.UNDEAD_OR_DEMON, le.UNDEAD):
+            cases, typed = le.typed_cases([(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))], kinds)
+            self.assertEqual(typed, "logged")
+            self.assertEqual([m.creature_type for m in cases[0][1][1].mobs], ["Undead", None])
+
     def test_a_kill_by_the_cast_before_the_pull_counts_the_cast_time(self):
         # The cast before the pull spends its cast time; a pull it ends at once still has elapsed time (third review
         # of PR 438: a zero-second kill aborted the comparison).

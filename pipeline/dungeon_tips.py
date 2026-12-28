@@ -8,7 +8,7 @@ so the Preparation page shows these lists by dungeon and the player, who can see
   line from which opening with Seal of the Crusader and Judgement gains threat on a single target
   (docs/parser-validation.md, "Seal of the Crusader opener").
 - exorcism: the Undead and Demons seen there (config/creature_types.txt by creature ID), which Exorcism and Holy
-  Wrath can hit.
+  Wrath can hit. Creatures immune to everything (pull_bands.IMMUNE) are in none of the lists.
 - mana: trash kinds with a mana bar in the combat log's advanced fields (enemy_observations kind profiles,
   "power" 0), most of them casters or healers. Inside an instance UnitPowerType stays plain on the target and on
   nameplates (Ragefire Chasm, 17 December 2026: 30 of 30 target reads; MANA on the Searing Blade cultists and
@@ -23,6 +23,7 @@ it whichever name GetInstanceInfo returns.
 from collections import Counter
 from pathlib import Path
 
+from pipeline.pull_bands import IMMUNE, fought
 from pipeline.upcoming_dungeons import mana_ids as mana_ids  # rotation_data reads it here
 
 LONG_SECONDS = 15.0
@@ -37,17 +38,18 @@ ALIASES = {"Sunken Temple": ("The Temple of Atal'Hakkar",)}
 
 
 def creature_types(path=TYPES_FILE):
-    """{creature ID: "Undead" or "Demon"} from config/creature_types.txt."""
+    """{creature ID: "Undead" or "Demon"} from config/creature_types.txt, without the creatures that are immune to the
+    spells for these types (pull_bands.IMMUNE)."""
     types = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         parts = line.split("|")
-        if len(parts) >= 4 and parts[1].isdigit() and parts[3] in ("Undead", "Demon"):
+        if len(parts) >= 4 and parts[1].isdigit() and parts[3] in ("Undead", "Demon") and int(parts[1]) not in IMMUNE:
             types[int(parts[1])] = parts[3]
     return types
 
 
 def exorcism_ids(path=TYPES_FILE):
-    """The creature IDs config/creature_types.txt lists as Undead or Demon."""
+    """The creature IDs of creature_types."""
     return set(creature_types(path))
 
 
@@ -71,7 +73,7 @@ def build(sessions, lifetimes, undead_ids, mana_list=frozenset()):
             if not zone:
                 continue
             boss = row.get("profile") not in TRASH_PROFILES
-            for enemy in row.get("enemies", []):
+            for enemy in fought(row.get("enemies", [])):
                 name = enemy.get("name")
                 if not name:
                     continue

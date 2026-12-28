@@ -2,6 +2,7 @@
 # 15 December 2026 (the npcs listview's type: 3 Demon, 6 Undead). Exorcism damages only these types. Inside an instance
 # UnitCreatureType is secret in combat (Maraudon, 15 December 2026), so the addon's Exorcism check falls back on this
 # list by creature ID (RotationAdvice.lua EXORCISM_NPCS; tests/test_rotation_display.py keeps them equal).
+# The PC's own calculations leave out the creatures of pull_bands.IMMUNE, such as Atal'ai Deathwalker's Spirit.
 # zone id | creature id | name | type | lowest level | highest level (blank where Wowhead lists none)
 zone|id|name|type|min|max
 1176|7272|Theka the Martyr|Undead|45|46

@@ -12,6 +12,17 @@ PROFILE_BANDS = {"Solo": "1 attacker", "2–4": "2-4 attackers", "5+": "5+ attac
 ABOVE = 2
 LEVEL_SCALE = 8     # levels after which a pull counts 1/e as much
 
+# Creature IDs that the advice does not count as enemies to fight. Atal'ai Deathwalker's Spirit (8317) is the ghost a
+# Deathwalker leaves for about 15 s when it dies. In the logs of 18 and 24 December 2026 every spell and special attack
+# on its 30 ghosts was logged IMMUNE, Holy Strike, Judgement and Holy Wrath included. It still hits, so its swings and
+# damage stay in the records.
+IMMUNE = frozenset({8317})
+
+
+def fought(enemies):
+    """The enemies of a recorded pull without those that nothing can damage (IMMUNE)."""
+    return [e for e in enemies if e.get("id") not in IMMUNE]
+
 
 def band_of(row):
     """The band of a recorded pull row from the addon's profile label; anything else is a single boss."""
