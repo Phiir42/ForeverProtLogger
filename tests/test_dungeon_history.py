@@ -288,6 +288,23 @@ class DungeonHistory(unittest.TestCase):
         native["boss_exclusion"] = "Pull and kill ended apart"
         self.assertEqual(check([row]), "Pull and kill ended apart")
 
+    def test_rows_keep_the_group_of_the_visit_they_were_fought_in(self):
+        def visit(since, group, outdoor=False):
+            return dict(since=since, until=since + 600, group=group, outdoor=outdoor)
+        rows = [dict(t0=t) for t in (995., 1300., 5000., 9100., 20100.)] + [dict(t0=30100., group=2)]
+        history.mark_groups(rows, [visit(1000, 2), visit(9000, 5), visit(20000, 2, outdoor=True), visit(30000, None)])
+        self.assertEqual([r.get("group") for r in rows], [2, 2, None, 5, None, 2])
+
+    def test_a_log_read_again_keeps_the_groups_of_pulls_the_addon_dropped(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"WoWCombatLog-121126_142925.txt"
+            path.write_text("a")
+            sessions = {"2026-12-11T14:29:25": dict(fingerprint=[], rows=[dict(start="a", group=2), dict(start="b")])}
+            with patch.object(history.fpl_logs,"find_logs",return_value=[str(path)]), \
+                 patch.object(history,"scan",return_value=[dict(start="a"), dict(start="b"), dict(start="c")]):
+                history._update_sessions({}, set(), sessions)
+            self.assertEqual([r.get("group") for r in sessions["2026-12-11T14:29:25"]["rows"]], [2, None, None])
+
     def test_session_cache_replaces_growth(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

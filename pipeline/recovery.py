@@ -581,7 +581,7 @@ def scan_logs(logs, guid, root):
             st = p.stat()
         except OSError:
             continue
-        key, fingerprint = log_key(p), [st.st_size, st.st_mtime_ns, guid]
+        key, fingerprint = log_key(p), [st.st_size, st.st_mtime_ns, guid, *cl.shift_mark(p)]
         entry = cache.get(key)
         if entry and entry.get("fingerprint") == fingerprint:
             out[key] = loaded[key][1]

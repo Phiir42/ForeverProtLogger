@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import checkout_paths  # noqa: F401
 from pipeline import rotation_cumulative as rc
@@ -34,6 +35,18 @@ def synthetic(weighted, name, summary):
         return trial(names, reserve, taken=50 if rc.SHIELD in names else 70, spend=300 if gain else 0,
                      threat=100 + gain + (50 if rc.CRUSADER in names else 0))
     return SPELLS, measure, summary
+
+
+class SmallGroups(unittest.TestCase):
+    def test_advice_leaves_out_dungeons_visited_by_two(self):
+        rows = [dict(row("2-4 attackers", 50), group=size) for size in (1, 2, 3, 5)] + [row("2-4 attackers", 50)]
+        sessions = {"a": dict(rows=rows, fingerprint=[1])}
+        kept = rc.full_groups(sessions)
+        self.assertEqual([r.get("group") for r in kept["a"]["rows"]], [3, 5, None])
+        self.assertEqual(len(sessions["a"]["rows"]), 5)
+        with mock.patch.object(rc, "history_sessions", return_value=sessions), \
+                mock.patch.object(rc.upcoming_dungeons, "projected_sessions", return_value={}):
+            self.assertEqual(len(rc.planning_sessions(Path("none.json"), "me")["a"]["rows"]), 3)
 
 
 class Weights(unittest.TestCase):

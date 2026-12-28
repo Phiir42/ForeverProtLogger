@@ -66,7 +66,7 @@ class Runs(unittest.TestCase):
     def test_pooling_adds_kept_near_level_pulls_fought_at_the_runs_level(self):
         def export(level, pull_level, mob, pulls, zone):
             return dict(snapshot=dict(level=level, id=level), FIGHT=dict(MOB_LVL=dict(value=mob)),
-                        selection=dict(pull_levels=[pull_level], pull_rules=2, until=f"2026-12-{pull_level}"),
+                        selection=dict(pull_levels=[pull_level], pull_rules=2, group=5, until=f"2026-12-{pull_level}"),
                         per_pull=[dict(log="log", index=i, zone=zone) for i in pulls])
         with tempfile.TemporaryDirectory() as d:
             work = Path(d)
@@ -113,6 +113,25 @@ class Runs(unittest.TestCase):
             self.assertIn("1 from hinterlands_snap1.json", note)
             self.assertNotIn("zf", note)
 
+    def test_a_runs_group_is_its_middle_pulls_party(self):
+        def group(*parties):
+            return self.runs([dict(pull(60 * i, "Blackrock Depths"), recovery=dict(party=p) if p is not None else {})
+                              for i, p in enumerate(parties)])[0]["group"]
+        duo, full = "P DAMAGER PRIEST ?", ";".join(["P DAMAGER HUNTER ?"] * 4)
+        self.assertEqual(group(*[duo] * 5), 2)
+        self.assertEqual(group(duo, full, full, None, full), 5)
+        self.assertIsNone(group(*[None] * 5))
+
+    def test_kept_exports_of_two_players_or_misread_times_are_not_used(self):
+        def usable(**selection):
+            return fr.usable_group(selection)
+        self.assertTrue(usable(group=5, until="2026-12-29"))
+        self.assertTrue(usable(group=None, until="2026-12-29"))
+        self.assertTrue(usable(group=2, outdoor=True, until="2026-12-29"))
+        self.assertFalse(usable(group=2, until="2026-12-29"))
+        self.assertTrue(usable(until="2026-12-25T00:12:30"))
+        self.assertFalse(usable(until="2026-12-28T00:20:13"))
+
     def test_a_level_up_starts_a_new_run(self):
         got = self.runs([pull(60 * i, "Zul'Farrak", level=47) for i in range(5)]
                         + [pull(300 + 60 * i, "Zul'Farrak", level=48) for i in range(5)])
@@ -127,10 +146,11 @@ class LowerDungeon(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             work = Path(d)
             snap, got = dict(id=9), []
+            groups = {run["instance"]: run.get("group") for run in runs}
 
             def export(zone):
                 return dict(snapshot=dict(level=55, id=9), FIGHT=dict(MOB_LVL=dict(value=mobs[zone])),
-                            selection=dict(pull_levels=[55], until=zone),
+                            selection=dict(pull_levels=[55], until=zone, group=groups.get(zone)),
                             per_pull=[dict(log=zone, index=i, start_mana=1, length=9, zone=zone) for i in range(pulls)])
 
             def step(log, script, *args, cache=None):
@@ -172,6 +192,13 @@ class LowerDungeon(unittest.TestCase):
         self.assertEqual(self.built_from(dict(mobs, **{"Older Temple": 50}), runs)[0][::2], ("Older Temple", "near"))
         self.assertEqual(self.built_from({"Swamp": 53, "Temple": 44, "Older Temple": 40}, runs)[0][::2],
                          ("Swamp", "outdoor"))
+
+    def test_a_dungeon_visited_by_two_is_passed_over(self):
+        duo = dict(self.run_of("Blackrock", 9000), group=2)
+        runs = [duo, dict(self.run_of("Temple", 5000), group=5)]
+        (zone, export, _), log = self.built_from({"Blackrock": 53, "Temple": 52}, runs)
+        self.assertEqual((zone, export.endswith("_pooled.json")), ("Temple", False))
+        self.assertTrue(any("Passed over Blackrock" in x and "2 players, not a full group" in x for x in log), log)
 
     def test_a_lower_dungeon_run_pools_the_other_lower_runs_at_your_level(self):
         runs = [self.run_of("Swamp", 9000, True), self.run_of("Temple", 5000)]

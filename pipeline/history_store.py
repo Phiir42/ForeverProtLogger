@@ -17,9 +17,11 @@ from pipeline import combatlog_lines
 from model import pull_sim as ps
 from pipeline import rotation_observations as ro
 from pipeline import threat_observations
+from pipeline import run_windows
 from pipeline.generated import write_atomic
 
 ROOT = locations.WORK
+VISIT_EDGE_S = 60          # a log's pull can start this long before the addon's first pull or after its last start
 
 
 def threat_rate(addons, pull):
@@ -431,14 +433,30 @@ def _update_sessions(cfg, zones, sessions):
         fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
                        "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1",
                        # A session whose log is gone keeps its rows; those have no special contacts (Mob.contacts).
-                       "special-contacts-1", "ogre-carry-1", "outcome-1"]
+                       "special-contacts-1", "ogre-carry-1", "outcome-1", *combatlog_lines.shift_mark(path)]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue
         rows = scan(path,cfg,zones)
+        # The addon's pulls that gave the group (mark_groups) can be gone from the save by now.
+        groups = {r["start"]: r["group"] for r in previous.get("rows", ()) if "group" in r}
+        for row in rows:
+            if row["start"] in groups:
+                row["group"] = groups[row["start"]]
         after = path.stat()
         if [after.st_size,after.st_mtime_ns] == fingerprint[:2]:
             sessions[key] = dict(fingerprint=fingerprint,rows=rows)
+
+
+def mark_groups(rows, visits):
+    """Give each pull of a dungeon visit the addon recorded `group`, the players in it, you included. The rows keep it
+    after the addon drops the visit's pulls. rotation_cumulative.full_groups leaves small groups out of the advice."""
+    for visit in visits:
+        if visit["outdoor"] or visit["group"] is None:
+            continue
+        for row in rows:
+            if visit["since"] - VISIT_EDGE_S <= row.get("t0", 0) <= visit["until"] + VISIT_EDGE_S:
+                row["group"] = visit["group"]
 
 
 def refresh(cfg, db, sv, root=ROOT):
@@ -473,6 +491,7 @@ def refresh(cfg, db, sv, root=ROOT):
             value = threat_rate(matches[id(row)], row)
             if value is not None:
                 row["threat"] = value
+    mark_groups(rows, run_windows.visits(db))
     state = dict(version=3,guid=guid,sessions=sessions)
     history_files.write_json(cache,state,json.dumps(state,allow_nan=False)+"\n")
     entries = profiles(rows)

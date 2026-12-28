@@ -17,12 +17,15 @@ import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+import log_clock
 from pipeline import parse_combatlog as pc
 
 from pipeline import combatlog_pulls
 from pipeline import combat_summary
 from pipeline import combatant_info
 from pipeline import combatlog_lines
+
+setUpModule = log_clock.read_as_local
 ME = "Player-6925-003DB1F8"
 OTHER = "Player-0000-0000BEEF"      # stands in for a group member's GUID
 

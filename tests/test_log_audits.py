@@ -7,12 +7,15 @@ import unittest
 from collections import Counter
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+import log_clock
 from pipeline import combatlog_lines
 from pipeline import debuff_lines
 from pipeline import enemy_observations
 from pipeline import reckoning_observations
 import replay_fixture
 from pipeline import shield_audit
+
+setUpModule = log_clock.read_as_local
 
 ME = replay_fixture.CHARACTER["guid"]
 
