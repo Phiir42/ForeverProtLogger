@@ -473,8 +473,8 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 - **Playing alone or beside a priest.** When `IsInGroup` plainly returns false and the goal is Auto, `R.profile` hands out the
   solo order for 1 and for 2-4 enemies (`R.soloPlay.follow`). The header reads SOLO. The same holds outside instances with
   exactly one other player whose class is Priest (`S.company`), the only partner the study
-  (`research/docs/duo-play.md`) covers. If the client hides one of these answers in combat, the last plain one stands until a
-  loading screen or a change of the group. Threat warnings force Seal of Fury and Judgement as in any group, but a wide
+  (`research/docs/duo-play.md`) covers. The header reads DUO there. If the client hides one of these
+  answers in combat, the last plain one stands until a loading screen or a change of the group. Threat warnings force Seal of Fury and Judgement as in any group, but a wide
   threat lead doesn't leave out Consecration there. The installed profile is used as before in any other group,
   when the group can't be read, for 5 or more enemies, for a boss and with a chosen goal. It is also used for the rest of
   a pull once you target an elite fewer than 6 levels below you, or one whose level is hidden. The choice is made again at
