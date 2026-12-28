@@ -387,14 +387,18 @@ def write_index(work=WORK):
     write_atomic(work / "after-run.md", text)
 
 
-def report_run(run, consts, sessions, work=WORK, **kwargs):
+def report_run(run, consts, sessions, work=WORK, tips=None, **kwargs):
+    """Write one run's row, summary and review. `tips(run, consts, sessions, work)` gives the disagreement patterns that
+    the review's tips come from (disagreement_report.run_patterns); without it the review has none."""
     row = analyse(run, consts, sessions, work, **kwargs)
     name = run_id(run["session"], run["zone"])
     if row is None:
         raise fpl_common.Stop(f"no replayable pull of {run['zone']} in the log")
+    # The row file marks the run as reported, so the long analysis comes first: a job stopped during it starts over.
+    patterns = tips(run, consts, sessions, work) if tips else None
     write_atomic(folder(work) / "rows" / f"{name}.json", json.dumps(dict(runs=kwargs.get("runs", RUNS), rows=[row])))
     errors, previous = write_weight_errors(work)
-    table = run_review.review(row)
+    table = run_review.review(row, patterns)
     write_atomic(folder(work) / f"{name}.md", summary(row, errors, previous, table))
     write_index(work)
     if newest(work) == name:
@@ -419,8 +423,8 @@ def install_review(table, consts, work=WORK):
     return note if ok else f"Wrote {path.name}, not installed: {note}"
 
 
-def auto(work=WORK):
-    """Report every pending run, newest first. Returns the number of runs reported."""
+def auto(work=WORK, tips=None):
+    """Report every pending run, newest first, with `tips` as in report_run. Returns the number of runs reported."""
     consts = fpl_common.load_constants()
     state = load_state(work)
     save_state(state, work)
@@ -430,7 +434,7 @@ def auto(work=WORK):
         name = run_id(run["session"], run["zone"])
         print(f"{dt.datetime.now():%H:%M:%S} {run['zone']} ({run['session']}), {run['pulls']} pulls", flush=True)
         try:
-            report_run(run, consts, sessions, work)
+            report_run(run, consts, sessions, work, tips)
             ended(run, name, False, work)
             done += 1
             print(f"{dt.datetime.now():%H:%M:%S} wrote after-run/{name}.md", flush=True)

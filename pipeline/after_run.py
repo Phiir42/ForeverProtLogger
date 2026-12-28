@@ -14,9 +14,10 @@ Outputs, under inputs/auto: after-run/rows/<session>_<zone>.json (holdout_runs r
 stat's error in Stamina equivalents measured on every row file, which encounter_scores uses for the gear score
 margins in place of its constants.
 
-After its own reports, --auto runs disagreement_report.auto: for each reported run, where your casts and the advice
-disagreed, what each disagreement was worth in the replay and how far the log supports it (play_disagreements.py),
-written to disagreements/<session>_<zone>.json and disagreements.md and added to the run's summary.
+disagreement_report analyses each run before its report is written, because the review's tips come from it, and
+disagreement_report.auto then does any run still without one: where your casts and the advice disagreed, what each
+disagreement was worth in the replay and how far the log supports it (play_disagreements.py), written to
+disagreements/<session>_<zone>.json and disagreements.md and added to the run's summary.
 
 The background refresh (fpl_refresh.py --watch) starts `after_run.py --auto` while no save waits to be built and
 stops it when one arrives; the next quiet moment starts it again.
@@ -50,7 +51,7 @@ def main():
     elif args.disagreements is not None:
         disagreements(args.disagreements)
     elif args.auto:
-        reported = auto()
+        reported = auto(tips=disagreement_report.run_patterns)
         disagreement_report.auto()
         sys.exit(0 if reported is not None else 1)
     else:

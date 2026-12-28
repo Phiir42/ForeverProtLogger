@@ -8,6 +8,7 @@ from pathlib import Path
 
 import checkout_paths  # noqa: F401
 from private_home import setUpModule  # noqa: F401
+from pipeline import disagreement_report
 from pipeline import run_predictions as ar
 from pipeline import weight_error_file
 from pipeline import after_run_job
@@ -142,6 +143,29 @@ class WeightErrors(unittest.TestCase):
 
 
 class Diagnostics(unittest.TestCase):
+    def setUp(self):
+        patched = unittest.mock.patch.object(disagreement_report, "run_file", return_value=dict(patterns=[]))
+        self.run_file = patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_a_job_stopped_during_the_analysis_reports_the_run_at_its_next_start(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.run_file.side_effect = KeyboardInterrupt
+            with self.assertRaises(KeyboardInterrupt):
+                self.reported(Path(folder))
+            self.run_file.side_effect = None
+            self.assertEqual(self.reported(Path(folder)), (1, 1, 0))
+
+    def test_the_reviews_tips_come_from_the_patterns_with_mana_carried(self):
+        found = [dict(band="5+ attackers", yours=None, advice="Holy Shield", verdict="likely improvement", pulls=9,
+                      run=dict(effect=dict(lowest=0.03, taken=0, threat=0), base=dict(lowest=0.5, taken=10, threat=10)))]
+        for result, tips in ((dict(return_value=dict(patterns=found)), 1), (dict(side_effect=OSError("no log")), 0)):
+            with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(ar.traceback, "print_exc"), \
+                    unittest.mock.patch.object(ar.run_review, "review", wraps=ar.run_review.review) as review:
+                self.run_file.configure_mock(**{"side_effect": None, **result})
+                self.assertEqual(self.reported(Path(folder)), (1, 1, 0))
+                self.assertEqual(len(ar.run_review.moves(review.call_args.args[1] or [])), tips)
+
     def reported(self, work):
         """auto() on one pending run with a stand-in replay and installation: (runs reported, installations)."""
         session = "2026-12-15T11:43:09"
@@ -152,7 +176,7 @@ class Diagnostics(unittest.TestCase):
                 unittest.mock.patch.object(ar, "weight_errors", return_value={"Armor": dict(error=.5, samples=9)}), \
                 unittest.mock.patch.object(ar, "summary", return_value="report\n"), \
                 unittest.mock.patch.object(ar, "install_review", return_value="installed") as install:
-            return ar.auto(work), install.call_count, len(ar.pending(work))
+            return ar.auto(work, disagreement_report.run_patterns), install.call_count, len(ar.pending(work))
 
     def test_the_rest_of_a_run_that_arrives_later_is_reported(self):
         # 24 December 2026: 29 of 65 Temple pulls had arrived when the job took the run for finished, and three

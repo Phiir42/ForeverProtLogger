@@ -74,6 +74,18 @@ def run_file(run, consts, sessions, work=WORK, runs=RUNS, log=None, sv=None):
     return doc
 
 
+def run_patterns(run, consts, sessions, work=WORK):
+    """The patterns of a run that is being reported, for its review's tips, or None when they can't be measured. The run's
+    file is then written, so auto only publishes it. After a failure auto analyses the run again, and the review stays
+    without tips."""
+    try:
+        doc = run_file(run, consts, sessions, work)
+    except Exception:  # the review and the report don't depend on the tips
+        traceback.print_exc()
+        return None
+    return doc and doc["patterns"]
+
+
 def run_paths(work=WORK):
     """The run files: every JSON file in the folder but the retry state."""
     return [p for p in sorted(folder(work).glob("*.json")) if p.name != STATE]

@@ -9,6 +9,10 @@
 - Runs logged while the laptop's clock is in another time zone reach the tables. On 27 December the laptop wrote its log in
   Pacific time and the desktop read it as Eastern time, so your Blackrock Depths pulls were looked up three hours off: 11 of 24
   were matched to later fights in Mount Hyjal, and the other 13 to nothing. All 24 now match their own fights.
+- The run review's tips count the mana they cost you in later pulls, and each rests on three pulls or more. The review after
+  Sunken Temple on 24 December told you to cast more Consecration on 5 or more enemies, which over the whole run leaves you short
+  of mana and loses threat. With the new rule that run gets no tip. When nothing clearly beats what you cast, the review says so. The
+  rest of the review is as before.
 - A dungeon you visit with one other player, or alone, no longer changes the advice for full groups. Its pulls stay out of the
   ability orders, the gear scores and the talent order. It still gets its performance report and its run review.
 - More weapons that lose read Sell instead of "undecided": 17 of 38 listed ones, where it was 1. Weapons that grant extra

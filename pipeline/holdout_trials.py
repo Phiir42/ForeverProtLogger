@@ -214,13 +214,12 @@ def log_row_for(orders, runs, keep):
                       dealt=sum(obs["damage"].values()),
                       taken=obs["melee"] + obs["other"], lowest=case.low,
                       spent=start.mana - obs["mana_end"] if obs["mana_end"] is not None else None)
-        # Mean casts per pull of both replays and the log's own facts feed the in-game review (run_review).
+        # The log's own facts feed the in-game review (run_review).
         return dict(**case.identity(), mobs=len(encounter.mobs),
                     grouped=bool(case.trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs),
                     log_values=logged,
-                    recorded=dict(_measures(recorded, setup, start, encounter),
-                                  casts=run_review.casts_per_pull(recorded)),
-                    advice=dict(_measures(advice, setup, start, encounter), casts=run_review.casts_per_pull(advice)),
+                    recorded=_measures(recorded, setup, start, encounter),
+                    advice=_measures(advice, setup, start, encounter),
                     play=run_review.pull_play(case.trace, encounter.healer_attacked))
     return row_for
 
