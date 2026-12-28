@@ -438,11 +438,10 @@ def _update_sessions(cfg, zones, sessions):
         if previous.get("fingerprint") == fingerprint:
             continue
         rows = scan(path,cfg,zones)
-        # The addon's pulls that gave the group (mark_groups) can be gone from the save by now.
-        groups = {r["start"]: r["group"] for r in previous.get("rows", ()) if "group" in r}
+        # The addon's pulls that gave these marks (mark_groups) can be gone from the save by now.
+        marks = {r["start"]: {k: r[k] for k in ("group", "partner") if k in r} for r in previous.get("rows", ())}
         for row in rows:
-            if row["start"] in groups:
-                row["group"] = groups[row["start"]]
+            row.update(marks.get(row["start"], {}))
         after = path.stat()
         if [after.st_size,after.st_mtime_ns] == fingerprint[:2]:
             sessions[key] = dict(fingerprint=fingerprint,rows=rows)
@@ -450,7 +449,8 @@ def _update_sessions(cfg, zones, sessions):
 
 def mark_groups(rows, visits):
     """Give each pull of a dungeon visit the addon recorded `group`, the players in it, you included, and `partner`, the
-    class of the other player in a group of two. The rows keep both after the addon drops the visit's pulls. rotation_cumulative.full_groups leaves small groups out of the advice."""
+    class of the other player in a group of two. The rows keep both after the addon drops the visit's pulls.
+    rotation_cumulative.full_groups leaves small groups out of the advice."""
     for visit in visits:
         if visit["outdoor"] or visit["group"] is None:
             continue

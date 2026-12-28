@@ -118,8 +118,7 @@ end
 -- The installed order for 2-4 enemies leaves Consecration out, for a full group. With one priest in a dungeon it pays. Simulated
 -- on 28 December 2026 on the 22 pulls of a Blackrock Depths visit with a priest, mana carried from pull to pull: 12.6 +/- 0.4%
 -- more threat, 2.3 +/- 0.4% less time and 4.1 +/- 1.1% less survival cost (docs/parser-validation.md, "Consecration in a two-player
--- dungeon"). In five
--- full-group runs it made no measurable difference to survival. It goes last, so nothing else waits for it.
+-- dungeon"). In five full-group runs it made no measurable difference to survival. It goes last, so nothing else waits for it.
 S.DUO = "2-4 attackers"
 local function withGround(profile)
     local out, priority = {}, {}

@@ -301,11 +301,12 @@ class DungeonHistory(unittest.TestCase):
         with TemporaryDirectory() as folder:
             path = Path(folder)/"WoWCombatLog-121126_142925.txt"
             path.write_text("a")
-            sessions = {"2026-12-11T14:29:25": dict(fingerprint=[], rows=[dict(start="a", group=2), dict(start="b")])}
+            sessions = {"2026-12-11T14:29:25": dict(fingerprint=[], rows=[dict(start="a", group=2, partner="PRIEST"), dict(start="b")])}
             with patch.object(history.fpl_logs,"find_logs",return_value=[str(path)]), \
                  patch.object(history,"scan",return_value=[dict(start="a"), dict(start="b"), dict(start="c")]):
                 history._update_sessions({}, set(), sessions)
-            self.assertEqual([r.get("group") for r in sessions["2026-12-11T14:29:25"]["rows"]], [2, None, None])
+            self.assertEqual(sessions["2026-12-11T14:29:25"]["rows"],
+                             [dict(start="a", group=2, partner="PRIEST"), dict(start="b"), dict(start="c")])
 
     def test_session_cache_replaces_growth(self):
         with TemporaryDirectory() as folder:
