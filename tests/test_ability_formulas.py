@@ -51,6 +51,12 @@ class RankBasesTest(unittest.TestCase):
         self.assertAlmostEqual(bases["Holy Shield"][2]["per_block"], 99 - 0.0625 * 100)
         self.assertAlmostEqual(bases["Holy Strike"][6]["holy"], 52.5 - 0.1875 * 147)
 
+    def test_sacred_arbiter_makes_the_weapon_share_a_decimal(self):
+        text = "An instant strike that causes 55.2% weapon damage plus an additional 82 to 92 as Holy damage."
+        rows = af.rank_bases([dict(name="Holy Strike", rank=7, tooltip=text)], 0)["Holy Strike"]
+        self.assertEqual((rows[7]["weapon"], rows[7]["holy"]), (0.552, 87))
+        self.assertIsNone(af.weapon_share("An instant strike."))
+
     def test_unreadable_tooltip_is_left_out(self):
         bases = af.rank_bases([dict(name="Holy Strike", rank=1, tooltip="no numbers")], 0)
         self.assertEqual(bases, {})

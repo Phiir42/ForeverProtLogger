@@ -1524,6 +1524,7 @@ class SlimSnapshots(unittest.TestCase):
         self.assertNotIn("tooltip_inferred", book["Seal of Fury"])
         self.assertTrue(book["Holy Strike"]["tooltip_inferred"])
         self.assertEqual(book["Holy Strike"]["tooltip_sp"], 60)
+        self.assertEqual(book["Holy Strike"]["strike_talent"], 1.0)      # no Sacred Arbiter at the snapshot it is from
         self.assertEqual(book["Seal of Fury"]["cost"], [dict(cost=126, type=0)])          # same spell ID, whole #3
         self.assertEqual(book["Holy Strike"]["cost"][0]["cost"], 15)                      # from the tooltip
         self.assertEqual(got["items_covering"], 1)
@@ -2009,6 +2010,16 @@ class LogValues(unittest.TestCase):
         # the weapon's own damage plus attack power over the strike's 2.4 s, not the weapon's 2.0 s
         self.assertAlmostEqual(lv["Holy Strike|w_mean"], 60 + 300 / 14 * 2.4)
         self.assertAlmostEqual(lv["Holy Strike|mean"], 101 - 0.5 * (60 + 300 / 14 * 2.4))
+
+    def test_holy_strikes_from_before_sacred_arbiter_count_at_the_talented_size(self):
+        hs = dict(hits=2, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0)
+        w = dict(min=50, max=70, speed=2.0)
+        before = self.pull(_weapon=w, _ap_offset=0, _hits={"Holy Strike": [(67, 100, 100, 300)]}, _strike_talent=1.0)
+        after = self.pull(_weapon=w, _ap_offset=0, _hits={"Holy Strike": [(67, 120, 120, 300)]}, _strike_talent=1.2)
+        for pulls in ([before], [after], [before, after]):
+            lv = self.run_lv(pulls, dict(combat_s=100.0, abilities={"Holy Strike": hs}, casts={}), hstrike_wpn=0.552,
+                             strike_talent=1.2)
+            self.assertAlmostEqual(lv["Holy Strike|mean"], 120 - 0.552 * (60 + 300 / 14 * 2.4))
 
     def test_judgement_rate_counts_every_judgement_of_fury(self):
         jof = dict(hits=10, crits=1, misses={"MISS": 1}, miss_pct=8.3, crit_pct=9.1)

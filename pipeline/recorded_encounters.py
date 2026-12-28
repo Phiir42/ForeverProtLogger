@@ -437,6 +437,7 @@ def with_log_talents(snap, ranks):
     nodes = talents.get("nodes")
     if nodes is None:
         return snap
+    fpl_sv.mark_strike_talent(snap)     # the tooltips keep the talents they were read with
     for n in (nodes.values() if isinstance(nodes, dict) else nodes):
         if isinstance(n, dict) and n.get("name"):
             rank = ranks.get(n["name"], 0)

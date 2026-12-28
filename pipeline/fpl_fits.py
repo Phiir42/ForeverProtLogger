@@ -7,7 +7,9 @@ from pipeline.fpl_buffs import UnknownBuffs, buff_sum, classify_auras
 from pipeline.fpl_char import unread_aura_evidence
 from pipeline.fpl_common import STAT_NAMES, V, rnd
 from pipeline.fpl_items import main_hand, ratings_table, spell_text, spellbook, weapon_lost
-from pipeline.fpl_sv import as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, talent_key, unit_stat
+from pipeline.fpl_sv import (
+    as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, shown_strike_talent, talent_key, unit_stat,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -284,7 +286,7 @@ def tooltip_series(snaps, snap, consts):
         tv_now = tooltip_value(cur, tip) if cur and not cur.get("tooltip_inferred") else None
         if not tv_now or cur is None:
             continue
-        groups = _tooltip_groups(snaps, tip, cur)
+        groups = _tooltip_groups(snaps, tip, cur, shown_strike_talent(snap))
         e = dict(spell=tip["spell"], rank=cur.get("rank"), value_now=tv_now[0], sp_now=holy_sp(snap), level_now=lvl_now,
                  other_tick=tv_now[2], rounding_sd=round(tv_now[1], 4),
                  points=[dict(level=g[0], talents_as_now=g[1] == tal_now, sp=sp, values=sorted(v))
@@ -298,8 +300,9 @@ def tooltip_series(snaps, snap, consts):
     return out
 
 
-def _tooltip_groups(snaps, tip, cur):
-    """{(level, talent key): {spell power: tooltip values}} of complete snapshots with the current rank."""
+def _tooltip_groups(snaps, tip, cur, strike_talent):
+    """{(level, talent key): {spell power: tooltip values}} of complete snapshots with the current rank. Holy Strike's
+    values are taken to the current tooltip's Sacred Arbiter factor (strike_talent)."""
     groups: collections.defaultdict[tuple, collections.defaultdict[float, set[float]]]
     groups = collections.defaultdict(lambda: collections.defaultdict(set))
     for s in snaps:
@@ -310,7 +313,8 @@ def _tooltip_groups(snaps, tip, cur):
             continue
         tv, sp = tooltip_value(rec, tip), holy_sp(s)
         if tv is not None and sp is not None:
-            groups[(level_of(s), talent_key(s))][sp].add(round(tv[0], 4))
+            scale = strike_talent / shown_strike_talent(s) if tip["spell"] == "Holy Strike" else 1.0
+            groups[(level_of(s), talent_key(s))][sp].add(round(tv[0] * scale, 4))
     return groups
 
 

@@ -13,6 +13,7 @@ from pipeline.fpl_fits import tooltip_level_shift
 from pipeline.fpl_items import mana_cost, spell_text, weapon_lost
 from pipeline.fpl_logvalues import combined_se, pull_buff_ids
 from pipeline.fpl_sv import as_list, saved_num, snapshot_at
+from model.ability_formulas import weapon_share
 
 
 # ---------------------------------------------------------------------------
@@ -374,9 +375,9 @@ def _text_values(a, book, lv, tips, consts, logv):
     constants.yaml, and the fixed-rate cadences from the pulls (logv)."""
     T = "tooltip"
     hstrike = book.get("Holy Strike")
-    m = re.search(r"(\d+)% weapon damage", spell_text(hstrike)) if hstrike else None
-    if m:
-        a["HSTRIKE_WPN"] = V(int(m.group(1)) / 100, T, note=f"{m.group(1)}% weapon damage")
+    share = weapon_share(spell_text(hstrike)) if hstrike else None
+    if share is not None:
+        a["HSTRIKE_WPN"] = V(share, T, note=f"{100 * share:g}% weapon damage")
     a["HSTRIKE_NORM_SPEED"] = V(consts["conversions"]["HSTRIKE_NORM_SPEED"], "constants.yaml",
                                 note="swing time at which Holy Strike's weapon damage counts attack power; "
                                      "HSTRIKE_BASE is what the logged hits leave after that weapon damage")

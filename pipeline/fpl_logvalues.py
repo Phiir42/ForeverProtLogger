@@ -6,7 +6,7 @@ import statistics
 
 from pipeline.fpl_char import RES_SCHOOLS
 from pipeline.fpl_items import main_hand, spellbook, weapon_lost
-from pipeline.fpl_sv import as_list, saved_num, snapshot_at
+from pipeline.fpl_sv import as_list, saved_num, snapshot_at, snapshot_strike_talent
 from pipeline import combat_summary
 # ---------------------------------------------------------------------------
 # Values from the combat logs (computed on the selected pulls and on bootstrap resamples)
@@ -86,6 +86,7 @@ def prepare_pulls(pairs, snaps, consts, rp):
                                     "different snapshots in effect for the addon pulls matched to their log pull")
             continue
         lp["_snapshot"] = s["id"]
+        lp["_strike_talent"] = snapshot_strike_talent(s)
         if weapon_lost(s, consts):            # its tooltips are gone, so its weapon can't be read
             lp["_no_weapon_why"] = (f"snapshot #{s['id']}, in effect for the pull, was slimmed by the addon, and its "
                                     "weapon's tooltip isn't in the text archive")
@@ -357,11 +358,14 @@ def _holy_strike_values(out, name, use, consts, ctx):
             if hits:
                 no_weapon[why] += len(hits)
             continue
+        # Sacred Arbiter: a hit from before the talent counts at the size it would have with the tooltip's talents
+        talent = ctx.get("strike_talent", 1.0) / p.get("_strike_talent", 1.0)
         for sp, b, amount, ap in hits:
             if ap is None:
                 no_weapon["no attack power reading"] += 1
                 continue
             wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * norm
+            b, amount = b * talent, amount * talent
             v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
             ws.append(wd)
     out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None

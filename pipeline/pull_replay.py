@@ -149,7 +149,8 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     else:
         table = ps.fixed_table(values)
     setup = _setup(ch, char, talents, values, spells, table, evidence["crusader_power"])
-    return with_saved_talents(setup, saved_ranks(getattr(ch, "snap", None))), evidence
+    snap = getattr(ch, "snap", None)
+    return with_saved_talents(setup, saved_ranks(snap), fpl_sv.shown_strike_talent(snap or {})), evidence
 
 
 def _tooltip_block_bonuses(ch, data, talents):
@@ -228,19 +229,20 @@ def saved_ranks(snap):
             if isinstance(n, dict) and n.get("name") and (n.get("rank") or 0) > 0}
 
 
-def with_saved_talents(setup, ranks):
+def with_saved_talents(setup, ranks, shown=1.0):
     """The setup with the saved ranks of the talents the event simulator takes as Setup fields (pull_rules.Setup):
     Sacred Arbiter's Holy Strike damage, Shieldsworn (Holy Strike's cooldown shorter by the text's seconds, since
     the spellbook gives the base one) and Sanctified Judgement's return (33% chance and 20% of the seal's cost per
-    rank, Wowhead /forever spell 1311074). Numbers come from the rank text where it has them."""
+    rank, Wowhead /forever spell 1311074). Numbers come from the rank text where it has them. shown is the Sacred
+    Arbiter factor that the setup's Holy Strike values include already (fpl_sv.shown_strike_talent)."""
     def number(text, pattern, default):
         m = re.search(pattern, text)
         return float(m[1]) if m else default
 
     fields = {}
-    if "Sacred Arbiter" in ranks:
-        rank, text = ranks["Sacred Arbiter"]
-        fields["strike_damage"] = 1 + number(text, r"Holy Strike ability by (\d+)%", 20.0 * rank) / 100
+    strike_talent = fpl_sv.strike_talent(ranks)
+    if strike_talent != shown:
+        fields["strike_damage"] = strike_talent / shown
     if "Shieldsworn" in ranks and ps.STRIKE in setup.spells:
         _, text = ranks["Shieldsworn"]
         strike = setup.spells[ps.STRIKE]
@@ -648,7 +650,8 @@ def _historical_build(prep, row, setup, encounter, base, trace, saved, addon_pul
     rank = recorded_creed(sheet, when)
     if rank is not None:
         row["creed_rank"] = rank
-        setup = replace(setup, iron_creed=IRON_CREED_DR * rank,
+        strike = fpl_sv.snapshot_strike_talent(sheet) / fpl_sv.shown_strike_talent(getattr(ch, "snap", None) or {})
+        setup = replace(setup, iron_creed=IRON_CREED_DR * rank, strike_damage=strike,
                         talents=dict(setup.talents, HSTRIKE_THREAT=1 + IRON_CREED_THREAT * rank))
     resolve = recorded_resolve(sheet, trace["zone"], consts.get("kroldok_resolve"))
     ogre = recorded_ogre(sheet, trace, consts.get("kroldok_resolve"))

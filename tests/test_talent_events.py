@@ -115,6 +115,8 @@ class SavedTalents(unittest.TestCase):
         self.assertEqual(s.spells[ps.STRIKE].cooldown, SPELLS[ps.STRIKE].cooldown - 4)
         self.assertAlmostEqual(s.strike_damage, 1.2)
         self.assertEqual(s.judgement_return, (0.66, 0.4))
+        # the tooltip of a character with the talent includes its 20% already
+        self.assertEqual(report.with_saved_talents(setup(), ranks, shown=1.2).strike_damage, 1.0)
         self.assertIs(report.with_saved_talents(setup(), {}).shieldsworn, False)
 
 
