@@ -197,7 +197,8 @@ def _compared(job):
 
 
 def compare(rows, ways, runs=40, workers=1):
-    rows = [(n, r) for n, r in enumerate(rows) if ho.healer_of(r) == ho.MAIN_HEALER and r["hp_max"] and r["hits"]]
+    main_healer = ho.healer_ids()[ho.MAIN_HEALER]
+    rows = [(n, r) for n, r in enumerate(rows) if ho.healer_of(r) == main_healer and r["hp_max"] and r["hits"]]
     parts = [rows[k::max(1, workers)] for k in range(max(1, workers))]
     jobs = [(way, part, runs) for way in ways for part in parts if part]
     if workers > 1:
@@ -258,7 +259,7 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=1)
     args = ap.parse_args(argv)
     rows = [r for f in args.rows for r in json.loads(Path(f).read_text(encoding="utf-8"))]
-    mine = [r for r in rows if ho.healer_of(r) == ho.MAIN_HEALER]
+    mine = [r for r in rows if ho.healer_of(r) == ho.healer_ids()[ho.MAIN_HEALER]]
     train = mine if args.all else [r for r in mine if r["start"] < args.split]
     test = mine if args.all else [r for r in mine if r["start"] >= args.split]
     seconds, starts, _, _ = exposure(train)

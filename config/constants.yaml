@@ -4,7 +4,8 @@
 # The game's default install folder. pipeline/game_paths.py derives addons_dir, combat_logs_dir (the
 # WoWCombatLog-MMDDYY_HHMMSS.txt files), combat_log_archive and saved_variables (the account folder's
 # ForeverProtLogger.lua) from it; an untracked config/local.yaml sets any of them for one PC.
-# The character is named only in config/local.yaml, because this file is public (pipeline/game_paths.py shows the lines).
+# The character and the healers are named only in config/local.yaml, because this file is public (pipeline/game_paths.py
+# shows the lines).
 paths:
   forever_root: "C:/Program Files (x86)/World of Warcraft/_forever_"
   inputs_dir: "inputs"      # relative to the repo root

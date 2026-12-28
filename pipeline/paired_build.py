@@ -380,10 +380,10 @@ def stage(box, files, root):
                     (folder / name).unlink(missing_ok=True)
     paths = dict(forever_root=str(game), saved_variables=str(input_path(root, "save/" + SAVE)),
                  combat_logs_dir=str(game / "logs"), combat_log_archive=str(game / "archive"))
-    # The code archive holds no character: this PC's own settings name the one both PCs play.
-    character = game_paths.local_settings(game_paths.LOCAL).get("character")
-    write_atomic(root / "config" / "local.yaml",
-                 json.dumps(dict(paths=paths, **(dict(character=character) if character else {}))))
+    # The code archive names no player: this PC's own settings name the character that both PCs play, and the healers.
+    local = game_paths.local_settings(game_paths.LOCAL)
+    players = {name: local[name] for name in ("character", "healers") if name in local}
+    write_atomic(root / "config" / "local.yaml", json.dumps(dict(paths=paths, **players)))
     return work
 
 
