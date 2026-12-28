@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Sunken Temple tips no longer tell you to use Exorcism and Holy Wrath on Atal'ai Deathwalker's Spirits. The Spirit is the
+  ghost a Deathwalker leaves for about 15 seconds when it dies. It is Undead, but immune to everything your group cast on it
+  on 18 and 24 December. The PC also stops counting Spirits as enemies when it works out how many a pull has to kill.
+  Their hits on you still count. In the dungeon the panel can't tell a Spirit from another enemy, so it still counts them there.
 - Holy Strike counts at its real size again. Since you took Sacred Arbiter its tooltip says 55.2% weapon damage, and the PC
   read that as 2%, then added the talent's 20% a second time. The run reviews gave Holy Strike about half of what your
   logs show, and the gear scores gave weapon damage too little. Replays of your last two dungeons now come within 8% of

@@ -49,6 +49,17 @@ class Build(unittest.TestCase):
         # Also under Wowhead's Forever name for the instance.
         self.assertIs(tips["The Temple of Atal'Hakkar"], tips["Sunken Temple"])
 
+    def test_the_deathwalkers_spirit_is_in_no_list(self):
+        # It is Undead, but immune to every spell (24 December 2026: Holy Wrath, Judgement and Holy Strike), and leaves
+        # by itself after 15 seconds.
+        sessions = {"a": dict(rows=[
+            row("Sunken Temple", "5+", ("Atal'ai Deathwalker", 5271, 0), ("Atal'ai Deathwalker's Spirit", 8317, 0))])}
+        lifetimes = {"Atal'ai Deathwalker": dict(seconds=16.0), "Atal'ai Deathwalker's Spirit": dict(seconds=15.4)}
+        tips = dt.build(sessions, lifetimes, {5271, 8317}, {5271, 8317})
+        only = ["Atal'ai Deathwalker"]
+        self.assertEqual(tips["Sunken Temple"], dict(long=only, exorcism=only, mana=only))
+        self.assertNotIn(8317, dt.exorcism_ids())
+
     def test_the_config_lists_casters(self):
         ids = dt.mana_ids()
         self.assertIn(5259, ids)          # Atal'ai Witch Doctor, classic unit class 2

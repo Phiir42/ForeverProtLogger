@@ -7,7 +7,7 @@ import json
 import math
 from statistics import median
 
-from pipeline.pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
+from pipeline.pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of, fought  # noqa: F401  (history.PACKS etc.)
 from model.gear_limits import TAKEN_TOLERANCE, VALUE_TOLERANCE  # noqa: F401 (shared decision margins)
 from model.pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
 from pipeline import kill_records, run_windows, upcoming_dungeons
@@ -42,9 +42,10 @@ def weighted_median(pairs):
 
 
 def alive(row):
-    """Enemies alive on average over the pull. An enemy with no recorded death counts for the whole pull."""
+    """Enemies to fight that were alive on average over the pull (pull_bands.fought). An enemy with no recorded death
+    counts for the whole pull."""
     seconds = row["seconds"]
-    lives = [min(e["life"], seconds) if e.get("life") is not None else seconds for e in row["enemies"]]
+    lives = [min(e["life"], seconds) if e.get("life") is not None else seconds for e in fought(row["enemies"])]
     return sum(lives) / seconds if lives and seconds > 0 else 1.0
 
 
@@ -144,10 +145,11 @@ def lifetimes(sessions, level):
     alone: dict[str, list[tuple[float, float]]] = {}
     packs: dict[str, list[tuple[float, float]]] = {}
     for weight, row in weigh(sessions or {}, level):
-        for enemy in row["enemies"]:
+        enemies = fought(row["enemies"])
+        for enemy in enemies:
             life, name = death_time(enemy), enemy.get("name")
             if name and life is not None and 0 <= life <= row["seconds"] + END_SLACK:
-                (alone if len(row["enemies"]) == 1 else packs).setdefault(name, []).append((life, weight))
+                (alone if len(enemies) == 1 else packs).setdefault(name, []).append((life, weight))
     out = {}
     for name in alone.keys() | packs.keys():
         solo, pack = alone.get(name, []), packs.get(name, [])

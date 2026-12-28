@@ -70,6 +70,20 @@ class Weights(unittest.TestCase):
                          {"A": dict(seconds=9.5, kills=2, alone=1), "B": dict(seconds=20 * rc.ALONE_RATIO, kills=1,
                                                                            alone=0)})
 
+    def test_an_immune_ghost_counts_as_no_enemy_but_its_swings_stay(self):
+        # Atal'ai Deathwalker's Spirit (8317) can't be damaged, so the pull has three enemies to fight. Its swings at
+        # you stay in the pull's swing count, which sets how often the three swing in the calculation.
+        def pull(*ids):
+            enemies = [dict(name=str(i), id=i, life=20.0) for i in ids]
+            return dict(profile="5+", seconds=20.0, level=50, level_offset=0, raw=100, mana=1, cap=1, swings=30,
+                        enemies=enemies)
+        ghosts = pull(5271, 5271, 5271, 8317, 8317)
+        self.assertEqual(rc.alive(ghosts), 3.0)
+        self.assertNotIn("8317", rc.lifetimes({"a": dict(rows=[ghosts])}, 50))
+        fight = rc.summarize([(10.0, ghosts)], 50)["5+ attackers"]
+        self.assertEqual(fight["mobs"], 3)
+        self.assertEqual(fight["fight"]["MOB_SPEED"], 3 * 20.0 / 30)
+
     def test_a_later_run_of_a_low_dungeon_is_left_out(self):
         sessions = {"a": dict(rows=[row("5+", 20)] * 3), "b": dict(rows=[row("5+", 45)] * 3),
                     "c": dict(rows=[row("5+", 20)] * 3)}
