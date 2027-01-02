@@ -804,7 +804,7 @@ local function approximate(link, data, cache, onlySlot)
                         notes, scenarios = replacement.caveats or {}, replacement.scenarios
                         extra = extra and tonumber(replacement.margin) and extra + replacement.margin ^ 2
                         survival = survival and tonumber(replacement.survival) and survival + replacement.survival
-                    elseif not worn.simple then
+                    elseif not worn.simple and not worn.counted then   -- counted: a weapon with no special effects
                         note(item.notes, item.seen, "Not counted: special effects on " .. worn.name .. " (no replacement score)")
                     end
                     for stat, v in pairs(worn.stats) do

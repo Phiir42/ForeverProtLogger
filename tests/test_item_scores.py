@@ -1062,6 +1062,14 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render("|Hitem:20112|h[Sword]|h", texts=[dict(leftText="20 - 40 Damage", rightText="Speed 2.00")])
         self.assertIn(("  Boss", "+5.0"), lines)
         self.assertNotIn(("  Pack", "+5.0"), lines)
+        # The warning about the worn weapon shows only when its table entry leaves something out. The scores stay.
+        worn = self.cache.equipped[16]
+        warning = ("Not counted: special effects on " + worn.name + " (no replacement score)", None)
+        self.assertIn(warning, lines)
+        worn.counted = True
+        without = self.render("|Hitem:20112|h[Sword]|h",
+                              texts=[dict(leftText="20 - 40 Damage", rightText="Speed 2.00")])
+        self.assertEqual(without, [line for line in lines if line != warning])
 
     def test_hit_curve_prices_the_net_change_even_with_a_worn_proxy(self):
         self.plain_belt("HIT")
