@@ -176,6 +176,11 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.171 (2027-01-02)
+
+- Your macro that exchanges two trinkets also turns gold after you use the trinket: out of combat, while more than 3 minutes of its
+  cooldown are left and the filler that the macro names is in your bags. Until now it only lit up to put the trinket back on.
+
 ## 0.5.170 (2027-01-02)
 
 - An estimate for a new weapon no longer says "Not counted: special effects on" your worn weapon when that weapon has none, as

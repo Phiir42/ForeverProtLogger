@@ -296,8 +296,10 @@ A macro can wear a filler trinket while the one with the use cools down:
 /run if not InCombatLockdown() then local s,d=C_Item.GetItemCooldown(10455) C_Item.EquipItemByName(s+d-GetTime()>60 and "Shard of the Splithooves" or "Chained Essence of Eranikus",13) end
 ```
 
-Out of combat, its button turns gold while a press would put the trinket with the use back on, here from 60 seconds before it is
-ready. The addon takes the item's number and the seconds from the macro, so change them there for another trinket. It finds the macro
+Out of combat, its button turns gold when an exchange is due. After the use, a press puts the filler on, as long as more than 3
+minutes of the cooldown are left and the filler is in your bags. Later a press puts the trinket with the use back on, here from
+60 seconds before it is ready. The addon takes the item's number, the filler's name and the seconds from the macro, so change them
+there for another trinket. It finds the macro
 by its name, so give the macro a name that no other macro has. The setting for worn item cues turns this off too, and
 `/fpl rotation check` lists the macros that the addon found.
 

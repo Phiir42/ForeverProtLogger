@@ -25,7 +25,15 @@ PRELUDE = """
 SETUP = """
     bags, ends = {}, {}
     GetInventoryItemID = function(_, slot) return worn[slot] end
-    C_Item.GetItemCount = function(id) return bags[id] or 0 end
+    -- The client counts what you wear too, and takes a name.
+    ids = { ["Shard of the Splithooves"] = 10659 }
+    C_Item.GetItemCount = function(id)
+        id = ids[id] or id
+        return (bags[id] or 0) + (worn[13] == id and 1 or 0) + (worn[14] == id and 1 or 0)
+    end
+    GetInventoryItemLink = function(_, slot)
+        for name, id in pairs(ids) do if worn[slot] == id then return "|Hitem:" .. id .. "|h[" .. name .. "]|h" end end
+    end
     C_Item.GetItemCooldown = function(id)
         if ends[id] == "hidden" then return Mock.P.newSecret("number", "start"), Mock.P.newSecret("number", "s"), true end
         if ends[id] and ends[id] > GetTime() then return ends[id] - 600, 600, true end
@@ -79,6 +87,41 @@ class TrinketMacro(unittest.TestCase):
         self.g.advance(120)                                     # still gold once it is ready
         self.assertEqual(self.lit(), "gold")
         self.wear(ESSENCE, SHARD)                               # pressed
+        self.assertIsNone(self.lit())
+
+    def test_gold_after_the_use_until_the_filler_is_on(self):
+        self.wear(ESSENCE, SHARD)
+        self.cooling(0)
+        self.assertIsNone(self.lit())
+        self.g.enter_combat()
+        self.cooling(600)                                       # used in the fight
+        self.assertIsNone(self.lit())
+        self.g.leave_combat()
+        self.g.advance(.2)
+        self.assertEqual(self.lit(), "gold")
+        self.wear(SHARD, ESSENCE)                               # pressed
+        self.assertIsNone(self.lit())
+        self.g.advance(545)
+        self.assertEqual(self.lit(), "gold")                    # and back on
+
+    def test_no_filler_for_the_last_three_minutes(self):
+        self.wear(ESSENCE, SHARD)
+        self.cooling(200)
+        self.assertEqual(self.lit(), "gold")
+        self.g.advance(25)                                      # no event says so
+        self.assertIsNone(self.lit())
+        self.cooling(30)                                        # the wait after equipping
+        self.assertIsNone(self.lit())
+
+    def test_no_filler_without_one_in_the_bags(self):
+        self.wear(ESSENCE, SHARD)
+        self.cooling(500)
+        self.assertEqual(self.lit(), "gold")
+        self.g.lua.execute("bags[10659] = 0")
+        self.event("BAG_UPDATE_DELAYED")
+        self.assertIsNone(self.lit())
+        self.G.worn[14] = SHARD                                 # worn beside it
+        self.event("PLAYER_EQUIPMENT_CHANGED", 14, False)
         self.assertIsNone(self.lit())
 
     def test_never_in_combat(self):
@@ -139,7 +182,7 @@ class TrinketMacro(unittest.TestCase):
             self.assertEqual(self.lit(), "gold", command)
 
     def test_the_check_command_says_what_it_found(self):
-        self.assertIn("Trinket macro 1: item 10455, back on at 60 s.", " ".join(self.g.slash("/fpl rotation check")))
+        self.assertIn("Trinket macro 1: item 10455, back on at 60 s, filler Shard of the Splithooves.", " ".join(self.g.slash("/fpl rotation check")))
 
 
 if __name__ == "__main__":
