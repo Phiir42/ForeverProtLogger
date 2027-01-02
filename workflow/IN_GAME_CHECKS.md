@@ -43,8 +43,9 @@ what the saves showed for them, are in the archive's
   outdoors, alone or with one other player): a row on the panel, and gold or blue on its button. It clears after the use.
 - [ ] **Trinket change.** In a dungeon, use Chained Essence of Eranikus and end the pull: the panel shows "Put on:" with the
   third trinket's name. Put it on: the line goes. When a minute of the cooldown is left, "Put back:" names the Essence.
-- [ ] **Trinket macro.** With the filler trinket on, the macro's button turns gold out of combat when a minute of the cooldown of
-  Chained Essence of Eranikus is left, and the gold leaves when a press puts the Essence on or a pull starts. If it stays dark, type
+- [ ] **Trinket macro.** After a pull in which you used Chained Essence of Eranikus, the macro's button turns gold, and the gold
+  leaves when a press puts the filler trinket on or a pull starts. Chris saw the other direction work (0.5.167): gold again when a
+  minute of the cooldown is left. If it stays dark, type
   `/fpl rotation check` and `/reload`: the save then holds what the addon read.
 - [ ] **Nameplate mark.** Outdoors in a group, a Judgement's icon in gold with an arrow stands at the left of the enemy that
   attacks a party member and leaves with its nameplate. It is not expected inside dungeons, where the client hides the readings.

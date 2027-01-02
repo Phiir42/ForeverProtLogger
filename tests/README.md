@@ -26,7 +26,7 @@ expects.
 | `test_rotation_display.py` | The rotation display (`Rotation.lua` and its six parts, `harness.ROTATION_FILES`) in the mock, including the aura glow. Whether the Forever client gives plain spell IDs, cooldowns and nameplate threat in combat is what the per-pull `reads` record shows in game. |
 | `test_run_trinkets.py` | The pair of trinkets for a whole run (`model/run_trinkets.py`): the mix of pulls, the third trinket for a long cooldown, and that every pull size's set holds the pair. |
 | `test_trinket_plan.py` | The trinket change while another one cools (`TrinketPlan.lua`) in the mock: when it is asked for, and what the panel and the pages say. |
-| `test_trinket_macro.py` | The highlight on your own macro that exchanges two trinkets (`TrinketPlan.lua`) in the mock: when a press puts the item back on, and never in combat. |
+| `test_trinket_macro.py` | The highlight on your own macro that exchanges two trinkets (`TrinketPlan.lua`) in the mock: when a press puts the filler or the item back on, and never in combat. |
 | `test_prep_view.py` | The preparation page (`PrepView.lua`) and the consumables checklist (`ConsumablesView.lua`) in the mock, with a made-up party and stand-ins for the gear and rotation pages' answers. |
 | `test_rotation_frame.py` | The styled rotation panel (`RotationFrame.lua`) in the mock. The mock stores what the view sets and draws nothing, so the look needs a check in game. |
 | `test_nameplates.py` | The mark on the nameplate of the one enemy that attacks a party member (`Nameplates.lua`), on nameplate frames that the test makes: when it shows, when it leaves, and when the enemy's name goes to the panel. |

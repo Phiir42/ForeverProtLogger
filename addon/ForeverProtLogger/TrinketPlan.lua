@@ -112,16 +112,18 @@ end
 -- Your macro that exchanges two trinkets ------------------------------------------------------------------
 -- It compares what is left of an item's cooldown with a number of seconds and equips that item or a filler:
 --   C_Item.EquipItemByName(s+d-GetTime()>60 and "Filler" or "Item with the use",13), after C_Item.GetItemCooldown(10455)
--- Its button is gold out of combat while a press puts the item with the use back on. The macro's own text gives the item
--- and the seconds, so the highlight follows the macro for any trinket.
+-- Its button is gold out of combat while a press makes the exchange that is due: the filler on after the use, and the item
+-- with the use back on. The macro's own text gives both items and the seconds, so the highlight follows the macro for any
+-- trinket.
 
-local READ = {}         -- a macro's text -> { item, back }, or false for any other macro
+local READ = {}         -- a macro's text -> { item, back, fill }, or false for any other macro
 local function exchange(text)
     local found = READ[text]
     if found == nil then
         local item = tonumber(text:match("GetItemCooldown%(%s*(%d+)%s*%)"))
         found = item and text:find("EquipItemByName", 1, true)
-            and { item = item, back = tonumber(text:match("GetTime%(%)%s*>%s*(%d+)")) or T.BACK } or false
+            and { item = item, back = tonumber(text:match("GetTime%(%)%s*>%s*(%d+)")) or T.BACK,
+                  fill = text:match(">%s*%d+%s+and%s+[\"']?(.-)[\"']?%s+or%s") } or false
         READ[text] = found
     end
     return found
@@ -132,21 +134,40 @@ local function exchangeOn(R, macro)
     return text and exchange(text) or nil
 end
 
--- Whether a press puts the item back on now, else the seconds until it would, or nil when it won't by waiting.
-local function putsBack(swap)
+local function carried(item)
+    local count = read(lib("GetItemCount"), item)
+    return type(count) == "number" and count > 0
+end
+
+-- The macro names its filler, by name or item ID. A macro written in another way has none that can be checked.
+local function fillerReady(fill)
+    if not fill then return true end
     for _, slot in ipairs(SLOTS) do
-        if read(GetInventoryItemID, "player", slot) == swap.item then return false end
+        local link = read(GetInventoryItemLink, "player", slot)     -- the count includes what you wear
+        if type(link) == "string" and (link:match("%[(.-)%]") == fill or link:match("item:(%d+)") == fill) then return false end
     end
-    local bags = read(lib("GetItemCount"), swap.item)
+    return carried(tonumber(fill) or fill)
+end
+
+-- The exchange that a press makes now, "back" or "fill", or nil. Then the seconds until that changes, if waiting changes it.
+local function exchangeDue(swap)
     local left = cooldown(swap.item)
-    if type(bags) ~= "number" or bags < 1 or not left then return false end
-    if left <= swap.back then return true end
-    return false, left - swap.back
+    if not left then return nil end
+    for _, slot in ipairs(SLOTS) do
+        if read(GetInventoryItemID, "player", slot) == swap.item then
+            local least = math.max(T.WORTH, swap.back)
+            if left <= least or not fillerReady(swap.fill) then return nil end
+            return "fill", left - least
+        end
+    end
+    if not carried(swap.item) then return nil end
+    if left <= swap.back then return "back" end
+    return nil, left - swap.back
 end
 
 local fighting = false  -- the start of combat is announced before the client's own lock
 local lit, wake = {}, nil
--- Lights the macros whose press puts the item back on, and clears the rest.
+-- Lights the macros whose exchange is due, and clears the rest.
 function T.light()
     local R = ns.rotation and ns.rotation.R
     if not R or not R.buttonMap then return end
@@ -157,9 +178,9 @@ function T.light()
         for button, macro in pairs(R.macroBar) do
             local swap = exchangeOn(R, macro)
             if swap then
-                local now, wait = putsBack(swap)
-                if now then lit[button] = true
-                elseif wait then soon = math.min(soon or wait, wait) end
+                local now, wait = exchangeDue(swap)
+                if now then lit[button] = true end
+                if wait then soon = math.min(soon or wait, wait) end
             end
         end
     end
@@ -200,10 +221,11 @@ function T.checkMacros(say)
         local swap = not seen[macro] and exchangeOn(R, macro)
         seen[macro] = true
         if swap then
-            local now, wait = putsBack(swap)
-            say(string.format("Trinket macro %d: item %d, back on at %d s. %s", macro, swap.item, swap.back,
-                now and "A press puts it on now." or wait and string.format("In %d s.", math.ceil(wait))
-                    or "Worn, not in your bags, or its cooldown can't be read."))
+            local now, wait = exchangeDue(swap)
+            say(string.format("Trinket macro %d: item %d, back on at %d s, filler %s. %s", macro, swap.item, swap.back,
+                swap.fill or "not found", now == "back" and "A press puts the item on now."
+                    or now and "A press puts the filler on now." or wait and string.format("Back on in %d s.", math.ceil(wait))
+                    or "Nothing to exchange, an item isn't in your bags, or the cooldown can't be read."))
         end
     end
     if T.error then say("Trinket macro error: " .. T.error) end
