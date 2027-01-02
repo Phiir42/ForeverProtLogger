@@ -176,6 +176,13 @@
 - Weapon procs in gear scores also roll on Reckoning's extra attacks. The Crusader enchant scores 2 to 8 points higher and
   Fiery Weapon 2 to 5, most of all against five or more attackers.
 
+## 0.5.170 (2027-01-02)
+
+- An estimate for a new weapon no longer says "Not counted: special effects on" your worn weapon when that weapon has none, as
+  with Inventor's Focal Sword. The estimate already compares its damage, speed and stats. The line still shows for a worn
+  weapon with a proc, a set, a use, an oil or a stone. No score changes. It takes effect with the first tables built after
+  the update.
+
 ## 0.5.169 (2026-12-28)
 
 - When you duo a dungeon with a Priest, Consecration comes last in the order for 2 to 4 enemies. Replayed on your Blackrock

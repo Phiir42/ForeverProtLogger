@@ -147,6 +147,31 @@ class TableFields(unittest.TestCase):
         self.assertEqual(profile["enchants"], {"463": {"value": 2.5}})
         self.assertEqual(info, {"463": {"name": "Mithril Spike", "slot": 17, "item": "Twilight Barrier"}})
 
+    def test_a_worn_weapon_says_whether_its_estimate_leaves_anything_out(self):
+        """Inventor's Focal Sword has critical chance, spell power and a Fiery Weapon enchant, which is scored apart."""
+        from pipeline import fpl_common, fpl_items
+        from pipeline import score_tables as bis
+        consts = fpl_common.load_constants()
+        lines = ["Inventor's Focal Sword", dict(l="36 - 67 Damage", r="Speed 2.20"),
+                 "Equip: Improves your chance to get a critical strike by 1.0%.",
+                 "Equip: Increases damage and healing done by magical spells and effects by up to 60."]
+
+        def worn(*extra, **fields):
+            tooltip = [ln if isinstance(ln, dict) else dict(l=ln) for ln in [*lines, *extra]]
+            sword = dict(name=lines[0], slot=16, link="item:17719:803:::", equip_loc="INVTYPE_WEAPONMAINHAND",
+                         tooltip=tooltip, **{"class": "Weapon", "subclass": "One-Handed Swords"})
+            return bis.equipped_entries([dict(fpl_items.item_record(sword, consts, {}, 57), **fields)])[16]
+
+        sword = worn("Enchanted: Fiery Weapon")
+        self.assertEqual(sword["stats"], {"Crit (1%)": 1, "Spell power": 60})
+        self.assertFalse(sword["simple"])                   # the scores still treat it as a weapon
+        self.assertTrue(sword["counted"])
+        for extra in ("Chance on hit: Blasts a target for 50 Fire damage.", "Equip: Grow wings.", "Use: Grow wings.",
+                      dict(l="Brilliant Mana Oil", v_left=600)):
+            with self.subTest(extra=extra):
+                self.assertNotIn("counted", worn(extra))
+        self.assertNotIn("counted", worn(set_id=1))
+
 
 if __name__ == "__main__":
     unittest.main()

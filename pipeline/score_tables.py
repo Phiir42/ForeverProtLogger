@@ -282,17 +282,20 @@ def kit_values(equipped, weights, detailed_levels=None):
 
 
 def equipped_entries(worn):
-    """{slot: {key, name, stats, simple, enchant}} for the addon: each worn item's stats without its enchant, whether
-    its value is its stats alone (simple: no effects, set, weapon or off-hand frill), and its enchant's key in the
-    table's enchants (an enchant ID, else the enchant's name). Shirt and tabard are left out."""
+    """{slot: {key, name, stats, simple, counted, enchant}} for the addon: each worn item's stats without its enchant,
+    whether its value is its stats alone (simple: no effects, set, weapon or off-hand frill), and its enchant's key in
+    the table's enchants (an enchant ID, else the enchant's name). counted marks a weapon that is only damage and
+    stats. The addon's own estimates compare both, so they have nothing to warn about. Shirt and tabard are left out."""
     out = {}
     for raw in worn:
         if raw["slot"] in (4, 19):
             continue
         r = enchants.base_item(raw)
-        keys = ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect", "effects")
-        simple = bool(r["stats"]) and not any(r.get(k) for k in keys) and r["equip_loc"] != "INVTYPE_HOLDABLE"
+        special = any(r.get(k) for k in ("unscored", "set_id", "set_name", "temp_enchants", "use_effect", "effects"))
+        weapon = bool(r.get("weapon"))
+        simple = bool(r["stats"]) and not special and not weapon and r["equip_loc"] != "INVTYPE_HOLDABLE"
         out[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=dict(r["stats"]), simple=simple,
+                              **({"counted": True} if weapon and not special else {}),
                               **({"enchant": r["enchant_part"]["key"]} if r.get("enchant_part") else {}))
     return out
 
